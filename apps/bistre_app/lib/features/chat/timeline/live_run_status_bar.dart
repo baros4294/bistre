@@ -34,8 +34,14 @@ class InlineLiveRunStatus extends StatefulWidget {
 
 class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   static const Duration _kWordCountInterval = Duration(milliseconds: 120);
+  static const Duration _kPhaseAnnounceDebounce = Duration(milliseconds: 400);
 
   Timer? _secondTimer;
+  Timer? _phaseDebounce;
+  bool _wasStreaming = false;
+  String? _pendingPhaseKey;
+  String? _announcedPhaseKey;
+  String _liveAnnouncement = '';
   String? _cachedToolId;
   String? _cachedToolArgsJson;
   Map<String, Object?> _cachedToolArgs = const <String, Object?>{};
@@ -84,19 +90,63 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
     return _cachedToolArgs = decodeToolArgsMap(rawJson);
   }
 
+  void _syncPhaseAnnouncement(
+    String phaseKey,
+    String announcement, {
+    bool immediate = false,
+  }) {
+    if (phaseKey == _announcedPhaseKey || phaseKey == _pendingPhaseKey) return;
+    _phaseDebounce?.cancel();
+    if (immediate) {
+      _pendingPhaseKey = null;
+      _announcedPhaseKey = phaseKey;
+      _liveAnnouncement = announcement;
+      return;
+    }
+    _pendingPhaseKey = phaseKey;
+    _phaseDebounce = Timer(_kPhaseAnnounceDebounce, () {
+      _phaseDebounce = null;
+      if (!mounted || _pendingPhaseKey != phaseKey) return;
+      _pendingPhaseKey = null;
+      setState(() {
+        _announcedPhaseKey = phaseKey;
+        _liveAnnouncement = announcement;
+      });
+    });
+  }
+
   @override
   void dispose() {
     _secondTimer?.cancel();
+    _phaseDebounce?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
-    if (!ctrl.isStreaming) return const SizedBox.shrink();
-
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    if (!ctrl.isStreaming) {
+      if (_wasStreaming) {
+        _wasStreaming = false;
+        _syncPhaseAnnouncement(
+          'completed',
+          l10n.t(L10nKey.studioRunStatusCompleted),
+          immediate: true,
+        );
+      }
+      if (_liveAnnouncement.isEmpty) return const SizedBox.shrink();
+      return SizedBox.square(
+        dimension: 1,
+        child: Semantics(
+          liveRegion: true,
+          label: _liveAnnouncement,
+          child: const SizedBox.shrink(),
+        ),
+      );
+    }
+    _wasStreaming = true;
+    final theme = BistreTheme.of(context);
 
     return SelectionContainer.disabled(
       child: RepaintBoundary(
@@ -130,22 +180,44 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 <String, Object?>{'elapsed': elapsedStr},
               );
               dotColor = theme.accentWax;
+              _syncPhaseAnnouncement(
+                'approval:${awaiting.id}',
+                l10n.t(L10nKey.studioRunStatusWaitingApproval),
+                immediate: true,
+              );
             } else if (runningTool != null) {
-              message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
-                'tool': humanToolName(
-                  runningTool.toolName,
-                  l10n,
-                  args: _memoizedToolArgs(
-                    runningTool.id,
-                    runningTool.argumentsJson,
-                  ),
+              final toolLabel = humanToolName(
+                runningTool.toolName,
+                l10n,
+                args: _memoizedToolArgs(
+                  runningTool.id,
+                  runningTool.argumentsJson,
                 ),
+              );
+              message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
+                'tool': toolLabel,
                 'elapsed': elapsedStr,
               });
               dotColor = theme.accentBrass;
+              _syncPhaseAnnouncement(
+                'tool:${runningTool.id}',
+                l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
+                  'tool': toolLabel,
+                  'elapsed': '',
+                }),
+              );
             } else {
               final textWords = turn?.resolvedTextWordCount ?? 0;
               final hasAnswer = textWords > 0;
+              _syncPhaseAnnouncement(
+                hasAnswer ? 'writing' : 'thinking',
+                l10n.t(
+                  hasAnswer
+                      ? L10nKey.chatStatusWritingLive
+                      : L10nKey.chatStatusThinkingLive,
+                  const <String, Object?>{'meta': ''},
+                ),
+              );
               final words = hasAnswer
                   ? textWords
                   : (turn?.resolvedThinkingWordCount ?? 0);
@@ -196,45 +268,57 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               }
             }
 
-            final bodyKey = (message, dotColor, theme, widget.compactMetaOnly);
+            final bodyKey = (
+              message,
+              dotColor,
+              theme,
+              widget.compactMetaOnly,
+              _liveAnnouncement,
+            );
             if (_cachedBody != null && _cachedBodyKey == bodyKey) {
               return _cachedBody!;
             }
             _cachedBodyKey = bodyKey;
-            if (widget.compactMetaOnly) {
-              return _cachedBody = InkText(
-                message,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              );
-            }
-
-            return _cachedBody = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 6,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: InkText(
+            final inner = widget.compactMetaOnly
+                ? InkText(
                     message,
                     role: InkTextRole.captionMeta,
                     color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            );
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 6,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: dotColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: InkText(
+                          message,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  );
+            return _cachedBody = _liveAnnouncement.isEmpty
+                ? inner
+                : Semantics(
+                    container: true,
+                    liveRegion: true,
+                    label: _liveAnnouncement,
+                    child: inner,
+                  );
           },
         ),
       ),

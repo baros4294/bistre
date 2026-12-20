@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
@@ -62,10 +64,10 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuoteThinking;
-  final ValueChanged<String>? onApproveOnce;
-  final ValueChanged<String>? onApproveChat;
-  final ValueChanged<String>? onDeny;
-  final ValueChanged<String>? onStop;
+  final FutureOr<void> Function(String)? onApproveOnce;
+  final FutureOr<void> Function(String)? onApproveChat;
+  final FutureOr<void> Function(String)? onDeny;
+  final FutureOr<void> Function(String)? onStop;
   final ValueChanged<String>? onRewindCheckpoint;
   final ValueChanged<String>? onOpenLink;
   final ValueChanged<EngineNodeAttachment>? onOpenAttachment;
@@ -189,7 +191,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _buildTriggerRow(
+              _buildTrigger(
                 theme: theme,
                 l10n: l10n,
                 label: headerLabel,
@@ -231,7 +233,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
-  Widget _buildTriggerRow({
+  Widget _buildTrigger({
     required BistreThemeData theme,
     required BistreLocalizationController l10n,
     required String label,
@@ -243,7 +245,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       _userToggled = true;
       _expanded = !open;
     });
-    return ActivityRowTap(
+    final row = ActivityRowTap(
       semanticsLabel: label,
       toggled: open,
       onPressed: _hasPendingApproval ? null : toggle,
@@ -331,6 +333,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ),
     );
+    if (!_hasPendingApproval ||
+        (widget.isStreaming && widget.liveStatusWidget != null)) {
+      return row;
+    }
+    return Semantics(
+      liveRegion: true,
+      label: l10n.t(L10nKey.studioRunStatusWaitingApproval),
+      child: row,
+    );
   }
 
   Widget _buildCollapsedLivePeek(
@@ -385,6 +396,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                           child: MarkdownFolioView(
                             markdown: bodyMarkdown,
                             onCopyCode: widget.onCopyCode,
+                            onOpenLink: widget.onOpenLink,
                             renderMath: widget.renderMath,
                             foldCodeBlocks: true,
                             compact: true,
@@ -409,6 +421,27 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
+  Widget _railBody(BistreThemeData theme, Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: BorderDirectional(start: BorderSide(color: theme.borderHairline)),
+    ),
+    child: Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: isPhoneWidth(context) ? 8.0 : 12.0,
+      ),
+      child: child,
+    ),
+  );
+
+  Widget _collapseBtn(BistreLocalizationController l10n) => EngravedButton(
+    label: l10n.t(L10nKey.chatCollapse),
+    compact: true,
+    onPressed: () => setState(() {
+      _userToggled = true;
+      _expanded = false;
+    }),
+  );
+
   Widget _buildDirectThoughtBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -419,57 +452,42 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         .map((t) => t.text.trim())
         .where((t) => t.isNotEmpty)
         .join('\n\n');
-    final railInset = isPhoneWidth(context) ? 8.0 : 12.0;
     final showBottomCollapse = merged.length > 600;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.borderHairline),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(start: railInset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            MarkdownFolioView(
-              markdown: merged,
-              onCopyCode: widget.onCopyCode,
-              renderMath: widget.renderMath,
-              foldCodeBlocks: widget.foldCodeBlocks,
-              compact: true,
-              isStreaming: widget.isStreaming,
-            ),
-            if (widget.onQuoteThinking != null || showBottomCollapse)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (showBottomCollapse)
-                      EngravedButton(
-                        label: l10n.t(L10nKey.chatCollapse),
-                        compact: true,
-                        onPressed: () => setState(() {
-                          _userToggled = true;
-                          _expanded = false;
-                        }),
-                      ),
-                    if (widget.onQuoteThinking != null) ...[
-                      if (showBottomCollapse) const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.reply,
-                        size: 12,
-                        dimension: 26,
-                        semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                        onPressed: () => widget.onQuoteThinking!(merged),
-                      ),
-                    ],
+    return _railBody(
+      theme,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MarkdownFolioView(
+            markdown: merged,
+            onCopyCode: widget.onCopyCode,
+            onOpenLink: widget.onOpenLink,
+            renderMath: widget.renderMath,
+            foldCodeBlocks: widget.foldCodeBlocks,
+            compact: true,
+            isStreaming: widget.isStreaming,
+          ),
+          if (widget.onQuoteThinking != null || showBottomCollapse)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (showBottomCollapse) _collapseBtn(l10n),
+                  if (widget.onQuoteThinking != null) ...[
+                    if (showBottomCollapse) const SizedBox(width: 6),
+                    BistreIconButton(
+                      icon: BistreUiIcon.reply,
+                      size: 12,
+                      dimension: 26,
+                      semanticsLabel: l10n.t(L10nKey.chatActionReply),
+                      onPressed: () => widget.onQuoteThinking!(merged),
+                    ),
                   ],
-                ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -534,6 +552,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               foldCodeBlocks: widget.foldCodeBlocks,
               onCopyCode: widget.onCopyCode,
               onQuote: widget.onQuoteThinking,
+              onOpenLink: widget.onOpenLink,
             ),
           );
         }
@@ -542,66 +561,48 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       }
 
       final toolStep = step as ToolTimelineStep;
-      final lower = toolStep.entry.toolName.toLowerCase();
 
-      // Group 2+ consecutive completed Reads into one expandable row.
-      if (isReadTool(lower) && toolStep.entry.status == 'completed') {
-        final group = <ToolActivityEntry>[toolStep.entry];
-        var j = i + 1;
-        while (j < visible.length &&
-            visible[j] is ToolTimelineStep &&
-            isReadTool((visible[j] as ToolTimelineStep).entry.toolName) &&
-            (visible[j] as ToolTimelineStep).entry.status == 'completed') {
-          group.add((visible[j] as ToolTimelineStep).entry);
-          j++;
-        }
-        if (group.length >= 2) {
-          rows.add(
-            GroupedActionRow(
-              key: ValueKey<String>('reads:${group.first.id}:${group.length}'),
+      // Group 2+ consecutive completed Reads or skill loads into one expandable row.
+      final readGroup = _takeCompletedGroup(visible, i, isReadTool);
+      final skillGroup = readGroup.length >= 2
+          ? const <ToolActivityEntry>[]
+          : _takeCompletedGroup(
+              visible,
+              i,
+              (name) => name.toLowerCase() == 'skill_load',
+            );
+      final grouped = readGroup.length >= 2
+          ? (
+              prefix: 'reads',
               icon: BistreUiIcon.document,
-              label: l10n.t(L10nKey.chatPeekQuietReadCount, <String, Object?>{
-                'count': group.length,
-              }),
-              entries: group,
-              onOpenLink: widget.onOpenLink,
-              onRewindCheckpoint: widget.onRewindCheckpoint,
-            ),
-          );
-          i = j;
-          continue;
-        }
-      }
-
-      // Group 2+ consecutive completed skill loads into one expandable row.
-      if (lower == 'skill_load' && toolStep.entry.status == 'completed') {
-        final group = <ToolActivityEntry>[toolStep.entry];
-        var j = i + 1;
-        while (j < visible.length &&
-            visible[j] is ToolTimelineStep &&
-            (visible[j] as ToolTimelineStep).entry.toolName.toLowerCase() ==
-                'skill_load' &&
-            (visible[j] as ToolTimelineStep).entry.status == 'completed') {
-          group.add((visible[j] as ToolTimelineStep).entry);
-          j++;
-        }
-        if (group.length >= 2) {
-          rows.add(
-            GroupedActionRow(
-              key: ValueKey<String>('skills:${group.first.id}:${group.length}'),
+              key: L10nKey.chatPeekQuietReadCount,
+              entries: readGroup,
+            )
+          : skillGroup.length >= 2
+          ? (
+              prefix: 'skills',
               icon: BistreUiIcon.bookOpen,
-              label: l10n.t(
-                L10nKey.toolNameLoadedSkillsCount,
-                <String, Object?>{'count': group.length},
-              ),
-              entries: group,
-              onOpenLink: widget.onOpenLink,
-              onRewindCheckpoint: widget.onRewindCheckpoint,
+              key: L10nKey.toolNameLoadedSkillsCount,
+              entries: skillGroup,
+            )
+          : null;
+      if (grouped != null) {
+        rows.add(
+          GroupedActionRow(
+            key: ValueKey<String>(
+              '${grouped.prefix}:${grouped.entries.first.id}:${grouped.entries.length}',
             ),
-          );
-          i = j;
-          continue;
-        }
+            icon: grouped.icon,
+            label: l10n.t(grouped.key, <String, Object?>{
+              'count': grouped.entries.length,
+            }),
+            entries: grouped.entries,
+            onOpenLink: widget.onOpenLink,
+            onRewindCheckpoint: widget.onRewindCheckpoint,
+          ),
+        );
+        i += grouped.entries.length;
+        continue;
       }
 
       rows.add(
@@ -619,42 +620,43 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       i++;
     }
 
-    final railInset = isPhoneWidth(context) ? 8.0 : 12.0;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.borderHairline),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(start: railInset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var k = 0; k < rows.length; k++) ...[
-              if (k > 0) const SizedBox(height: 6),
-              rows[k],
-            ],
-            if (rows.length > 4 && !_hasPendingApproval)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.chatCollapse),
-                    compact: true,
-                    onPressed: () => setState(() {
-                      _userToggled = true;
-                      _expanded = false;
-                    }),
-                  ),
-                ),
-              ),
+    return _railBody(
+      theme,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var k = 0; k < rows.length; k++) ...[
+            if (k > 0) const SizedBox(height: 6),
+            rows[k],
           ],
-        ),
+          if (rows.length > 4 && !_hasPendingApproval)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _collapseBtn(l10n),
+              ),
+            ),
+        ],
       ),
     );
+  }
+
+  List<ToolActivityEntry> _takeCompletedGroup(
+    List<TurnTimelineStep> steps,
+    int start,
+    bool Function(String toolName) match,
+  ) {
+    final group = <ToolActivityEntry>[];
+    for (var j = start; j < steps.length; j++) {
+      final candidate = steps[j];
+      if (candidate is! ToolTimelineStep) break;
+      final entry = candidate.entry;
+      if (entry.status != 'completed' || !match(entry.toolName)) break;
+      group.add(entry);
+    }
+    return group;
   }
 }
 

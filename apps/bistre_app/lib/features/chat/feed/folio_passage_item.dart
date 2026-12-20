@@ -9,6 +9,7 @@ import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -296,14 +297,15 @@ class _PassageItemState extends State<PassageItem>
                           color: theme.inkSecondary,
                         ),
                       ),
-                      if (widget.onContinue != null) const SizedBox(width: 8),
-                      if (widget.onContinue != null)
+                      if (widget.onContinue case final onContinue?) ...[
+                        const SizedBox(width: 8),
                         EngravedButton(
                           label: l10n.t(L10nKey.chatActionContinue),
                           primary: true,
                           compact: true,
-                          onPressed: widget.onContinue,
+                          onPressed: onContinue,
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -696,13 +698,6 @@ class _PassageItemState extends State<PassageItem>
     });
   }
 
-  static String _formatClockTime(int epochMs) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
-  }
-
   Widget _buildSpeakerHeader(
     BistreThemeData theme,
     String speaker,
@@ -713,21 +708,30 @@ class _PassageItemState extends State<PassageItem>
     final l10n = BistreLocalizations.of(context);
     final timeLabel =
         widget.prefs.showUserTimestamp && widget.node.createdAtMs > 0
-        ? _formatClockTime(widget.node.createdAtMs)
+        ? l10n.formatClockTime(
+            DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
+            use24Hour:
+                MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
+          )
         : null;
+    final metaStyle = BistreTypography.captionMeta(
+      theme.inkMuted,
+      config: theme.typography,
+    );
+    const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
     return Row(
       children: [
         if (showLeadingIcon) ...[
           if (isAssistant)
             LabIcon(
-              iconSlug: (usage != null && usage.iconSlug.isNotEmpty)
-                  ? usage.iconSlug
+              iconSlug: usage?.iconSlug.isNotEmpty == true
+                  ? usage!.iconSlug
                   : widget.activeProvider?.iconSlug,
               customIconPath: widget.activeProvider?.customIconPath,
               dialect: widget.activeProvider?.dialect,
-              providerName: (usage != null && usage.providerName.isNotEmpty)
-                  ? usage.providerName
+              providerName: usage?.providerName.isNotEmpty == true
+                  ? usage!.providerName
                   : widget.activeProvider?.name,
               modelId: usage?.modelId,
               size: 15,
@@ -765,31 +769,18 @@ class _PassageItemState extends State<PassageItem>
                       ),
                     ),
                   if (_modelLabel(usage) case final label?) ...[
-                    const WidgetSpan(child: SizedBox(width: BistreSpacing.s8)),
-                    TextSpan(
-                      text: label,
-                      style: BistreTypography.captionMeta(
-                        theme.inkMuted,
-                        config: theme.typography,
-                      ),
-                    ),
+                    metaGap,
+                    TextSpan(text: label, style: metaStyle),
                   ],
                   if (timeLabel != null) ...[
-                    if (speaker.isNotEmpty)
-                      const WidgetSpan(
-                        child: SizedBox(width: BistreSpacing.s8),
-                      ),
-                    TextSpan(
-                      text: timeLabel,
-                      style: BistreTypography.captionMeta(
-                        theme.inkMuted,
-                        config: theme.typography,
-                      ),
-                    ),
+                    if (speaker.isNotEmpty) metaGap,
+                    TextSpan(text: timeLabel, style: metaStyle),
                   ],
                 ],
               ),
-              maxLines: 1,
+              maxLines: isPhoneWidth(context) || textScaleOf(context) >= 1.3
+                  ? 2
+                  : 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -949,93 +940,8 @@ class _PassageItemState extends State<PassageItem>
                 active: _regenerateArmed,
                 color: _regenerateArmed ? theme.accentWax : null,
               ),
-            if (_moreActionsOpen) ...[
-              if (isAssistant)
-                _actionBtn(
-                  BistreUiIcon.reply,
-                  l10n.t(L10nKey.chatActionReply),
-                  widget.onReply,
-                  size: 14,
-                ),
-              if (widget.onTogglePinReply != null && !_editing)
-                _actionBtn(
-                  widget.isPinnedReply
-                      ? BistreUiIcon.pinFilled
-                      : BistreUiIcon.pin,
-                  l10n.t(
-                    widget.isPinnedReply
-                        ? L10nKey.chatUnpinReply
-                        : L10nKey.chatPinReply,
-                  ),
-                  widget.onTogglePinReply,
-                  color: widget.isPinnedReply
-                      ? theme.accentBrass
-                      : theme.inkMuted,
-                ),
-              if (widget.onToggleContextPin != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.branchTree,
-                  l10n.t(L10nKey.chatPinContextStart),
-                  widget.onToggleContextPin,
-                  color: widget.isPinnedContextStart
-                      ? theme.accentBrass
-                      : theme.inkMuted,
-                ),
-              if (isAssistant && widget.onEditReply != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.edit,
-                  l10n.t(L10nKey.chatActionEditReply),
-                  _startEdit,
-                ),
-              if (widget.onToggleExcluded != null && !_editing)
-                _actionBtn(
-                  widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-                  l10n.t(
-                    widget.isExcluded
-                        ? L10nKey.chatActionIncludeContext
-                        : L10nKey.chatActionExcludeContext,
-                  ),
-                  widget.onToggleExcluded,
-                  active: widget.isExcluded,
-                ),
-              if (widget.onTranslate != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.globe,
-                  l10n.t(L10nKey.chatActionTranslate),
-                  widget.onTranslate,
-                ),
-              if (widget.onInspectTurnDetails != null)
-                _actionBtn(
-                  BistreUiIcon.info,
-                  l10n.t(L10nKey.chatTurnDetails),
-                  widget.onInspectTurnDetails,
-                ),
-              if (widget.onCopyPlain != null)
-                _actionBtn(
-                  BistreUiIcon.document,
-                  l10n.t(L10nKey.chatActionCopyPlain),
-                  widget.onCopyPlain,
-                ),
-              if (isAssistant && widget.onSaveAsSkill != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.bookOpen,
-                  l10n.t(L10nKey.chatActionSaveSkill),
-                  widget.onSaveAsSkill,
-                ),
-              if (widget.onBranchNewChat != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.newChat,
-                  l10n.t(L10nKey.chatActionBranchNewChat),
-                  widget.onBranchNewChat,
-                ),
-              if (widget.onDelete != null && !_editing)
-                _actionBtn(
-                  BistreUiIcon.trash,
-                  l10n.t(L10nKey.chatActionDelete),
-                  widget.onDelete,
-                  size: 14,
-                ),
-            ],
+            if (_moreActionsOpen)
+              ..._buildMoreActions(theme, l10n, isAssistant),
             _actionBtn(
               _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
               l10n.t(L10nKey.chatActionMore),
@@ -1046,5 +952,94 @@ class _PassageItemState extends State<PassageItem>
         ),
       ),
     );
+  }
+
+  List<Widget> _buildMoreActions(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool isAssistant,
+  ) {
+    final out = <Widget>[];
+    void add(
+      BistreUiIcon icon,
+      L10nKey key,
+      VoidCallback? cb, {
+      double size = 13,
+      bool active = false,
+      Color? color,
+    }) {
+      if (cb != null) {
+        out.add(
+          _actionBtn(
+            icon,
+            l10n.t(key),
+            cb,
+            size: size,
+            active: active,
+            color: color,
+          ),
+        );
+      }
+    }
+
+    if (isAssistant) {
+      add(
+        BistreUiIcon.reply,
+        L10nKey.chatActionReply,
+        widget.onReply,
+        size: 14,
+      );
+    }
+    if (!_editing) {
+      add(
+        widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
+        widget.onTogglePinReply,
+        color: widget.isPinnedReply ? theme.accentBrass : theme.inkMuted,
+      );
+      add(
+        BistreUiIcon.branchTree,
+        L10nKey.chatPinContextStart,
+        widget.onToggleContextPin,
+        color: widget.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
+      );
+      if (isAssistant && widget.onEditReply != null) {
+        add(BistreUiIcon.edit, L10nKey.chatActionEditReply, _startEdit);
+      }
+      add(
+        widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+        widget.isExcluded
+            ? L10nKey.chatActionIncludeContext
+            : L10nKey.chatActionExcludeContext,
+        widget.onToggleExcluded,
+        active: widget.isExcluded,
+      );
+      add(BistreUiIcon.globe, L10nKey.chatActionTranslate, widget.onTranslate);
+      if (isAssistant) {
+        add(
+          BistreUiIcon.bookOpen,
+          L10nKey.chatActionSaveSkill,
+          widget.onSaveAsSkill,
+        );
+      }
+      add(
+        BistreUiIcon.newChat,
+        L10nKey.chatActionBranchNewChat,
+        widget.onBranchNewChat,
+      );
+      add(
+        BistreUiIcon.trash,
+        L10nKey.chatActionDelete,
+        widget.onDelete,
+        size: 14,
+      );
+    }
+    add(
+      BistreUiIcon.info,
+      L10nKey.chatTurnDetails,
+      widget.onInspectTurnDetails,
+    );
+    add(BistreUiIcon.document, L10nKey.chatActionCopyPlain, widget.onCopyPlain);
+    return out;
   }
 }

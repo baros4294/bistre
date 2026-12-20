@@ -13,7 +13,7 @@
       spend caps, durable streaming runs, and MCP tool integration.
     </p>
   </description>
-  <launchable type="desktop-id">bistre.desktop</launchable>
+  <launchable type="desktop-id">dev.bistre.bistre_app.desktop</launchable>
   <url type="homepage">https://github.com/baros4294/bistre</url>
   <url type="bugtracker">https://github.com/baros4294/bistre/issues</url>
   <content_rating type="oars-1.1" />

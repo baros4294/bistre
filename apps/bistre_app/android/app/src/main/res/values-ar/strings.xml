@@ -13,5 +13,6 @@
         <item quantity="many">جارٍ العمل على %d ردًا…</item>
         <item quantity="other">جارٍ العمل على %d رد…</item>
     </plurals>
+    <string name="agent_notif_ready_background">جاهز في الخلفية</string>
     <string name="agent_notif_stop">إيقاف</string>
 </resources>

@@ -52,6 +52,8 @@ class UiPrefsStore extends ChangeNotifier {
 
   String profileAvatarPath = '';
   String? highlightedSettingKey;
+  String? pendingSettingsSectionKey;
+  String? lastWindowTitleKey;
   int historyMessageLimit = 0;
   MediaOptions mediaOptions = const MediaOptions();
   Set<String> disabledThinkingLevels = const <String>{};
@@ -59,6 +61,7 @@ class UiPrefsStore extends ChangeNotifier {
   int settingsSeq = 0;
   Timer? settingsSaveTimer;
   EngineSettings? pendingQuietSettings;
+  Future<void>? settingsSaveChain;
 
   late final ValueNotifier<AppAppearance> appearance =
       ValueNotifier<AppAppearance>(_computeAppearance());

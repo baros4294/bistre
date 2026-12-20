@@ -3,6 +3,37 @@
   "locale": "en",
   "direction": "ltr",
   "entries": {
+    "agent.notif.ready_background": {
+      "message": "Ready in background",
+      "context": "Foreground service notification body when Bistre is idle and ready in the background",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "app.compact_millions": {
+      "message": "{value}M",
+      "context": "Compact number in millions (e.g. 1.2M)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.2"
+        }
+      }
+    },
+    "app.compact_thousands": {
+      "message": "{value}k",
+      "context": "Compact number in thousands (e.g. 1.5k or 12k)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.5"
+        }
+      }
+    },
     "app.meta_separator": {
       "message": " · ",
       "context": "Separator between short meta fragments such as 'Inter · 15px'; keep the surrounding spaces",
@@ -58,6 +89,20 @@
         }
       }
     },
+    "app.time.am": {
+      "message": "AM",
+      "context": "Ante meridiem morning period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
+    "app.time.pm": {
+      "message": "PM",
+      "context": "Post meridiem afternoon/evening period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
     "app.title": {
       "message": "Bistre",
       "context": "Application window title and root brand header",
@@ -96,6 +141,90 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "assistant.preset.bolt": {
+      "message": "Fast",
+      "context": "Accessible label for the fast bolt assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.book": {
+      "message": "Scholar",
+      "context": "Accessible label for the scholar book assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.code": {
+      "message": "Code",
+      "context": "Accessible label for the code assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.compass": {
+      "message": "Compass",
+      "context": "Accessible label for the compass assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.flask": {
+      "message": "Research",
+      "context": "Accessible label for the research flask assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.globe": {
+      "message": "World",
+      "context": "Accessible label for the world globe assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.leaf": {
+      "message": "Calm",
+      "context": "Accessible label for the calm leaf assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.owl": {
+      "message": "Advisor",
+      "context": "Accessible label for the advisor owl assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.palette": {
+      "message": "Design",
+      "context": "Accessible label for the design palette assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.quill": {
+      "message": "Pen",
+      "context": "Accessible label for the pen assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.scales": {
+      "message": "Analyst",
+      "context": "Accessible label for the analyst scales assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.spark": {
+      "message": "Spark",
+      "context": "Accessible label for the spark assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "Add schedule",
       "context": "Button to create a scheduled task",
@@ -130,6 +259,13 @@
           "example": "UTC+07:00"
         }
       }
+    },
+    "automations.delete": {
+      "message": "Delete schedule",
+      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "automations.empty": {
       "message": "No scheduled tasks yet. Create recurring summaries, checks, or reminders.",
@@ -1141,6 +1277,18 @@
       "placeholders": {
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "chat.diag.unknown_code": {
+      "message": "Details: {detail}",
+      "context": "Fallback diagnostic line when an unrecognized diagnostic detail string is displayed",
+      "tone": "diagnostic",
+      "max_chars": 120,
+      "placeholders": {
+        "detail": {
+          "type": "string",
+          "example": "connection reset"
         }
       }
     },
@@ -3219,6 +3367,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "memory.delete": {
+      "message": "Delete memory",
+      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "No saved memory yet. Add facts or preferences you want remembered across chats.",
       "context": "Empty state for cross-chat memory",
@@ -3226,11 +3381,25 @@
       "max_chars": 110,
       "placeholders": {}
     },
+    "memory.pin": {
+      "message": "Pin memory",
+      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.title": {
       "message": "Saved memory",
       "context": "Heading for cross-chat local SQLite memory entries",
       "tone": "calm_editorial",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "memory.unpin": {
+      "message": "Unpin memory",
+      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "mode.act": {
@@ -3717,6 +3886,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "provider.import_confirm_key": {
+      "message": "Import with API key",
+      "context": "Confirm button label when importing a provider share code that contains an API key",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "provider.import_invalid": {
       "message": "This code can't be read. Copy it again and paste the whole code.",
       "context": "Inline error under the share code field when core rejects the code; says what to do next",
@@ -3724,11 +3900,25 @@
       "max_chars": 90,
       "placeholders": {}
     },
+    "provider.import_key_warning": {
+      "message": "This code includes an API key. Import only from someone you trust.",
+      "context": "Security warning shown when pasting a provider share code that embeds an API key",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
     "provider.import_placeholder": {
       "message": "Paste share code",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "provider.import_security_note": {
+      "message": "Custom headers are never included. Import codes only from trusted sources.",
+      "context": "Security note on the provider share code import card",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.import_share_code": {
@@ -3771,6 +3961,13 @@
       "context": "Badge on the first API key in a provider key list",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "provider.key.remove": {
+      "message": "Remove API key",
+      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "provider.model_settings": {
@@ -3820,6 +4017,20 @@
       "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_key_warning": {
+      "message": "This share code contains your raw API key unencrypted. Anyone with it can spend on your account.",
+      "context": "Security warning shown when Include the API key is turned on before copying a share code",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "provider.share_strip_note": {
+      "message": "API keys and custom headers are omitted unless you turn on Include the API key.",
+      "context": "Security note explaining what provider share codes exclude by default",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.share_with_key": {
@@ -3934,6 +4145,13 @@
       "max_chars": 23,
       "placeholders": {}
     },
+    "settings.agent.invalid_url": {
+      "message": "Enter an HTTPS server URL or a local address.",
+      "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_add": {
       "message": "Add MCP server",
       "context": "Button to configure a new MCP server",
@@ -4023,6 +4241,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_invalid_cmd": {
+      "message": "Enter a valid command with balanced quotes.",
+      "context": "Inline validation error for MCP stdio command input with unbalanced quotes or empty command",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_name_label": {
       "message": "Server name",
       "context": "Field label for MCP server display name",
@@ -4098,6 +4323,13 @@
       "context": "Settings > Agent > MCP servers > MCP Registry browser: placeholder and screen-reader label of the search box",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_remove": {
+      "message": "Remove MCP server",
+      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
@@ -4278,6 +4510,13 @@
       "context": "Button opening guided Phone use Accessibility setup",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.remove_folder": {
+      "message": "Remove folder",
+      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
@@ -4835,6 +5074,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.appearance.reset_color": {
+      "message": "Reset {name}",
+      "context": "Accessible label for resetting one custom theme color token in Settings > Appearance",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Primary text"
+        }
+      }
+    },
     "settings.appearance.show_tokens": {
       "message": "Show token & cost details",
       "context": "Toggle displaying model token counts and estimated cost below replies",
@@ -5253,6 +5504,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.budget.invalid_amount": {
+      "message": "Enter a positive USD amount using a dot for cents (e.g. 10.00).",
+      "context": "Inline validation error for daily or per-chat spending limit input",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "settings.budget.today_spend": {
       "message": "Today's spend",
       "context": "Heading for today Wallet Shield spend bar",
@@ -5389,6 +5647,55 @@
       "context": "Target translation language field label",
       "tone": "calm_editorial",
       "max_chars": 27,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_high": {
+      "message": "Deeper analysis for harder problems",
+      "context": "Short description for High thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_low": {
+      "message": "Light step-by-step check for quick tasks",
+      "context": "Short description for Low thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_max": {
+      "message": "Deepest available thinking budget",
+      "context": "Short description for Max thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_medium": {
+      "message": "Balanced depth for everyday questions",
+      "context": "Short description for Medium thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_minimal": {
+      "message": "Brief check before replying",
+      "context": "Short description for Minimal thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_off": {
+      "message": "Answer right away with no extra thinking",
+      "context": "Short description for Off thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_xhigh": {
+      "message": "Extended analysis for multi-step work",
+      "context": "Short description for Extra thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.default_models.thinking_levels_heading": {
@@ -5533,6 +5840,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.discard_changes": {
+      "message": "Discard",
+      "context": "Button to discard unsaved edits in a Settings editor",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.engine.metrics": {
       "message": "Core v{version} · Schema v{schema} · {threads, plural, one{1 chat} other{{threads} chats}} · {nodes, plural, one{1 message} other{{nodes} messages}} · Active: {runs}",
       "context": "Live local engine metrics",
@@ -5627,6 +5941,20 @@
       "context": "Button to refresh/fill model limits and prices from catalog",
       "tone": "calm_editorial",
       "max_chars": 29,
+      "placeholders": {}
+    },
+    "settings.model.invalid_limit": {
+      "message": "Enter a positive whole number for token limits.",
+      "context": "Inline validation error for model token limits in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.model.invalid_price": {
+      "message": "Enter a valid non-negative USD price (e.g. 2.50).",
+      "context": "Inline validation error for per-million token pricing inputs in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.model.limits_heading": {
@@ -5898,6 +6226,13 @@
       "context": "Install update button label while the installer starts",
       "tone": "concise_action",
       "max_chars": 30,
+      "placeholders": {}
+    },
+    "settings.ota.invalid_feed_url": {
+      "message": "Enter owner/repo or an HTTPS feed URL.",
+      "context": "Inline validation error for update feed repository slug or URL in Settings > Updates",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.ota.open_updates": {
@@ -6571,6 +6906,13 @@
       "max_chars": 37,
       "placeholders": {}
     },
+    "settings.provider.loading_advanced": {
+      "message": "Loading advanced settings...",
+      "context": "Status note shown while provider advanced settings are loading from storage",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.provider.own_tools": {
       "message": "Use {name}'s own tools",
       "context": "Switch: send the provider's own link reader and code runner",
@@ -6636,6 +6978,13 @@
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 37,
+      "placeholders": {}
+    },
+    "settings.provider.remove_model": {
+      "message": "Remove model",
+      "context": "Accessible label for removing a model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.provider.requests_go_to": {
@@ -7006,6 +7355,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.storage.delete_file": {
+      "message": "Delete file",
+      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.storage.dev_badge": {
       "message": "Dev environment",
       "context": "Badge shown when isolated inside .bistre-dev",
@@ -7371,6 +7727,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.trust.mask_titles": {
+      "message": "Hide chat titles in window & notifications",
+      "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.trust.mask_titles_hint": {
+      "message": "Show generic titles in the window bar and desktop notifications for screen-sharing privacy.",
+      "context": "Description under the privacy toggle that hides chat titles in window chrome and desktop notifications",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
     "settings.trust.off_label": {
       "message": "No tools",
       "context": "Tool access preset that disables all tools",
@@ -7424,6 +7794,13 @@
       "message": "Allow all",
       "context": "Auto-run inside isolated sandbox",
       "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.unsaved_changes": {
+      "message": "Unsaved changes",
+      "context": "Status label on the inline Save/Discard bar when a Settings form has unsaved edits",
+      "tone": "calm_editorial",
       "max_chars": 28,
       "placeholders": {}
     },

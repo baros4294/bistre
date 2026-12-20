@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -81,115 +82,75 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
         })
         .toList(growable: false);
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            onTap: widget.onClose,
-            child: ColoredBox(color: theme.scrim.withValues(alpha: 0.48)),
+    return BistreModalDialog(
+      title: widget.onlyUserPrompts
+          ? l10n.t(L10nKey.chatTreeJumpPrompt)
+          : l10n.t(L10nKey.chatTreeTitle),
+      closeLabel: l10n.t(L10nKey.settingsClose),
+      onClose: widget.onClose,
+      maxWidth: 620,
+      maxHeight: 540,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          QuillInput(
+            controller: _filterCtrl,
+            focusNode: _filterFocus,
+            placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
+            maxLines: 1,
+            compact: true,
+            onSubmitted: () {},
+            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
           ),
-        ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620, maxHeight: 540),
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              padding: const EdgeInsetsDirectional.all(16),
-              borderRadius: 14,
-              boxShadow: theme.floatingShadow,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.branchTree,
-                        size: 16,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: InkText(
-                          widget.onlyUserPrompts
-                              ? l10n.t(L10nKey.chatTreeJumpPrompt)
-                              : l10n.t(L10nKey.chatTreeTitle),
-                          role: InkTextRole.titleMedium,
-                        ),
-                      ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 14,
-                        dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.settingsClose),
-                        onPressed: widget.onClose,
-                      ),
-                    ],
+          const SizedBox(height: 10),
+          const FolioDivider(),
+          const SizedBox(height: 8),
+          Expanded(
+            child: filtered.isEmpty
+                ? Center(
+                    child: InkText(
+                      l10n.t(L10nKey.chatTreeEmpty),
+                      role: InkTextRole.bodyCompact,
+                      color: theme.inkMuted,
+                    ),
+                  )
+                : ScrollEdgeFade(
+                    fadeColor: theme.bgElevated,
+                    child: ListView.builder(
+                      itemCount: filtered.length,
+                      itemBuilder: (context, idx) {
+                        final node = filtered[idx];
+                        final onActivePath = visibleIds.contains(node.id);
+                        final depth = _depthOf(node, byId);
+                        return _TreeNodeRow(
+                          depth: depth,
+                          onActivePath: onActivePath,
+                          summary: plainPreview(node.preview),
+                          roleLabel: node.role == 'assistant'
+                              ? ctrl.activeAssistant?.name ??
+                                    l10n.t(L10nKey.shellRoleAssistant)
+                              : node.role == 'compaction_summary'
+                              ? l10n.t(L10nKey.chatCompactedTitle)
+                              : ctrl.settings.userDisplayName.trim().isNotEmpty
+                              ? ctrl.settings.userDisplayName.trim()
+                              : l10n.t(L10nKey.shellRoleUser),
+                          onSelect: () {
+                            final activeId = ctrl.activeThread?.id;
+                            widget.onClose();
+                            if (activeId != null) {
+                              unawaited(ctrl.revealNode(activeId, node.id));
+                            } else {
+                              ctrl.focusBranchNode(node.id);
+                            }
+                          },
+                        );
+                      },
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  QuillInput(
-                    controller: _filterCtrl,
-                    focusNode: _filterFocus,
-                    placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
-                    maxLines: 1,
-                    compact: true,
-                    onSubmitted: () {},
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
-                  ),
-                  const SizedBox(height: 10),
-                  const FolioDivider(),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: filtered.isEmpty
-                        ? Center(
-                            child: InkText(
-                              l10n.t(L10nKey.chatTreeEmpty),
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkMuted,
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: filtered.length,
-                            itemBuilder: (context, idx) {
-                              final node = filtered[idx];
-                              final onActivePath = visibleIds.contains(node.id);
-                              final depth = _depthOf(node, byId);
-                              return _TreeNodeRow(
-                                depth: depth,
-                                onActivePath: onActivePath,
-                                summary: plainPreview(node.preview),
-                                // The same names the chat shows.
-                                roleLabel: node.role == 'assistant'
-                                    ? ctrl.activeAssistant?.name ??
-                                          l10n.t(L10nKey.shellRoleAssistant)
-                                    : node.role == 'compaction_summary'
-                                    ? l10n.t(L10nKey.chatCompactedTitle)
-                                    : ctrl.settings.userDisplayName
-                                          .trim()
-                                          .isNotEmpty
-                                    ? ctrl.settings.userDisplayName.trim()
-                                    : l10n.t(L10nKey.shellRoleUser),
-                                onSelect: () {
-                                  final activeId = ctrl.activeThread?.id;
-                                  widget.onClose();
-                                  if (activeId != null) {
-                                    unawaited(
-                                      ctrl.revealNode(activeId, node.id),
-                                    );
-                                  } else {
-                                    ctrl.focusBranchNode(node.id);
-                                  }
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -207,7 +168,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
   }
 }
 
-class _TreeNodeRow extends StatefulWidget {
+class _TreeNodeRow extends StatelessWidget {
   const _TreeNodeRow({
     required this.depth,
     required this.onActivePath,
@@ -223,89 +184,76 @@ class _TreeNodeRow extends StatefulWidget {
   final VoidCallback onSelect;
 
   @override
-  State<_TreeNodeRow> createState() => _TreeNodeRowState();
-}
-
-class _TreeNodeRowState extends State<_TreeNodeRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final indent = (widget.depth.clamp(0, 4) * 14).toDouble();
+    final indent = (depth.clamp(0, 4) * 14).toDouble();
 
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(indent, 3, 0, 3),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: PressableArea(
-            label: '${widget.roleLabel}: ${widget.summary}',
+      child: BistreInteractive(
+        semanticsLabel: '$roleLabel: $summary',
+        selected: onActivePath,
+        onTap: onSelect,
+        builder: (_, hovered, focused) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: hovered
+                ? theme.hoverTint
+                : onActivePath
+                ? theme.bgSurface.withValues(alpha: 0.72)
+                : null,
             borderRadius: BistreRadius.card,
-            onPressed: widget.onSelect,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: _hovered
-                    ? theme.hoverTint
-                    : widget.onActivePath
-                    ? theme.bgSurface.withValues(alpha: 0.72)
-                    : null,
-                borderRadius: BistreRadius.card,
-                border: Border.all(
-                  color: widget.onActivePath
-                      ? theme.accentBrass.withValues(alpha: 0.55)
-                      : theme.borderHairline.withValues(alpha: 0.6),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 7,
-                      height: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.onActivePath
-                              ? theme.accentBrass
-                              : theme.inkMuted.withValues(alpha: 0.45),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+            border: Border.all(
+              color: focused
+                  ? theme.accentBrass
+                  : onActivePath
+                  ? theme.accentBrass.withValues(alpha: 0.55)
+                  : theme.borderHairline.withValues(alpha: 0.6),
+              width: focused ? 1.5 : 1,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 10,
+              vertical: 8,
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 7,
+                  height: 7,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: onActivePath
+                          ? theme.accentBrass
+                          : theme.inkMuted.withValues(alpha: 0.45),
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(
-                            widget.roleLabel,
-                            role: InkTextRole.captionMeta,
-                            color: widget.onActivePath
-                                ? theme.accentBrass
-                                : theme.inkMuted,
-                          ),
-                          const SizedBox(height: 2),
-                          InkText(
-                            widget.summary,
-                            role: InkTextRole.bodyCompact,
-                            color: theme.inkPrimary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkText(
+                        roleLabel,
+                        role: InkTextRole.captionMeta,
+                        color: onActivePath
+                            ? theme.accentBrass
+                            : theme.inkMuted,
+                      ),
+                      const SizedBox(height: 2),
+                      InkText(
+                        summary,
+                        role: InkTextRole.bodyCompact,
+                        color: theme.inkPrimary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),

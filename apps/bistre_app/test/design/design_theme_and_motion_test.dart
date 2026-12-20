@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -204,6 +205,110 @@ void main() {
           expect(AssistantPresetIcon.fromStored(preset.storedSlug), preset);
         }
         expect(File(BistreUiIcon.user.assetPath).existsSync(), isTrue);
+      },
+    );
+
+    testWidgets(
+      'syntax palettes, highContrast override, custom statuses, and destructive border contrast',
+      (tester) async {
+        const syntaxIds = <String>[
+          'sepia_warm',
+          'github_light',
+          'espresso_amber',
+          'slate_dark',
+        ];
+        var worstSyntax = 21.0;
+        for (final preset in BistreThemePreset.presets) {
+          final t = BistreThemeData.resolve(
+            isDark: preset.theme.isDark,
+            themeId: preset.id,
+          );
+          for (final id in syntaxIds) {
+            final pal = BistreSyntaxPalette.forId(
+              id,
+              isDark: t.isDark,
+            ).resolvedOn(t.codeCardSurface);
+            for (final tok in <Color>[
+              pal.base,
+              pal.comment,
+              pal.string,
+              pal.keyword,
+              pal.typeOrNumber,
+            ]) {
+              final r = contrastOf(tok, pal.background);
+              if (r < worstSyntax) worstSyntax = r;
+            }
+          }
+        }
+        expect(worstSyntax, greaterThanOrEqualTo(4.5));
+
+        final hcOverride = BistreThemeData.resolve(
+          isDark: false,
+          highContrast: true,
+          customTheme: const BistreCustomThemeOverrides(
+            bgCanvas: '#F0EDE6',
+            inkPrimary: '#777777',
+            inkMuted: '#BBBBBB',
+            autoContrast: false,
+          ),
+        );
+        expect(
+          contrastOf(hcOverride.inkPrimary, hcOverride.bgCanvas),
+          greaterThanOrEqualTo(7.0),
+        );
+        expect(
+          contrastOf(hcOverride.inkMuted, hcOverride.bgElevated),
+          greaterThanOrEqualTo(7.0),
+        );
+
+        final customStatus = BistreThemeData.resolve(
+          isDark: false,
+          customTheme: const BistreCustomThemeOverrides(
+            statusOk: '#15803D',
+            statusWarn: '#B45309',
+            statusErr: '#B91C1C',
+            autoContrast: false,
+          ),
+        );
+        expect(
+          (
+            BistreHsv.colorToHex(customStatus.statusOk),
+            BistreHsv.colorToHex(customStatus.statusWarn),
+            BistreHsv.colorToHex(customStatus.statusErr),
+          ),
+          ('#15803D', '#B45309', '#B91C1C'),
+        );
+
+        const theme = BistreThemeData.warmSepia;
+        await pumpThemed(
+          tester,
+          Center(
+            child: EngravedButton(
+              label: 'Delete',
+              destructive: true,
+              onPressed: () {},
+            ),
+          ),
+          withOverlay: false,
+        );
+        final dec =
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find.byType(EaseDecoration),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        final borderColor = (dec.border! as Border).top.color;
+        expect(borderColor, theme.statusErr);
+        expect(
+          contrastOf(borderColor, theme.bgElevated),
+          greaterThanOrEqualTo(4.5),
+        );
       },
     );
   });
@@ -430,6 +535,53 @@ void main() {
           await sendWheelScroll(tester, mouse, 120);
           await tester.pump();
           expect(sc.offset, closeTo(488, 1.0));
+        },
+      );
+
+      testWidgets(
+        'critically damped spring has zero overshoot, C1 interruption, pixel snapping, and live disableAnimations switch',
+        (tester) async {
+          final openSim = CriticallyDampedSpringSimulation(
+            stiffness: 420.0,
+            start: 0.0,
+            end: 1.0,
+            velocity: 0.0,
+          );
+          var maxVal = 0.0;
+          var minVal = 1.0;
+          for (var ms = 0; ms <= 1000; ms += 5) {
+            final v = openSim.x(ms / 1000.0);
+            if (v > maxVal) maxVal = v;
+            if (v < minVal) minVal = v;
+          }
+          expect(maxVal, lessThanOrEqualTo(1.0001));
+          expect(minVal, greaterThanOrEqualTo(-0.0001));
+          expect(openSim.isDone(1.0), isTrue);
+
+          final midX = openSim.x(0.06);
+          final midV = openSim.dx(0.06);
+          final reverseSim = CriticallyDampedSpringSimulation(
+            stiffness: 420.0,
+            start: midX,
+            end: 0.0,
+            velocity: midV,
+          );
+          expect(reverseSim.x(0.0), closeTo(midX, 1e-6));
+          expect(reverseSim.dx(0.0), closeTo(midV, 1e-6));
+          expect(reverseSim.x(1.0), closeTo(0.0, 1e-3));
+          expect(snapLogicalToPhysicalPixel(10.3, 2.0), 10.5);
+
+          double height() =>
+              tester.getSize(find.byType(DisclosureReveal)).height;
+          await pumpDisclosureReveal(tester, open: false, reduce: false);
+          await pumpDisclosureReveal(tester, open: true, reduce: false);
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(height(), greaterThan(0.0));
+          expect(height(), lessThan(200.0));
+          // Flipping MediaQuery.disableAnimations live mid-flight snaps immediately.
+          await pumpDisclosureReveal(tester, open: true, reduce: true);
+          await tester.pump();
+          expect(height(), 200.0);
         },
       );
     },

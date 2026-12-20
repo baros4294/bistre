@@ -26,40 +26,83 @@ class BistreFontManager {
   static final Map<String, String> _loadedPathToFamily = <String, String>{};
   static List<LocalFontEntry>? _cachedSystemFonts;
 
+  /// Hard ceiling on font file reads so oversized or malicious fonts cannot OOM the UI isolate.
+  static const int maxFontFileBytes = 16 * 1024 * 1024;
+
+  static const List<String> _styledBaseHints = <String>[
+    'bold',
+    'italic',
+    'oblique',
+    'light',
+    'black',
+    'thin',
+    'semil',
+    'semib',
+  ];
+
+  static const List<String> _monoHints = <String>[
+    'mono',
+    'code',
+    'consola',
+    'courier',
+    'cascadia',
+    'hack',
+    'fira',
+    'iosevka',
+    'inconsolata',
+    'menlo',
+    'ubuntu mono',
+    'lucida console',
+  ];
+
+  /// Reads up to [maxBytes] from [file] asynchronously without allocating past the cap.
+  static Future<Uint8List?> readBoundedFontBytes(
+    File file, {
+    int maxBytes = maxFontFileBytes,
+  }) async {
+    RandomAccessFile? raf;
+    try {
+      raf = await file.open();
+      final len = await raf.length();
+      if (len < 64 || len > maxBytes) return null;
+      final bytes = await raf.read(len);
+      return bytes.length < 64 ? null : bytes;
+    } on FileSystemException {
+      return null;
+    } finally {
+      await raf?.close();
+    }
+  }
+
   /// Loads a local `.ttf` or `.otf` font file into Flutter's runtime `FontLoader`,
   /// returning the registered font family name ready for `TextStyle.fontFamily`.
   static Future<String?> loadFontFromFile(
     String filePath, {
     String? preferredFamily,
+    int maxBytes = maxFontFileBytes,
   }) async {
     final trimmed = filePath.trim();
     if (trimmed.isEmpty) return null;
     final cached = _loadedPathToFamily[trimmed];
     if (cached != null) return cached;
 
-    final file = File(trimmed);
-    if (!file.existsSync()) return null;
     final lower = trimmed.toLowerCase();
     if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) {
       return null;
     }
 
-    try {
-      final bytes = await file.readAsBytes();
-      if (bytes.length < 64) return null;
-      final derivedName =
-          (preferredFamily != null && preferredFamily.trim().isNotEmpty)
-          ? preferredFamily.trim()
-          : _prettyNameFromPath(trimmed);
-      final familyKey = 'BistreCustom_$derivedName';
-      final loader = FontLoader(familyKey);
-      loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-      await loader.load();
-      _loadedPathToFamily[trimmed] = familyKey;
-      return familyKey;
-    } on FileSystemException {
-      return null;
-    }
+    final bytes = await readBoundedFontBytes(File(trimmed), maxBytes: maxBytes);
+    if (bytes == null) return null;
+    final derivedName =
+        (preferredFamily != null && preferredFamily.trim().isNotEmpty)
+        ? preferredFamily.trim()
+        : _prettyNameFromPath(trimmed);
+    final familyKey = 'BistreCustom_$derivedName';
+    final loader = FontLoader(familyKey);
+    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    await loader.load();
+    _loadedPathToFamily[trimmed] = familyKey;
+    return familyKey;
   }
 
   /// Scans OS system font directories cleanly off the frame path, returning deduplicated
@@ -85,7 +128,10 @@ class BistreFontManager {
 
     final seen = <String, LocalFontEntry>{};
     for (final dir in dirs) {
-      if (!dir.existsSync()) continue;
+      if ((await FileStat.stat(dir.path)).type !=
+          FileSystemEntityType.directory) {
+        continue;
+      }
       try {
         await for (final entity in dir.list(
           recursive: true,
@@ -95,16 +141,8 @@ class BistreFontManager {
           final lower = entity.path.toLowerCase();
           if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) continue;
           // Prefer Regular / base weight variants to keep the picker clean and scannable.
-          final baseName = entity.uri.pathSegments.last;
-          final lowerBase = baseName.toLowerCase();
-          if (lowerBase.contains('bold') ||
-              lowerBase.contains('italic') ||
-              lowerBase.contains('oblique') ||
-              lowerBase.contains('light') ||
-              lowerBase.contains('black') ||
-              lowerBase.contains('thin') ||
-              lowerBase.contains('semil') ||
-              lowerBase.contains('semib') ||
+          final lowerBase = entity.uri.pathSegments.last.toLowerCase();
+          if (_styledBaseHints.any(lowerBase.contains) ||
               lowerBase.endsWith('bd.ttf') ||
               lowerBase.endsWith('bi.ttf') ||
               lowerBase.endsWith('z.ttf')) {
@@ -296,17 +334,6 @@ class BistreFontManager {
 
   static bool _looksMonospace(String name) {
     final lower = name.toLowerCase();
-    return lower.contains('mono') ||
-        lower.contains('code') ||
-        lower.contains('consola') ||
-        lower.contains('courier') ||
-        lower.contains('cascadia') ||
-        lower.contains('hack') ||
-        lower.contains('fira') ||
-        lower.contains('iosevka') ||
-        lower.contains('inconsolata') ||
-        lower.contains('menlo') ||
-        lower.contains('ubuntu mono') ||
-        lower.contains('lucida console');
+    return _monoHints.any(lower.contains);
   }
 }

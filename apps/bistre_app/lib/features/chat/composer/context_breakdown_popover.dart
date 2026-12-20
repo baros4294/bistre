@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -76,11 +77,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     _focus.requestFocus();
   }
 
-  static String compact(int n) {
-    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
-    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k';
-    return '$n';
-  }
+  String _tokensLabel(BistreLocalizationController l10n, int tokens) => l10n.t(
+    L10nKey.chatContextTokens,
+    <String, Object?>{'tokens': l10n.compactCount(tokens)},
+  );
 
   L10nKey _labelFor(String kind) => switch (kind) {
     'messages' => L10nKey.chatContextCatMessages,
@@ -98,11 +98,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
     'messages' => theme.inkSecondary,
     'built_in_tools' => theme.statusWarn,
-    'mcp_tools' => theme.statusWarn.withValues(alpha: 0.6),
+    'mcp_tools' => theme.accentWax,
     'system_prompt' => theme.accentBrass,
-    'project_instructions' => theme.accentBrass.withValues(alpha: 0.8),
-    'workspace_instructions' => theme.accentBrass.withValues(alpha: 0.6),
-    'attachments' => theme.accentWax.withValues(alpha: 0.75),
+    'project_instructions' => theme.inkPrimary,
+    'workspace_instructions' => theme.inkMuted,
+    'attachments' => theme.accentWax,
     'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };
@@ -142,11 +142,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
     final free = limit == null ? 0 : math.max(0, limit - used - reserve);
-    final reserveColor = theme.inkMuted.withValues(alpha: 0.28);
+    final reserveColor = theme.inkMuted;
+    final hasDrill = b.mcp.isNotEmpty;
     final bar = <(int, Color)>[
       for (final c in sent) (c.tokens, _colorFor(theme, c.kind)),
       if (reserve > 0) (reserve, reserveColor),
-      if (free > 0) (free, theme.borderHairline),
+      if (free > 0) (free, theme.bgSurface),
     ];
     final barTotal = bar.fold<int>(0, (sum, r) => sum + r.$1);
     String pct(int tokens) => limit == null || limit <= 0
@@ -160,12 +161,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       int tokens,
       Color dot, {
       String? percent,
+      bool borderedDot = false,
       VoidCallback? onTap,
     }) {
       final pctText = percent ?? pct(tokens);
-      final tokensText = l10n.t(L10nKey.chatContextTokens, <String, Object?>{
-        'tokens': compact(tokens),
-      });
+      final tokensText = _tokensLabel(l10n, tokens);
       final content = Padding(
         padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
         child: Row(
@@ -176,78 +176,53 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                 decoration: BoxDecoration(
                   color: dot,
                   borderRadius: BistreRadius.tiny,
+                  border: borderedDot
+                      ? Border.all(color: theme.borderControl)
+                      : null,
                 ),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(child: InkText(label, role: InkTextRole.bodyCompact)),
             const SizedBox(width: 6),
-            Flexible(
-              child: InkText(
-                tokensText,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            _metaCell(tokensText, theme.inkMuted, minWidth: 56),
             const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 42),
-              child: InkText(
-                pctText,
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-                textAlign: TextAlign.end,
+            _metaCell(pctText, theme.inkSecondary, minWidth: 42),
+            if (hasDrill)
+              SizedBox(
+                width: 15,
+                child: onTap == null
+                    ? null
+                    : Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: BistreIcon(
+                          BistreUiIcon.chevronEnd,
+                          size: 11,
+                          color: theme.inkMuted,
+                        ),
+                      ),
               ),
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: 4),
-              BistreIcon(
-                BistreUiIcon.chevronEnd,
-                size: 11,
-                color: theme.inkMuted,
-              ),
-            ],
           ],
         ),
       );
-      return MergeSemantics(
-        child: Semantics(
-          label: l10n.t(L10nKey.chatContextRowSemantics, <String, Object?>{
-            'label': label,
-            'tokens': tokensText,
-            'percent': pctText,
-          }),
-          button: onTap != null,
-          child: ExcludeSemantics(
-            child: onTap == null
-                ? content
-                : FocusableActionDetector(
-                    mouseCursor: SystemMouseCursors.click,
-                    actions: <Type, Action<Intent>>{
-                      ActivateIntent: CallbackAction<ActivateIntent>(
-                        onInvoke: (_) {
-                          onTap();
-                          return null;
-                        },
-                      ),
-                    },
-                    child: PressFeedback(
-                      pressScale: kRowPressScale,
-                      hoverScale: 1,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onTap,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 40),
-                          child: content,
-                        ),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: l10n.t(L10nKey.chatContextRowSemantics, {
+          'label': label,
+          'tokens': tokensText,
+          'percent': pctText,
+        }),
+        button: onTap != null,
+        child: onTap == null
+            ? content
+            : BistreInteractive(
+                onTap: onTap,
+                builder: (_, _, _) => ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: content,
+                ),
+              ),
       );
     }
 
@@ -274,10 +249,14 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ],
         ),
         const SizedBox(height: BistreSpacing.s8),
-        ClipRRect(
-          borderRadius: BistreRadius.tiny,
-          child: ColoredBox(
+        DecoratedBox(
+          decoration: BoxDecoration(
             color: theme.bgSurface,
+            borderRadius: BistreRadius.tiny,
+            border: Border.all(color: theme.borderControl),
+          ),
+          child: ClipRRect(
+            borderRadius: BistreRadius.tiny,
             child: SizedBox(
               height: 8,
               child: Row(
@@ -298,11 +277,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         InkText(
           limit == null
               ? l10n.t(L10nKey.chatContextTokens, <String, Object?>{
-                  'tokens': compact(used),
+                  'tokens': l10n.compactCount(used),
                 })
               : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
-                  'used': compact(used),
-                  'limit': compact(limit),
+                  'used': l10n.compactCount(used),
+                  'limit': l10n.compactCount(limit),
                 }),
           role: InkTextRole.captionMeta,
           color: theme.inkMuted,
@@ -320,7 +299,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         if (reserve > 0)
           row(l10n.t(L10nKey.chatContextCatReserve), reserve, reserveColor),
         if (limit != null)
-          row(l10n.t(L10nKey.chatContextCatFree), free, theme.borderHairline),
+          row(
+            l10n.t(L10nKey.chatContextCatFree),
+            free,
+            theme.bgSurface,
+            borderedDot: true,
+          ),
         if (notSent.isNotEmpty) ...[
           const SizedBox(height: 6),
           const FolioDivider(),
@@ -353,50 +337,108 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             ),
           ),
         const SizedBox(height: BistreSpacing.s8),
-        InkText(
-          l10n.joinMeta(<String>[
-            if (widget.sessionSpendMicros > 0)
-              l10n.t(L10nKey.chatContextSessionCost, <String, Object?>{
-                'cost': formatMicrosUsd(
-                  widget.sessionSpendMicros,
-                  showSubCent: true,
-                ),
-              }),
-            l10n.t(L10nKey.chatContextEstimateHint),
-          ]),
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-        ),
-        if (widget.onShorten != null || widget.onOpenPrices != null) ...[
-          const SizedBox(height: BistreSpacing.s8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (widget.onShorten != null && (b.countOf('messages') ?? 0) > 2)
-                EngravedButton(
-                  label: l10n.t(L10nKey.chatCompactAction),
-                  compact: true,
-                  onPressed: () {
-                    widget.onClose();
-                    widget.onShorten!();
-                  },
-                ),
-              if (widget.onOpenPrices != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.chatContextPrices),
-                  compact: true,
-                  onPressed: () {
-                    widget.onClose();
-                    widget.onOpenPrices!();
-                  },
-                ),
-            ],
-          ),
-        ],
+        ..._buildFooter(theme, l10n, b),
       ],
     );
   }
+
+  List<Widget> _buildFooter(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineContextBreakdown b,
+  ) {
+    Widget closeAndRun(L10nKey key, VoidCallback cb) => EngravedButton(
+      label: l10n.t(key),
+      compact: true,
+      onPressed: () {
+        widget.onClose();
+        cb();
+      },
+    );
+    final showShorten =
+        widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
+    final estimate = InkText(
+      l10n.joinMeta(<String>[
+        if (widget.sessionSpendMicros > 0)
+          l10n.t(L10nKey.chatContextSessionCost, <String, Object?>{
+            'cost': formatMicrosUsd(
+              widget.sessionSpendMicros,
+              showSubCent: true,
+              isolateLtr: l10n.textDirection == TextDirection.rtl,
+            ),
+          }),
+        l10n.t(L10nKey.chatContextEstimateHint),
+      ]),
+      role: InkTextRole.captionMeta,
+      color: theme.inkMuted,
+    );
+    final actions = <Widget>[
+      if (showShorten)
+        closeAndRun(L10nKey.chatCompactAction, widget.onShorten!),
+      if (widget.onOpenPrices case final openPrices?)
+        closeAndRun(L10nKey.chatContextPrices, openPrices),
+    ];
+    if (!showShorten) {
+      return <Widget>[
+        Row(
+          children: [
+            Expanded(child: estimate),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              actions.first,
+            ],
+          ],
+        ),
+      ];
+    }
+    return <Widget>[
+      estimate,
+      const SizedBox(height: BistreSpacing.s8),
+      Wrap(spacing: 8, runSpacing: 6, children: actions),
+    ];
+  }
+
+  Widget _metaCell(String text, Color color, {required double minWidth}) =>
+      ConstrainedBox(
+        constraints: BoxConstraints(minWidth: minWidth),
+        child: InkText(
+          text,
+          role: InkTextRole.captionMeta,
+          color: color,
+          textAlign: TextAlign.end,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      );
+
+  Widget _tokenRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String label,
+    int tokens, {
+    bool header = false,
+    bool muted = false,
+  }) => Padding(
+    padding: header
+        ? const EdgeInsetsDirectional.only(top: 6)
+        : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
+    child: Row(
+      children: [
+        Expanded(
+          child: InkText(
+            label,
+            role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+            color: muted ? theme.inkMuted : null,
+          ),
+        ),
+        InkText(
+          _tokensLabel(l10n, tokens),
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
+        ),
+      ],
+    ),
+  );
 
   Widget _buildMcpPage() {
     final theme = BistreTheme.of(context);
@@ -429,76 +471,38 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         const SizedBox(height: BistreSpacing.s8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 320),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final srv in widget.breakdown.mcp) ...[
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: InkText(
-                            srv.label,
-                            role: InkTextRole.labelStrong,
-                          ),
-                        ),
-                        InkText(
-                          l10n.t(L10nKey.chatContextTokens, <String, Object?>{
-                            'tokens': compact(srv.tokens),
-                          }),
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
-                        ),
-                      ],
-                    ),
-                  ),
-                  for (final tool in srv.tools)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        12,
-                        3,
-                        0,
-                        3,
+          child: ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final srv in widget.breakdown.mcp) ...[
+                    _tokenRow(theme, l10n, srv.label, srv.tokens, header: true),
+                    for (final tool in srv.tools)
+                      _tokenRow(
+                        theme,
+                        l10n,
+                        tool.deferred
+                            ? l10n.t(L10nKey.chatContextToolOnDemand, {
+                                'name': tool.name,
+                              })
+                            : tool.name,
+                        tool.tokens,
+                        muted: tool.deferred,
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              tool.deferred
-                                  ? l10n.t(
-                                      L10nKey.chatContextToolOnDemand,
-                                      <String, Object?>{'name': tool.name},
-                                    )
-                                  : tool.name,
-                              role: InkTextRole.bodyCompact,
-                              color: tool.deferred
-                                  ? theme.inkMuted
-                                  : theme.inkPrimary,
-                            ),
-                          ),
-                          InkText(
-                            l10n.t(L10nKey.chatContextTokens, <String, Object?>{
-                              'tokens': compact(tool.tokens),
-                            }),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
-                          ),
-                        ],
+                  ],
+                  if (widget.breakdown.mcpTruncated)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 6),
+                      child: InkText(
+                        l10n.t(L10nKey.chatContextMcpTruncated),
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
                       ),
                     ),
                 ],
-                if (widget.breakdown.mcpTruncated)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 6),
-                    child: InkText(
-                      l10n.t(L10nKey.chatContextMcpTruncated),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
         ),

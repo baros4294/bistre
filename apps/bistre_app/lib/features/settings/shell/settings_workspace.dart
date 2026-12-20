@@ -1,9 +1,9 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -11,7 +11,12 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'diagnostic_log_card.dart' show HighlightedSettingBanner;
+import 'settings_helpers.dart' show SettingsHoverTile;
 import 'settings_mobile.dart';
+import 'settings_rows.dart' show SettingsSearchField;
+
+export 'diagnostic_log_card.dart' show HighlightedSettingBanner;
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
@@ -111,7 +116,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= BistreBreakpoints.phone;
+            final isWide =
+                (constraints.maxWidth / textScaleOf(context)) >=
+                BistreBreakpoints.phone;
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
             return Column(
@@ -127,27 +134,26 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ...[
-                        SizedBox(
-                          width: textScaledWidth(context, 256),
-                          child: ColoredBox(
-                            color: theme.bgSurface.withValues(
-                              alpha: theme.isDark ? 0.55 : 0.65,
-                            ),
-                            child: BistreSafeArea(
-                              top: false,
-                              end: false,
-                              includeKeyboard: true,
-                              child: _SearchableSettingsNav(
-                                tabs: kSettingsTabs,
-                                selected: ctrl.settingsTab,
-                                onSelected: ctrl.openSettingsAt,
-                              ),
+                      SizedBox(
+                        width: textScaledWidth(context, 256),
+                        child: ColoredBox(
+                          color: theme.bgSurface.withValues(
+                            alpha: theme.isDark ? 0.55 : 0.65,
+                          ),
+                          child: BistreSafeArea(
+                            top: false,
+                            end: false,
+                            includeKeyboard: true,
+                            child: _SearchableSettingsNav(
+                              tabs: kSettingsTabs,
+                              selected: ctrl.settingsTab,
+                              onSelected: (tab, [label]) =>
+                                  ctrl.openSettingsAt(tab, settingKey: label),
                             ),
                           ),
                         ),
-                        const FolioDivider(vertical: true),
-                      ],
+                      ),
+                      const FolioDivider(vertical: true),
                       Expanded(
                         child: BistreSafeArea(
                           top: false,
@@ -249,7 +255,7 @@ class _SettingsTopBar extends StatelessWidget {
   }
 }
 
-class _SettingsNavTile extends StatefulWidget {
+class _SettingsNavTile extends StatelessWidget {
   const _SettingsNavTile({
     required this.icon,
     required this.label,
@@ -263,104 +269,62 @@ class _SettingsNavTile extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_SettingsNavTile> createState() => _SettingsNavTileState();
-}
-
-class _SettingsNavTileState extends State<_SettingsNavTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.label,
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+    return SettingsHoverTile(
+      label: label,
+      selected: selected,
+      borderRadius: BistreRadius.card,
+      onTap: onTap,
+      builder: (_, hovered) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.bgElevated
+              : (hovered ? theme.hoverTint : null),
+          borderRadius: BistreRadius.card,
+          border: selected ? Border.all(color: theme.borderHairline) : null,
+          boxShadow: selected ? theme.cardShadow : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 11,
+            vertical: 9,
           ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.selected
-                      ? theme.bgElevated
-                      : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BistreRadius.card,
-                  border: _focused
-                      ? Border.all(color: theme.accentBrass, width: 1.5)
-                      : (widget.selected
-                            ? Border.all(color: theme.borderHairline)
-                            : null),
-                  boxShadow: widget.selected ? theme.cardShadow : null,
+          child: Row(
+            children: [
+              // Active category: the single bold rubric mark.
+              if (selected)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: SizedBox(
+                    width: kRubricMarkWidth,
+                    height: 16,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.accentWax,
+                        borderRadius: BistreRadius.tiny,
+                      ),
+                    ),
+                  ),
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 11,
-                    vertical: 9,
-                  ),
-                  child: Row(
-                    children: [
-                      // Active category: the single bold rubric mark.
-                      if (widget.selected)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: SizedBox(
-                            width: kRubricMarkWidth,
-                            height: 16,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: theme.accentWax,
-                                borderRadius: BistreRadius.tiny,
-                              ),
-                            ),
-                          ),
-                        ),
-                      BistreIcon(
-                        widget.icon,
-                        size: 15,
-                        color: widget.selected
-                            ? theme.accentBrass
-                            : theme.inkSecondary,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: InkText(
-                          widget.label,
-                          role: widget.selected
-                              ? InkTextRole.labelStrong
-                              : InkTextRole.bodyCompact,
-                          color: widget.selected
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+              BistreIcon(
+                icon,
+                size: 15,
+                color: selected ? theme.accentBrass : theme.inkSecondary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkText(
+                  label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: selected ? theme.inkPrimary : theme.inkSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -377,33 +341,57 @@ const Map<SettingsTab, List<String>> settingsSearchPrefixes =
         'settings.provider',
         'settings.model',
         'settings.default_models',
+        'settings.history_limit',
         'settings.tab.providers',
+        'settings.tab.default_models',
+        'chat.reasoning_effort',
       ],
-      SettingsTab.assistants: <String>['settings.assistants', 'assistant.'],
-      SettingsTab.projects: <String>['settings.projects'],
+      SettingsTab.assistants: <String>[
+        'settings.assistant',
+        'settings.presets.',
+        'settings.tab.assistants',
+        'assistant.',
+      ],
+      SettingsTab.projects: <String>[
+        'settings.projects',
+        'settings.tab.projects',
+      ],
       SettingsTab.appearance: <String>[
         'settings.appearance',
         'settings.prefs',
         'settings.desktop',
         'settings.profile',
         'settings.language',
+        'settings.tab.appearance',
+        'settings.tab.shortcuts',
         'shortcut.',
         'shortcuts.',
+        'shell.theme.',
+        'shell.layout.',
       ],
       SettingsTab.trust: <String>[
         'settings.trust',
         'settings.budget',
         'settings.prices',
+        'settings.tab.trust',
       ],
       SettingsTab.agent: <String>[
         'settings.agent',
         'settings.sleep',
-        'settings.engine',
+        'settings.tab.agent',
+        'settings.tab.memory',
+        'chat.persistent_mode',
         'memory.',
         'automations.',
         'skills.',
       ],
-      SettingsTab.updates: <String>['settings.ota', 'settings.storage'],
+      SettingsTab.updates: <String>[
+        'settings.ota',
+        'settings.storage',
+        'settings.engine',
+        'settings.updates',
+        'settings.tab.updates',
+      ],
     };
 
 /// Whether [tab] matches the lower-cased query by its name or any label on it.
@@ -474,113 +462,65 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     final visible = widget.tabs
         .where((t) => settingsTabMatches(l10n, t, q))
         .toList();
-    return ListView(
-      primary: false,
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
-      children: [
-        QuillInput(
-          controller: _query,
-          focusNode: _focus,
-          placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-          maxLines: 1,
-          submitOnEnter: false,
-          onSubmitted: () {
-            if (visible.isNotEmpty) widget.onSelected(visible.first.$1);
-          },
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: BistreSpacing.s12),
-        for (final t in visible) ...[
-          _SettingsNavTile(
-            icon: t.$3,
-            label: l10n.t(t.$2),
-            selected: widget.selected == t.$1,
-            onTap: () => widget.onSelected(t.$1),
+    return ScrollEdgeFade(
+      fadeColor: theme.bgSurface,
+      child: ListView(
+        primary: false,
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+        children: [
+          SettingsSearchField(
+            controller: _query,
+            focusNode: _focus,
+            placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+            onSubmitted: () {
+              if (visible.isNotEmpty) widget.onSelected(visible.first.$1);
+            },
+            onChanged: () => setState(() {}),
           ),
-          const SizedBox(height: 3),
-          for (final label in settingsMatchingLabels(l10n, t.$1, q))
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 36, bottom: 3),
-              child: PressFeedback(
-                pressScale: kRowPressScale,
-                hoverScale: 1,
-                child: PressableArea(
-                  label: label,
-                  onPressed: () => widget.onSelected(t.$1, label),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                    child: InkText(
-                      label,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          const SizedBox(height: BistreSpacing.s12),
+          for (final t in visible) ...[
+            _SettingsNavTile(
+              icon: t.$3,
+              label: l10n.t(t.$2),
+              selected: widget.selected == t.$1,
+              onTap: () => widget.onSelected(t.$1),
+            ),
+            const SizedBox(height: 3),
+            for (final label in settingsMatchingLabels(l10n, t.$1, q))
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 36, bottom: 3),
+                child: PressFeedback(
+                  pressScale: kRowPressScale,
+                  hoverScale: 1,
+                  child: PressableArea(
+                    label: label,
+                    onPressed: () => widget.onSelected(t.$1, label),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        vertical: 4,
+                      ),
+                      child: InkText(
+                        label,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkSecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
-        if (visible.isEmpty)
-          Padding(
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-            child: InkText(
-              l10n.t(L10nKey.settingsSearchEmpty),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class HighlightedSettingBanner extends StatelessWidget {
-  const HighlightedSettingBanner({
-    super.key,
-    required this.label,
-    required this.onDismiss,
-  });
-
-  final String label;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.12),
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 18,
-          vertical: 8,
-        ),
-        child: Row(
-          children: [
-            BistreIcon(BistreUiIcon.search, size: 14, color: theme.accentBrass),
-            const SizedBox(width: 8),
-            Expanded(
+          ],
+          if (visible.isEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
               child: InkText(
-                label,
-                role: InkTextRole.labelStrong,
-                color: theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                l10n.t(L10nKey.settingsSearchEmpty),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
               ),
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.close,
-              size: 13,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-              onPressed: onDismiss,
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

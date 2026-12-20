@@ -19,6 +19,7 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
     show PassageBranchPager, buildPassageMenuEntries;
+export 'feed_welcome_desk.dart' show ProviderSetupBanner;
 
 class PinnedContextBanner extends StatelessWidget {
   const PinnedContextBanner({super.key, required this.onClear});
@@ -50,7 +51,7 @@ class PinnedContextBanner extends StatelessWidget {
           BistreIconButton(
             icon: BistreUiIcon.close,
             size: 11,
-            dimension: 20,
+            dimension: 24,
             semanticsLabel: l10n.t(L10nKey.threadUnpin),
             onPressed: onClear,
           ),
@@ -240,6 +241,7 @@ class StreamingPassageCard extends StatelessWidget {
     this.prefs = const UiDisplayPrefs(),
     required this.reduceMotionOverride,
     required this.onCopyCode,
+    this.onOpenLink,
     this.onQuoteThinking,
     this.onApproveToolOnce,
     this.onApproveToolChat,
@@ -260,11 +262,12 @@ class StreamingPassageCard extends StatelessWidget {
   final UiDisplayPrefs prefs;
   final bool reduceMotionOverride;
   final ValueChanged<String> onCopyCode;
+  final ValueChanged<String>? onOpenLink;
   final ValueChanged<String>? onQuoteThinking;
-  final ValueChanged<String>? onApproveToolOnce;
-  final ValueChanged<String>? onApproveToolChat;
-  final ValueChanged<String>? onDenyTool;
-  final ValueChanged<String>? onStopTool;
+  final FutureOr<void> Function(String)? onApproveToolOnce;
+  final FutureOr<void> Function(String)? onApproveToolChat;
+  final FutureOr<void> Function(String)? onDenyTool;
+  final FutureOr<void> Function(String)? onStopTool;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -359,7 +362,7 @@ class StreamingPassageCard extends StatelessWidget {
               onDeny: onDenyTool,
               onStop: onStopTool,
               onRewindCheckpoint: onRewindCheckpoint,
-              onOpenLink: controller.openLink,
+              onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,
               attachmentPathResolver: controller.sentAttachmentPath,
             ),
@@ -368,7 +371,7 @@ class StreamingPassageCard extends StatelessWidget {
             MarkdownFolioView(
               markdown: buffer,
               onCopyCode: onCopyCode,
-              onOpenLink: controller.openLink,
+              onOpenLink: onOpenLink ?? controller.openLink,
               renderMath: prefs.renderMathFormulas,
               foldCodeBlocks: prefs.autoCollapseCodeBlocks,
               isStreaming: true,
@@ -433,72 +436,6 @@ class ReadingColumn extends StatelessWidget {
         child: Padding(
           padding: EdgeInsetsDirectional.symmetric(horizontal: horizontalPad),
           child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class ProviderSetupBanner extends StatelessWidget {
-  const ProviderSetupBanner({super.key, required this.onOpenProviders});
-
-  final VoidCallback onOpenProviders;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-
-    return ClipRRect(
-      borderRadius: BistreRadius.surface,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.surface,
-          border: Border.all(color: theme.borderHairline),
-          boxShadow: theme.cardShadow,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 20, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  BistreIcon(
-                    BistreUiIcon.key,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.providerSetupTitle),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              InkText(
-                l10n.t(L10nKey.providerSetupBody),
-                role: InkTextRole.bodyCompact,
-                color: theme.inkSecondary,
-              ),
-              const SizedBox(height: 14),
-              EngravedButton(
-                label: l10n.t(L10nKey.providerSetupCta),
-                primary: true,
-                compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.key,
-                  size: 13,
-                  color: theme.onAccentWax,
-                ),
-                onPressed: onOpenProviders,
-              ),
-            ],
-          ),
         ),
       ),
     );

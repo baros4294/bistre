@@ -160,6 +160,33 @@ class _BistreSliderState extends State<BistreSlider>
 
   double? _lastDraggedValue;
 
+  void _commitStep(double next) {
+    BistreHaptics.selection();
+    _animateTo(_fractionFor(next));
+    widget.onChanged(next);
+    widget.onChangeEnd?.call(next);
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event, bool isRtl) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final dir = isRtl ? -1 : 1;
+    final double? next = switch (key) {
+      LogicalKeyboardKey.arrowRight => _snap(widget.value + dir * widget.step),
+      LogicalKeyboardKey.arrowLeft => _snap(widget.value - dir * widget.step),
+      LogicalKeyboardKey.arrowUp => _snap(widget.value + widget.step),
+      LogicalKeyboardKey.arrowDown => _snap(widget.value - widget.step),
+      LogicalKeyboardKey.pageUp => _snap(widget.value + 5 * widget.step),
+      LogicalKeyboardKey.pageDown => _snap(widget.value - 5 * widget.step),
+      LogicalKeyboardKey.home => widget.min,
+      LogicalKeyboardKey.end => widget.max,
+      _ => null,
+    };
+    if (next == null) return KeyEventResult.ignored;
+    _commitStep(next);
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -177,148 +204,114 @@ class _BistreSliderState extends State<BistreSlider>
       decreasedValue: decVal.toStringAsFixed(decimals),
       onIncrease: () {
         if ((incVal - widget.value).abs() > 1e-6 || widget.unset) {
-          BistreHaptics.selection();
-          _animateTo(_fractionFor(incVal));
-          widget.onChanged(incVal);
-          widget.onChangeEnd?.call(incVal);
+          _commitStep(incVal);
         }
       },
       onDecrease: () {
         if ((decVal - widget.value).abs() > 1e-6 || widget.unset) {
-          BistreHaptics.selection();
-          _animateTo(_fractionFor(decVal));
-          widget.onChanged(decVal);
-          widget.onChangeEnd?.call(decVal);
+          _commitStep(decVal);
         }
       },
-      child: FocusableActionDetector(
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.arrowRight): _SliderStepIntent(
-            1,
-            horizontal: true,
-          ),
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _SliderStepIntent(
-            -1,
-            horizontal: true,
-          ),
-          SingleActivator(LogicalKeyboardKey.arrowUp): _SliderStepIntent(1),
-          SingleActivator(LogicalKeyboardKey.arrowDown): _SliderStepIntent(-1),
-        },
-        actions: <Type, Action<Intent>>{
-          _SliderStepIntent: CallbackAction<_SliderStepIntent>(
-            onInvoke: (intent) {
-              final dir = (intent.horizontal && isRtl)
-                  ? -intent.delta
-                  : intent.delta;
-              final next = _snap(widget.value + dir * widget.step);
-              BistreHaptics.selection();
-              _animateTo(_fractionFor(next));
-              widget.onChanged(next);
-              widget.onChangeEnd?.call(next);
-              return null;
-            },
-          ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final trackW = constraints.maxWidth;
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (n, e) => _handleKey(n, e, isRtl),
+        child: FocusableActionDetector(
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
+          onShowHoverHighlight: (v) => setState(() => _hovered = v),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final trackW = constraints.maxWidth;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (d) {
-                  final next = _updateFromLocalOffset(
-                    d.localPosition.dx,
-                    trackW,
-                    isRtl,
-                    dragging: false,
-                  );
-                  widget.onChangeEnd?.call(next);
-                },
-                onHorizontalDragStart: (d) {
-                  setState(() => _dragging = true);
-                  _lastDraggedValue = _updateFromLocalOffset(
-                    d.localPosition.dx,
-                    trackW,
-                    isRtl,
-                    dragging: true,
-                  );
-                },
-                onHorizontalDragUpdate: (d) {
-                  _lastDraggedValue = _updateFromLocalOffset(
-                    d.localPosition.dx,
-                    trackW,
-                    isRtl,
-                    dragging: true,
-                  );
-                },
-                onHorizontalDragEnd: (_) {
-                  final committed = _lastDraggedValue ?? widget.value;
-                  _lastDraggedValue = null;
-                  setState(() {
-                    _dragging = false;
-                    _dragFraction = null;
-                  });
-                  _animateTo(_fractionFor(committed));
-                  widget.onChangeEnd?.call(committed);
-                },
-                onHorizontalDragCancel: () {
-                  _lastDraggedValue = null;
-                  setState(() {
-                    _dragging = false;
-                    _dragFraction = null;
-                  });
-                  _animateTo(_fractionFor(widget.value));
-                },
-                child: SizedBox(
-                  height: 30,
-                  width: trackW,
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(trackW, 30),
-                      painter: BistreSliderPainter(
-                        animation: _animFrac,
-                        dragFraction: _dragFraction,
-                        isRtl: isRtl,
-                        unset: widget.unset,
-                        thumbScale: _dragging
-                            ? 1.15
-                            : (_hovered || _focused ? 1.08 : 1.0),
-                        trackColor: theme.bgSurface,
-                        trackBorder: theme.borderHairline,
-                        fillColor: theme.accentBrass,
-                        thumbFill: widget.unset
-                            ? theme.bgCanvas
-                            : theme.bgElevated,
-                        thumbBorder: _focused || _dragging || _hovered
-                            ? theme.accentBrass
-                            : widget.unset
-                            ? theme.inkMuted
-                            : theme.inkSecondary,
-                        thumbBorderWidth: _focused || _dragging ? 2.2 : 1.6,
-                        shadow: widget.unset || theme.cardShadow.isEmpty
-                            ? null
-                            : theme.cardShadow.first,
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) {
+                    final next = _updateFromLocalOffset(
+                      d.localPosition.dx,
+                      trackW,
+                      isRtl,
+                      dragging: false,
+                    );
+                    widget.onChangeEnd?.call(next);
+                  },
+                  onHorizontalDragStart: (d) {
+                    setState(() => _dragging = true);
+                    _lastDraggedValue = _updateFromLocalOffset(
+                      d.localPosition.dx,
+                      trackW,
+                      isRtl,
+                      dragging: true,
+                    );
+                  },
+                  onHorizontalDragUpdate: (d) {
+                    _lastDraggedValue = _updateFromLocalOffset(
+                      d.localPosition.dx,
+                      trackW,
+                      isRtl,
+                      dragging: true,
+                    );
+                  },
+                  onHorizontalDragEnd: (_) {
+                    final committed = _lastDraggedValue ?? widget.value;
+                    _lastDraggedValue = null;
+                    setState(() {
+                      _dragging = false;
+                      _dragFraction = null;
+                    });
+                    _animateTo(_fractionFor(committed));
+                    widget.onChangeEnd?.call(committed);
+                  },
+                  onHorizontalDragCancel: () {
+                    _lastDraggedValue = null;
+                    setState(() {
+                      _dragging = false;
+                      _dragFraction = null;
+                    });
+                    _animateTo(_fractionFor(widget.value));
+                  },
+                  child: SizedBox(
+                    height: 30,
+                    width: trackW,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(trackW, 30),
+                        painter: BistreSliderPainter(
+                          animation: _animFrac,
+                          dragFraction: _dragFraction,
+                          isRtl: isRtl,
+                          unset: widget.unset,
+                          thumbScale: _dragging
+                              ? 1.15
+                              : (_hovered || _focused ? 1.08 : 1.0),
+                          trackColor: theme.bgSurface,
+                          trackBorder: theme.borderControl,
+                          fillColor: theme.accentBrass,
+                          thumbFill: widget.unset
+                              ? theme.bgCanvas
+                              : theme.bgElevated,
+                          thumbBorder: _focused || _dragging || _hovered
+                              ? theme.accentBrass
+                              : widget.unset
+                              ? theme.inkMuted
+                              : theme.inkSecondary,
+                          thumbBorderWidth: _focused || _dragging ? 2.2 : 1.6,
+                          shadow: widget.unset || theme.cardShadow.isEmpty
+                              ? null
+                              : theme.cardShadow.first,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-class _SliderStepIntent extends Intent {
-  const _SliderStepIntent(this.delta, {this.horizontal = false});
-  final int delta;
-  final bool horizontal;
 }
 
 /// Leaf painter for [BistreSlider]; exposed for geometry tests (`auto_compact_setting_test.dart`).
@@ -384,7 +377,7 @@ class BistreSliderPainter extends CustomPainter {
       Paint()
         ..color = trackBorder
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.5,
+        ..strokeWidth = 1.0,
     );
 
     if (!unset && fraction > 0) {
@@ -469,7 +462,6 @@ class BistreSwitch extends StatefulWidget {
 class _BistreSwitchState extends State<BistreSwitch>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-  bool _focused = false;
 
   @override
   void initState() {
@@ -517,20 +509,22 @@ class _BistreSwitchState extends State<BistreSwitch>
     super.dispose();
   }
 
+  void _toggle() {
+    BistreHaptics.selection();
+    widget.onChanged(!widget.value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-
     final enabled = widget.enabled;
-    final offTrack = !enabled
-        ? theme.bgSurface.withValues(alpha: 0.5)
-        : theme.bgSurface;
-    final onTrack = !enabled
-        ? theme.bgSurface.withValues(alpha: 0.5)
-        : theme.accentWax;
-    final offBorder = _focused ? theme.accentBrass : theme.borderHairline;
-    final onBorder = _focused ? theme.accentBrass : theme.accentWax;
+    final offTrack = enabled
+        ? theme.bgSurface
+        : theme.bgSurface.withValues(alpha: 0.5);
+    final onTrack = enabled
+        ? theme.accentWax
+        : theme.bgSurface.withValues(alpha: 0.5);
     final thumbChild = SizedBox.square(
       dimension: 18,
       child: DecoratedBox(
@@ -541,79 +535,51 @@ class _BistreSwitchState extends State<BistreSwitch>
         ),
       ),
     );
-    return Semantics(
-      toggled: widget.value,
-      enabled: enabled,
-      button: true,
-      label: widget.semanticsLabel,
-      child: FocusableActionDetector(
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: BistreInteractive(
         enabled: enabled,
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              if (enabled) {
-                BistreHaptics.selection();
-                widget.onChanged(!widget.value);
-              }
-              return null;
-            },
-          ),
-        },
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: MouseRegion(
-            cursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled
-                  ? () {
-                      BistreHaptics.selection();
-                      widget.onChanged(!widget.value);
-                    }
-                  : null,
-              child: SizedBox(
-                width: 42,
-                height: 24,
-                // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  child: thumbChild,
-                  builder: (context, child) {
-                    final t = BistreMotion.easeOut.transform(_ctrl.value);
-                    final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: BistreHsv.lerpColor(offBorder, onBorder, t),
-                          width: _focused ? 2 : 1,
-                        ),
+        toggled: widget.value,
+        semanticsLabel: widget.semanticsLabel,
+        pressScale: 1.0,
+        onTap: enabled ? _toggle : null,
+        builder: (context, _, focused) {
+          final offBorder = focused ? theme.accentBrass : theme.borderControl;
+          final onBorder = focused ? theme.accentBrass : theme.accentWax;
+          return SizedBox(
+            width: 42,
+            height: 24,
+            // Single controller drives both track color and thumb translation (zero EaseDecoration overhead).
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              child: thumbChild,
+              builder: (context, child) {
+                final t = BistreMotion.easeOut.transform(_ctrl.value);
+                final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: BistreHsv.lerpColor(offTrack, onTrack, t),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: BistreHsv.lerpColor(offBorder, onBorder, t),
+                      width: focused ? 2 : 1,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.all(2),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Transform.translate(
+                        offset: Offset(dx, 0),
+                        child: child,
                       ),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.all(2),
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Transform.translate(
-                            offset: Offset(dx, 0),
-                            child: child,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -673,9 +639,15 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       maxLines: 1,
       textDirection: dir,
       textScaler: scaler,
-    )..layout();
-    final leadingW = hasLeading ? 20.0 : 0.0;
-    final width = tp.width + leadingW + (_tilePadH * 2) + 2.0;
+    );
+    late final double width;
+    try {
+      tp.layout();
+      final leadingW = hasLeading ? 20.0 : 0.0;
+      width = tp.width + leadingW + (_tilePadH * 2) + 2.0;
+    } finally {
+      tp.dispose();
+    }
     if (_widthCache.length >= _kMaxWidthCacheEntries) {
       _widthCache.remove(_widthCache.keys.first);
     }
@@ -710,6 +682,11 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               : double.infinity;
           final fitsSingleRow = totalNeeded <= avail;
 
+          Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
+            option: opt,
+            selected: opt.value == selected,
+            onTap: () => onSelected(opt.value),
+          );
           Widget content;
           if (fitsSingleRow) {
             content = Row(
@@ -720,38 +697,20 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                   if (expand)
                     Expanded(
                       flex: naturalWidths[i].ceil().clamp(1, 10000),
-                      child: _SegmentTile<T>(
-                        option: options[i],
-                        selected: options[i].value == selected,
-                        onTap: () => onSelected(options[i].value),
-                      ),
+                      child: tile(options[i]),
                     )
                   else
-                    _SegmentTile<T>(
-                      option: options[i],
-                      selected: options[i].value == selected,
-                      onTap: () => onSelected(options[i].value),
-                    ),
+                    tile(options[i]),
                 ],
               ],
             );
           } else if (options.length <= 4) {
-            // Multi-row balanced wrap so 2-4 options (e.g. Tool access on 360dp phone or
-            // 200% text) stay 100% readable with zero ellipsis truncation.
             content = Wrap(
               spacing: 4,
               runSpacing: 4,
-              children: [
-                for (final opt in options)
-                  _SegmentTile<T>(
-                    option: opt,
-                    selected: opt.value == selected,
-                    onTap: () => onSelected(opt.value),
-                  ),
-              ],
+              children: [for (final opt in options) tile(opt)],
             );
           } else {
-            // 5+ options scroll cleanly in a single horizontal strip with edge fade.
             content = ScrollEdgeFade(
               axis: Axis.horizontal,
               child: SingleChildScrollView(
@@ -761,11 +720,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                   children: [
                     for (var i = 0; i < options.length; i++) ...[
                       if (i > 0) const SizedBox(width: _tileGap),
-                      _SegmentTile<T>(
-                        option: options[i],
-                        selected: options[i].value == selected,
-                        onTap: () => onSelected(options[i].value),
-                      ),
+                      tile(options[i]),
                     ],
                   ],
                 ),
@@ -777,7 +732,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
             decoration: BoxDecoration(
               color: theme.bgSurface,
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: theme.borderHairline),
+              border: Border.all(color: theme.borderControl),
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.all(3),
@@ -880,6 +835,7 @@ class _SegmentTile<T> extends StatelessWidget {
         onTap();
       },
       selected: selected,
+      inMutuallyExclusiveGroup: true,
       semanticsLabel: option.label,
       pressScale: 1.0,
       builder: (context, hovered, focused) => DecoratedBox(

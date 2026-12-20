@@ -13,39 +13,26 @@ import 'thread_store.dart';
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
 /// [FolioController].
 mixin FolioSessionMixin on FolioControllerBase {
-  /// Active provider resolved with the same precedence as Rust core (`lib.rs`):
-  /// thread override -> assistant default -> Settings > Default Models -> last pick -> ready.
-  EngineProvider? get activeProvider {
-    final overrideId =
-        threadStore.activeThread?.providerIdOverride?.trim() ?? '';
-    if (overrideId.isNotEmpty) {
-      for (final p in catalog.providers) {
-        if (p.id == overrideId) return p;
-      }
-    }
-    final asstProviderId = activeAssistant?.defaultProviderId.trim() ?? '';
-    if (asstProviderId.isNotEmpty) {
-      for (final p in catalog.providers) {
-        if (p.id == asstProviderId && p.isEnabled) return p;
-      }
-    }
-    final globalProviderId = catalog.defaultModels.globalProviderId.trim();
-    if (globalProviderId.isNotEmpty) {
-      for (final p in catalog.providers) {
-        if (p.id == globalProviderId && p.isEnabled) return p;
-      }
-    }
-    final settingsProviderId = prefs.settings.activeProviderId.trim();
-    if (settingsProviderId.isNotEmpty) {
-      for (final p in catalog.providers) {
-        if (p.id == settingsProviderId && p.isEnabled) return p;
-      }
-    }
+  EngineProvider? _findProvider(String? rawId, {bool requireEnabled = true}) {
+    final id = rawId?.trim() ?? '';
+    if (id.isEmpty) return null;
     for (final p in catalog.providers) {
-      if (p.isReady) return p;
+      if (p.id == id && (!requireEnabled || p.isEnabled)) return p;
     }
     return null;
   }
+
+  /// Active provider resolved with the same precedence as Rust core (`lib.rs`):
+  /// thread override -> assistant default -> Settings > Default Models -> last pick -> ready.
+  EngineProvider? get activeProvider =>
+      _findProvider(
+        threadStore.activeThread?.providerIdOverride,
+        requireEnabled: false,
+      ) ??
+      _findProvider(activeAssistant?.defaultProviderId) ??
+      _findProvider(catalog.defaultModels.globalProviderId) ??
+      _findProvider(prefs.settings.activeProviderId) ??
+      catalog.providers.where((p) => p.isReady).firstOrNull;
 
   /// Active model resolved with the same precedence as Rust core (`lib.rs`).
   String get activeModelId {
@@ -136,21 +123,22 @@ mixin FolioSessionMixin on FolioControllerBase {
         }
         unawaited(syncAndroidService());
         if (!event.cancelled && prefs.uiPrefs.desktopNotifyOnComplete) {
-          final finishedTitle =
-              threadStore.threads
-                  .where((t) => t.id == event.threadId)
-                  .firstOrNull
-                  ?.title ??
-              threadStore.defaultThreadTitle;
+          final body = prefs.settings.maskWindowTitleAndNotifications
+              ? ''
+              : (threadStore.threads
+                        .where((t) => t.id == event.threadId)
+                        .firstOrNull
+                        ?.title ??
+                    threadStore.defaultThreadTitle);
           unawaited(() async {
-            final focused = await BistreDesktopHost.isWindowFocused();
-            if (!focused && !session.disposed) {
-              await BistreDesktopHost.showNotification(
-                title: 'Bistre',
-                body: finishedTitle,
-                playSound: prefs.uiPrefs.desktopNotifySound,
-              );
+            if (await BistreDesktopHost.isWindowFocused() || session.disposed) {
+              return;
             }
+            await BistreDesktopHost.showNotification(
+              title: 'Bistre',
+              body: body,
+              playSound: prefs.uiPrefs.desktopNotifySound,
+            );
           }());
         }
         unawaited(_refreshAfterRun(event.threadId));

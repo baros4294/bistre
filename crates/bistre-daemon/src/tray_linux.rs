@@ -255,12 +255,7 @@ async fn reconcile_tray(
         Arc::clone(&runtime.apps),
         Arc::clone(&runtime.shutdown),
     );
-    match tray
-        .disable_dbus_name(is_sandboxed())
-        .assume_sni_available(true)
-        .spawn()
-        .await
-    {
+    match tray.disable_dbus_name(is_sandboxed()).spawn().await {
         Ok(h) => {
             *handle = Some(h);
             runtime.tray_active.store(true, Ordering::Relaxed);

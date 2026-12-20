@@ -299,7 +299,7 @@ void main() {
         expect(btn(L10nKey.chatCodeWrap), findsOneWidget);
         expect(
           tester.widget<InkText>(find.byType(InkText)).data,
-          codeHeader('rust', 4),
+          codeHeader(l10n.isolateLtr('rust'), 4),
         );
         l10n.setLocale('en');
 

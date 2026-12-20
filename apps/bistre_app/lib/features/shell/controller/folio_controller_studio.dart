@@ -459,6 +459,8 @@ mixin FolioStudioMixin on FolioControllerBase {
   void recordToolActivity(ToolActivityEntry entry) =>
       recordToolActivityFor(entry);
 
+  static const Duration _kApprovalTimeout = Duration(seconds: 15);
+
   /// Answers the paused call [callId] with `approve_once`, `approve_for_thread`, `deny`, or
   /// `stop`, addressed to the exact chat and run that asked (never the active chat).
   Future<void> respondToolApproval(String callId, String decision) async {
@@ -468,16 +470,20 @@ mixin FolioStudioMixin on FolioControllerBase {
     final entry = rows[idx];
     if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
     try {
-      await gateway.respondToolApproval(
-        threadId: entry.threadId,
-        runId: entry.runId,
-        callId: callId,
-        decision: decision,
-      );
+      await gateway
+          .respondToolApproval(
+            threadId: entry.threadId,
+            runId: entry.runId,
+            callId: callId,
+            decision: decision,
+          )
+          .timeout(_kApprovalTimeout);
       if (session.disposed) return;
       session.markApprovalResolved(entry.runId, callId);
       final refused = decision == 'deny' || decision == 'stop';
       recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
+    } on TimeoutException {
+      fail(StateError('diag.daemon.unavailable'), threadId: entry.threadId);
     } catch (e) {
       fail(e, threadId: entry.threadId);
     }

@@ -773,13 +773,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     notify();
   }
 
-  void openSettingsAt(SettingsTab tab, [String? settingKey]) {
-    prefs.highlightedSettingKey = (settingKey != null && settingKey.isNotEmpty)
-        ? settingKey
-        : null;
-    openSettings(tab);
-  }
-
   void clearHighlightedSetting() {
     if (prefs.highlightedSettingKey == null) return;
     prefs.highlightedSettingKey = null;

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -8,11 +9,55 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_inline_parser.dart' show MdLinkDef;
+import 'markdown_inline_parser.dart' show MdInline, MdLinkDef, MdText;
 import 'svg_preview_painter.dart';
 
 /// Display math exactly as the model wrote it (math rendering off).
 String typedMath(String latex) => '\$\$$latex\$\$';
+
+final RegExp _kLtrTokenRe = RegExp(
+  r'^(?:https?://|mailto:|file://|/\S+$|[A-Za-z]:[\\/])',
+);
+
+const String _kBidiLri = '\u2066';
+const String _kBidiFsi = '\u2068';
+const String _kBidiPdi = '\u2069';
+
+/// Wraps inline Markdown link spans in LRI (bare URLs/paths) or FSI (arbitrary labels) under RTL.
+InlineSpan isolateMarkdownLink(
+  List<MdInline> children,
+  List<InlineSpan> spans,
+  TextStyle style,
+  TapGestureRecognizer recognizer,
+) {
+  final isLtr =
+      children.length == 1 &&
+      children.first is MdText &&
+      _kLtrTokenRe.hasMatch((children.first as MdText).text.trim());
+  return TextSpan(
+    text: isLtr ? _kBidiLri : _kBidiFsi,
+    style: style,
+    recognizer: recognizer,
+    children: <InlineSpan>[
+      ...spans,
+      TextSpan(text: _kBidiPdi, style: style, recognizer: recognizer),
+    ],
+  );
+}
+
+/// Formats an inline Markdown image alt/URL label with FSI (alt prose) or LRI (bare URL) under RTL.
+String isolateMarkdownImageLabel(
+  String alt,
+  String url, {
+  required bool isRtl,
+}) {
+  final trimmed = alt.trim();
+  final raw = trimmed.isEmpty ? url : trimmed;
+  if (!isRtl) return raw;
+  return trimmed.isEmpty || _kLtrTokenRe.hasMatch(raw)
+      ? bidiIsolateLtr(raw)
+      : bidiIsolateAuto(raw);
+}
 
 /// Display settings shared by every block of one `MarkdownFolioView`.
 class MdDisplay extends InheritedWidget {
@@ -388,6 +433,7 @@ int countCodeTailLines(String tail) {
 final class CodeLangLabelCache {
   int _lines = -1;
   String _lang = '';
+  bool _isolateLtr = false;
   BistreLocaleCatalog? _catalog;
   String _label = '';
   Duration? _lastStamp;
@@ -397,10 +443,15 @@ final class CodeLangLabelCache {
     required String language,
     required int lineCount,
     required bool isOpen,
+    bool isRtl = false,
   }) {
     final now = SchedulerBinding.instance.currentFrameTimeStamp;
+    final isolateLang = isRtl || l10n.textDirection == TextDirection.rtl;
     final staleMeta =
-        _lang != language || _catalog != l10n.currentCatalog || _label.isEmpty;
+        _lang != language ||
+        _isolateLtr != isolateLang ||
+        _catalog != l10n.currentCatalog ||
+        _label.isEmpty;
     final due =
         !isOpen ||
         lineCount <= 20 ||
@@ -410,10 +461,14 @@ final class CodeLangLabelCache {
     if (!staleMeta && (_lines == lineCount || !due)) return _label;
     _lines = lineCount;
     _lang = language;
+    _isolateLtr = isolateLang;
     _catalog = l10n.currentCatalog;
     _lastStamp = now;
+    final langToken = language.isEmpty
+        ? l10n.t(L10nKey.modeCode)
+        : (isolateLang ? l10n.isolateLtr(language) : language);
     return _label = l10n.t(L10nKey.chatCodeHeader, <String, Object?>{
-      'language': language.isEmpty ? l10n.t(L10nKey.modeCode) : language,
+      'language': langToken,
       'count': lineCount,
     });
   }

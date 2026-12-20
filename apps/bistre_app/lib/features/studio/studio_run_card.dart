@@ -62,7 +62,11 @@ class StudioRunCard extends StatelessWidget {
       l10n.t(L10nKey.studioRunStep, <String, Object?>{
         'step': run.stepIndex + 1,
       }),
-      formatMicrosUsd(run.costMicros, showSubCent: true),
+      formatMicrosUsd(
+        run.costMicros,
+        showSubCent: true,
+        isolateLtr: l10n.textDirection == TextDirection.rtl,
+      ),
     ]);
     return FolioSurface(
       tone: FolioTone.elevated,

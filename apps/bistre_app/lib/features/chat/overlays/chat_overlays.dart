@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -67,80 +68,94 @@ class PinnedRepliesModal extends StatelessWidget {
             )
           else
             Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: pinned.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: BistreSpacing.s8),
-                itemBuilder: (_, index) {
-                  final node = pinned[index];
-                  final roleLabel = node.role == 'user'
-                      ? l10n.t(L10nKey.shellRoleUser)
-                      : l10n.t(L10nKey.shellRoleAssistant);
-                  return FolioSurface(
-                    borderRadius: 10,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: BistreSpacing.s4,
-                          runSpacing: BistreSpacing.s4,
+              child: ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: pinned.length <= 6
+                    ? SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            InkText(
-                              roleLabel,
-                              role: InkTextRole.labelStrong,
-                              color: theme.accentBrass,
-                            ),
-                            Wrap(
-                              spacing: BistreSpacing.s4,
-                              runSpacing: BistreSpacing.s4,
-                              children: [
-                                EngravedButton(
-                                  label: l10n.t(L10nKey.chatPinnedShow),
-                                  compact: true,
-                                  onPressed: () {
-                                    onClose();
-                                    unawaited(
-                                      controller.revealNode(
-                                        node.threadId,
-                                        node.id,
-                                      ),
-                                    );
-                                  },
-                                ),
-                                EngravedButton(
-                                  label: l10n.t(L10nKey.chatActionCopy),
-                                  compact: true,
-                                  onPressed: () => unawaited(
-                                    controller.copyText(node.content),
-                                  ),
-                                ),
-                                EngravedButton(
-                                  label: l10n.t(L10nKey.chatUnpinReply),
-                                  compact: true,
-                                  onPressed: () => unawaited(
-                                    controller.togglePinNode(node.id),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            for (var i = 0; i < pinned.length; i++) ...[
+                              if (i > 0)
+                                const SizedBox(height: BistreSpacing.s8),
+                              _pinnedCard(theme, l10n, pinned[i]),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: BistreSpacing.s4),
-                        InkText(
-                          node.content.trim(),
-                          role: InkTextRole.bodyCompact,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                      )
+                    : ListView.separated(
+                        itemCount: pinned.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: BistreSpacing.s8),
+                        itemBuilder: (_, index) =>
+                            _pinnedCard(theme, l10n, pinned[index]),
+                      ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pinnedCard(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineNode node,
+  ) {
+    final roleLabel = node.role == 'user'
+        ? l10n.t(L10nKey.shellRoleUser)
+        : l10n.t(L10nKey.shellRoleAssistant);
+    return FolioSurface(
+      borderRadius: 10,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: BistreSpacing.s4,
+            runSpacing: BistreSpacing.s4,
+            children: [
+              InkText(
+                roleLabel,
+                role: InkTextRole.labelStrong,
+                color: theme.accentBrass,
+              ),
+              Wrap(
+                spacing: BistreSpacing.s4,
+                runSpacing: BistreSpacing.s4,
+                children: [
+                  EngravedButton(
+                    label: l10n.t(L10nKey.chatPinnedShow),
+                    compact: true,
+                    onPressed: () {
+                      onClose();
+                      unawaited(controller.revealNode(node.threadId, node.id));
+                    },
+                  ),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.chatActionCopy),
+                    compact: true,
+                    onPressed: () =>
+                        unawaited(controller.copyText(node.content)),
+                  ),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.chatUnpinReply),
+                    compact: true,
+                    onPressed: () =>
+                        unawaited(controller.togglePinNode(node.id)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: BistreSpacing.s4),
+          InkText(
+            node.content.trim(),
+            role: InkTextRole.bodyCompact,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );
@@ -195,162 +210,117 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 620.0);
 
-    return FolioModalBackdrop(
-      onDismiss: widget.onClose,
+    return _OverlayModalFrame(
+      onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
-      child: FocusScope(
-        autofocus: true,
-        child: GestureDetector(
-          onTap: () {},
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxW,
-              maxHeight: media.height * 0.78,
+      maxWidth: maxW,
+      maxHeight: media.height * 0.78,
+      header: Row(
+        children: [
+          BistreIcon(BistreUiIcon.info, size: 16, color: theme.accentBrass),
+          const SizedBox(width: BistreSpacing.s8),
+          Expanded(
+            child: InkText(
+              l10n.t(L10nKey.chatTurnDetails),
+              role: InkTextRole.titleMedium,
             ),
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              borderRadius: 12,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              boxShadow: theme.floatingShadow,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.info,
-                        size: 16,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: BistreSpacing.s8),
-                      Expanded(
-                        child: InkText(
-                          l10n.t(L10nKey.chatTurnDetails),
-                          role: InkTextRole.titleMedium,
-                        ),
-                      ),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.chatActionCopy),
-                        compact: true,
-                        onPressed: () =>
-                            unawaited(widget.controller.copyText(pretty)),
-                      ),
-                      const SizedBox(width: BistreSpacing.s4),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 15,
-                        semanticsLabel: l10n.t(L10nKey.shellClose),
-                        onPressed: widget.onClose,
-                      ),
-                    ],
+          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.chatActionCopy),
+            compact: true,
+            onPressed: () => unawaited(widget.controller.copyText(pretty)),
+          ),
+          const SizedBox(width: BistreSpacing.s4),
+          BistreIconButton(
+            icon: BistreUiIcon.close,
+            size: 15,
+            semanticsLabel: l10n.t(L10nKey.shellClose),
+            onPressed: widget.onClose,
+          ),
+        ],
+      ),
+      body: ScrollEdgeFade(
+        fadeColor: theme.bgElevated,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The plain summary first: model, tokens, time, cost.
+              if (widget.node.usageMeta case final usage?) ...[
+                InkText(
+                  usage.providerName.isEmpty
+                      ? l10n.isolate(usage.modelId)
+                      : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                          'model': l10n.isolate(usage.modelId),
+                          'provider': l10n.isolate(usage.providerName),
+                        }),
+                  role: InkTextRole.labelStrong,
+                ),
+                const SizedBox(height: BistreSpacing.s8),
+                UsageBreakdownRows(usage: usage),
+                const SizedBox(height: BistreSpacing.s16),
+              ],
+              if (sources.isNotEmpty) ...[
+                InkText(
+                  l10n.t(L10nKey.chatTurnSources, <String, Object?>{
+                    'count': sources.length,
+                  }),
+                  role: InkTextRole.labelStrong,
+                  color: theme.accentBrass,
+                ),
+                const SizedBox(height: BistreSpacing.s8),
+                for (final source in sources) ...[
+                  GroundingSourceRow(
+                    source: source,
+                    onOpenLink: () => widget.controller.openLink(source.url),
+                    onCopyLink: () =>
+                        unawaited(widget.controller.copyText(source.url)),
                   ),
-                  const SizedBox(height: BistreSpacing.s12),
-                  const FolioDivider(),
-                  const SizedBox(height: BistreSpacing.s12),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // The plain summary first: model, tokens, time, cost.
-                          if (widget.node.usageMeta case final usage?) ...[
-                            InkText(
-                              usage.providerName.isEmpty
-                                  ? l10n.isolate(usage.modelId)
-                                  : l10n.t(
-                                      L10nKey.shellModelOnProvider,
-                                      <String, Object?>{
-                                        'model': l10n.isolate(usage.modelId),
-                                        'provider': l10n.isolate(
-                                          usage.providerName,
-                                        ),
-                                      },
-                                    ),
-                              role: InkTextRole.labelStrong,
-                            ),
-                            const SizedBox(height: BistreSpacing.s8),
-                            UsageBreakdownRows(usage: usage),
-                            const SizedBox(height: BistreSpacing.s16),
-                          ],
-                          if (sources.isNotEmpty) ...[
-                            InkText(
-                              l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-                                'count': sources.length,
-                              }),
-                              role: InkTextRole.labelStrong,
-                              color: theme.accentBrass,
-                            ),
-                            const SizedBox(height: BistreSpacing.s8),
-                            for (final source in sources) ...[
-                              GroundingSourceRow(
-                                source: source,
-                                onOpenLink: () => unawaited(
-                                  widget.controller.openWebLink(source.url),
-                                ),
-                                onCopyLink: () => unawaited(
-                                  widget.controller.copyText(source.url),
-                                ),
-                              ),
-                              const SizedBox(height: BistreSpacing.s4),
-                            ],
-                            const SizedBox(height: BistreSpacing.s12),
-                          ],
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkText(
-                                  l10n.t(L10nKey.chatTurnRawMetadata),
-                                  role: InkTextRole.labelStrong,
-                                ),
-                              ),
-                              BistreIconButton(
-                                icon: _showRaw
-                                    ? BistreUiIcon.chevronUp
-                                    : BistreUiIcon.chevronDown,
-                                size: 14,
-                                semanticsLabel: l10n.t(
-                                  L10nKey.chatTurnRawMetadata,
-                                ),
-                                onPressed: () =>
-                                    setState(() => _showRaw = !_showRaw),
-                              ),
-                            ],
-                          ),
-                          DisclosureReveal(
-                            open: _showRaw,
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                top: BistreSpacing.s8,
-                              ),
-                              child: FolioSurface(
-                                borderRadius: 8,
-                                child: InkText(
-                                  pretty,
-                                  role: InkTextRole.codeBlock,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (_exchange case final exchange?)
-                            FutureBuilder<EngineRawExchange?>(
-                              future: exchange,
-                              builder: (context, snap) => _RawExchangeRows(
-                                loading:
-                                    snap.connectionState !=
-                                    ConnectionState.done,
-                                exchange: snap.data,
-                                onCopy: (text) =>
-                                    unawaited(widget.controller.copyText(text)),
-                              ),
-                            ),
-                        ],
-                      ),
+                  const SizedBox(height: BistreSpacing.s4),
+                ],
+                const SizedBox(height: BistreSpacing.s12),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: InkText(
+                      l10n.t(L10nKey.chatTurnRawMetadata),
+                      role: InkTextRole.labelStrong,
                     ),
+                  ),
+                  BistreIconButton(
+                    icon: _showRaw
+                        ? BistreUiIcon.chevronUp
+                        : BistreUiIcon.chevronDown,
+                    size: 14,
+                    semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
+                    onPressed: () => setState(() => _showRaw = !_showRaw),
                   ),
                 ],
               ),
-            ),
+              DisclosureReveal(
+                open: _showRaw,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    top: BistreSpacing.s8,
+                  ),
+                  child: FolioSurface(
+                    borderRadius: 8,
+                    child: InkText(pretty, role: InkTextRole.codeBlock),
+                  ),
+                ),
+              ),
+              if (_exchange case final exchange?)
+                FutureBuilder<EngineRawExchange?>(
+                  future: exchange,
+                  builder: (context, snap) => _RawExchangeRows(
+                    loading: snap.connectionState != ConnectionState.done,
+                    exchange: snap.data,
+                    onCopy: (text) =>
+                        unawaited(widget.controller.copyText(text)),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -606,94 +576,68 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ),
     ];
 
-    return FolioModalBackdrop(
-      onDismiss: widget.onClose,
+    return _OverlayModalFrame(
+      onClose: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: FocusScope(
-        autofocus: true,
-        child: GestureDetector(
-          onTap: () {},
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxW,
-              maxHeight: media.height * 0.82,
-            ),
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              borderRadius: 12,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              boxShadow: theme.floatingShadow,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.paperclip,
-                        size: 16,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: BistreSpacing.s8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            InkText(
-                              att.name,
-                              role: InkTextRole.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            InkText(
-                              l10n.joinMeta(<String>[
-                                att.mimeType,
-                                l10n.fileSize(att.sizeBytes),
-                              ]),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            ),
-                          ],
-                        ),
-                      ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 15,
-                        semanticsLabel: l10n.t(L10nKey.shellClose),
-                        onPressed: widget.onClose,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: BistreSpacing.s12),
-                  const FolioDivider(),
-                  const SizedBox(height: BistreSpacing.s12),
-                  Flexible(child: _body(theme, l10n)),
-                  if (actions.isNotEmpty) ...[
-                    const SizedBox(height: BistreSpacing.s12),
-                    Wrap(
-                      spacing: BistreSpacing.s8,
-                      runSpacing: BistreSpacing.s8,
-                      children: [
-                        for (final a in actions)
-                          EngravedButton(
-                            label: l10n.t(a.label),
-                            compact: true,
-                            leading: BistreIcon(
-                              a.icon,
-                              size: 13,
-                              color: theme.inkSecondary,
-                            ),
-                            onPressed: a.onPressed,
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
+      maxWidth: maxW,
+      maxHeight: media.height * 0.82,
+      header: Row(
+        children: [
+          BistreIcon(
+            BistreUiIcon.paperclip,
+            size: 16,
+            color: theme.accentBrass,
+          ),
+          const SizedBox(width: BistreSpacing.s8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkText(
+                  att.name,
+                  role: InkTextRole.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                InkText(
+                  l10n.joinMeta(<String>[
+                    att.mimeType,
+                    l10n.fileSize(att.sizeBytes),
+                  ]),
+                  role: InkTextRole.captionMeta,
+                  color: theme.inkMuted,
+                ),
+              ],
             ),
           ),
-        ),
+          BistreIconButton(
+            icon: BistreUiIcon.close,
+            size: 15,
+            semanticsLabel: l10n.t(L10nKey.shellClose),
+            onPressed: widget.onClose,
+          ),
+        ],
       ),
+      body: _body(theme, l10n),
+      footer: actions.isEmpty
+          ? null
+          : Wrap(
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              children: [
+                for (final a in actions)
+                  EngravedButton(
+                    label: l10n.t(a.label),
+                    compact: true,
+                    leading: BistreIcon(
+                      a.icon,
+                      size: 13,
+                      color: theme.inkSecondary,
+                    ),
+                    onPressed: a.onPressed,
+                  ),
+              ],
+            ),
     );
   }
 
@@ -766,13 +710,16 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       Flexible(
         child: Stack(
           children: [
-            SingleChildScrollView(
-              child: FolioSurface(
-                borderRadius: 8,
-                child: SelectableRegion(
-                  selectionControls: _selection,
-                  contextMenuBuilder: buildBistreSelectableContextMenu,
-                  child: InkText(text, role: InkTextRole.codeBlock),
+            ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: SingleChildScrollView(
+                child: FolioSurface(
+                  borderRadius: 8,
+                  child: SelectableRegion(
+                    selectionControls: _selection,
+                    contextMenuBuilder: buildBistreSelectableContextMenu,
+                    child: InkText(text, role: InkTextRole.codeBlock),
+                  ),
                 ),
               ),
             ),
@@ -809,3 +756,59 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
 /// Longest side an attachment preview is decoded at.
 const int kMaxPreviewDecodePx = 2560;
+
+class _OverlayModalFrame extends StatelessWidget {
+  const _OverlayModalFrame({
+    required this.onClose,
+    required this.reduceMotionOverride,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.header,
+    required this.body,
+    this.footer,
+  });
+
+  final VoidCallback onClose;
+  final bool reduceMotionOverride;
+  final double maxWidth;
+  final double maxHeight;
+  final Widget header;
+  final Widget body;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return FolioModalBackdrop(
+      onDismiss: onClose,
+      reduceMotionOverride: reduceMotionOverride,
+      child: GestureDetector(
+        onTap: () {},
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+          child: FolioSurface(
+            tone: FolioTone.elevated,
+            borderRadius: 12,
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            boxShadow: theme.floatingShadow,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: BistreSpacing.s12),
+                const FolioDivider(),
+                const SizedBox(height: BistreSpacing.s12),
+                Flexible(child: body),
+                if (footer case final footerWidget?) ...[
+                  const SizedBox(height: BistreSpacing.s12),
+                  footerWidget,
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

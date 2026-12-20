@@ -57,8 +57,10 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                       L10nKey.settingsDefaultModelsUsageValue,
                       <String, Object?>{
                         'requests': u.requests,
-                        'cost': l10n.isolate(
-                          formatMicrosUsd(u.costMicros, showSubCent: true),
+                        'cost': formatMicrosUsd(
+                          u.costMicros,
+                          showSubCent: true,
+                          isolateLtr: l10n.textDirection == TextDirection.rtl,
                         ),
                       },
                     ),

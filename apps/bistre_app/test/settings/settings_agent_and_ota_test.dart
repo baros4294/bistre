@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
@@ -8,6 +9,7 @@ import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
+import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -287,6 +289,161 @@ void main() {
           expect(t.takeException(), isNull);
         });
       }
+    },
+  );
+
+  testWidgets(
+    'Entity-specific delete and pin actions expose descriptive semantic labels',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>(
+          'listMemoryEntries',
+          (_) => const <EngineMemoryEntry>[
+            EngineMemoryEntry(
+              id: 'm1',
+              scope: 'global',
+              scopeId: '',
+              key: 'k1',
+              content: 'Unpinned note',
+            ),
+            EngineMemoryEntry(
+              id: 'm2',
+              scope: 'global',
+              scopeId: '',
+              key: 'k2',
+              content: 'Pinned note',
+              pinned: true,
+            ),
+          ],
+        )
+        ..on<List<EngineCronJob>>(
+          'listCronJobs',
+          (_) => const <EngineCronJob>[
+            EngineCronJob(
+              id: 'c1',
+              name: 'Morning brief',
+              scheduleExpr: '0 9 * * *',
+              prompt: 'Summarize inbox',
+            ),
+          ],
+        )
+        ..on<List<EngineStorageFileEntry>>(
+          'listStorageFiles',
+          (_) => const <EngineStorageFileEntry>[
+            EngineStorageFileEntry(
+              relPath: 'attachments/sample.txt',
+              category: 'attachment',
+              sizeBytes: 512,
+              modifiedMs: 1000,
+              deletable: true,
+            ),
+          ],
+        );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await c.fetchModelsForProvider('openai');
+        await c.addWorkspaceFolder('/work/notes');
+        await c.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'mcp_docs',
+            name: 'Docs',
+            transport: 'http',
+            url: 'https://docs.example/mcp',
+          ),
+        );
+        await openSettingsTab(t, c, SettingsTab.providers);
+        for (final k in const [
+          L10nKey.providerKeyRemove,
+          L10nKey.settingsProviderRemoveModel,
+        ]) {
+          final btn = iconButtonByLabel(s.t(k));
+          await scrollSettingsTo(t, btn.first);
+          expect(btn, findsWidgets);
+        }
+
+        await openSettingsTab(t, c, SettingsTab.agent);
+        for (final k in const [
+          L10nKey.settingsAgentRemoveFolder,
+          L10nKey.settingsAgentMcpRemove,
+          L10nKey.memoryPin,
+          L10nKey.memoryUnpin,
+          L10nKey.memoryDelete,
+          L10nKey.automationsDelete,
+        ]) {
+          final btn = iconButtonByLabel(s.t(k));
+          await scrollSettingsTo(t, btn.first);
+          expect(btn, findsWidgets);
+        }
+
+        await openSettingsTab(t, c, SettingsTab.updates);
+        final delFile = iconButtonByLabel(
+          s.t(L10nKey.settingsStorageDeleteFile),
+        );
+        await scrollSettingsTo(t, delFile);
+        expect(delFile, findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings editors show unsaved bar, discard restores values, and tab switch flushes',
+    (t) async {
+      Finder inputByPlaceholder(String ph) => _in(
+        find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == ph),
+        find.byType(EditableText),
+      );
+      late final RecordingStubGateway gw;
+      gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineAssistant>('updateAssistant', (c) {
+          final updated = EngineAssistant(
+            id: c.named['assistantId']! as String,
+            name: c.named['name']! as String,
+            roleSubtitle: c.named['roleSubtitle'] as String? ?? '',
+            systemPrompt: c.named['systemPrompt'] as String? ?? '',
+            defaultMode: 'chat',
+            badgeCode: 'DF',
+            isBuiltin: true,
+            createdAtMs: 1,
+          );
+          gw.assistants[0] = updated;
+          return updated;
+        });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.providers);
+        final nameIn = inputByPlaceholder(
+          s.t(L10nKey.providerFieldNamePlaceholder),
+        );
+        await scrollSettingsTo(t, nameIn);
+        expect(find.byType(SettingsDirtyBar), findsNothing);
+        await t.enterText(nameIn, 'OpenAI Draft');
+        await t.pumpAndSettle();
+        expect(find.byType(SettingsDirtyBar), findsOneWidget);
+
+        await tapScrolled(t, find.text(s.t(L10nKey.settingsDiscardChanges)));
+        expect(find.byType(SettingsDirtyBar), findsNothing);
+        expect(t.widget<EditableText>(nameIn).controller.text, 'OpenAI');
+
+        await t.enterText(nameIn, 'OpenAI Renamed');
+        await t.pumpAndSettle();
+        expect(find.byType(SettingsDirtyBar), findsOneWidget);
+        await openSettingsTab(t, c, SettingsTab.assistants);
+        expect(
+          c.providers.firstWhere((p) => p.id == 'openai').name,
+          'OpenAI Renamed',
+        );
+
+        final asstName = inputByPlaceholder(
+          s.t(L10nKey.settingsAssistantsNamePlaceholder),
+        );
+        await scrollSettingsTo(t, asstName);
+        expect(find.byType(SettingsDirtyBar), findsNothing);
+        await t.enterText(asstName, 'Default Renamed');
+        await t.pumpAndSettle();
+        expect(find.byType(SettingsDirtyBar), findsOneWidget);
+        await openSettingsTab(t, c, SettingsTab.updates);
+        expect(c.assistants.first.name, 'Default Renamed');
+      });
     },
   );
 }

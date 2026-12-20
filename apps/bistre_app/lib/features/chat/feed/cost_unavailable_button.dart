@@ -23,7 +23,6 @@ class CostUnavailableButton extends StatefulWidget {
 class _CostUnavailableButtonState extends State<CostUnavailableButton> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  final GlobalKey _anchorKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -33,12 +32,11 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
       controller: _popover,
       overlayBuilder: (ctx) => _buildPopover(ctx, theme, l10n),
       child: CompositedTransformTarget(
-        key: _anchorKey,
         link: _link,
         child: BistreIconButton(
           icon: BistreUiIcon.info,
           size: 12,
-          dimension: 22,
+          dimension: 24,
           color: theme.inkMuted,
           semanticsLabel: l10n.t(L10nKey.chatCostUnavailableTitle),
           onPressed: _popover.toggle,
@@ -52,72 +50,47 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
-    final dir = Directionality.of(context);
     final usage = widget.usage;
-    final popWidth = PopoverPlacement.popoverWidthFor(context, 280);
-    final shift = _anchorKey.currentContext == null
-        ? 0.0
-        : PopoverPlacement.popoverShiftFor(
-            _anchorKey.currentContext!,
-            width: popWidth,
-            alignStart: false,
-          );
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: _popover.hide,
-            child: const SizedBox.expand(),
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _popover.hide,
+      preferredWidth: 280,
+      alignStart: false,
+      preferAbove: true,
+      borderRadius: 10,
+      verticalGap: 6,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkText(
+            l10n.t(L10nKey.chatCostUnavailableTitle),
+            role: InkTextRole.labelStrong,
           ),
-        ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.topEnd.resolve(dir),
-          followerAnchor: AlignmentDirectional.bottomEnd.resolve(dir),
-          offset: Offset(shift, -6),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: popWidth),
-            child: FolioSurface(
-              tone: FolioTone.elevated,
-              borderRadius: 10,
-              boxShadow: theme.floatingShadow,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  InkText(
-                    l10n.t(L10nKey.chatCostUnavailableTitle),
-                    role: InkTextRole.labelStrong,
-                  ),
-                  const SizedBox(height: 4),
-                  InkText(
-                    l10n.t(L10nKey.chatCostUnavailableBody),
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkSecondary,
-                  ),
-                  if (usage.modelId.isNotEmpty || usage.hasTokens) ...[
-                    const SizedBox(height: BistreSpacing.s8),
-                    InkText(
-                      l10n.joinMeta(<String>[
-                        if (usage.modelId.isNotEmpty) usage.modelId,
-                        if (usage.hasTokens)
-                          l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
-                            'input': usage.inputTokens,
-                            'output': usage.outputTokens,
-                          }),
-                      ]),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
-              ),
+          const SizedBox(height: 4),
+          InkText(
+            l10n.t(L10nKey.chatCostUnavailableBody),
+            role: InkTextRole.bodyCompact,
+            color: theme.inkSecondary,
+          ),
+          if (usage.modelId.isNotEmpty || usage.hasTokens) ...[
+            const SizedBox(height: BistreSpacing.s8),
+            InkText(
+              l10n.joinMeta(<String>[
+                if (usage.modelId.isNotEmpty) usage.modelId,
+                if (usage.hasTokens)
+                  l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
+                    'input': usage.inputTokens,
+                    'output': usage.outputTokens,
+                  }),
+              ]),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
             ),
-          ),
-        ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 }

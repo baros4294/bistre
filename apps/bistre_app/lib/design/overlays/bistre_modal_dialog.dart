@@ -59,11 +59,14 @@ class BistreModalDialog extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: InkText(
-                          title,
-                          role: InkTextRole.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Semantics(
+                          header: true,
+                          child: InkText(
+                            title,
+                            role: InkTextRole.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                       if (headerTrailing != null) ...[

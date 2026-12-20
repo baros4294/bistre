@@ -17,7 +17,10 @@ pub(crate) enum ActiveEngine {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     Ipc(Arc<bistre_ipc_client::raw_client::IpcRawClient>),
     #[cfg(feature = "in-process-engine")]
-    InProcess(Arc<dyn EngineClient>),
+    InProcess {
+        client: Arc<dyn EngineClient>,
+        direct: Option<Arc<InProcessEngine>>,
+    },
 }
 
 impl ActiveEngine {
@@ -30,8 +33,8 @@ impl ActiveEngine {
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
             }
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => {
-                let snap = engine.health().await?;
+            Self::InProcess { client, .. } => {
+                let snap = client.health().await?;
                 serde_json::to_string(&snap)
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
             }
@@ -43,8 +46,8 @@ impl ActiveEngine {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
             Self::Ipc(client) => client.call_raw(method, params).await,
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => {
-                bistre_core::dispatch_engine_rpc(engine.as_ref(), method, params).await
+            Self::InProcess { client, .. } => {
+                bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await
             }
         }
     }
@@ -67,8 +70,8 @@ impl ActiveEngine {
                     .await
             }
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => {
-                engine
+            Self::InProcess { client, .. } => {
+                client
                     .synthesize_speech(provider_id, model_id, text, voice)
                     .await
             }
@@ -87,7 +90,7 @@ impl ActiveEngine {
                     .await
             }
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => engine.get_checkpoint_blob(checkpoint_id).await,
+            Self::InProcess { client, .. } => client.get_checkpoint_blob(checkpoint_id).await,
         }
     }
 
@@ -106,7 +109,7 @@ impl ActiveEngine {
                 })
             }
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => engine.transcribe_dictation_audio(wav_bytes).await,
+            Self::InProcess { client, .. } => client.transcribe_dictation_audio(wav_bytes).await,
         }
     }
 
@@ -115,7 +118,7 @@ impl ActiveEngine {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
             Self::Ipc(client) => client.subscribe_events(),
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => engine.subscribe_events(),
+            Self::InProcess { client, .. } => client.subscribe_events(),
         }
     }
 
@@ -127,7 +130,7 @@ impl ActiveEngine {
                 Ok(())
             }
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess(engine) => engine.shutdown().await,
+            Self::InProcess { client, .. } => client.shutdown().await,
         }
     }
 }
@@ -145,6 +148,10 @@ static ENGINE: LazyLock<RwLock<EngineState>> =
 pub(crate) static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
 
+#[cfg(test)]
+pub(crate) static TEST_ENGINE_SERIAL_LOCK: LazyLock<tokio::sync::Mutex<()>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 pub(crate) fn ffi_err(err: BistreError) -> String {
     match err.detail_code {
         Some(detail) => format!("{}:{detail}", err.key.as_key()),
@@ -158,6 +165,22 @@ pub(crate) fn current_engine() -> Result<ActiveEngine, String> {
         .engine
         .clone()
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())
+}
+
+#[cfg(feature = "in-process-engine")]
+pub(crate) fn current_in_process_direct() -> Option<Arc<InProcessEngine>> {
+    match ENGINE.read().engine.as_ref() {
+        Some(ActiveEngine::InProcess { direct, .. }) => direct.clone(),
+        None => None,
+    }
+}
+
+#[cfg(feature = "in-process-engine")]
+pub(crate) fn current_in_process_client() -> Option<Arc<dyn EngineClient>> {
+    match ENGINE.read().engine.as_ref() {
+        Some(ActiveEngine::InProcess { client, .. }) => Some(Arc::clone(client)),
+        None => None,
+    }
 }
 
 pub(crate) fn current_event_stream()
@@ -218,7 +241,11 @@ pub(crate) async fn open_engine(
             .await
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
             .map_err(ffi_err)?;
-        return Ok(ActiveEngine::InProcess(engine as Arc<dyn EngineClient>));
+        let client: Arc<dyn EngineClient> = Arc::clone(&engine) as Arc<dyn EngineClient>;
+        return Ok(ActiveEngine::InProcess {
+            client,
+            direct: Some(engine),
+        });
     }
     #[cfg(not(feature = "in-process-engine"))]
     if vault_key.is_some() {
@@ -247,7 +274,10 @@ pub(crate) async fn open_engine(
         .map_err(ffi_err)?;
         let (engine, lock) = desktop.into_parts();
         ENGINE.write().writer_lock = lock;
-        Ok(ActiveEngine::InProcess(engine))
+        Ok(ActiveEngine::InProcess {
+            client: engine,
+            direct: None,
+        })
     }
     #[cfg(all(not(any(windows, target_os = "linux")), feature = "in-process-engine"))]
     {
@@ -257,7 +287,11 @@ pub(crate) async fn open_engine(
             .await
             .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
             .map_err(ffi_err)?;
-        Ok(ActiveEngine::InProcess(engine as Arc<dyn EngineClient>))
+        let client: Arc<dyn EngineClient> = Arc::clone(&engine) as Arc<dyn EngineClient>;
+        Ok(ActiveEngine::InProcess {
+            client,
+            direct: Some(engine),
+        })
     }
     #[cfg(all(
         not(any(windows, target_os = "linux")),

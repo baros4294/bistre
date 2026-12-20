@@ -314,6 +314,7 @@ gboolean host_media_play(const gchar* path) {
 }
 
 void host_media_stop() {
+  ++player.generation;
   if (!player.loaded) return;
   const Gst& g = player.gst;
   if (player.bus != nullptr) {

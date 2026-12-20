@@ -95,6 +95,28 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   /// Minimum time between leaf redraws (`33 ms` = 30 fps in low-memory mode, else none).
   Duration minInterval = Duration.zero;
 
+  /// Scroll-aware adaptive throttle (`300 ms`) applied while the reader is actively
+  /// scrolling so non-urgent streaming text rebuilds never compete with scroll frames.
+  static const Duration scrollThrottleInterval = Duration(milliseconds: 300);
+
+  bool _userScrolling = false;
+
+  /// Notifies the streaming publisher when the user is actively scrolling the feed.
+  void setUserScrolling(bool active) {
+    if (_userScrolling == active) return;
+    _userScrolling = active;
+    if (!active &&
+        (_pendingTextBuf.isNotEmpty || _pendingThinkingBuf.isNotEmpty)) {
+      _lastPublishFrame = null;
+      _schedule();
+    }
+  }
+
+  Duration get _effectiveMinInterval =>
+      _userScrolling && scrollThrottleInterval > minInterval
+      ? scrollThrottleInterval
+      : minInterval;
+
   /// Whether text reveals at a reading pace (DESIGN §6); asked on every delta so a settings
   /// change applies at once. Unpaced turns publish each batch as it arrives.
   bool Function() shouldPace = _never;
@@ -220,14 +242,14 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           .disableAnimations;
 
   void _schedule() {
-    if (!_pacingActive && minInterval == Duration.zero) {
+    if (!_pacingActive && _effectiveMinInterval == Duration.zero) {
       // Unpaced mode (Reduce motion / instant): Rust FFI already coalesces deltas per 16 ms
-      // frame, so publish immediately when no reading pace or low-memory throttle is active.
+      // frame, so publish immediately when no reading pace or throttle is active.
       flush();
       return;
     }
-    // Paced and low-memory 30 fps modes both lock strictly to Flutter's VSync frame callback
-    // (zero raw `Timer` beat-frequency drift against display refresh).
+    // Paced, scroll-throttled, and low-memory modes lock strictly to Flutter's VSync frame
+    // callback (zero raw `Timer` beat-frequency drift against display refresh).
     _frameCallbackId ??= SchedulerBinding.instance.scheduleFrameCallback(
       _onVsyncFrame,
     );
@@ -273,8 +295,9 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       _lastFrame = null;
       return;
     }
-    if (minInterval > Duration.zero && _lastPublishFrame != null) {
-      if (timestamp - _lastPublishFrame! < minInterval) {
+    final interval = _effectiveMinInterval;
+    if (interval > Duration.zero && _lastPublishFrame != null) {
+      if (timestamp - _lastPublishFrame! < interval) {
         _frameCallbackId = SchedulerBinding.instance.scheduleFrameCallback(
           _onVsyncFrame,
         );

@@ -1,11 +1,18 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_presets.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -303,9 +310,8 @@ void main() {
         expect(find.textContaining('Restore hidden'), findsNothing);
 
         final input = find.byKey(const Key('provider_api_key_input'));
-        final row = find.ancestor(of: input, matching: find.byType(Row)).first;
         final eye = find.descendant(
-          of: row,
+          of: input,
           matching: iconButtonByIcon(BistreUiIcon.eye),
         );
         expect(eye, findsOneWidget);
@@ -450,6 +456,194 @@ void main() {
     expect(LabIconCatalog.resolve(modelId: 'solo1-chat'), isNull);
     expect(LabIconCatalog.resolve(modelId: 'pro3-local'), isNull);
   });
+
+  testWidgets(
+    'provider advanced load drops stale responses and merges model overrides',
+    (t) async {
+      final gw = wireShareCodeGateway();
+      final slowOpenAi = Completer<String?>();
+      gw.kvMeta['provider.adv:openai'] = jsonEncode(
+        const ProviderAdvancedConfig(
+          serviceTier: 'priority',
+          autoFetchModels: false,
+        ).toJson(),
+      );
+      gw.kvMeta['provider.adv:anthropic'] = jsonEncode(
+        const ProviderAdvancedConfig(
+          serviceTier: 'flex',
+          anthropicCache1h: true,
+        ).toJson(),
+      );
+      gw.on<String?>('getKvMeta', (c) {
+        final key = c.arg(0)! as String;
+        if (key == 'provider.adv:openai') return slowOpenAi.future;
+        return gw.kvMeta[key];
+      });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        if (!slowOpenAi.isCompleted) slowOpenAi.complete(null);
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('/tmp/bistre_test');
+      await c.saveProviderConfig(
+        providerId: 'anthropic',
+        defaultModel: kTestChatModel,
+      );
+      final l = await pumpFresh(
+        t,
+        ProvidersSettingsView(controller: c),
+        size: const Size(1280, 960),
+      );
+      await t.pump();
+      await _tap(t, find.text('Anthropic').first);
+      slowOpenAi.complete(gw.kvMeta['provider.adv:openai']);
+      await t.pumpAndSettle();
+
+      await _tap(t, find.text(l.t(L10nKey.settingsProviderAdvancedTitle)));
+      final cacheRow = switchByLabel(l.t(L10nKey.settingsProviderCacheHour));
+      expect(t.widget<BistreSwitch>(cacheRow).value, isTrue);
+      await _tap(t, find.text(l.t(L10nKey.settingsBack)));
+
+      await _tap(t, iconButtonByLabel(l.t(L10nKey.providerModelSettings)));
+      await t.enterText(
+        find
+            .descendant(
+              of: find.byType(ProviderModelConfigSubpage),
+              matching: find.byType(EditableText),
+            )
+            .first,
+        '64000',
+      );
+      await _tap(t, find.text(l.t(L10nKey.threadSave)));
+
+      final saved = ProviderAdvancedConfig.fromJson(
+        jsonDecode(gw.kvMeta['provider.adv:anthropic']!)
+            as Map<String, Object?>,
+      );
+      expect(
+        (
+          saved.serviceTier,
+          saved.anthropicCache1h,
+          saved.modelOverrides[kTestChatModel]?.contextLimit,
+        ),
+        ('flex', true, 64000),
+      );
+    },
+  );
+
+  testWidgets(
+    'ModelPickerField flips upward above keyboard and dismisses via registry',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final textCtrl = TextEditingController();
+      final focus = FocusNode();
+      String? picked;
+      addTearDown(() async {
+        textCtrl.dispose();
+        focus.dispose();
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('memory');
+      await c.fetchModelsForProvider('openai');
+      await pumpFresh(
+        t,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: ModelPickerField(
+              controller: c,
+              providerId: 'openai',
+              textController: textCtrl,
+              focusNode: focus,
+              placeholder: 'Model',
+              onSelectedModel: (id) => picked = id,
+            ),
+          ),
+        ),
+        size: const Size(390, 640),
+        viewInsets: const EdgeInsets.only(bottom: 240),
+        settle: true,
+      );
+      final picker = find.byType(ModelPickerField);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
+      );
+      await _tap(t, find.byType(EditableText));
+      expect(popover, findsOneWidget);
+      expect(AnchoredPopoverRegistry.hasOpen, isTrue);
+      expect(
+        t.getRect(popover).bottom,
+        lessThanOrEqualTo(t.getRect(picker).top + 2),
+      );
+      expect(AnchoredPopoverRegistry.dismissTop(), isTrue);
+      await t.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(AnchoredPopoverRegistry.hasOpen, isFalse);
+      expect(focus.hasFocus, isTrue);
+
+      await _tap(t, iconButtonByIcon(BistreUiIcon.chevronDown));
+      await _tap(
+        t,
+        find.descendant(of: popover, matching: find.text(kTestChatModel)),
+      );
+      expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
+      expect(popover, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'provider share code warns on API key export and requires two-step key import',
+    (t) async {
+      final gw = wireShareCodeGateway();
+      final (_, l) = await _pumpProviders(t, gw: gw);
+      final toggle = switchByLabel(l.t(L10nKey.providerShareWithKey));
+      await scrollSettingsTo(t, toggle);
+      expect(find.text(l.t(L10nKey.providerShareStripNote)), findsOneWidget);
+      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsNothing);
+      await _tap(t, toggle);
+      expect(find.text(l.t(L10nKey.providerShareKeyWarning)), findsOneWidget);
+
+      await _tap(t, find.text(l.t(L10nKey.providerImportShareCode)).first);
+      expect(
+        find.text(l.t(L10nKey.providerImportSecurityNote)),
+        findsOneWidget,
+      );
+      final payload = jsonEncode(<String, Object?>{
+        'name': 'Shared Relay',
+        'dialect': 'custom_openai',
+        'baseUrl': 'https://relay.example/v1',
+        'defaultModel': kTestLocalModel,
+        'apiKey': 'sk-shared-secret-value',
+      });
+      final code = 'ai-provider:v1:${base64Url.encode(utf8.encode(payload))}';
+      final card = find.byType(ProviderShareImportCard);
+      await t.enterText(
+        find.descendant(of: card, matching: find.byType(EditableText)),
+        code,
+      );
+      await t.pumpAndSettle();
+      expect(find.text(l.t(L10nKey.providerImportKeyWarning)), findsOneWidget);
+      await _tap(
+        t,
+        find.descendant(
+          of: card,
+          matching: find.text(l.t(L10nKey.providerImportAction)),
+        ),
+      );
+      expect(gw.callsTo('importProviderShareCode'), isEmpty);
+      final confirmBtn = find.descendant(
+        of: card,
+        matching: find.text(l.t(L10nKey.providerImportConfirmKey)),
+      );
+      expect(confirmBtn, findsOneWidget);
+      await _tap(t, confirmBtn);
+      expect(gw.callsTo('importProviderShareCode'), hasLength(1));
+    },
+  );
 }
 
 Future<void> _openProviderAdvanced(

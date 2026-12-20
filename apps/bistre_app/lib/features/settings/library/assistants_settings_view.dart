@@ -1,19 +1,19 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/bistre_master_detail_pane.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../providers/model_picker_field.dart';
+import '../shell/settings_helpers.dart';
+import '../shell/settings_rows.dart';
 import 'assistant_tools_section.dart';
 import 'prompt_presets_row.dart';
 
@@ -41,6 +41,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   bool _lastWide = true;
   bool _iconPickerOpen = false;
   bool _nameRequiredError = false;
+  bool _maxTokensError = false;
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _subtitleCtrl = TextEditingController();
@@ -62,6 +63,28 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   int? _temperatureMilli;
   int? _topPMilli;
   AssistantToolConfig _toolConfig = AssistantToolConfig.empty;
+  String _syncedName = '';
+  String _syncedSubtitle = '';
+  String _syncedPrompt = '';
+  String _syncedModel = '';
+  String _syncedMaxTokens = '';
+
+  bool get _isDirty =>
+      !_creating &&
+      _selectedId != null &&
+      (_nameCtrl.text != _syncedName ||
+          _subtitleCtrl.text != _syncedSubtitle ||
+          _promptCtrl.text != _syncedPrompt ||
+          _modelCtrl.text != _syncedModel ||
+          _maxTokensCtrl.text != _syncedMaxTokens);
+
+  @override
+  void deactivate() {
+    if (_isDirty && _nameCtrl.text.trim().isNotEmpty) {
+      unawaited(_save());
+    }
+    super.deactivate();
+  }
 
   @override
   void initState() {
@@ -114,11 +137,26 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     return false;
   }
 
+  EngineAssistant? _selectedAssistant(FolioController ctrl) =>
+      ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
+
   void _onControllerChanged() {
     if (!mounted || _creating || _selectedId == null) return;
     final list = widget.controller.assistants;
-    if (!list.any((a) => a.id == _selectedId) && list.isNotEmpty) {
+    final current = _selectedAssistant(widget.controller);
+    if (current == null && list.isNotEmpty) {
       setState(() => _loadAssistant(list.first));
+      return;
+    }
+    if (current != null &&
+        !_isDirty &&
+        !isImeComposing(_nameCtrl.value) &&
+        !isImeComposing(_promptCtrl.value) &&
+        (current.name != _syncedName ||
+            current.roleSubtitle != _syncedSubtitle ||
+            current.systemPrompt != _syncedPrompt ||
+            current.defaultModelId != _syncedModel)) {
+      setState(() => _loadAssistant(current));
     }
   }
 
@@ -126,20 +164,22 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    _nameCtrl.dispose();
-    _subtitleCtrl.dispose();
-    _promptCtrl.dispose();
-    _greetingCtrl.dispose();
-    _greetingFocus.dispose();
-    _modelCtrl.dispose();
-    _maxTokensCtrl.dispose();
-    _emojiCtrl.dispose();
-    _nameFocus.dispose();
-    _subtitleFocus.dispose();
-    _promptFocus.dispose();
-    _modelFocus.dispose();
-    _maxTokensFocus.dispose();
-    _emojiFocus.dispose();
+    disposeNotifiers(<ChangeNotifier>[
+      _nameCtrl,
+      _subtitleCtrl,
+      _promptCtrl,
+      _greetingCtrl,
+      _modelCtrl,
+      _maxTokensCtrl,
+      _emojiCtrl,
+      _nameFocus,
+      _subtitleFocus,
+      _promptFocus,
+      _greetingFocus,
+      _modelFocus,
+      _maxTokensFocus,
+      _emojiFocus,
+    ]);
     super.dispose();
   }
 
@@ -148,6 +188,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _creating = false;
     _iconPickerOpen = false;
     _nameRequiredError = false;
+    _maxTokensError = false;
+    _syncedName = a.name;
+    _syncedSubtitle = a.roleSubtitle;
+    _syncedPrompt = a.systemPrompt;
+    _syncedModel = a.defaultModelId;
+    _syncedMaxTokens = a.maxOutputTokens?.toString() ?? '';
     _nameCtrl.text = a.name;
     _subtitleCtrl.text = a.roleSubtitle;
     _promptCtrl.text = a.systemPrompt;
@@ -159,7 +205,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _modelCtrl.text = a.defaultModelId;
     _temperatureMilli = a.temperatureMilli;
     _topPMilli = a.topPMilli;
-    _maxTokensCtrl.text = a.maxOutputTokens?.toString() ?? '';
+    _maxTokensCtrl.text = _syncedMaxTokens;
     _toolConfig = widget.controller.assistantToolsFor(a.id);
   }
 
@@ -168,17 +214,22 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _creating = true;
     _iconPickerOpen = false;
     _nameRequiredError = false;
-    _nameCtrl.clear();
-    _subtitleCtrl.clear();
-    _promptCtrl.clear();
-    _greetingCtrl.clear();
-    _emojiCtrl.clear();
+    _maxTokensError = false;
+    for (final c in [
+      _nameCtrl,
+      _subtitleCtrl,
+      _promptCtrl,
+      _greetingCtrl,
+      _emojiCtrl,
+      _modelCtrl,
+      _maxTokensCtrl,
+    ]) {
+      c.clear();
+    }
     _iconSlug = '';
     _defaultProviderId = '';
-    _modelCtrl.clear();
     _temperatureMilli = null;
     _topPMilli = null;
-    _maxTokensCtrl.clear();
     _toolConfig = AssistantToolConfig.empty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocus.requestFocus();
@@ -194,7 +245,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final first = trimmed.characters.first;
     final nextSlug = 'emoji:$first';
     setState(() => _iconSlug = nextSlug);
-    if (!_emojiCtrl.value.composing.isValid && _emojiCtrl.text != first) {
+    if (!isImeComposing(_emojiCtrl.value) && _emojiCtrl.text != first) {
       _emojiCtrl.value = TextEditingValue(
         text: first,
         selection: TextSelection.collapsed(offset: first.length),
@@ -208,7 +259,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (mounted &&
         _selectedId == assistantId &&
         _greetingCtrl.text.isEmpty &&
-        !_greetingCtrl.value.composing.isValid) {
+        !isImeComposing(_greetingCtrl.value)) {
       _greetingCtrl.text = text;
     }
   }
@@ -224,6 +275,17 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (_nameRequiredError) {
       setState(() => _nameRequiredError = false);
     }
+    final rawMaxText = _maxTokensCtrl.text.trim();
+    int? parsedMaxTokens;
+    if (rawMaxText.isNotEmpty) {
+      parsedMaxTokens = parsePositiveSettingsInt(rawMaxText);
+      if (parsedMaxTokens == null) {
+        setState(() => _maxTokensError = true);
+        _maxTokensFocus.requestFocus();
+        return;
+      }
+    }
+    if (_maxTokensError) setState(() => _maxTokensError = false);
     // Snapshot form values before any await so rapid switching never mixes two assistants.
     final selectedId = _selectedId;
     final creating = _creating || selectedId == null;
@@ -235,12 +297,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final defaultModelId = _modelCtrl.text.trim();
     final temperatureMilli = _temperatureMilli;
     final topPMilli = _topPMilli;
-    final rawMaxTokens = int.tryParse(_maxTokensCtrl.text.trim());
-    final parsedMaxTokens = rawMaxTokens != null && rawMaxTokens > 0
-        ? rawMaxTokens
-        : null;
     final toolConfig = _toolConfig;
     if (creating) {
+      final beforeIds = ctrl.assistants.map((a) => a.id).toSet();
       final ok = await ctrl.createCustomAssistant(
         name: name,
         roleSubtitle: subtitle,
@@ -253,7 +312,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         topPMilli: topPMilli,
       );
       if (ok && mounted && ctrl.assistants.isNotEmpty) {
-        final created = ctrl.assistants.last;
+        final active = ctrl.activeAssistant;
+        final created = (active != null && !beforeIds.contains(active.id))
+            ? active
+            : ctrl.assistants
+                  .where((a) => !beforeIds.contains(a.id))
+                  .firstOrNull;
+        if (created == null) return;
         await ctrl.setAssistantGreeting(created.id, greeting);
         if (!toolConfig.isEmpty) {
           await ctrl.saveAssistantTools(created.id, toolConfig);
@@ -262,6 +327,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       }
       return;
     }
+    _syncedName = name;
+    _syncedSubtitle = subtitle;
+    _syncedPrompt = prompt;
+    _syncedModel = defaultModelId;
+    _syncedMaxTokens = parsedMaxTokens?.toString() ?? '';
     await ctrl.setAssistantGreeting(selectedId, greeting);
     await ctrl.saveAssistantTools(selectedId, toolConfig);
     await ctrl.updateAssistant(
@@ -279,6 +349,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       topPMilli: topPMilli,
       clearTopP: topPMilli == null,
     );
+    if (mounted) setState(() {});
   }
 
   @override
@@ -289,45 +360,41 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
 
     final showDetailOnly =
         ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
-    return BistreMasterDetailPane(
+    return SettingsMasterDetailPane(
       showingDetail: showDetailOnly,
       onWideChanged: (wide) => _lastWide = wide,
-      masterBuilder: (context, wide) => ListView(
-        padding: wide
-            ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
-            : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        children: [_buildList(theme, l10n, ctrl, phone: !wide)],
-      ),
-      detailBuilder: (context, wide) => ListView(
-        padding: wide
-            ? settingsPagePadding(context, top: 22, bottom: 36)
-            : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        children: [
-          if (!wide && ctrl.assistants.isNotEmpty) ...[
-            Row(
-              children: [
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsTabAssistants),
-                  compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.arrowBack,
-                    size: 13,
-                    color: theme.inkPrimary,
-                  ),
-                  onPressed: () => setState(() {
-                    _creating = false;
-                    _mobileShowingDetail = false;
-                  }),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s12),
-          ],
-          _buildEditor(theme, l10n, ctrl),
-        ],
-      ),
+      mobileBackLabel: ctrl.assistants.isNotEmpty
+          ? l10n.t(L10nKey.settingsTabAssistants)
+          : null,
+      onMobileBack: () => setState(() {
+        _creating = false;
+        _mobileShowingDetail = false;
+      }),
+      masterChildrenBuilder: (_, wide) => [
+        _buildList(theme, l10n, ctrl, phone: !wide),
+      ],
+      detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
     );
   }
+
+  Widget _assistantTile(
+    BistreThemeData theme,
+    EngineAssistant a, {
+    required bool selected,
+    required bool cardRow,
+    required VoidCallback onTap,
+  }) => SettingsEntityTile(
+    label: a.name,
+    subtitle: a.roleSubtitle,
+    selected: selected,
+    cardRow: cardRow,
+    leading: AssistantIcon(
+      iconSlug: a.iconSlug,
+      size: 17,
+      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
+    ),
+    onTap: onTap,
+  );
 
   Widget _buildList(
     BistreThemeData theme,
@@ -354,31 +421,55 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           }),
         ),
         const SizedBox(height: BistreSpacing.s12),
-        if (phone && ctrl.assistants.isNotEmpty)
-          BistreSettingsSection(
-            children: [
-              for (final a in ctrl.assistants)
-                _AssistantListTile(
-                  assistant: a,
-                  selected: false,
-                  cardRow: true,
-                  onTap: () => setState(() {
-                    _loadAssistant(a);
-                    _mobileShowingDetail = true;
-                  }),
-                ),
-            ],
-          )
-        else
-          for (final a in ctrl.assistants) ...[
-            _AssistantListTile(
-              assistant: a,
-              selected: !_creating && _selectedId == a.id,
-              onTap: () => setState(() => _loadAssistant(a)),
+        if (ctrl.assistants.isNotEmpty)
+          ...buildSettingsEntityList<EngineAssistant>(
+            ctrl.assistants,
+            phone: phone,
+            itemBuilder: (a, cardRow) => _assistantTile(
+              theme,
+              a,
+              selected: !cardRow && !_creating && _selectedId == a.id,
+              cardRow: cardRow,
+              onTap: () => setState(() {
+                _loadAssistant(a);
+                if (cardRow) _mobileShowingDetail = true;
+              }),
             ),
-            const SizedBox(height: 4),
-          ],
+          ),
       ],
+    );
+  }
+
+  Widget _milliSliderRow(
+    BistreLocalizationController l10n,
+    FolioController ctrl, {
+    required L10nKey labelKey,
+    required int? milli,
+    required int defaultMilli,
+    required double min,
+    required double max,
+    required ValueChanged<int?> onChanged,
+  }) {
+    final val = (milli ?? defaultMilli) / 1000.0;
+    final label = l10n.t(labelKey);
+    return SettingsToggleRow(
+      label: label,
+      description: milli != null
+          ? val.toStringAsFixed(2)
+          : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
+      value: milli != null,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onChanged: (on) => setState(() => onChanged(on ? defaultMilli : null)),
+      bottom: milli != null
+          ? BistreSlider(
+              value: val,
+              min: min,
+              max: max,
+              step: 0.05,
+              semanticsLabel: label,
+              onChanged: (v) => setState(() => onChanged((v * 1000).round())),
+            )
+          : null,
     );
   }
 
@@ -387,9 +478,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tempVal = (_temperatureMilli ?? 700) / 1000.0;
-    final topPVal = (_topPMilli ?? 1000) / 1000.0;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -400,53 +488,40 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           role: InkTextRole.titleLarge,
         ),
         const SizedBox(height: BistreSpacing.s16),
+        if (_isDirty)
+          SettingsDirtyBar(
+            onSave: () => unawaited(_save()),
+            onDiscard: () {
+              final cur = _selectedAssistant(ctrl);
+              if (cur != null) setState(() => _loadAssistant(cur));
+            },
+          ),
         // The page title names this card; no heading repeats it.
         BistreSettingsSection(
           children: [
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              bottom: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  QuillInput(
-                    controller: _nameCtrl,
-                    focusNode: _nameFocus,
-                    placeholder: l10n.t(
-                      L10nKey.settingsAssistantsNamePlaceholder,
-                    ),
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    onChanged: (_) {
-                      if (_nameRequiredError &&
-                          _nameCtrl.text.trim().isNotEmpty) {
-                        setState(() => _nameRequiredError = false);
-                      }
-                    },
-                    onSubmitted: () => unawaited(_save()),
-                  ),
-                  if (_nameRequiredError) ...[
-                    const SizedBox(height: 6),
-                    InkText(
-                      l10n.t(L10nKey.diagValidationInvalidInput),
-                      role: InkTextRole.captionMeta,
-                      color: theme.statusErr,
-                    ),
-                  ],
-                ],
-              ),
+              controller: _nameCtrl,
+              focusNode: _nameFocus,
+              placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
+              errorText: _nameRequiredError
+                  ? l10n.t(L10nKey.diagValidationInvalidInput)
+                  : null,
+              onChanged: (_) => setState(() {
+                if (_nameRequiredError && _nameCtrl.text.trim().isNotEmpty) {
+                  _nameRequiredError = false;
+                }
+              }),
+              onSubmitted: () => unawaited(_save()),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
-              bottom: QuillInput(
-                controller: _subtitleCtrl,
-                focusNode: _subtitleFocus,
-                placeholder: l10n.t(
-                  L10nKey.settingsAssistantsSubtitlePlaceholder,
-                ),
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () {},
+              controller: _subtitleCtrl,
+              focusNode: _subtitleFocus,
+              placeholder: l10n.t(
+                L10nKey.settingsAssistantsSubtitlePlaceholder,
               ),
+              onChanged: (_) => setState(() {}),
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsAssistantsIconLabel),
@@ -496,7 +571,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           children: [
                             for (final preset in AssistantPresetIcon.values)
                               _AssistantIconTile(
-                                semanticsLabel: preset.label,
+                                semanticsLabel: l10n.t(preset.labelKey),
                                 selected: _iconSlug == preset.storedSlug,
                                 onTap: () => setState(() {
                                   _iconSlug = preset.storedSlug;
@@ -529,8 +604,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           color: theme.inkMuted,
                         ),
                         const SizedBox(height: 6),
-                        SizedBox(
-                          width: 220,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: textScaledWidth(context, 220),
+                          ),
                           child: QuillInput(
                             controller: _emojiCtrl,
                             focusNode: _emojiFocus,
@@ -551,36 +628,27 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     )
                   : null,
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-              bottom: QuillInput(
-                controller: _promptCtrl,
-                focusNode: _promptFocus,
-                placeholder: l10n.t(
-                  L10nKey.settingsAssistantsPromptPlaceholder,
-                ),
-                maxLines: 6,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
+              controller: _promptCtrl,
+              focusNode: _promptFocus,
+              placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
+              maxLines: 6,
+              onChanged: (_) => setState(() {}),
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsPresetsLabel),
               bottom: PromptPresetsRow(controller: ctrl, prompt: _promptCtrl),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsGreeting),
               description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
-              bottom: QuillInput(
-                controller: _greetingCtrl,
-                focusNode: _greetingFocus,
-                placeholder: l10n.t(
-                  L10nKey.settingsAssistantsGreetingPlaceholder,
-                ),
-                maxLines: 4,
-                submitOnEnter: false,
-                onSubmitted: () {},
+              controller: _greetingCtrl,
+              focusNode: _greetingFocus,
+              placeholder: l10n.t(
+                L10nKey.settingsAssistantsGreetingPlaceholder,
               ),
+              maxLines: 4,
             ),
           ],
         ),
@@ -593,13 +661,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _ProviderBindingOption(
+                  SettingsOptionTile(
                     label: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
                     selected: _defaultProviderId.isEmpty,
                     onTap: () => setState(() => _defaultProviderId = ''),
                   ),
                   for (final p in ctrl.providers)
-                    _ProviderBindingOption(
+                    SettingsOptionTile(
                       label: p.name,
                       leading: LabIcon(
                         iconSlug: p.iconSlug,
@@ -625,67 +693,37 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                 onSelectedModel: (id) => setState(() => _modelCtrl.text = id),
               ),
             ),
-            BistreSettingRow(
-              label: l10n.t(L10nKey.settingsAssistantsTemperature),
-              description: _temperatureMilli != null
-                  ? tempVal.toStringAsFixed(2)
-                  : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
-              trailing: BistreSwitch(
-                value: _temperatureMilli != null,
-                semanticsLabel: l10n.t(L10nKey.settingsAssistantsTemperature),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (enabled) =>
-                    setState(() => _temperatureMilli = enabled ? 700 : null),
-              ),
-              bottom: _temperatureMilli != null
-                  ? BistreSlider(
-                      value: tempVal,
-                      min: 0.0,
-                      max: 2.0,
-                      step: 0.05,
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsAssistantsTemperature,
-                      ),
-                      onChanged: (v) => setState(
-                        () => _temperatureMilli = (v * 1000).round(),
-                      ),
-                    )
-                  : null,
+            _milliSliderRow(
+              l10n,
+              ctrl,
+              labelKey: L10nKey.settingsAssistantsTemperature,
+              milli: _temperatureMilli,
+              defaultMilli: 700,
+              min: 0.0,
+              max: 2.0,
+              onChanged: (v) => _temperatureMilli = v,
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-              bottom: QuillInput(
-                controller: _maxTokensCtrl,
-                focusNode: _maxTokensFocus,
-                placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
-            ),
-            BistreSettingRow(
-              label: l10n.t(L10nKey.settingsAssistantsTopP),
-              description: _topPMilli != null
-                  ? topPVal.toStringAsFixed(2)
-                  : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
-              trailing: BistreSwitch(
-                value: _topPMilli != null,
-                semanticsLabel: l10n.t(L10nKey.settingsAssistantsTopP),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (enabled) =>
-                    setState(() => _topPMilli = enabled ? 950 : null),
-              ),
-              bottom: _topPMilli != null
-                  ? BistreSlider(
-                      value: topPVal,
-                      min: 0.05,
-                      max: 1.0,
-                      step: 0.05,
-                      semanticsLabel: l10n.t(L10nKey.settingsAssistantsTopP),
-                      onChanged: (v) =>
-                          setState(() => _topPMilli = (v * 1000).round()),
-                    )
+              controller: _maxTokensCtrl,
+              focusNode: _maxTokensFocus,
+              placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
+              errorText: _maxTokensError
+                  ? l10n.t(L10nKey.settingsModelInvalidLimit)
                   : null,
+              onChanged: (_) => setState(() {
+                if (_maxTokensError) _maxTokensError = false;
+              }),
+            ),
+            _milliSliderRow(
+              l10n,
+              ctrl,
+              labelKey: L10nKey.settingsAssistantsTopP,
+              milli: _topPMilli,
+              defaultMilli: 950,
+              min: 0.05,
+              max: 1.0,
+              onChanged: (v) => _topPMilli = v,
             ),
           ],
         ),
@@ -719,9 +757,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     color: theme.inkSecondary,
                   ),
                   onPressed: () async {
-                    final source = ctrl.assistants
-                        .where((a) => a.id == _selectedId)
-                        .firstOrNull;
+                    final source = _selectedAssistant(ctrl);
                     if (source == null) return;
                     final ok = await ctrl.duplicateAssistant(
                       source.id,
@@ -764,7 +800,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 }
 
-class _AssistantIconTile extends StatefulWidget {
+class _AssistantIconTile extends StatelessWidget {
   const _AssistantIconTile({
     required this.semanticsLabel,
     required this.selected,
@@ -778,247 +814,28 @@ class _AssistantIconTile extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_AssistantIconTile> createState() => _AssistantIconTileState();
-}
-
-class _AssistantIconTileState extends State<_AssistantIconTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.semanticsLabel,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: SizedBox.square(
-                dimension: 36,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.selected
-                        ? theme.bgSurface
-                        : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                    borderRadius: BistreRadius.control,
-                    border: Border.all(
-                      color: _focused || widget.selected
-                          ? theme.accentBrass
-                          : theme.borderHairline,
-                      width: _focused ? 2.0 : (widget.selected ? 1.5 : 1.0),
-                    ),
-                  ),
-                  child: Center(child: widget.child),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AssistantListTile extends StatefulWidget {
-  const _AssistantListTile({
-    required this.assistant,
-    required this.selected,
-    required this.onTap,
-    this.cardRow = false,
-  });
-
-  final EngineAssistant assistant;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool cardRow;
-
-  @override
-  State<_AssistantListTile> createState() => _AssistantListTileState();
-}
-
-class _AssistantListTileState extends State<_AssistantListTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final a = widget.assistant;
-    return RepaintBoundary(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: PressableArea(
-            label: a.name,
-            borderRadius: BistreRadius.card,
-            onPressed: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.cardRow
-                    ? (_hovered ? theme.hoverTint : null)
-                    : widget.selected
-                    ? theme.bgElevated
-                    : (_hovered ? theme.hoverTint : null),
-                borderRadius: widget.cardRow
-                    ? BorderRadius.zero
-                    : BistreRadius.card,
-                border: !widget.cardRow && widget.selected
-                    ? Border.all(color: theme.borderHairline)
-                    : null,
-                boxShadow: !widget.cardRow && widget.selected
-                    ? theme.cardShadow
-                    : null,
-              ),
-              child: Padding(
-                padding: EdgeInsetsDirectional.symmetric(
-                  horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
-                  vertical: widget.cardRow ? 12 : 9,
-                ),
-                child: Row(
-                  children: [
-                    AssistantIcon(
-                      iconSlug: a.iconSlug,
-                      size: 17,
-                      color: widget.selected || widget.cardRow
-                          ? theme.accentBrass
-                          : theme.inkSecondary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(
-                            a.name,
-                            role: widget.selected || widget.cardRow
-                                ? InkTextRole.labelStrong
-                                : InkTextRole.bodyCompact,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (a.roleSubtitle.isNotEmpty)
-                            InkText(
-                              a.roleSubtitle,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (widget.cardRow) ...[
-                      const SizedBox(width: 8),
-                      BistreIcon(
-                        BistreUiIcon.chevronEnd,
-                        size: 13,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProviderBindingOption extends StatefulWidget {
-  const _ProviderBindingOption({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.leading,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget? leading;
-
-  @override
-  State<_ProviderBindingOption> createState() => _ProviderBindingOptionState();
-}
-
-class _ProviderBindingOptionState extends State<_ProviderBindingOption> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: PressableArea(
-          label: widget.label,
-          onPressed: widget.onTap,
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: SettingsHoverTile(
+        label: semanticsLabel,
+        selected: selected,
+        onTap: onTap,
+        builder: (_, hovered) => SizedBox.square(
+          dimension: 36,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: widget.selected || _hovered ? theme.hoverTint : null,
+              color: selected
+                  ? theme.bgSurface
+                  : (hovered ? theme.hoverTint : theme.bgCanvas),
               borderRadius: BistreRadius.control,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 7,
-              ),
-              child: Row(
-                children: [
-                  if (widget.leading != null) ...[
-                    widget.leading!,
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    child: InkText(
-                      widget.label,
-                      role: InkTextRole.bodyCompact,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                    ),
-                  ),
-                  if (widget.selected)
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                ],
+              border: Border.all(
+                color: selected ? theme.accentBrass : theme.borderHairline,
+                width: selected ? 1.5 : 1.0,
               ),
             ),
+            child: Center(child: child),
           ),
         ),
       ),

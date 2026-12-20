@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,13 +7,16 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-
+import '../shell/settings_helpers.dart';
+import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
 import 'providers_settings_rows.dart';
 
@@ -74,35 +78,12 @@ Widget buildProviderSidebarList({
       ],
       if (showSearch) ...[
         const SizedBox(height: BistreSpacing.s8),
-        Row(
-          children: [
-            Expanded(
-              child: QuillInput(
-                key: const ValueKey<String>('providers_sidebar_search'),
-                controller: searchCtrl,
-                focusNode: searchFocus,
-                placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                onChanged: (_) => onSearchChanged(),
-                onSubmitted: () {},
-              ),
-            ),
-            if (searchCtrl.text.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 12,
-                dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                onPressed: () {
-                  searchCtrl.clear();
-                  onSearchChanged();
-                },
-              ),
-            ],
-          ],
+        SettingsSearchField(
+          fieldKey: const ValueKey<String>('providers_sidebar_search'),
+          controller: searchCtrl,
+          focusNode: searchFocus,
+          placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+          onChanged: onSearchChanged,
         ),
       ],
       const SizedBox(height: BistreSpacing.s12),
@@ -118,29 +99,22 @@ Widget buildProviderSidebarList({
             color: theme.inkMuted,
           ),
         )
-      else if (phone && shown.isNotEmpty)
-        BistreSettingsSection(
-          children: [
-            for (final p in shown)
-              ProviderListRow(
-                provider: p,
-                selected: false,
-                isActiveGlobal: activeId == p.id && p.isReady,
-                cardRow: true,
-                onTap: () => onSelectProvider(p),
-              ),
-          ],
-        )
-      else
-        for (final p in shown) ...[
-          ProviderListRow(
+      else if (shown.isNotEmpty)
+        ...buildSettingsEntityList<EngineProvider>(
+          shown,
+          phone: phone,
+          itemBuilder: (p, cardRow) => ProviderListRow(
             provider: p,
-            selected: !creating && subpage != 'import' && selectedId == p.id,
+            selected:
+                !cardRow &&
+                !creating &&
+                subpage != 'import' &&
+                selectedId == p.id,
             isActiveGlobal: activeId == p.id && p.isReady,
+            cardRow: cardRow,
             onTap: () => onSelectProvider(p),
           ),
-          const SizedBox(height: 4),
-        ],
+        ),
     ],
   );
 }
@@ -171,7 +145,10 @@ class ProviderModelsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final rowH = 40.0 * textScaleOf(context);
+    final listH = math.min(168.0, math.max(rowH, models.length * rowH));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -186,21 +163,23 @@ class ProviderModelsList extends StatelessWidget {
           onChanged: onFilterChanged,
         ),
         const SizedBox(height: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 168),
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: models.length,
-            itemBuilder: (_, index) {
-              final m = models[index];
-              return SelectableModelRow(
-                model: m,
-                selected: selectedModelId == m.id,
-                onTap: () => onSelectModel(m.id),
-                onConfigure: () => onConfigureModel(m.id),
-                onHide: () => onHideModel(m.id),
-              );
-            },
+        SizedBox(
+          height: listH,
+          child: ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.builder(
+              itemCount: models.length,
+              itemBuilder: (_, index) {
+                final m = models[index];
+                return SelectableModelRow(
+                  model: m,
+                  selected: selectedModelId == m.id,
+                  onTap: () => onSelectModel(m.id),
+                  onConfigure: () => onConfigureModel(m.id),
+                  onHide: () => onHideModel(m.id),
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -226,7 +205,7 @@ class ProviderFieldRow extends StatelessWidget {
   Widget build(BuildContext context) => BistreSettingRow(
     label: label,
     trailing: SizedBox(
-      width: 140,
+      width: textScaledWidth(context, 148),
       child: QuillInput(
         controller: ctrl,
         focusNode: focus,
@@ -241,7 +220,8 @@ class ProviderFieldRow extends StatelessWidget {
 }
 
 /// "Add from a share code" in Add provider: paste a code copied on another device; core reads
-/// it and adds a new provider. A code core rejects says so under the field.
+/// it and adds a new provider. Codes carrying an API key show an explicit warning and require
+/// confirmation before importing (`2F D4-06`).
 class ProviderShareImportCard extends StatefulWidget {
   const ProviderShareImportCard({
     super.key,
@@ -263,6 +243,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
   final TextEditingController _code = TextEditingController();
   final FocusNode _focus = FocusNode();
   bool _failed = false;
+  bool _confirmKeyImport = false;
 
   @override
   void initState() {
@@ -289,19 +270,35 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
       text: pasted,
       selection: TextSelection.collapsed(offset: pasted.length),
     );
-    if (_failed) setState(() => _failed = false);
+    setState(() {
+      _failed = false;
+      _confirmKeyImport = false;
+    });
   }
 
   Future<void> _import() async {
     if (_code.text.trim().isEmpty) return;
+    if (shareCodeIncludesApiKey(_code.text) && !_confirmKeyImport) {
+      setState(() {
+        _failed = false;
+        _confirmKeyImport = true;
+      });
+      return;
+    }
     final created = await widget.controller.importProviderShareCode(_code.text);
     if (!mounted) return;
     if (created == null) {
-      setState(() => _failed = true);
+      setState(() {
+        _failed = true;
+        _confirmKeyImport = false;
+      });
       return;
     }
     _code.clear();
-    setState(() => _failed = false);
+    setState(() {
+      _failed = false;
+      _confirmKeyImport = false;
+    });
     widget.onImported(created);
   }
 
@@ -309,6 +306,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final hasKey = shareCodeIncludesApiKey(_code.text);
     return BistreSettingsSection(
       title: l10n.t(L10nKey.providerImportTitle),
       children: [
@@ -317,62 +315,47 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final input = QuillInput(
-                    controller: _code,
-                    focusNode: _focus,
-                    placeholder: l10n.t(L10nKey.providerImportPlaceholder),
-                    semanticsLabel: l10n.t(L10nKey.providerImportTitle),
-                    maxLines: 1,
-                    onChanged: (_) {
-                      if (_failed) setState(() => _failed = false);
-                    },
-                    onSubmitted: () => unawaited(_import()),
-                  );
-                  final pasteBtn = EngravedButton(
+              SettingsInputActionBar(
+                controller: _code,
+                focusNode: _focus,
+                placeholder: l10n.t(L10nKey.providerImportPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.providerImportTitle),
+                actionLabel: l10n.t(
+                  _confirmKeyImport
+                      ? L10nKey.providerImportConfirmKey
+                      : L10nKey.providerImportAction,
+                ),
+                primaryAction: true,
+                submitOnEnter: true,
+                responsive: true,
+                onChanged: (_) => setState(() {
+                  _failed = false;
+                  _confirmKeyImport = false;
+                }),
+                onSubmit: () => unawaited(_import()),
+                extraActions: [
+                  EngravedButton(
                     label: l10n.t(L10nKey.shellSelectionPaste),
                     compact: true,
                     onPressed: () => unawaited(_pasteFromClipboard()),
-                  );
-                  final importBtn = EngravedButton(
-                    label: l10n.t(L10nKey.providerImportAction),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => unawaited(_import()),
-                  );
-                  if (constraints.maxWidth < BistreBreakpoints.compactPane) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        input,
-                        const SizedBox(height: BistreSpacing.s8),
-                        BistreActionBar(
-                          primary: importBtn,
-                          secondary: [pasteBtn],
-                        ),
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: input),
-                      const SizedBox(width: 8),
-                      pasteBtn,
-                      const SizedBox(width: 8),
-                      importBtn,
-                    ],
-                  );
-                },
+                  ),
+                ],
               ),
-              if (_failed) ...[
-                const SizedBox(height: 6),
+              const SizedBox(height: 8),
+              if (hasKey)
+                SettingsNoticeBox(
+                  message: l10n.t(L10nKey.providerImportKeyWarning),
+                )
+              else
                 InkText(
-                  l10n.t(L10nKey.providerImportInvalid),
+                  l10n.t(L10nKey.providerImportSecurityNote),
                   role: InkTextRole.captionMeta,
-                  color: theme.statusErr,
+                  color: theme.inkMuted,
                 ),
-              ],
+              if (_failed)
+                SettingsInlineError(
+                  message: l10n.t(L10nKey.providerImportInvalid),
+                ),
             ],
           ),
         ),

@@ -5,7 +5,10 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+
+struct MediaCallbackState;
 
 // Plays one local sound or video file at a time with the Media Foundation Media Engine. A
 // video shows in its own window owned by Bistre's (Space pauses, Esc closes); the end of the
@@ -31,6 +34,7 @@ class HostMedia {
   void UpdateVideoRect();
 
   std::function<void()> on_failed_;
+  std::shared_ptr<MediaCallbackState> callback_state_;
   HWND event_window_ = nullptr;
   HWND video_window_ = nullptr;
   struct IMFMediaEngine* engine_ = nullptr;

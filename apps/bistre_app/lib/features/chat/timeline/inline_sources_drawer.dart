@@ -1,7 +1,7 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -30,33 +30,12 @@ class ActivityRowTap extends StatelessWidget {
     if (onPressed == null) return child;
     return TapTargetExpander(
       minSize: minTapTarget,
-      child: Semantics(
-        button: true,
+      child: BistreInteractive(
+        semanticsLabel: semanticsLabel,
         toggled: toggled,
-        label: semanticsLabel,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          shortcuts: const <ShortcutActivator, Intent>{
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                onPressed?.call();
-                return null;
-              },
-            ),
-          },
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onPressed,
-              child: child,
-            ),
-          ),
-        ),
+        pressScale: 1.0,
+        onTap: onPressed,
+        builder: (_, _, _) => child,
       ),
     );
   }
@@ -112,6 +91,7 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
           ),
           DisclosureReveal(
             open: _open,
+            reduceMotionOverride: widget.reduceMotionOverride,
             child: Padding(
               padding: const EdgeInsetsDirectional.only(top: 8),
               child: Column(

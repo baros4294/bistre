@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+import '../overlays/popover_placement.dart';
 
 /// Shared layout measurements read by [DockChannel] and [_RenderSlideFollower] at paint time.
 class DockMetrics {
@@ -311,6 +314,7 @@ class DockRenderConfig {
     required this.metrics,
     required this.onDismissOverlay,
     required this.scrimColor,
+    this.onOverlayModeChanged,
   });
 
   final Animation<double> progress;
@@ -319,4 +323,80 @@ class DockRenderConfig {
   final DockMetrics metrics;
   final VoidCallback? onDismissOverlay;
   final Color scrimColor;
+  final ValueChanged<bool>? onOverlayModeChanged;
+}
+
+/// Shared modal-drawer focus trap, Esc dismissal, and accessible scrim controller
+/// used by both desktop overlay `SidebarDock` and mobile `InteractiveSidebarHost`.
+class DrawerOverlayTrap {
+  DrawerOverlayTrap(String debugLabel)
+    : scope = FocusScopeNode(debugLabel: debugLabel);
+
+  final FocusScopeNode scope;
+  FocusNode? _returnFocus;
+  VoidCallback? _registeredDismiss;
+
+  void sync({required bool active, required VoidCallback? onDismiss}) {
+    if (active && onDismiss != null) {
+      _returnFocus ??= FocusManager.instance.primaryFocus;
+      if (_registeredDismiss != onDismiss) {
+        if (_registeredDismiss != null) {
+          AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+        }
+        _registeredDismiss = onDismiss;
+        AnchoredPopoverRegistry.register(onDismiss);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = scope.context;
+        if (ctx != null && ctx.mounted) scope.requestFocus();
+      });
+    } else {
+      if (_registeredDismiss != null) {
+        AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+        _registeredDismiss = null;
+      }
+      final back = _returnFocus;
+      _returnFocus = null;
+      restoreFocusNextFrame(back);
+    }
+  }
+
+  Widget wrapPanel({
+    required bool active,
+    required VoidCallback? onDismiss,
+    required Widget child,
+  }) => !active
+      ? child
+      : Semantics(
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: FocusScope(
+            node: scope,
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (onDismiss != null &&
+                  event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.escape) {
+                onDismiss();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: child,
+          ),
+        );
+
+  static Widget buildScrim(
+    BuildContext context, {
+    required VoidCallback? onDismiss,
+    Color? color,
+  }) => overlayDismissBackdrop(context, onDismiss: onDismiss, color: color);
+
+  void dispose() {
+    if (_registeredDismiss != null) {
+      AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+      _registeredDismiss = null;
+    }
+    scope.dispose();
+  }
 }

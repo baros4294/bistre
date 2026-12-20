@@ -1,0 +1,151 @@
+//! Unit tests for `android_hooks` (bounded WAL checkpoint flush, active-run cancellation, and
+//! shared secret-path policy parity under `--features in-process-engine`).
+
+use std::io::ErrorKind;
+
+use serde_json::{Value, json};
+
+use super::{
+    DEFAULT_ANDROID_HOOK_TIMEOUT_MS, cancel_active_runs_bounded, flush_wal_checkpoint_bounded,
+    is_forbidden_secret_path_ffi,
+};
+use crate::api::{init_runtime, rpc_call, shutdown_runtime};
+use crate::state::TEST_ENGINE_SERIAL_LOCK;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn dir_string(dir: &tempfile::TempDir) -> Result<String, Box<dyn std::error::Error>> {
+    dir.path()
+        .to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "tempdir path is not valid UTF-8".into())
+}
+
+#[test]
+fn secret_path_ffi_blocks_secrets_traversal_and_allows_normal_workspace_files() {
+    for forbidden in [
+        ".env",
+        ".env.local",
+        "sub/.env.production",
+        ".envrc",
+        ".ssh/id_rsa",
+        "keys/id_ed25519",
+        "certs/server.pem",
+        "signing/release.keystore",
+        ".git/hooks/pre-commit",
+        ".git/config",
+        "bistre_vault.key.wrapped",
+        "bistre.sqlite-wal",
+        "../escape.txt",
+        "/etc/passwd",
+        "CON.txt",
+        "SECRET~1.ENV",
+    ] {
+        assert!(
+            is_forbidden_secret_path_ffi(forbidden),
+            "expected forbidden secret path: {forbidden}"
+        );
+    }
+
+    for allowed in [
+        "src/main.rs",
+        "README.md",
+        "apps/bistre_app/android/app/build.gradle.kts",
+        "docs/env_guide.md",
+        "config/settings.toml",
+    ] {
+        assert!(
+            !is_forbidden_secret_path_ffi(allowed),
+            "expected allowed workspace path: {allowed}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn flush_wal_checkpoint_fails_closed_when_uninitialized_or_zero_budget() -> TestResult {
+    let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
+    shutdown_runtime().await?;
+    assert!(!flush_wal_checkpoint_bounded(
+        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
+    ));
+    assert!(!flush_wal_checkpoint_bounded(0));
+    assert_eq!(
+        cancel_active_runs_bounded(DEFAULT_ANDROID_HOOK_TIMEOUT_MS),
+        0
+    );
+    assert_eq!(cancel_active_runs_bounded(0), 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -> TestResult {
+    let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
+    let dir = tempfile::tempdir()?;
+    let data_dir = dir_string(&dir)?;
+    let key = vec![11_u8; 32];
+
+    init_runtime(data_dir.clone(), Some(key.clone())).await?;
+    let created: Value = serde_json::from_str(
+        &rpc_call(
+            "create_thread".to_owned(),
+            json!([null, "Android WAL Flush", "act", null, null]).to_string(),
+        )
+        .await?,
+    )?;
+    let thread_id = created
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("missing thread id")?
+        .to_owned();
+    rpc_call(
+        "append_node".to_owned(),
+        json!([
+            thread_id,
+            null,
+            "user",
+            "durable message before timeout",
+            null
+        ])
+        .to_string(),
+    )
+    .await?;
+
+    // Zero timeout budget must fail closed even with a live in-process engine.
+    assert!(!flush_wal_checkpoint_bounded(0));
+    assert!(flush_wal_checkpoint_bounded(
+        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
+    ));
+    assert_eq!(
+        cancel_active_runs_bounded(DEFAULT_ANDROID_HOOK_TIMEOUT_MS),
+        0
+    );
+
+    let wal_path = dir.path().join("bistre.sqlite-wal");
+    match std::fs::symlink_metadata(&wal_path) {
+        Ok(meta) => assert_eq!(
+            meta.len(),
+            0,
+            "WAL checkpoint truncate must flush pending frames to zero bytes"
+        ),
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+
+    shutdown_runtime().await?;
+    assert!(!flush_wal_checkpoint_bounded(
+        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
+    ));
+
+    init_runtime(data_dir, Some(key)).await?;
+    let nodes: Value = serde_json::from_str(
+        &rpc_call("list_nodes".to_owned(), json!([thread_id]).to_string()).await?,
+    )?;
+    shutdown_runtime().await?;
+    let first_content = nodes
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|node| node.get("content"))
+        .and_then(Value::as_str);
+    assert_eq!(first_content, Some("durable message before timeout"));
+    Ok(())
+}

@@ -11,9 +11,13 @@ import android.widget.VideoView
 /**
  * Plays one video file Bistre holds, with the system's play, pause, and seek controls. It
  * ends with `RESULT_OK` when the user leaves or the video ends, and `RESULT_CANCELED` when
- * the file cannot be played, so the app can open it elsewhere.
+ * the file cannot be played, so the app can open it elsewhere. Releases media resources cleanly
+ * on `onStop` and `onDestroy` (`A-166`).
  */
 class VideoActivity : Activity() {
+    private var videoView: VideoView? = null
+    private var mediaController: MediaController? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val path = intent.getStringExtra(EXTRA_PATH)
@@ -24,6 +28,7 @@ class VideoActivity : Activity() {
         }
         title = intent.getStringExtra(EXTRA_TITLE) ?: ""
         val video = VideoView(this)
+        videoView = video
         val frame = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(
@@ -37,6 +42,7 @@ class VideoActivity : Activity() {
         }
         setContentView(frame)
         val controls = MediaController(this).apply { setAnchorView(video) }
+        mediaController = controls
         video.setMediaController(controls)
         video.setOnPreparedListener { controls.show() }
         video.setOnCompletionListener {
@@ -51,6 +57,28 @@ class VideoActivity : Activity() {
         setResult(RESULT_OK)
         video.setVideoPath(path)
         video.start()
+    }
+
+    override fun onStop() {
+        releaseVideoPlayer()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        releaseVideoPlayer()
+        super.onDestroy()
+    }
+
+    private fun releaseVideoPlayer() {
+        runCatching { mediaController?.hide() }
+        mediaController = null
+        val view = videoView
+        videoView = null
+        if (view != null) {
+            runCatching { view.setMediaController(null) }
+            runCatching { view.stopPlayback() }
+            runCatching { view.suspend() }
+        }
     }
 
     companion object {

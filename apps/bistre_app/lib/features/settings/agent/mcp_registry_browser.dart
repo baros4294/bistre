@@ -8,6 +8,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart' show SettingsInputActionBar;
 
 /// Search of the public MCP Registry inside the MCP servers card. Core leaves out servers
 /// Bistre cannot run as listed; a server added here starts turned off.
@@ -82,28 +83,16 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: QuillInput(
-                  controller: _query,
-                  focusNode: _queryFocus,
-                  placeholder: searchLabel,
-                  semanticsLabel: searchLabel,
-                  maxLines: 1,
-                  compact: true,
-                  onSubmitted: () => unawaited(_load(more: false)),
-                ),
-              ),
-              const SizedBox(width: BistreSpacing.s8),
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
-                compact: true,
-                onPressed: _loading
-                    ? null
-                    : () => unawaited(_load(more: false)),
-              ),
-            ],
+          SettingsInputActionBar(
+            controller: _query,
+            focusNode: _queryFocus,
+            placeholder: searchLabel,
+            semanticsLabel: searchLabel,
+            actionLabel: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
+            compact: true,
+            submitOnEnter: true,
+            actionEnabled: !_loading,
+            onSubmit: () => unawaited(_load(more: false)),
           ),
           const SizedBox(height: BistreSpacing.s4),
           InkText(

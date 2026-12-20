@@ -105,7 +105,7 @@ class McpServerRow extends StatelessWidget {
                   icon: BistreUiIcon.trash,
                   size: 14,
                   dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.threadDelete),
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove),
                   onPressed: () => unawaited(ctrl.removeMcpServer(server.id)),
                 ),
               ],

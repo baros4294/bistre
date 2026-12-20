@@ -10,6 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart' show SettingsInputActionBar;
 
 /// Settings > Memory & Skills > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall
@@ -75,22 +76,18 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final field = QuillInput(
-                controller: _linkCtrl,
-                focusNode: _linkFocus,
-                placeholder: l10n.t(L10nKey.skillsLinkPlaceholder),
-                maxLines: 1,
-                onSubmitted: () => unawaited(_installLink()),
-              );
-              final installBtn = EngravedButton(
-                label: l10n.t(L10nKey.skillsInstallLink),
-                compact: true,
-                primary: true,
-                onPressed: busy ? null : () => unawaited(_installLink()),
-              );
-              final folderBtn = EngravedButton(
+          child: SettingsInputActionBar(
+            controller: _linkCtrl,
+            focusNode: _linkFocus,
+            placeholder: l10n.t(L10nKey.skillsLinkPlaceholder),
+            actionLabel: l10n.t(L10nKey.skillsInstallLink),
+            primaryAction: true,
+            submitOnEnter: true,
+            actionEnabled: !busy,
+            responsive: true,
+            onSubmit: () => unawaited(_installLink()),
+            extraActions: [
+              EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFolder),
                 compact: true,
                 leading: BistreIcon(
@@ -103,8 +100,8 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                     : () => unawaited(
                         _installFolder(l10n.t(L10nKey.skillsInstallFolder)),
                       ),
-              );
-              final fileBtn = EngravedButton(
+              ),
+              EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFile),
                 compact: true,
                 leading: BistreIcon(
@@ -117,39 +114,8 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                     : () => unawaited(
                         _installFile(l10n.t(L10nKey.skillsInstallFile)),
                       ),
-              );
-              if (constraints.maxWidth >= BistreBreakpoints.compactPane) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: field),
-                        const SizedBox(width: BistreSpacing.s8),
-                        installBtn,
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s8),
-                    Wrap(
-                      spacing: BistreSpacing.s8,
-                      runSpacing: BistreSpacing.s8,
-                      children: [folderBtn, fileBtn],
-                    ),
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  field,
-                  const SizedBox(height: 10),
-                  BistreActionBar(
-                    primary: installBtn,
-                    secondary: [folderBtn, fileBtn],
-                  ),
-                ],
-              );
-            },
+              ),
+            ],
           ),
         ),
         if (ctrl.appSkills.isEmpty)

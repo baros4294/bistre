@@ -3,17 +3,12 @@
 //! 2. Direct in-process transport gated behind `#[cfg(feature = "in-process-engine")]`
 //!    (tested via `--features in-process-engine` and on Android).
 
-use std::sync::LazyLock;
-
 use serde_json::{Value, json};
 
 use super::{get_checkpoint_blob, init_runtime, rpc_call, shutdown_runtime};
+use crate::state::TEST_ENGINE_SERIAL_LOCK as CONTRACT_LOCK;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-/// Serializes contract tests within one process because `ENGINE` is a static runtime slot.
-static CONTRACT_LOCK: LazyLock<tokio::sync::Mutex<()>> =
-    LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 fn parse_json(raw: &str) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(serde_json::from_str(raw)?)

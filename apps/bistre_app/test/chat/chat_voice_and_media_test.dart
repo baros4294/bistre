@@ -425,24 +425,34 @@ void main() {
           );
           final calls = <String>[];
           var starts = false;
+          Completer<void>? openDone;
           mockHostChannel(tester, (c) {
             calls.add(c.method);
+            if (c.method == 'openFile' &&
+                openDone != null &&
+                !openDone!.isCompleted) {
+              openDone!.complete();
+            }
             return c.method == 'playMediaFile' ? starts : true;
           });
-          Future<void> tick() =>
-              tester.runAsync(() => Future<void>.delayed(Duration.zero));
           await tester.runAsync(() => ctrl.playOf(song));
           expect(calls, ['playMediaFile', 'openFile']);
           calls.clear();
           starts = true;
           await tester.runAsync(() => ctrl.playOf(song));
           expect(calls, ['playMediaFile']);
-          ctrl.onMediaPlaybackFailed();
-          await tick();
+          await tester.runAsync(() {
+            final done = Completer<void>();
+            openDone = done;
+            ctrl.onMediaPlaybackFailed();
+            return done.future.timeout(const Duration(seconds: 2));
+          });
           expect(calls, ['playMediaFile', 'openFile']);
           calls.clear();
-          ctrl.onMediaPlaybackFailed();
-          await tick();
+          await tester.runAsync(() {
+            ctrl.onMediaPlaybackFailed();
+            return Future<void>.delayed(Duration.zero);
+          });
           expect(calls, isEmpty);
         }
       });

@@ -8,5 +8,6 @@
     <plurals name="agent_notif_running_multi">
         <item quantity="other">Đang xử lý %d câu trả lời…</item>
     </plurals>
+    <string name="agent_notif_ready_background">Sẵn sàng ở chế độ nền</string>
     <string name="agent_notif_stop">Dừng</string>
 </resources>

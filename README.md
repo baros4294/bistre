@@ -36,6 +36,8 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 | Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.5.0/bistre-v2.5.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.5.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
 | Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.5.0/bistre-v2.5.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.5.0/bistre-v2.5.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.5.0/bistre-v2.5.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.5.0/bistre-v2.5.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.5.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
 
+**Platform & ABI policy (v2.5.0):** Bistre ships for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit `armeabi-v7a` and x86/x86_64 Android ABIs are excluded to maintain 16 KB ELF alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.5.0.**
+
 ## Screenshots
 
 | Dark theme (Pure Black) | Tables, LaTeX math, and Mermaid |

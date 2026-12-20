@@ -60,7 +60,11 @@ class BistreTypography {
     'JetBrainsMono',
     'Cascadia Mono',
     'Consolas',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
     'Inter',
+    'BistreArabicFallback',
   ];
 
   static String _proseFamily(BistreTypographyConfig cfg) =>

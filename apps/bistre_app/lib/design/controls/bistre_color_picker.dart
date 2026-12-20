@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../motion/bistre_motion_widgets.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
@@ -90,7 +90,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                         border: Border.all(
                           color: _open
                               ? theme.accentBrass
-                              : theme.borderHairline,
+                              : theme.borderControl,
                           width: _open ? 2 : 1.2,
                         ),
                       ),
@@ -109,99 +109,28 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.of(context);
-    final width = PopoverPlacement.popoverWidthFor(context, 268);
-    final shift = PopoverPlacement.popoverShiftFor(
-      this.context,
-      width: width,
-      alignStart: widget.alignStart,
-    );
-    final isPhone = isPhoneWidth(context);
-    final vertical = PopoverPlacement.verticalPlacementFor(
-      this.context,
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _close,
+      preferredWidth: 268,
       preferredMaxHeight: 320,
       minAboveBeforeFlip: 270,
-    );
-    final targetAnchor =
-        (widget.alignStart
-                ? (vertical.openBelow
-                      ? AlignmentDirectional.bottomStart
-                      : AlignmentDirectional.topStart)
-                : (vertical.openBelow
-                      ? AlignmentDirectional.bottomEnd
-                      : AlignmentDirectional.topEnd))
-            .resolve(dir);
-    final followerAnchor =
-        (widget.alignStart
-                ? (vertical.openBelow
-                      ? AlignmentDirectional.topStart
-                      : AlignmentDirectional.bottomStart)
-                : (vertical.openBelow
-                      ? AlignmentDirectional.topEnd
-                      : AlignmentDirectional.bottomEnd))
-            .resolve(dir);
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _close,
-            child: isPhone
-                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
-                : const SizedBox.expand(),
+      alignStart: widget.alignStart,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      surfaceKey: const ValueKey<String>('bistre_color_picker_popover'),
+      verticalGap: 6,
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          child: BistreColorPicker(
+            color: widget.color,
+            contrastAgainst: widget.contrastAgainst,
+            compact: true,
+            onChanged: widget.onChanged,
+            onChangeEnd: widget.onChangeEnd,
           ),
         ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor: targetAnchor,
-          followerAnchor: followerAnchor,
-          offset: Offset(shift, vertical.openBelow ? 6 : -6),
-          child: FolioFadeSlide(
-            beginOffset: Offset(0, vertical.openBelow ? -0.04 : 0.04),
-            fade: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: FocusScope(
-              autofocus: true,
-              child: Focus(
-                autofocus: true,
-                onKeyEvent: (_, event) {
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.escape) {
-                    _close();
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: width,
-                    maxWidth: width,
-                    maxHeight: vertical.maxHeight,
-                  ),
-                  child: FolioSurface(
-                    key: const ValueKey<String>('bistre_color_picker_popover'),
-                    tone: FolioTone.elevated,
-                    borderRadius: 12,
-                    boxShadow: theme.floatingShadow,
-                    child: SingleChildScrollView(
-                      child: BistreColorPicker(
-                        color: widget.color,
-                        contrastAgainst: widget.contrastAgainst,
-                        compact: true,
-                        onChanged: widget.onChanged,
-                        onChangeEnd: widget.onChangeEnd,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -259,7 +188,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       final incomingHex = BistreHsv.colorToHex(widget.color);
       if (incomingHex != _hsv.toHex()) {
         _hsv = BistreHsv.fromColor(widget.color);
-        if (!_hexFocus.hasFocus && !_hexCtrl.value.composing.isValid) {
+        if (!_hexFocus.hasFocus && !isImeComposing(_hexCtrl.value)) {
           _hexCtrl.text = _hsv.toHex();
         }
       }
@@ -286,7 +215,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     );
     final hex = clamped.toHex();
     setState(() => _hsv = clamped);
-    if (!_hexFocus.hasFocus && !_hexCtrl.value.composing.isValid) {
+    if (!_hexFocus.hasFocus && !isImeComposing(_hexCtrl.value)) {
       _hexCtrl.text = hex;
     }
     if (!coalesce) {
@@ -360,6 +289,16 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       commit: commit,
     );
   }
+
+  void _stepHue(double delta) => _updateHsv(
+    BistreHsv(
+      hue: (_hsv.hue + delta) % 360.0,
+      saturation: _hsv.saturation,
+      value: _hsv.value,
+    ),
+    coalesce: false,
+    commit: true,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -456,7 +395,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                         border: Border.all(
                           color: _svFocused
                               ? theme.accentBrass
-                              : theme.borderHairline,
+                              : theme.borderControl,
                           width: _svFocused ? 2 : 1,
                         ),
                       ),
@@ -500,8 +439,13 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         ),
         const SizedBox(height: BistreSpacing.s8),
         Semantics(
+          slider: true,
           label: l10n.t(L10nKey.settingsAppearanceColorHue),
           value: '${_hsv.hue.round()}',
+          increasedValue: '${((_hsv.hue + 5) % 360).round()}',
+          decreasedValue: '${((_hsv.hue - 5 + 360) % 360).round()}',
+          onIncrease: () => _stepHue(5),
+          onDecrease: () => _stepHue(-5),
           child: FocusableActionDetector(
             onShowFocusHighlight: (v) => setState(() => _hueFocused = v),
             shortcuts: const <ShortcutActivator, Intent>{
@@ -513,22 +457,42 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                 5,
                 0,
               ),
+              SingleActivator(LogicalKeyboardKey.pageDown): _PickerStepIntent(
+                -30,
+                0,
+              ),
+              SingleActivator(LogicalKeyboardKey.pageUp): _PickerStepIntent(
+                30,
+                0,
+              ),
+              SingleActivator(LogicalKeyboardKey.home): _PickerStepIntent(
+                -360,
+                0,
+              ),
+              SingleActivator(LogicalKeyboardKey.end): _PickerStepIntent(
+                360,
+                0,
+              ),
             },
             actions: <Type, Action<Intent>>{
               _PickerStepIntent: CallbackAction<_PickerStepIntent>(
                 onInvoke: (intent) {
+                  if (intent.dx.abs() >= 360) {
+                    _updateHsv(
+                      BistreHsv(
+                        hue: intent.dx < 0 ? 0.0 : 359.0,
+                        saturation: _hsv.saturation,
+                        value: _hsv.value,
+                      ),
+                      coalesce: false,
+                      commit: true,
+                    );
+                    return null;
+                  }
                   final delta = dir == TextDirection.rtl
                       ? -intent.dx
                       : intent.dx;
-                  _updateHsv(
-                    BistreHsv(
-                      hue: (_hsv.hue + delta) % 360.0,
-                      saturation: _hsv.saturation,
-                      value: _hsv.value,
-                    ),
-                    coalesce: false,
-                    commit: true,
-                  );
+                  _stepHue(delta);
                   return null;
                 },
               ),
@@ -574,7 +538,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                             border: Border.all(
                               color: _hueFocused
                                   ? theme.accentBrass
-                                  : theme.borderHairline,
+                                  : theme.borderControl,
                               width: _hueFocused ? 2 : 1,
                             ),
                           ),
@@ -629,7 +593,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                 decoration: BoxDecoration(
                   color: currentColor,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: theme.borderHairline),
+                  border: Border.all(color: theme.borderControl),
                 ),
               ),
             ),
@@ -650,13 +614,12 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
               ),
             ),
             if (ratio != null)
-              InkText(
-                l10n.t(
+              WaxSealBadge(
+                label: l10n.t(
                   L10nKey.settingsAppearanceContrastRatio,
                   <String, Object?>{'ratio': ratio.toStringAsFixed(1)},
                 ),
-                role: InkTextRole.captionMeta,
-                color: ratio >= 4.5 ? theme.statusOk : theme.statusWarn,
+                status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
               ),
           ],
         ),

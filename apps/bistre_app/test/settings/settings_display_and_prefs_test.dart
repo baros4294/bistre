@@ -5,10 +5,13 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
+import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
+import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -425,4 +428,120 @@ void main() {
       expect(t.takeException(), isNull);
     });
   });
+
+  testWidgets(
+    'ThinkingLevelsChecklist renders vertical rows with descriptions and toggles levels',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.providers);
+        final list = find.byType(ThinkingLevelsChecklist);
+        await scrollSettingsTo(t, list);
+        await scrollSettingsTo(t, _k('thinking_level_row_max'));
+        double? prevTop;
+        for (final (level, _) in kThinkingSliderStops) {
+          final row = _k('thinking_level_row_$level');
+          expect(row, findsOneWidget);
+          final top = t.getRect(row).top;
+          if (prevTop != null) expect(top, greaterThan(prevTop));
+          prevTop = top;
+        }
+        expect(
+          find.text(s.t(L10nKey.settingsDefaultModelsThinkingDescHigh)),
+          findsOneWidget,
+        );
+        final highSwitch = _in(
+          _k('thinking_level_row_high'),
+          find.byType(BistreSwitch),
+        );
+        await tapScrolled(t, highSwitch);
+        expect(c.disabledThinkingLevels, contains('high'));
+        await tapScrolled(t, highSwitch);
+        expect(c.disabledThinkingLevels, isNot(contains('high')));
+      });
+    },
+  );
+
+  testWidgets(
+    'openSettingsAt scrolls to shortcuts and default models sections at 200% scale',
+    (t) async {
+      await withShell(t, scale: 2.0, (s) async {
+        final c = s.controller;
+        c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        await t.pumpAndSettle();
+        expect(c.pendingSettingsSectionKey, isNull);
+        final shortcuts = find.byType(ShortcutsSettingsView);
+        expect(shortcuts, findsOneWidget);
+        expect(
+          t.getRect(shortcuts).top,
+          lessThan(ShellLayout.desktop.size.height),
+        );
+
+        c.openSettingsAt(SettingsTab.providers, sectionKey: 'default_models');
+        await t.pumpAndSettle();
+        expect(c.pendingSettingsSectionKey, isNull);
+        final defaults = find.byType(DefaultModelsSettingsView);
+        expect(defaults, findsOneWidget);
+        expect(
+          t.getRect(defaults).top,
+          lessThan(ShellLayout.desktop.size.height),
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'shortcut conflict announces liveRegion, Esc and blur exit capture, and color reset names token',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await c.saveUiPrefs(
+          c.uiPrefs.copyWith(
+            customTheme: c.uiPrefs.customTheme.withToken('bgCanvas', '#F4ECE1'),
+          ),
+          quiet: true,
+        );
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        await tapScrolled(t, _k('appearance_customize_surfaces_toggle'));
+        final resetBtn = iconButtonByLabel(
+          s.t(L10nKey.settingsAppearanceResetColor, {
+            'name': s.t(L10nKey.settingsAppearanceTokenBgCanvas),
+          }),
+        );
+        await scrollSettingsTo(t, resetBtn);
+        expect(resetBtn, findsOneWidget);
+        await tapSettled(t, resetBtn);
+        expect(c.uiPrefs.customTheme.token('bgCanvas'), isNull);
+
+        final row = _k('shortcut_row_sidebar');
+        await tapScrolled(t, row);
+        expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsOneWidget);
+        await sendKeyChord(t, const [
+          LogicalKeyboardKey.controlLeft,
+        ], LogicalKeyboardKey.keyK);
+        final taken = s.t(L10nKey.shortcutsTaken, {
+          'action': s.t(L10nKey.shortcutPalette),
+        });
+        final takenText = find.text(taken);
+        expect(takenText, findsOneWidget);
+        final liveRegion = find.ancestor(
+          of: takenText,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+        );
+        expect(liveRegion, findsOneWidget);
+
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsNothing);
+
+        await tapScrolled(t, row);
+        expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsOneWidget);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsNothing);
+      });
+    },
+  );
 }

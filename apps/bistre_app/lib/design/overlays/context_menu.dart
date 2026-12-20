@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../controls/bistre_haptics.dart';
+import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../motion/bistre_motion_widgets.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'popover_placement.dart';
 
 /// One row of a [ContextMenuRegion] menu.
 class ContextMenuEntry {
@@ -55,19 +58,23 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   void _open(Offset global) {
     if (widget.entries.isEmpty) return;
     _returnFocus = FocusManager.instance.primaryFocus;
+    AnchoredPopoverRegistry.register(_dismiss);
     setState(() => _at = global);
     _menu.show();
   }
 
   void _dismiss() {
+    AnchoredPopoverRegistry.unregister(_dismiss);
     _menu.hide();
     final prev = _returnFocus;
     _returnFocus = null;
-    if (prev != null && prev.canRequestFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (prev.canRequestFocus) prev.requestFocus();
-      });
-    }
+    restoreFocusNextFrame(prev);
+  }
+
+  @override
+  void dispose() {
+    AnchoredPopoverRegistry.unregister(_dismiss);
+    super.dispose();
   }
 
   @override
@@ -83,66 +90,48 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     );
   }
 
-  Widget _buildMenu(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: _dismiss,
-            onSecondaryTap: _dismiss,
-            child: const SizedBox.expand(),
-          ),
+  void _chooseEntry(ContextMenuEntry entry) {
+    if (entry.destructive) BistreHaptics.destructive();
+    AnchoredPopoverRegistry.unregister(_dismiss);
+    _menu.hideNow();
+    entry.onSelected();
+  }
+
+  Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: _menuMinWidth,
+          maxWidth: _menuMaxWidth,
+          maxHeight: maxH,
         ),
-        // Window coordinates are physical by nature: the menu opens where the pointer is,
-        // measured, so rows can grow with the text and it still stays inside the window.
-        CustomSingleChildLayout(
-          delegate: _MenuAt(_at),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: _menuMinWidth,
-              maxWidth: _menuMaxWidth,
-            ),
-            child: IntrinsicWidth(
-              child: FolioFadeSlide(
-                beginOffset: const Offset(0, -0.02),
-                fade: false,
-                child: BlockSemantics(
-                  child: Semantics(
-                    scopesRoute: true,
-                    explicitChildNodes: true,
-                    child: FocusScope(
-                      autofocus: true,
-                      child: CallbackShortcuts(
-                        bindings: <ShortcutActivator, VoidCallback>{
-                          const SingleActivator(LogicalKeyboardKey.escape):
-                              _dismiss,
-                        },
-                        child: FolioSurface(
-                          tone: FolioTone.elevated,
-                          padding: const EdgeInsetsDirectional.all(6),
-                          borderRadius: 10,
-                          boxShadow: theme.floatingShadow,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final (i, e) in widget.entries.indexed)
-                                _MenuRow(
-                                  entry: e,
-                                  autofocus: i == 0,
-                                  onChosen: () {
-                                    if (e.destructive) {
-                                      BistreHaptics.destructive();
-                                    }
-                                    _menu.hideNow();
-                                    e.onSelected();
-                                  },
-                                ),
-                            ],
-                          ),
-                        ),
+        child: IntrinsicWidth(
+          child: FolioFadeSlide(
+            beginOffset: const Offset(0, -0.02),
+            fade: false,
+            child: FocusScope(
+              autofocus: true,
+              child: CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
+                },
+                child: FolioSurface(
+                  tone: FolioTone.elevated,
+                  padding: const EdgeInsetsDirectional.all(6),
+                  borderRadius: 10,
+                  boxShadow: theme.floatingShadow,
+                  child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, e) in widget.entries.indexed)
+                            _MenuRow(
+                              entry: e,
+                              autofocus: i == 0,
+                              onChosen: () => _chooseEntry(e),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -151,7 +140,38 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             ),
           ),
         ),
-      ],
+      );
+
+  Widget _buildMenu(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final mq = MediaQuery.of(context);
+    final maxH = math.max(
+      0.0,
+      mq.size.height - mq.padding.vertical - mq.viewInsets.bottom - 16,
+    );
+    return BlockSemantics(
+      child: Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: overlayDismissBackdrop(
+                context,
+                onDismiss: _dismiss,
+                behavior: HitTestBehavior.translucent,
+                dismissOnSecondaryTap: true,
+              ),
+            ),
+            // Window coordinates are physical by nature: the menu opens where the pointer is,
+            // measured, so rows can grow with the text and it still stays inside the window.
+            CustomSingleChildLayout(
+              delegate: _MenuAt(_at),
+              child: _buildMenuSurface(theme, maxH),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -185,7 +205,7 @@ class _MenuAt extends SingleChildLayoutDelegate {
   bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;
 }
 
-class _MenuRow extends StatefulWidget {
+class _MenuRow extends StatelessWidget {
   const _MenuRow({
     required this.entry,
     required this.onChosen,
@@ -196,77 +216,52 @@ class _MenuRow extends StatefulWidget {
   final VoidCallback onChosen;
   final bool autofocus;
 
-  @override
-  State<_MenuRow> createState() => _MenuRowState();
-}
-
-class _MenuRowState extends State<_MenuRow> {
-  bool _lit = false;
+  static const Map<ShortcutActivator, Intent> _shortcuts =
+      <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
+      };
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final color = widget.entry.destructive ? theme.statusErr : theme.inkPrimary;
-    return Semantics(
-      button: true,
-      label: widget.entry.label,
+    final color = entry.destructive ? theme.statusErr : theme.inkPrimary;
+    return BistreInteractive(
+      onTap: onChosen,
+      autofocus: autofocus,
       excludeSemantics: true,
-      child: FocusableActionDetector(
-        autofocus: widget.autofocus,
-        onShowHoverHighlight: (v) => setState(() => _lit = v),
-        onShowFocusHighlight: (v) => setState(() => _lit = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onChosen();
-              return null;
-            },
-          ),
-        },
-        mouseCursor: SystemMouseCursors.click,
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onChosen,
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: _lit
-                    ? theme.hoverTint
-                    : theme.hoverTint.withValues(alpha: 0),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minTapTarget),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    children: [
-                      BistreIcon(widget.entry.icon, size: 14, color: color),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: InkText(
-                          widget.entry.label,
-                          role: InkTextRole.bodyCompact,
-                          color: color,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+      semanticsLabel: entry.label,
+      shortcuts: _shortcuts,
+      builder: (_, hovered, focused) => EaseDecoration(
+        decoration: BoxDecoration(
+          color: hovered || focused
+              ? theme.hoverTint
+              : theme.hoverTint.withValues(alpha: 0),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minTapTarget),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 10,
+              vertical: 4,
+            ),
+            child: Row(
+              children: [
+                BistreIcon(entry.icon, size: 14, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: InkText(
+                    entry.label,
+                    role: InkTextRole.bodyCompact,
+                    color: color,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

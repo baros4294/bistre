@@ -1,10 +1,65 @@
 import 'dart:math' as math;
-import 'dart:ui';
+
+import 'package:flutter/widgets.dart';
 
 import '../../../l10n/l10n_keys.g.dart';
+import '../feed/content_direction.dart';
 
 /// Maximum Mermaid canvas width or height in logical pixels (`3D D2-02` part 3).
 const double kMaxMermaidCanvasExtent = 8192.0;
+
+/// Active `TextPainter` count across Mermaid layout and painting (verified 0 in tests).
+int debugMermaidTextPainters = 0;
+
+/// Measured text-metric-adaptive dimensions for a Mermaid diagram.
+typedef MermaidLayoutMetrics = ({
+  double seqBoxHeight,
+  double graphNodeHeight,
+  double edgeLabelHeight,
+  double textScale,
+  Size canvasSize,
+});
+
+/// Builds a direction-aware `TextPainter` with generous leading for Arabic/Vietnamese glyphs.
+TextPainter buildMermaidTextPainter(
+  String text,
+  double fontSize,
+  String? fontFamily, [
+  Color? color,
+]) => TextPainter(
+  text: TextSpan(
+    text: text,
+    style: TextStyle(
+      fontFamily: fontFamily,
+      fontSize: fontSize,
+      height: 1.35,
+      fontWeight: FontWeight.w500,
+      color: color,
+    ),
+  ),
+  textAlign: TextAlign.center,
+  maxLines: 3,
+  ellipsis: '…',
+  textDirection: contentDirection(text) ?? TextDirection.ltr,
+);
+
+/// Measures rendered text height for a Mermaid node or edge label and disposes immediately.
+double measureMermaidTextHeight(
+  String text,
+  double width,
+  double fontSize,
+  String? fontFamily,
+) {
+  final tp = buildMermaidTextPainter(text, fontSize, fontFamily);
+  debugMermaidTextPainters++;
+  try {
+    tp.layout(maxWidth: width);
+    return tp.height;
+  } finally {
+    tp.dispose();
+    debugMermaidTextPainters--;
+  }
+}
 
 class MermaidDiagramNode {
   const MermaidDiagramNode({required this.id, required this.label});
@@ -56,20 +111,34 @@ class ParsedMermaidDiagram {
   static double _boundExtent(double value, double minVal) =>
       value.isFinite ? value.clamp(minVal, kMaxMermaidCanvasExtent) : minVal;
 
-  Size computeCanvasSize() {
+  Size computeCanvasSize({
+    double seqBoxHeight = 38.0,
+    double graphNodeHeight = 48.0,
+    double edgeLabelHeight = 20.0,
+  }) {
     if (nodes.isEmpty) return const Size(320, 120);
     if (kind == 'sequence') {
+      final firstEdgeY =
+          8.0 + seqBoxHeight + math.max(34.0, edgeLabelHeight + 16.0);
+      final edgeStep = math.max(50.0, edgeLabelHeight + 28.0);
+      final h = edges.isEmpty
+          ? seqBoxHeight + 64.0
+          : firstEdgeY + (edges.length - 1) * edgeStep + 32.0;
       return Size(
         _boundExtent(nodes.length * 148.0 + 40.0, 360.0),
-        _boundExtent(edges.length * 54.0 + 96.0, 180.0),
+        _boundExtent(h, 180.0),
       );
     }
     if (horizontal) {
       final cols = math.max(1, nodes.length);
-      return Size(_boundExtent(cols * 164.0 + 36.0, 360.0), 170.0);
+      return Size(
+        _boundExtent(cols * 164.0 + 36.0, 360.0),
+        _boundExtent(graphNodeHeight + 84.0, 170.0),
+      );
     }
     final rows = math.max(1, (nodes.length + 1) ~/ 2);
-    return Size(420.0, _boundExtent(rows * 96.0 + 40.0, 180.0));
+    final rowStep = graphNodeHeight + math.max(48.0, edgeLabelHeight + 28.0);
+    return Size(420.0, _boundExtent(rows * rowStep + 40.0, 180.0));
   }
 }
 

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
@@ -13,6 +12,58 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+
+/// Banner shown at the top of a Settings page when navigated via Settings search.
+class HighlightedSettingBanner extends StatelessWidget {
+  const HighlightedSettingBanner({
+    super.key,
+    required this.label,
+    required this.onDismiss,
+  });
+
+  final String label;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.18 : 0.12),
+        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 18,
+          vertical: 8,
+        ),
+        child: Row(
+          children: [
+            BistreIcon(BistreUiIcon.search, size: 14, color: theme.accentBrass),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkText(
+                label,
+                role: InkTextRole.labelStrong,
+                color: theme.inkPrimary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            BistreIconButton(
+              icon: BistreUiIcon.close,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+              onPressed: onDismiss,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron.
 class MobileSettingsCard extends StatelessWidget {
@@ -35,30 +86,15 @@ class MobileSettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return Semantics(
-      button: true,
-      label: label,
       hint: summary,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              onTap();
-              return null;
-            },
-          ),
-        },
-        mouseCursor: SystemMouseCursors.click,
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
+      child: PressFeedback(
+        pressScale: kRowPressScale,
+        hoverScale: 1,
+        child: PressableArea(
+          label: label,
+          borderRadius: BistreRadius.surface,
+          onPressed: onTap,
+          child: ExcludeSemantics(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgElevated,

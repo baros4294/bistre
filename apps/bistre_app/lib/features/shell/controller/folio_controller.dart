@@ -61,6 +61,7 @@ class FolioController extends FolioControllerBase
     required super.gateway,
     required super.defaultThreadTitle,
     super.onLocaleSynced,
+    super.translateKey,
     super.isDevEnvironment,
     super.clock,
     super.pendingCrashReport,
@@ -80,22 +81,21 @@ class FolioController extends FolioControllerBase
   static String? extractDiagnosticReason(String? detail) =>
       FolioControllerBase.extractDiagReason(detail);
 
-  /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (zero floats).
+  /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
+  /// rejecting negative, overflow, and ambiguous comma-decimal inputs (`A-047`).
   static int? parseUsdToMicros(String raw) {
-    final cleaned = raw.trim().replaceAll(r'$', '').replaceAll(',', '');
-    if (cleaned.isEmpty) return null;
-    final parts = cleaned.split('.');
-    if (parts.length > 2) return null;
-    final whole = int.tryParse(parts[0].isEmpty ? '0' : parts[0]);
-    if (whole == null || whole < 0) return null;
-    var fracMicros = 0;
-    if (parts.length == 2 && parts[1].isNotEmpty) {
-      final padded = parts[1].padRight(6, '0').substring(0, 6);
-      final parsedFrac = int.tryParse(padded);
-      if (parsedFrac == null || parsedFrac < 0) return null;
-      fracMicros = parsedFrac;
+    var s = raw.trim();
+    if (s.startsWith(r'$')) s = s.substring(1).trim();
+    if (s.contains(',')) {
+      if (!RegExp(r'^\d{1,3}(?:,\d{3})+(?:\.\d*)?$').hasMatch(s)) return null;
+      s = s.replaceAll(',', '');
     }
-    return whole * 1000000 + fracMicros;
+    if (!RegExp(r'^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$').hasMatch(s)) return null;
+    final parts = s.split('.');
+    final whole = parts[0].isEmpty ? 0 : int.tryParse(parts[0]);
+    final frac = parts.length < 2 ? 0 : int.tryParse(parts[1].padRight(6, '0'));
+    if (whole == null || frac == null || whole > 1000000000) return null;
+    return whole == 1000000000 && frac > 0 ? null : whole * 1000000 + frac;
   }
 
   // --- Shared getters forwarding to standalone stores ---
@@ -189,7 +189,7 @@ class FolioController extends FolioControllerBase
       threadStore.defaultTitles.contains(title);
   set defaultThreadTitle(String title) {
     threadStore.defaultThreadTitle = title;
-    if (threadStore.defaultTitles.length < 16) {
+    if (title.isNotEmpty && threadStore.defaultTitles.length < 16) {
       threadStore.defaultTitles.add(title);
     }
   }
@@ -569,67 +569,48 @@ class FolioController extends FolioControllerBase
   @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
-  @override
-  Future<void> refreshThreadSummary() async {
+  Future<void> _refreshActiveThreadMeta(
+    String tag,
+    Future<bool> Function(String tid, bool Function() isAlive) loader,
+  ) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     try {
-      if (await threadStore.loadThreadSummary(
-        gateway,
-        tid,
-        () => isStillOn(tid, gen),
-      )) {
-        notify();
-      }
+      if (await loader(tid, () => isStillOn(tid, gen))) notify();
     } catch (e) {
-      noteNonFatal('thread_summary', e);
+      noteNonFatal(tag, e);
     }
   }
 
   @override
-  Future<void> refreshTreeOutline() async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    try {
-      if (await threadStore.loadTreeOutline(
-        gateway,
-        tid,
-        () => isStillOn(tid, gen),
-      )) {
-        notify();
-      }
-    } catch (e) {
-      noteNonFatal('tree_outline', e);
-    }
-  }
+  Future<void> refreshThreadSummary() => _refreshActiveThreadMeta(
+    'thread_summary',
+    (tid, alive) => threadStore.loadThreadSummary(gateway, tid, alive),
+  );
 
-  void toggleTheme() {
-    final nextTheme = isDark ? 'day' : 'night';
-    unawaited(
-      updateSettings(prefs.settings.copyWith(theme: nextTheme), quiet: true),
-    );
-  }
+  @override
+  Future<void> refreshTreeOutline() => _refreshActiveThreadMeta(
+    'tree_outline',
+    (tid, alive) => threadStore.loadTreeOutline(gateway, tid, alive),
+  );
 
-  void toggleLayoutMode() {
-    unawaited(
-      updateSettings(
-        prefs.settings.copyWith(
-          layoutMode: layoutMode == FolioLayoutMode.openFolio
-              ? 'bubbles'
-              : 'open_folio',
-        ),
-        quiet: true,
-      ),
-    );
-  }
+  void _patchQuiet(EngineSettings Function(EngineSettings s) patch) =>
+      unawaited(applySettingsPatch(patch, quiet: true));
 
-  void syncLocale(String locale) {
-    unawaited(
-      updateSettings(prefs.settings.copyWith(locale: locale), quiet: true),
-    );
-  }
+  void toggleTheme() =>
+      _patchQuiet((s) => s.copyWith(theme: isDark ? 'day' : 'night'));
+
+  void toggleLayoutMode() => _patchQuiet(
+    (s) => s.copyWith(
+      layoutMode: layoutMode == FolioLayoutMode.openFolio
+          ? 'bubbles'
+          : 'open_folio',
+    ),
+  );
+
+  void syncLocale(String locale) =>
+      _patchQuiet((s) => s.copyWith(locale: locale));
 
   Future<void> resetActiveThreadOverrides() => updateActiveThreadOverrides(
     clearProviderOverride: true,

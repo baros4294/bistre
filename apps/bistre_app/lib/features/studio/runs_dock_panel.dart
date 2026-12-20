@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -140,14 +141,17 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
+    Widget padded(Widget child) => Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 14,
+        vertical: 12,
+      ),
+      child: child,
+    );
     final sections = <Widget>[
       if (goal != null)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
-          child: StudioGoalSection(
+        padded(
+          StudioGoalSection(
             goal: goal,
             onClear: () => unawaited(ctrl.setThreadGoal('')),
             onSave: (objective, maxChecks) =>
@@ -155,20 +159,10 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           ),
         ),
       if (subagents.isNotEmpty)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
-          child: StudioSubagentsSection(subagents: subagents),
-        ),
+        padded(StudioSubagentsSection(subagents: subagents)),
       if (bgTasks.isNotEmpty)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 14,
-            vertical: 12,
-          ),
-          child: StudioBackgroundTasksSection(
+        padded(
+          StudioBackgroundTasksSection(
             tasks: bgTasks,
             onKillTask: ctrl.killBackgroundTask,
           ),
@@ -239,8 +233,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       source: sources[i],
                       citationIndex: i + 1,
                       turnNumber: turnByNode[sources[i].nodeId],
-                      onOpenLink: () =>
-                          unawaited(ctrl.openWebLink(sources[i].url)),
+                      onOpenLink: () => ctrl.openLink(sources[i].url),
                       onCopyLink: () =>
                           unawaited(ctrl.copyText(sources[i].url)),
                     ),
@@ -315,16 +308,19 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             ),
             const FolioDivider(),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsetsDirectional.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < sections.length; i++) ...[
-                      if (i > 0) const FolioDivider(),
-                      sections[i],
+              child: ScrollEdgeFade(
+                fadeColor: theme.bgSurface,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsetsDirectional.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < sections.length; i++) ...[
+                        if (i > 0) const FolioDivider(),
+                        sections[i],
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -362,7 +358,6 @@ class _CollapsibleStudioSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -376,11 +371,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
             child: Row(
               children: [
                 BistreIcon(
-                  open
-                      ? BistreUiIcon.chevronDown
-                      : (isRtl
-                            ? BistreUiIcon.chevronStart
-                            : BistreUiIcon.chevronEnd),
+                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
                   size: 13,
                   color: theme.inkMuted,
                 ),
@@ -501,12 +492,15 @@ class _NextRequestSectionBody extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 240),
           child: ColoredBox(
             color: theme.bgCanvas,
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.all(8),
-              child: InkText(
-                req.bodyJson,
-                role: InkTextRole.codeBlock,
-                color: theme.inkSecondary,
+            child: ScrollEdgeFade(
+              fadeColor: theme.bgCanvas,
+              child: SingleChildScrollView(
+                padding: const EdgeInsetsDirectional.all(8),
+                child: InkText(
+                  req.bodyJson,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                ),
               ),
             ),
           ),

@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -30,6 +31,8 @@ class CommandPalette extends StatefulWidget {
 class _CommandPaletteState extends State<CommandPalette> {
   final TextEditingController _queryController = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
+  final ScrollController _scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
   String _query = '';
   int _selectedIndex = 0;
 
@@ -45,7 +48,29 @@ class _CommandPaletteState extends State<CommandPalette> {
   void dispose() {
     _queryController.dispose();
     _queryFocus.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _selectAndReveal(int index) {
+    setState(() => _selectedIndex = index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _itemKeys[index]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration:
+              BistreMotion.shouldReduceMotion(
+                context,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+              )
+              ? Duration.zero
+              : BistreMotion.leaving,
+          alignment: 0.5,
+        );
+      }
+    });
   }
 
   List<_PaletteEntry> _buildEntries(
@@ -55,113 +80,97 @@ class _CommandPaletteState extends State<CommandPalette> {
     final actionsSection = l10n.t(L10nKey.paletteSectionActions);
     final chatsSection = l10n.t(L10nKey.paletteSectionFolios);
     final assistantsSection = l10n.t(L10nKey.paletteSectionAssistants);
+    _PaletteEntry action(
+      BistreUiIcon icon,
+      L10nKey labelKey,
+      VoidCallback onRun, {
+      String? shortcutId,
+    }) => _PaletteEntry(
+      section: actionsSection,
+      icon: icon,
+      label: l10n.t(labelKey),
+      shortcut: shortcutId == null ? '' : ctrl.shortcutFor(shortcutId),
+      isKeyCombo: shortcutId != null,
+      onRun: onRun,
+    );
 
     final all = <_PaletteEntry>[
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.key,
-        label: l10n.t(L10nKey.settingsTabProviders),
-        shortcut: ctrl.shortcutFor('settings'),
-        isKeyCombo: true,
-        onRun: ctrl.openSettings,
+      action(
+        BistreUiIcon.key,
+        L10nKey.settingsTabProviders,
+        ctrl.openSettings,
+        shortcutId: 'settings',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.newChat,
-        label: l10n.t(L10nKey.shortcutNewFolio),
-        shortcut: ctrl.shortcutFor('new_chat'),
-        isKeyCombo: true,
-        onRun: () => unawaited(ctrl.createNewFolio()),
+      action(
+        BistreUiIcon.newChat,
+        L10nKey.shortcutNewFolio,
+        () => unawaited(ctrl.createNewFolio()),
+        shortcutId: 'new_chat',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.sliders,
-        label: l10n.t(L10nKey.chatInspectorTitle),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: ctrl.toggleInspector,
+      action(
+        BistreUiIcon.sliders,
+        L10nKey.chatInspectorTitle,
+        ctrl.toggleInspector,
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.sidebar,
-        label: l10n.t(L10nKey.shortcutSidebar),
-        shortcut: ctrl.shortcutFor('sidebar'),
-        isKeyCombo: true,
-        onRun: ctrl.toggleSidebar,
+      action(
+        BistreUiIcon.sidebar,
+        L10nKey.shortcutSidebar,
+        ctrl.toggleSidebar,
+        shortcutId: 'sidebar',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-        label: l10n.t(L10nKey.shortcutTheme),
-        shortcut: ctrl.shortcutFor('theme'),
-        isKeyCombo: true,
-        onRun: ctrl.toggleTheme,
+      action(
+        ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+        L10nKey.shortcutTheme,
+        ctrl.toggleTheme,
+        shortcutId: 'theme',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: ctrl.layoutMode == FolioLayoutMode.openFolio
+      action(
+        ctrl.layoutMode == FolioLayoutMode.openFolio
             ? BistreUiIcon.bubbles
             : BistreUiIcon.document,
-        label: l10n.t(L10nKey.shortcutLayout),
-        shortcut: ctrl.shortcutFor('layout'),
-        isKeyCombo: true,
-        onRun: ctrl.toggleLayoutMode,
+        L10nKey.shortcutLayout,
+        ctrl.toggleLayoutMode,
+        shortcutId: 'layout',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.search,
-        label: l10n.t(L10nKey.shortcutSearch),
-        shortcut: ctrl.shortcutFor('search'),
-        isKeyCombo: true,
-        onRun: widget.onTriggerSearch,
+      action(
+        BistreUiIcon.search,
+        L10nKey.shortcutSearch,
+        widget.onTriggerSearch,
+        shortcutId: 'search',
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.think,
-        label: l10n.t(L10nKey.settingsTabDefaultModels),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: ctrl.openSettings,
+      action(
+        BistreUiIcon.think,
+        L10nKey.settingsTabDefaultModels,
+        () => ctrl.openSettingsAt(
+          SettingsTab.providers,
+          sectionKey: 'default_models',
+        ),
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.server,
-        label: l10n.t(L10nKey.studioTitle),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: ctrl.toggleStudioPane,
+      action(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
+      action(
+        BistreUiIcon.sidebar,
+        L10nKey.paletteSplitView,
+        ctrl.toggleSplitView,
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.sidebar,
-        label: l10n.t(L10nKey.paletteSplitView),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: ctrl.toggleSplitView,
+      action(
+        BistreUiIcon.download,
+        L10nKey.settingsTabUpdates,
+        () => ctrl.openSettings(SettingsTab.updates),
       ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.download,
-        label: l10n.t(L10nKey.settingsTabUpdates),
-        shortcut: '',
-        isKeyCombo: false,
-        onRun: () => ctrl.openSettings(SettingsTab.updates),
-      ),
-      _PaletteEntry(
-        section: actionsSection,
-        icon: BistreUiIcon.keyboard,
-        label: l10n.t(L10nKey.shortcutShortcuts),
-        shortcut: ctrl.shortcutFor('shortcuts'),
-        isKeyCombo: true,
-        onRun: () => ctrl.openSettings(SettingsTab.appearance),
+      action(
+        BistreUiIcon.keyboard,
+        L10nKey.shortcutShortcuts,
+        () => ctrl.openSettingsAt(
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        ),
+        shortcutId: 'shortcuts',
       ),
       for (final thread in ctrl.threads)
         _PaletteEntry(
           section: chatsSection,
           icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.chat,
           label: thread.title,
-          shortcut: '',
-          isKeyCombo: false,
           onRun: () => unawaited(ctrl.selectThread(thread.id)),
         ),
       for (final assistant in ctrl.assistants)
@@ -170,7 +179,6 @@ class _CommandPaletteState extends State<CommandPalette> {
           icon: BistreUiIcon.assistant,
           label: assistant.name,
           shortcut: assistant.roleSubtitle,
-          isKeyCombo: false,
           onRun: () => unawaited(ctrl.selectAssistant(assistant.id)),
         ),
     ];
@@ -217,21 +225,18 @@ class _CommandPaletteState extends State<CommandPalette> {
           onKeyEvent: (_, event) {
             // Arrows and Enter belong to the IME while it composes.
             if (event is! KeyDownEvent ||
-                _queryController.value.composing.isValid) {
+                isImeComposing(_queryController.value)) {
               return KeyEventResult.ignored;
             }
             if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
                 entries.isNotEmpty) {
-              setState(
-                () => _selectedIndex = (clampedIndex + 1) % entries.length,
-              );
+              _selectAndReveal((clampedIndex + 1) % entries.length);
               return KeyEventResult.handled;
             }
             if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
                 entries.isNotEmpty) {
-              setState(
-                () => _selectedIndex =
-                    (clampedIndex - 1 + entries.length) % entries.length,
+              _selectAndReveal(
+                (clampedIndex - 1 + entries.length) % entries.length,
               );
               return KeyEventResult.handled;
             }
@@ -310,135 +315,34 @@ class _CommandPaletteState extends State<CommandPalette> {
                                   textAlign: TextAlign.center,
                                 ),
                               )
-                            : ClipRect(
-                                child: ListView.builder(
-                                  shrinkWrap: true,
+                            : ScrollEdgeFade(
+                                fadeColor: theme.bgElevated,
+                                child: SingleChildScrollView(
+                                  controller: _scrollCtrl,
                                   padding: const EdgeInsetsDirectional.fromSTEB(
                                     8,
                                     6,
                                     8,
                                     10,
                                   ),
-                                  itemCount: entries.length,
-                                  itemBuilder: (context, index) {
-                                    final entry = entries[index];
-                                    final showHeader =
-                                        index == 0 ||
-                                        entries[index - 1].section !=
-                                            entry.section;
-                                    final isSelected = index == clampedIndex;
-
-                                    return Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        if (showHeader)
-                                          Padding(
-                                            padding:
-                                                EdgeInsetsDirectional.fromSTEB(
-                                                  10,
-                                                  index == 0 ? 4 : 10,
-                                                  10,
-                                                  4,
-                                                ),
-                                            child: InkText(
-                                              entry.section,
-                                              role: InkTextRole.captionMeta,
-                                              color: theme.inkMuted,
-                                            ),
-                                          ),
-                                        MouseRegion(
-                                          cursor: SystemMouseCursors.click,
-                                          onEnter: (_) => setState(
-                                            () => _selectedIndex = index,
-                                          ),
-                                          child: PressFeedback(
-                                            pressScale: kRowPressScale,
-                                            hoverScale: 1,
-                                            child: PressableArea(
-                                              label: entry.label,
-                                              onPressed: () => _runEntry(entry),
-                                              child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color: isSelected
-                                                      ? theme.bgSurface
-                                                      : null,
-                                                  borderRadius:
-                                                      BistreRadius.control,
-                                                  border: isSelected
-                                                      ? Border.all(
-                                                          color: theme
-                                                              .borderHairline,
-                                                        )
-                                                      : null,
-                                                ),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsetsDirectional.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 7,
-                                                      ),
-                                                  child: Row(
-                                                    children: [
-                                                      BistreIcon(
-                                                        entry.icon,
-                                                        size: 14,
-                                                        color: isSelected
-                                                            ? theme.accentBrass
-                                                            : theme
-                                                                  .inkSecondary,
-                                                      ),
-                                                      const SizedBox(width: 10),
-                                                      Expanded(
-                                                        child: InkText(
-                                                          entry.label,
-                                                          role: isSelected
-                                                              ? InkTextRole
-                                                                    .labelStrong
-                                                              : InkTextRole
-                                                                    .bodyCompact,
-                                                          color:
-                                                              theme.inkPrimary,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                        ),
-                                                      ),
-                                                      if (entry
-                                                          .shortcut
-                                                          .isNotEmpty) ...[
-                                                        const SizedBox(
-                                                          width: 8,
-                                                        ),
-                                                        // No keycaps on a touch screen.
-                                                        if (entry.isKeyCombo &&
-                                                            isTouchPlatform)
-                                                          const SizedBox.shrink()
-                                                        else if (entry
-                                                            .isKeyCombo)
-                                                          _PaletteKeycaps(
-                                                            combo:
-                                                                entry.shortcut,
-                                                          )
-                                                        else
-                                                          InkText(
-                                                            entry.shortcut,
-                                                            role: InkTextRole
-                                                                .captionMeta,
-                                                            color:
-                                                                theme.inkMuted,
-                                                          ),
-                                                      ],
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (
+                                        var index = 0;
+                                        index < entries.length;
+                                        index++
+                                      )
+                                        _buildPaletteRow(
+                                          theme,
+                                          entries,
+                                          index,
+                                          clampedIndex,
                                         ),
-                                      ],
-                                    );
-                                  },
+                                    ],
+                                  ),
                                 ),
                               ),
                       ),
@@ -477,6 +381,99 @@ class _CommandPaletteState extends State<CommandPalette> {
   static const String _kArrowsKey = '↑+↓';
   static const String _kEnterKey = 'Enter';
   static const String _kEscKey = 'Esc';
+
+  Widget _buildPaletteRow(
+    BistreThemeData theme,
+    List<_PaletteEntry> entries,
+    int index,
+    int clampedIndex,
+  ) {
+    final entry = entries[index];
+    final showHeader =
+        index == 0 || entries[index - 1].section != entry.section;
+    final isSelected = index == clampedIndex;
+    return Column(
+      key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showHeader)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              10,
+              index == 0 ? 4 : 10,
+              10,
+              4,
+            ),
+            child: InkText(
+              entry.section,
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          ),
+        BistreInteractive(
+          semanticsLabel: entry.label,
+          selected: isSelected,
+          onHoverChanged: (inside) {
+            if (inside && _selectedIndex != index) {
+              setState(() => _selectedIndex = index);
+            }
+          },
+          onTap: () => _runEntry(entry),
+          builder: (_, _, focused) => DecoratedBox(
+            decoration: BoxDecoration(
+              color: isSelected ? theme.bgSurface : null,
+              borderRadius: BistreRadius.control,
+              border: focused
+                  ? Border.all(color: theme.accentBrass, width: 1.5)
+                  : isSelected
+                  ? Border.all(color: theme.borderControl)
+                  : null,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 10,
+                vertical: 7,
+              ),
+              child: Row(
+                children: [
+                  BistreIcon(
+                    entry.icon,
+                    size: 14,
+                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: InkText(
+                      entry.label,
+                      role: isSelected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: theme.inkPrimary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (entry.shortcut.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    if (entry.isKeyCombo && isTouchPlatform)
+                      const SizedBox.shrink()
+                    else if (entry.isKeyCombo)
+                      _PaletteKeycaps(combo: entry.shortcut)
+                    else
+                      InkText(
+                        entry.shortcut,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _PaletteKeycaps extends StatelessWidget {
@@ -527,9 +524,9 @@ class _PaletteEntry {
     required this.section,
     required this.icon,
     required this.label,
-    required this.shortcut,
-    required this.isKeyCombo,
     required this.onRun,
+    this.shortcut = '',
+    this.isKeyCombo = false,
   });
 
   final String section;

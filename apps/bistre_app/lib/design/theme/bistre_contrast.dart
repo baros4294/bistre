@@ -80,8 +80,46 @@ abstract final class BistreContrast {
     return worst;
   }
 
-  /// Nudges [fgArgb] toward [towardArgb] (white for dark themes, black for light themes)
-  /// via binary search until it reaches [minRatio] across every surface in [surfaces].
+  static (double h, double s, double l) _argbToHsl(int argb) {
+    final r = ((argb >> 16) & 0xFF) / 255.0;
+    final g = ((argb >> 8) & 0xFF) / 255.0;
+    final b = (argb & 0xFF) / 255.0;
+    final maxC = math.max(r, math.max(g, b));
+    final minC = math.min(r, math.min(g, b));
+    final l = (maxC + minC) * 0.5;
+    final d = maxC - minC;
+    if (d == 0.0) return (0.0, 0.0, l);
+    final s = d / (1.0 - (2.0 * l - 1.0).abs());
+    final double h;
+    if (maxC == r) {
+      h = 60.0 * (((g - b) / d) % 6.0);
+    } else if (maxC == g) {
+      h = 60.0 * (((b - r) / d) + 2.0);
+    } else {
+      h = 60.0 * (((r - g) / d) + 4.0);
+    }
+    return (h < 0 ? h + 360.0 : h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
+  }
+
+  static int _hslToArgb(double h, double s, double l) {
+    final c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    final hPrime = (h % 360.0) / 60.0;
+    final x = c * (1.0 - (hPrime % 2.0 - 1.0).abs());
+    final m = l - c * 0.5;
+    final (r1, g1, b1) = switch (hPrime.floor()) {
+      0 => (c, x, 0.0),
+      1 => (x, c, 0.0),
+      2 => (0.0, c, x),
+      3 => (0.0, x, c),
+      4 => (x, 0.0, c),
+      _ => (c, 0.0, x),
+    };
+    int ch(double v) => ((v + m) * 255.0).round().clamp(0, 255);
+    return (0xFF << 24) | (ch(r1) << 16) | (ch(g1) << 8) | ch(b1);
+  }
+
+  /// Adjusts [fgArgb] toward [towardArgb] until it reaches [minRatio] across every surface
+  /// in [surfaces], preserving hue and saturation via HSL lightness for white/black poles.
   static int ensureContrast(
     int fgArgb,
     List<int> surfaces, {
@@ -91,12 +129,20 @@ abstract final class BistreContrast {
     if (surfaces.isEmpty || minContrastAcross(fgArgb, surfaces) >= minRatio) {
       return fgArgb;
     }
+    final targetL = towardArgb == 0xFFFFFFFF
+        ? 1.0
+        : towardArgb == 0xFF000000
+        ? 0.0
+        : null;
+    final hsl = targetL != null ? _argbToHsl(fgArgb) : null;
     var lo = 0.0;
     var hi = 1.0;
     var best = towardArgb;
     for (var step = 0; step < 14; step++) {
       final mid = (lo + hi) * 0.5;
-      final cand = lerpArgb(fgArgb, towardArgb, mid);
+      final cand = hsl != null
+          ? _hslToArgb(hsl.$1, hsl.$2, hsl.$3 + (targetL! - hsl.$3) * mid)
+          : lerpArgb(fgArgb, towardArgb, mid);
       if (minContrastAcross(cand, surfaces) >= minRatio) {
         best = cand;
         hi = mid;
@@ -105,6 +151,117 @@ abstract final class BistreContrast {
       }
     }
     return best;
+  }
+
+  /// Derives an opaque interactive control border meeting WCAG 1.4.11 (`>= minRatio`).
+  static int ensureBorderContrast(
+    int borderArgb,
+    List<int> surfaces, {
+    required bool isDark,
+    double minRatio = 3.0,
+  }) {
+    final seed = ((borderArgb >> 24) & 0xFF) < 0xFF && surfaces.isNotEmpty
+        ? alphaBlend(borderArgb, surfaces.first)
+        : (borderArgb | 0xFF000000);
+    return ensureContrast(
+      seed,
+      surfaces,
+      towardArgb: isDark ? 0xFFFFFFFF : 0xFF000000,
+      minRatio: minRatio,
+    );
+  }
+
+  /// Solves 5 syntax token ARGB colors so each reaches >= [minRatio] on [bgArgb].
+  static (int, int, int, int, int) solveSyntaxTokens(
+    int bgArgb,
+    int base,
+    int comment,
+    int string,
+    int keyword,
+    int typeOrNumber, {
+    double minRatio = 4.5,
+  }) {
+    final toward = isDarkBackground(bgArgb) ? 0xFFFFFFFF : 0xFF000000;
+    final surfaces = <int>[bgArgb];
+    int s(int c) =>
+        ensureContrast(c, surfaces, towardArgb: toward, minRatio: minRatio);
+    return (s(base), s(comment), s(string), s(keyword), s(typeOrNumber));
+  }
+
+  /// Solves ink, accent, status, and control-border ARGB tokens across 4 surfaces.
+  static ({
+    int inkPrimary,
+    int inkSecondary,
+    int inkMuted,
+    int accentWax,
+    int onAccentWax,
+    int accentBrass,
+    int statusOk,
+    int statusWarn,
+    int statusErr,
+    int borderControl,
+    int hoverTint,
+  })
+  solveThemeTokens({
+    required bool isDark,
+    required bool highContrast,
+    required bool isCustomAccent,
+    required bool hasCustomSurface,
+    required int bgCanvas,
+    required int bgSurface,
+    required int bgElevated,
+    required int baseHoverTint,
+    required int inkPrimary,
+    required int inkSecondary,
+    required int inkMuted,
+    required int accentWax,
+    required int accentBrass,
+    required int statusOk,
+    required int statusWarn,
+    required int statusErr,
+    required int borderControl,
+  }) {
+    final toward = isDark ? 0xFFFFFFFF : 0xFF000000;
+    final minInk = highContrast ? 7.0 : 4.5;
+    final baseSurfaces = <int>[bgCanvas, bgSurface, bgElevated];
+    final pri = ensureContrast(
+      inkPrimary,
+      baseSurfaces,
+      towardArgb: toward,
+      minRatio: highContrast ? 7.5 : 7.0,
+    );
+    final hover = hasCustomSurface
+        ? ((0x14 << 24) | (pri & 0x00FFFFFF))
+        : baseHoverTint;
+    final surfaces = <int>[...baseSurfaces, alphaBlend(hover, bgSurface)];
+    int solve(int c, [double? min]) => ensureContrast(
+      c,
+      surfaces,
+      towardArgb: toward,
+      minRatio: min ?? minInk,
+    );
+    final wax = solve(accentWax);
+    final brass = isCustomAccent
+        ? deriveSecondaryAccent(wax, surfaces, isDark: isDark, minRatio: minInk)
+        : solve(accentBrass);
+    return (
+      inkPrimary: pri,
+      inkSecondary: solve(inkSecondary, highContrast ? 7.0 : 5.5),
+      inkMuted: solve(inkMuted),
+      accentWax: wax,
+      onAccentWax: bestOnFill(wax),
+      accentBrass: brass,
+      statusOk: solve(statusOk),
+      statusWarn: solve(statusWarn),
+      statusErr: solve(statusErr),
+      borderControl: ensureBorderContrast(
+        borderControl,
+        baseSurfaces,
+        isDark: isDark,
+        minRatio: highContrast ? 3.5 : 3.0,
+      ),
+      hoverTint: hover,
+    );
   }
 
   /// Derives a distinct secondary accent (`accentBrass`) from a custom user hex accent
@@ -175,6 +332,20 @@ class BistreCustomThemeOverrides {
   });
 
   static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
+  static const List<String> keys = <String>[
+    'bgCanvas',
+    'bgSurface',
+    'bgElevated',
+    'inkPrimary',
+    'inkSecondary',
+    'inkMuted',
+    'accentWax',
+    'accentBrass',
+    'borderHairline',
+    'statusOk',
+    'statusWarn',
+    'statusErr',
+  ];
 
   final String? bgCanvas, bgSurface, bgElevated;
   final String? inkPrimary, inkSecondary, inkMuted;
@@ -182,19 +353,7 @@ class BistreCustomThemeOverrides {
   final String? statusOk, statusWarn, statusErr;
   final bool autoContrast;
 
-  bool get isEmpty =>
-      bgCanvas == null &&
-      bgSurface == null &&
-      bgElevated == null &&
-      inkPrimary == null &&
-      inkSecondary == null &&
-      inkMuted == null &&
-      accentWax == null &&
-      accentBrass == null &&
-      borderHairline == null &&
-      statusOk == null &&
-      statusWarn == null &&
-      statusErr == null;
+  bool get isEmpty => keys.every((k) => token(k) == null);
 
   String? token(String key) => switch (key) {
     'bgCanvas' => bgCanvas,
@@ -212,57 +371,38 @@ class BistreCustomThemeOverrides {
     _ => null,
   };
 
+  static BistreCustomThemeOverrides _build(
+    String? Function(String) pick,
+    bool autoContrast,
+  ) => BistreCustomThemeOverrides(
+    bgCanvas: pick('bgCanvas'),
+    bgSurface: pick('bgSurface'),
+    bgElevated: pick('bgElevated'),
+    inkPrimary: pick('inkPrimary'),
+    inkSecondary: pick('inkSecondary'),
+    inkMuted: pick('inkMuted'),
+    accentWax: pick('accentWax'),
+    accentBrass: pick('accentBrass'),
+    borderHairline: pick('borderHairline'),
+    statusOk: pick('statusOk'),
+    statusWarn: pick('statusWarn'),
+    statusErr: pick('statusErr'),
+    autoContrast: autoContrast,
+  );
+
   BistreCustomThemeOverrides withToken(String key, String? rawHex) {
     final clean = (rawHex == null || rawHex.trim().isEmpty)
         ? null
         : rawHex.trim().toUpperCase();
-    return BistreCustomThemeOverrides(
-      bgCanvas: key == 'bgCanvas' ? clean : bgCanvas,
-      bgSurface: key == 'bgSurface' ? clean : bgSurface,
-      bgElevated: key == 'bgElevated' ? clean : bgElevated,
-      inkPrimary: key == 'inkPrimary' ? clean : inkPrimary,
-      inkSecondary: key == 'inkSecondary' ? clean : inkSecondary,
-      inkMuted: key == 'inkMuted' ? clean : inkMuted,
-      accentWax: key == 'accentWax' ? clean : accentWax,
-      accentBrass: key == 'accentBrass' ? clean : accentBrass,
-      borderHairline: key == 'borderHairline' ? clean : borderHairline,
-      statusOk: key == 'statusOk' ? clean : statusOk,
-      statusWarn: key == 'statusWarn' ? clean : statusWarn,
-      statusErr: key == 'statusErr' ? clean : statusErr,
-      autoContrast: autoContrast,
-    );
+    return _build((k) => k == key ? clean : token(k), autoContrast);
   }
 
   BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
-      BistreCustomThemeOverrides(
-        bgCanvas: bgCanvas,
-        bgSurface: bgSurface,
-        bgElevated: bgElevated,
-        inkPrimary: inkPrimary,
-        inkSecondary: inkSecondary,
-        inkMuted: inkMuted,
-        accentWax: accentWax,
-        accentBrass: accentBrass,
-        borderHairline: borderHairline,
-        statusOk: statusOk,
-        statusWarn: statusWarn,
-        statusErr: statusErr,
-        autoContrast: value,
-      );
+      _build(token, value);
 
   Map<String, Object?> toJson() => <String, Object?>{
-    if (bgCanvas != null) 'bgCanvas': bgCanvas,
-    if (bgSurface != null) 'bgSurface': bgSurface,
-    if (bgElevated != null) 'bgElevated': bgElevated,
-    if (inkPrimary != null) 'inkPrimary': inkPrimary,
-    if (inkSecondary != null) 'inkSecondary': inkSecondary,
-    if (inkMuted != null) 'inkMuted': inkMuted,
-    if (accentWax != null) 'accentWax': accentWax,
-    if (accentBrass != null) 'accentBrass': accentBrass,
-    if (borderHairline != null) 'borderHairline': borderHairline,
-    if (statusOk != null) 'statusOk': statusOk,
-    if (statusWarn != null) 'statusWarn': statusWarn,
-    if (statusErr != null) 'statusErr': statusErr,
+    for (final k in keys)
+      if (token(k) case final v?) k: v,
     'autoContrast': autoContrast,
   };
 
@@ -270,61 +410,22 @@ class BistreCustomThemeOverrides {
     if (raw is! Map<String, Object?>) return empty;
     String? hex(String k) {
       final v = raw[k];
-      if (v is! String) return null;
-      return BistreContrast.tryParseHexArgb(v) == null
-          ? null
-          : v.trim().toUpperCase();
+      return v is String && BistreContrast.tryParseHexArgb(v) != null
+          ? v.trim().toUpperCase()
+          : null;
     }
 
-    return BistreCustomThemeOverrides(
-      bgCanvas: hex('bgCanvas'),
-      bgSurface: hex('bgSurface'),
-      bgElevated: hex('bgElevated'),
-      inkPrimary: hex('inkPrimary'),
-      inkSecondary: hex('inkSecondary'),
-      inkMuted: hex('inkMuted'),
-      accentWax: hex('accentWax'),
-      accentBrass: hex('accentBrass'),
-      borderHairline: hex('borderHairline'),
-      statusOk: hex('statusOk'),
-      statusWarn: hex('statusWarn'),
-      statusErr: hex('statusErr'),
-      autoContrast: raw['autoContrast'] as bool? ?? true,
-    );
+    return _build(hex, raw['autoContrast'] as bool? ?? true);
   }
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is BistreCustomThemeOverrides &&
-          other.bgCanvas == bgCanvas &&
-          other.bgSurface == bgSurface &&
-          other.bgElevated == bgElevated &&
-          other.inkPrimary == inkPrimary &&
-          other.inkSecondary == inkSecondary &&
-          other.inkMuted == inkMuted &&
-          other.accentWax == accentWax &&
-          other.accentBrass == accentBrass &&
-          other.borderHairline == borderHairline &&
-          other.statusOk == statusOk &&
-          other.statusWarn == statusWarn &&
-          other.statusErr == statusErr &&
-          other.autoContrast == autoContrast);
+          other.autoContrast == autoContrast &&
+          keys.every((k) => other.token(k) == token(k)));
 
   @override
-  int get hashCode => Object.hash(
-    bgCanvas,
-    bgSurface,
-    bgElevated,
-    inkPrimary,
-    inkSecondary,
-    inkMuted,
-    accentWax,
-    accentBrass,
-    borderHairline,
-    statusOk,
-    statusWarn,
-    statusErr,
-    autoContrast,
-  );
+  int get hashCode =>
+      Object.hashAll(<Object?>[for (final k in keys) token(k), autoContrast]);
 }

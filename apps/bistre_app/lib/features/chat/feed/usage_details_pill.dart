@@ -1,18 +1,27 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+
+final RegExp _kUsageLtrTokenRe = RegExp(
+  r'(?<!\u2066)(?:[↑↓]\s*~?\d[\d.,]*[kKmM]?|~?\d[\d.,]*[kKmM]?[↑↓]|~?-?\$\d[\d.,]*)(?!\u2069)',
+);
+
+/// Wraps inherently LTR numeric, arrow-count, and currency spans in LRI (`\u2066...\u2069`).
+String isolateUsageLtrTokens(String text) => text.replaceAllMapped(
+  _kUsageLtrTokenRe,
+  (m) => bidiIsolateLtr(m.group(0)!),
+);
 
 /// Interactive per-turn token, timing, and cost summary pill.
 /// Shows the compact meta summary at rest, a hover hint on pointer rest, and opens a
@@ -44,8 +53,6 @@ class UsageDetailsPill extends StatefulWidget {
 class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _hovered = false;
-  bool _focused = false;
   bool _open = false;
   bool _showWholeTurn = false;
 
@@ -64,7 +71,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
         _openedByHover = true;
         _open = true;
         _popover.show();
-        AnchoredPopoverRegistry.register(_dismissPopover);
         setState(() {});
       });
     } else if (_openedByHover && !_pinned) {
@@ -77,7 +83,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
 
   void _dismissPopover() {
     _hoverTimer?.cancel();
-    AnchoredPopoverRegistry.unregister(_dismissPopover);
     _pinned = false;
     _openedByHover = false;
     _open = false;
@@ -94,7 +99,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       _openedByHover = false;
       _open = true;
       _popover.show();
-      AnchoredPopoverRegistry.register(_dismissPopover);
       setState(() {});
     }
   }
@@ -102,7 +106,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   @override
   void dispose() {
     _hoverTimer?.cancel();
-    AnchoredPopoverRegistry.unregister(_dismissPopover);
     super.dispose();
   }
 
@@ -111,67 +114,38 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final hint = l10n.t(L10nKey.chatUsageDetailsHint);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final visibleSummary = isRtl
+        ? isolateUsageLtrTokens(widget.summaryText)
+        : widget.summaryText;
 
     return FolioOverlay(
       controller: _popover,
       overlayBuilder: _buildPopover,
       child: CompositedTransformTarget(
         link: _link,
-        child: MouseRegion(
-          onEnter: (_) => _onHover(true),
-          onExit: (_) => _onHover(false),
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: Semantics(
-              button: true,
-              label: widget.spokenLabel ?? widget.summaryText,
-              hint: hint,
-              child: FocusableActionDetector(
-                mouseCursor: SystemMouseCursors.click,
-                onShowHoverHighlight: (v) => setState(() => _hovered = v),
-                onShowFocusHighlight: (v) => setState(() => _focused = v),
-                shortcuts: const <ShortcutActivator, Intent>{
-                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-                },
-                actions: <Type, Action<Intent>>{
-                  ActivateIntent: CallbackAction<ActivateIntent>(
-                    onInvoke: (_) {
-                      _toggle();
-                      return null;
-                    },
-                  ),
-                },
-                child: TapTargetExpander(
-                  minSize: minTapTarget,
-                  child: DefaultSelectionStyle.merge(
-                    mouseCursor: MouseCursor.defer,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggle,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: _hovered || _open ? theme.hoverTint : null,
-                          borderRadius: BistreRadius.chip,
-                          border: _focused
-                              ? Border.all(color: theme.accentBrass, width: 1.5)
-                              : null,
-                        ),
-                        child: InkText(
-                          widget.summaryText,
-                          role: InkTextRole.captionMeta,
-                          color: _hovered || _open
-                              ? theme.accentBrass
-                              : theme.inkMuted,
-                          // Wraps rather than hiding the cost at large text.
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+        child: TapTargetExpander(
+          minSize: minTapTarget,
+          child: BistreInteractive(
+            onTap: _toggle,
+            onHoverChanged: _onHover,
+            semanticsLabel: widget.spokenLabel ?? widget.summaryText,
+            semanticsHint: hint,
+            builder: (_, hovered, focused) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: hovered || _open ? theme.hoverTint : null,
+                borderRadius: BistreRadius.chip,
+                border: focused
+                    ? Border.all(color: theme.accentBrass, width: 1.5)
+                    : null,
+              ),
+              child: InkText(
+                visibleSummary,
+                role: InkTextRole.captionMeta,
+                color: hovered || _open ? theme.accentBrass : theme.inkMuted,
+                // Wraps rather than hiding the cost at large text.
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
@@ -183,151 +157,103 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
-    final phone = isPhoneWidth(context);
-    final maxW = PopoverPlacement.popoverWidthFor(context, 310);
-    final minW = maxW < 220 ? maxW : 220.0;
-    final shift = PopoverPlacement.popoverShiftFor(
-      this.context,
-      width: maxW,
-      alignStart: true,
-    );
-    final vertical = PopoverPlacement.verticalPlacementFor(
-      this.context,
-      preferredMaxHeight: 360,
-      minAboveBeforeFlip: 220,
-    );
     final turn = widget.turnUsage;
     final hasMulti = turn != null && turn.isMultiRequest;
-    final displayed = hasMulti && _showWholeTurn
-        ? turn.asNodeMeta(base: widget.usage)
-        : widget.usage;
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _dismissPopover,
-            child: phone
-                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.35))
-                : const SizedBox.expand(),
-          ),
-        ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.bottomStart
-                      : AlignmentDirectional.topStart)
-                  .resolve(dir),
-          followerAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.topStart
-                      : AlignmentDirectional.bottomStart)
-                  .resolve(dir),
-          offset: Offset(shift, vertical.openBelow ? 6 : -6),
-          child: FolioFadeSlide(
-            beginOffset: Offset(0, vertical.openBelow ? -0.05 : 0.05),
-            fade: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: minW,
-                maxWidth: maxW,
-                maxHeight: vertical.maxHeight,
-              ),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
-                borderRadius: 10,
-                boxShadow: theme.floatingShadow,
-                child: SingleChildScrollView(
-                  child: StatefulBuilder(
-                    builder: (ctx, setPopoverState) {
-                      final u = hasMulti && _showWholeTurn
-                          ? turn.asNodeMeta(base: widget.usage)
-                          : displayed;
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkText(
-                                  u.modelId.isNotEmpty
-                                      ? u.modelId
-                                      : l10n.t(L10nKey.shellRoleAssistant),
-                                  role: InkTextRole.labelStrong,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              BistreIconButton(
-                                icon: BistreUiIcon.close,
-                                size: 11,
-                                dimension: 22,
-                                semanticsLabel: l10n.t(L10nKey.shellClose),
-                                onPressed: _dismissPopover,
-                              ),
-                            ],
-                          ),
-                          if (u.providerName.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            InkText(
-                              u.providerName,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                          if (hasMulti) ...[
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                InkChip(
-                                  label: l10n.t(L10nKey.usageScopeLastRequest),
-                                  selected: !_showWholeTurn,
-                                  onSelected: () {
-                                    _showWholeTurn = false;
-                                    setPopoverState(() {});
-                                  },
-                                ),
-                                InkChip(
-                                  label: l10n.t(
-                                    L10nKey.usageScopeWholeTurn,
-                                    <String, Object?>{
-                                      'count': turn.requestCount,
-                                    },
-                                  ),
-                                  selected: _showWholeTurn,
-                                  onSelected: () {
-                                    _showWholeTurn = true;
-                                    setPopoverState(() {});
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 6),
-                          const FolioDivider(),
-                          const SizedBox(height: 6),
-                          UsageBreakdownRows(usage: u),
-                        ],
-                      );
-                    },
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _dismissPopover,
+      preferredWidth: 310,
+      minWidth: 220,
+      preferredMaxHeight: 360,
+      minAboveBeforeFlip: 220,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      padding: EdgeInsetsDirectional.zero,
+      borderRadius: 10,
+      verticalGap: 6,
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          padding: BistreAnchoredPopover.defaultPadding,
+          child: StatefulBuilder(
+            builder: (ctx, setPopoverState) {
+              final rtl = Directionality.of(ctx) == TextDirection.rtl;
+              final u = hasMulti && _showWholeTurn
+                  ? turn.asNodeMeta(base: widget.usage)
+                  : widget.usage;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkText(
+                          u.modelId.isNotEmpty
+                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                              : l10n.t(L10nKey.shellRoleAssistant),
+                          role: InkTextRole.labelStrong,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.close,
+                        size: 11,
+                        dimension: 24,
+                        semanticsLabel: l10n.t(L10nKey.shellClose),
+                        onPressed: _dismissPopover,
+                      ),
+                    ],
                   ),
-                ),
-              ),
-            ),
+                  if (u.providerName.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    InkText(
+                      rtl ? l10n.isolate(u.providerName) : u.providerName,
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkMuted,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  if (hasMulti) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        InkChip(
+                          label: l10n.t(L10nKey.usageScopeLastRequest),
+                          selected: !_showWholeTurn,
+                          onSelected: () {
+                            _showWholeTurn = false;
+                            setPopoverState(() {});
+                          },
+                        ),
+                        InkChip(
+                          label: l10n.t(
+                            L10nKey.usageScopeWholeTurn,
+                            <String, Object?>{'count': turn.requestCount},
+                          ),
+                          selected: _showWholeTurn,
+                          onSelected: () {
+                            _showWholeTurn = true;
+                            setPopoverState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  const FolioDivider(),
+                  const SizedBox(height: 6),
+                  UsageBreakdownRows(usage: u),
+                ],
+              );
+            },
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -385,92 +311,67 @@ class UsageBreakdownRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    String ltr(String v) => isRtl ? l10n.isolateLtr(v) : v;
     final u = usage;
     final prefix = u.usageEstimated ? '~' : '';
     final costValue = u.costKnown
-        ? formatMicrosUsd(u.costMicros, showSubCent: true)
+        ? formatMicrosUsd(u.costMicros, showSubCent: true, isolateLtr: isRtl)
         : l10n.t(L10nKey.chatCostUnavailableTitle);
     final showFirstVisible =
         u.firstVisibleMs > 0 &&
         (u.firstVisibleMs - u.firstTokenMs).abs() >= 100;
+    final rows = <(L10nKey, String, bool)>[
+      if (u.hasTokens) ...[
+        (L10nKey.chatUsageInputTokens, ltr('$prefix${u.inputTokens}'), false),
+        for (final (k, n) in <(L10nKey, int)>[
+          (L10nKey.chatUsageCachedTokens, u.cachedInputTokens),
+          (L10nKey.chatUsageCacheWriteTokens, u.cacheCreationInputTokens),
+          (L10nKey.chatUsageReasoningTokens, u.reasoningTokens),
+        ])
+          if (n > 0) (k, ltr('$n'), false),
+        (L10nKey.chatUsageOutputTokens, ltr('$prefix${u.outputTokens}'), false),
+      ],
+      if (u.firstTokenMs > 0)
+        (
+          showFirstVisible
+              ? L10nKey.usageFirstResponse
+              : L10nKey.chatUsageTtftLabel,
+          l10n.formatDuration(u.firstTokenMs, subSecondDecimals: true),
+          false,
+        ),
+      if (showFirstVisible)
+        (
+          L10nKey.usageFirstWord,
+          l10n.formatDuration(u.firstVisibleMs, subSecondDecimals: true),
+          false,
+        ),
+      if (u.elapsedMs > 0)
+        (
+          L10nKey.chatUsageDurationLabel,
+          l10n.formatDuration(u.elapsedMs, subSecondDecimals: true),
+          false,
+        ),
+      if (u.tokensPerSecond case final tps?)
+        (
+          L10nKey.chatUsageSpeedLabel,
+          '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, {'value': tps.toStringAsFixed(1)})}',
+          false,
+        ),
+      (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (u.hasTokens) ...[
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 3),
           _DetailRow(
-            label: l10n.t(L10nKey.chatUsageInputTokens),
-            value: '$prefix${u.inputTokens}',
+            label: l10n.t(rows[i].$1),
+            value: rows[i].$2,
+            accent: rows[i].$3,
           ),
-          if (u.cachedInputTokens > 0) ...[
-            const SizedBox(height: 3),
-            _DetailRow(
-              label: l10n.t(L10nKey.chatUsageCachedTokens),
-              value: '${u.cachedInputTokens}',
-            ),
-          ],
-          if (u.cacheCreationInputTokens > 0) ...[
-            const SizedBox(height: 3),
-            _DetailRow(
-              label: l10n.t(L10nKey.chatUsageCacheWriteTokens),
-              value: '${u.cacheCreationInputTokens}',
-            ),
-          ],
-          if (u.reasoningTokens > 0) ...[
-            const SizedBox(height: 3),
-            _DetailRow(
-              label: l10n.t(L10nKey.chatUsageReasoningTokens),
-              value: '${u.reasoningTokens}',
-            ),
-          ],
-          const SizedBox(height: 3),
-          _DetailRow(
-            label: l10n.t(L10nKey.chatUsageOutputTokens),
-            value: '$prefix${u.outputTokens}',
-          ),
-          const SizedBox(height: 3),
         ],
-        if (u.firstTokenMs > 0) ...[
-          _DetailRow(
-            label: l10n.t(
-              showFirstVisible
-                  ? L10nKey.usageFirstResponse
-                  : L10nKey.chatUsageTtftLabel,
-            ),
-            value: l10n.formatDuration(u.firstTokenMs, subSecondDecimals: true),
-          ),
-          const SizedBox(height: 3),
-        ],
-        if (showFirstVisible) ...[
-          _DetailRow(
-            label: l10n.t(L10nKey.usageFirstWord),
-            value: l10n.formatDuration(
-              u.firstVisibleMs,
-              subSecondDecimals: true,
-            ),
-          ),
-          const SizedBox(height: 3),
-        ],
-        if (u.elapsedMs > 0) ...[
-          _DetailRow(
-            label: l10n.t(L10nKey.chatUsageDurationLabel),
-            value: l10n.formatDuration(u.elapsedMs, subSecondDecimals: true),
-          ),
-          const SizedBox(height: 3),
-        ],
-        if (u.tokensPerSecond case final tps?) ...[
-          _DetailRow(
-            label: l10n.t(L10nKey.chatUsageSpeedLabel),
-            value:
-                '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, <String, Object?>{'value': tps.toStringAsFixed(1)})}',
-          ),
-          const SizedBox(height: 3),
-        ],
-        _DetailRow(
-          label: l10n.t(L10nKey.chatUsageCostLabel),
-          value: costValue,
-          accent: u.costKnown && u.costMicros > 0,
-        ),
         if (u.usageEstimated) ...[
           const SizedBox(height: 4),
           InkText(

@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -166,11 +166,14 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     ),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
-                      child: InkText(
-                        l10n.joinMeta(headingParts),
-                        role: InkTextRole.titleMedium,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      child: Semantics(
+                        header: true,
+                        child: InkText(
+                          l10n.joinMeta(headingParts),
+                          role: InkTextRole.titleMedium,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     if (inlineActions) ...[
@@ -236,48 +239,74 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   )
                 else
                   Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: BistreSpacing.s8),
-                      itemBuilder: (context, rowIndex) {
-                        final pair = rows[rowIndex];
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    child: ScrollEdgeFade(
+                      fadeColor: theme.bgElevated,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (var c = 0; c < pair.length; c++) ...[
-                              if (c > 0)
-                                const SizedBox(width: BistreSpacing.s8),
-                              Expanded(
-                                child: _TabCard(
-                                  thread: pair[c],
-                                  assistantName:
-                                      ctrl.assistantNameFor(
-                                        pair[c].assistantId,
-                                      ) ??
-                                      l10n.t(L10nKey.shellRoleAssistant),
-                                  modelLabel: _modelLabelFor(pair[c], ctrl),
-                                  selected: pair[c].id == activeId,
-                                  streaming: ctrl.isThreadStreaming(pair[c].id),
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  onSelect: () {
-                                    widget.onClose();
-                                    unawaited(ctrl.selectThread(pair[c].id));
-                                  },
-                                  onClose: () =>
-                                      unawaited(ctrl.closeTab(pair[c].id)),
-                                ),
+                            for (
+                              var rowIndex = 0;
+                              rowIndex < rows.length;
+                              rowIndex++
+                            ) ...[
+                              if (rowIndex > 0)
+                                const SizedBox(height: BistreSpacing.s8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (
+                                    var c = 0;
+                                    c < rows[rowIndex].length;
+                                    c++
+                                  ) ...[
+                                    if (c > 0)
+                                      const SizedBox(width: BistreSpacing.s8),
+                                    Expanded(
+                                      child: _TabCard(
+                                        thread: rows[rowIndex][c],
+                                        assistantName:
+                                            ctrl.assistantNameFor(
+                                              rows[rowIndex][c].assistantId,
+                                            ) ??
+                                            l10n.t(L10nKey.shellRoleAssistant),
+                                        modelLabel: _modelLabelFor(
+                                          rows[rowIndex][c],
+                                          ctrl,
+                                        ),
+                                        selected:
+                                            rows[rowIndex][c].id == activeId,
+                                        streaming: ctrl.isThreadStreaming(
+                                          rows[rowIndex][c].id,
+                                        ),
+                                        reduceMotionOverride:
+                                            ctrl.reduceMotionOverride,
+                                        onSelect: () {
+                                          widget.onClose();
+                                          unawaited(
+                                            ctrl.selectThread(
+                                              rows[rowIndex][c].id,
+                                            ),
+                                          );
+                                        },
+                                        onClose: () => unawaited(
+                                          ctrl.closeTab(rows[rowIndex][c].id),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  if (columns == 2 &&
+                                      rows[rowIndex].length == 1) ...[
+                                    const SizedBox(width: BistreSpacing.s8),
+                                    const Expanded(child: SizedBox.shrink()),
+                                  ],
+                                ],
                               ),
                             ],
-                            if (columns == 2 && pair.length == 1) ...[
-                              const SizedBox(width: BistreSpacing.s8),
-                              const Expanded(child: SizedBox.shrink()),
-                            ],
                           ],
-                        );
-                      },
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -301,7 +330,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
   }
 }
 
-class _TabCard extends StatefulWidget {
+class _TabCard extends StatelessWidget {
   const _TabCard({
     required this.thread,
     required this.assistantName,
@@ -323,136 +352,101 @@ class _TabCard extends StatefulWidget {
   final VoidCallback onClose;
 
   @override
-  State<_TabCard> createState() => _TabCardState();
-}
-
-class _TabCardState extends State<_TabCard> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final borderColor = _focused || widget.selected
-        ? theme.accentBrass
-        : _hovered
-        ? theme.accentBrass.withValues(alpha: 0.55)
-        : theme.borderHairline;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.thread.title,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onSelect();
-              return null;
-            },
-          ),
-        },
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onSelect,
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: widget.selected
-                    ? theme.bgSurface
-                    : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                borderRadius: BistreRadius.surface,
-                border: Border.all(
-                  color: borderColor,
-                  width: _focused || widget.selected ? 1.8 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: InkText(
-                            widget.thread.title,
-                            role: InkTextRole.labelStrong,
-                            color: widget.selected
-                                ? theme.accentBrass
-                                : theme.inkPrimary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: BistreSpacing.s4),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
-                          size: 12,
-                          dimension: 26,
-                          semanticsLabel: l10n.t(L10nKey.shellCloseTab),
-                          onPressed: widget.onClose,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s4),
-                    InkText(
-                      widget.assistantName,
-                      role: InkTextRole.captionMeta,
-                      color: theme.accentBrass,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (widget.modelLabel.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      InkText(
-                        widget.modelLabel,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    if (widget.streaming) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          StreamingPulseDot(
-                            color: theme.accentBrass,
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: InkText(
-                              l10n.t(L10nKey.shellTabsReplyingBackground),
-                              role: InkTextRole.captionMeta,
-                              color: theme.accentBrass,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+    return BistreInteractive(
+      selected: selected,
+      semanticsLabel: thread.title,
+      onTap: onSelect,
+      builder: (_, hovered, focused) {
+        final borderColor = focused || selected || hovered
+            ? theme.accentBrass
+            : theme.borderControl;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.bgSurface
+                : (hovered ? theme.hoverTint : theme.bgCanvas),
+            borderRadius: BistreRadius.surface,
+            border: Border.all(
+              color: borderColor,
+              width: focused ? 2 : (selected ? 1.8 : 1),
             ),
           ),
-        ),
-      ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: InkText(
+                        thread.title,
+                        role: InkTextRole.labelStrong,
+                        color: selected ? theme.accentBrass : theme.inkPrimary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: BistreSpacing.s4),
+                    BistreIconButton(
+                      icon: BistreUiIcon.close,
+                      size: 12,
+                      dimension: 26,
+                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                      onPressed: onClose,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: BistreSpacing.s4),
+                InkText(
+                  assistantName,
+                  role: InkTextRole.captionMeta,
+                  color: theme.accentBrass,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (modelLabel.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  InkText(
+                    modelLabel,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                if (streaming) ...[
+                  const SizedBox(height: BistreSpacing.s8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      StreamingPulseDot(
+                        color: theme.accentBrass,
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: InkText(
+                          l10n.t(L10nKey.shellTabsReplyingBackground),
+                          role: InkTextRole.captionMeta,
+                          color: theme.accentBrass,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

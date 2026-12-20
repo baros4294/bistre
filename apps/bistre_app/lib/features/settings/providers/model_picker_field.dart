@@ -1,22 +1,27 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 
 /// The model field: one combobox. Focusing or clicking it opens the provider's models
-/// under it (fetched once if none are loaded); typing filters them; arrow keys move the
-/// highlight; Enter picks the highlighted model, or keeps the typed id when nothing matches;
-/// Esc or a click elsewhere closes the list. Shared by Default models, Assistants, and the
-/// chat parameters drawer.
+/// anchored via [PopoverPlacement] (flipping upward above the keyboard or bottom edge)
+/// and registered with [AnchoredPopoverRegistry]; typing filters them while keeping focus;
+/// arrow keys move and scroll the highlight; Enter picks the highlighted model; Esc, Back,
+/// or a click elsewhere closes.
 class ModelPickerField extends StatefulWidget {
   const ModelPickerField({
     super.key,
@@ -42,11 +47,13 @@ class ModelPickerField extends StatefulWidget {
 class _ModelPickerFieldState extends State<ModelPickerField> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
+  final ScrollController _listScroll = ScrollController();
   final Object _tapGroup = Object();
   int _highlight = 0;
 
   /// The text when the list opened: an unchanged field lists every model.
   String _openedWith = '';
+  bool _suppressNextFocusOpen = false;
 
   @override
   void initState() {
@@ -65,7 +72,9 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
 
   @override
   void dispose() {
+    AnchoredPopoverRegistry.unregister(_dismissFromRegistry);
     widget.focusNode.removeListener(_onFocusChanged);
+    _listScroll.dispose();
     super.dispose();
   }
 
@@ -79,10 +88,21 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
 
   void _onFocusChanged() {
     if (widget.focusNode.hasFocus) {
+      if (_suppressNextFocusOpen) {
+        _suppressNextFocusOpen = false;
+        return;
+      }
       _open();
     } else {
-      _close();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !widget.focusNode.hasFocus) _close();
+      });
     }
+  }
+
+  void _dismissFromRegistry() {
+    if (!mounted) return;
+    _close(restoreFocus: true);
   }
 
   void _open() {
@@ -95,6 +115,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       unawaited(_hydrateOrFetch(ctrl, pid));
     }
     _openedWith = widget.textController.text;
+    AnchoredPopoverRegistry.register(_dismissFromRegistry);
     setState(() => _highlight = 0);
     _portal.show();
   }
@@ -108,8 +129,25 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     }
   }
 
-  void _close() {
-    if (_portal.isShowing) _portal.hide();
+  void _close({bool restoreFocus = false}) {
+    AnchoredPopoverRegistry.unregister(_dismissFromRegistry);
+    if (_portal.isShowing) {
+      _portal.hide();
+      if (mounted) setState(() {});
+    }
+    if (restoreFocus && mounted && widget.focusNode.canRequestFocus) {
+      if (!widget.focusNode.hasFocus) _suppressNextFocusOpen = true;
+      widget.focusNode.requestFocus();
+    }
+  }
+
+  void _toggleFromChevron() {
+    if (_portal.isShowing) {
+      _close(restoreFocus: true);
+    } else {
+      widget.focusNode.requestFocus();
+      _open();
+    }
   }
 
   List<EngineProviderModel> _matches() {
@@ -124,9 +162,28 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     );
   }
 
+  void _scrollToHighlight(int count) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listScroll.hasClients || count <= 0) return;
+      final pos = _listScroll.position;
+      final estItem = (pos.maxScrollExtent + pos.viewportDimension) / count;
+      final targetTop = _highlight * estItem;
+      final targetBottom = targetTop + estItem;
+      double? nextOffset;
+      if (targetTop < pos.pixels) {
+        nextOffset = targetTop;
+      } else if (targetBottom > pos.pixels + pos.viewportDimension) {
+        nextOffset = targetBottom - pos.viewportDimension;
+      }
+      if (nextOffset != null) {
+        _listScroll.jumpTo(nextOffset.clamp(0.0, pos.maxScrollExtent));
+      }
+    });
+  }
+
   void _commit(String id) {
     final clean = id.trim();
-    if (!widget.textController.value.composing.isValid &&
+    if (!isImeComposing(widget.textController.value) &&
         widget.textController.text != clean) {
       widget.textController.value = TextEditingValue(
         text: clean,
@@ -134,7 +191,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       );
     }
     _openedWith = clean;
-    _close();
+    _close(restoreFocus: true);
     if (clean.isNotEmpty) widget.onSelectedModel(clean);
   }
 
@@ -153,7 +210,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    if (widget.textController.value.composing.isValid) {
+    if (isImeComposing(widget.textController.value)) {
       return KeyEventResult.ignored;
     }
     final count = _matches().length;
@@ -163,16 +220,18 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
           _open();
         } else if (count > 0) {
           setState(() => _highlight = (_highlight + 1) % count);
+          _scrollToHighlight(count);
         }
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowUp:
         if (_portal.isShowing && count > 0) {
           setState(() => _highlight = (_highlight - 1 + count) % count);
+          _scrollToHighlight(count);
         }
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape:
         if (!_portal.isShowing) return KeyEventResult.ignored;
-        _close();
+        _close(restoreFocus: true);
         return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
@@ -188,7 +247,10 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         link: _link,
         child: TapRegion(
           groupId: _tapGroup,
-          onTapOutside: (_) => widget.focusNode.unfocus(),
+          onTapOutside: (_) {
+            _close();
+            widget.focusNode.unfocus();
+          },
           child: Focus(
             onKeyEvent: _onKey,
             child: QuillInput(
@@ -198,6 +260,15 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               tapRegionGroupId: _tapGroup,
               maxLines: 1,
               onSubmitted: _submit,
+              trailing: BistreIconButton(
+                icon: _portal.isShowing
+                    ? BistreUiIcon.chevronUp
+                    : BistreUiIcon.chevronDown,
+                size: 13,
+                dimension: 28,
+                semanticsLabel: widget.placeholder,
+                onPressed: _toggleFromChevron,
+              ),
               onChanged: (_) {
                 if (!_portal.isShowing) _open();
                 setState(() => _highlight = 0);
@@ -214,91 +285,145 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final pid = _effectiveProviderId();
+    // Subscribe to soft keyboard insets so upward placement updates immediately.
+    MediaQuery.viewInsetsOf(context);
     final box = this.context.findRenderObject();
-    final width = box is RenderBox && box.hasSize ? box.size.width : 320.0;
+    final preferredW = math.max(
+      220.0,
+      box is RenderBox && box.hasSize ? box.size.width : 320.0,
+    );
+    final width = PopoverPlacement.popoverWidthFor(context, preferredW);
+    final shift = PopoverPlacement.popoverShiftFor(
+      this.context,
+      width: width,
+      alignStart: true,
+    );
+    final v = PopoverPlacement.verticalPlacementFor(
+      this.context,
+      preferredMaxHeight: 280.0,
+      preferBelow: true,
+    );
+    final dir = Directionality.of(context);
+    final startEdge = v.openBelow
+        ? AlignmentDirectional.bottomStart
+        : AlignmentDirectional.topStart;
+    final followEdge = v.openBelow
+        ? AlignmentDirectional.topStart
+        : AlignmentDirectional.bottomStart;
+    final maxListH = (v.maxHeight - 64.0).clamp(56.0, 220.0);
+
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[ctrl, widget.textController]),
       builder: (context, _) {
         final matches = _matches();
         final loading = ctrl.loadingModelsProviderId == pid;
         final current = widget.textController.text.trim();
-        return CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor: AlignmentDirectional.bottomStart.resolve(
-            Directionality.of(context),
-          ),
-          followerAnchor: AlignmentDirectional.topStart.resolve(
-            Directionality.of(context),
-          ),
-          offset: const Offset(0, 4),
-          child: Align(
-            alignment: AlignmentDirectional.topStart,
-            child: TapRegion(
-              groupId: _tapGroup,
-              child: SizedBox(
-                width: width,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  borderRadius: 10,
-                  boxShadow: theme.floatingShadow,
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
+        final estRowH = 34.0 * textScaleOf(context);
+        final listH = math.min(
+          maxListH,
+          math.max(estRowH, matches.length * estRowH),
+        );
+        return PositionedDirectional(
+          start: 0,
+          top: 0,
+          child: CompositedTransformFollower(
+            link: _link,
+            showWhenUnlinked: false,
+            targetAnchor: startEdge.resolve(dir),
+            followerAnchor: followEdge.resolve(dir),
+            offset: Offset(shift, v.openBelow ? 4 : -4),
+            child: FolioFadeSlide(
+              beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
+              fade: false,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: TapRegion(
+                groupId: _tapGroup,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: width,
+                    maxWidth: width,
+                    maxHeight: v.maxHeight,
+                  ),
+                  child: FolioSurface(
+                    key: const ValueKey<String>('model_picker_popover'),
+                    tone: FolioTone.elevated,
+                    borderRadius: BistreRadius.r12,
+                    padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+                    boxShadow: theme.floatingShadow,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkText(
+                                loading
+                                    ? l10n.t(
+                                        L10nKey.providerActionLoadingModels,
+                                      )
+                                    : l10n.t(L10nKey.providerFieldModel),
+                                role: InkTextRole.captionMeta,
+                                color: theme.inkMuted,
+                              ),
+                            ),
+                            EngravedButton(
+                              label: l10n.t(L10nKey.providerActionLoadModels),
+                              compact: true,
+                              onPressed: (loading || pid.isEmpty)
+                                  ? null
+                                  : () => unawaited(
+                                      ctrl.fetchModelsForProvider(pid),
+                                    ),
+                            ),
+                            const SizedBox(width: 4),
+                            BistreIconButton(
+                              icon: BistreUiIcon.close,
+                              size: 12,
+                              dimension: 28,
+                              semanticsLabel: l10n.t(L10nKey.shellClose),
+                              onPressed: () => _close(restoreFocus: true),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        if (matches.isEmpty)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              vertical: 6,
+                              horizontal: 8,
+                            ),
                             child: InkText(
                               loading
                                   ? l10n.t(L10nKey.providerActionLoadingModels)
-                                  : l10n.t(L10nKey.providerFieldModel),
+                                  : l10n.t(L10nKey.settingsModelNoLoaded),
                               role: InkTextRole.captionMeta,
                               color: theme.inkMuted,
                             ),
-                          ),
-                          EngravedButton(
-                            label: l10n.t(L10nKey.providerActionLoadModels),
-                            compact: true,
-                            onPressed: (loading || pid.isEmpty)
-                                ? null
-                                : () => unawaited(
-                                    ctrl.fetchModelsForProvider(pid),
+                          )
+                        else
+                          Flexible(
+                            child: SizedBox(
+                              height: listH,
+                              child: ScrollEdgeFade(
+                                fadeColor: theme.bgElevated,
+                                child: ListView.builder(
+                                  controller: _listScroll,
+                                  itemCount: matches.length,
+                                  itemBuilder: (_, i) => SettingsOptionTile(
+                                    label: matches[i].id,
+                                    selected: current == matches[i].id,
+                                    highlighted: i == _highlight,
+                                    compact: true,
+                                    minHeight: 28,
+                                    onTap: () => _commit(matches[i].id),
                                   ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      if (matches.isEmpty)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            vertical: 6,
-                            horizontal: 8,
-                          ),
-                          child: InkText(
-                            loading
-                                ? l10n.t(L10nKey.providerActionLoadingModels)
-                                : l10n.t(L10nKey.settingsModelNoLoaded),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
-                          ),
-                        )
-                      else
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 220),
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: matches.length,
-                            itemBuilder: (_, i) => _PickerModelItem(
-                              model: matches[i],
-                              selected: current == matches[i].id,
-                              highlighted: i == _highlight,
-                              onTap: () => _commit(matches[i].id),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -306,80 +431,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
           ),
         );
       },
-    );
-  }
-}
-
-class _PickerModelItem extends StatefulWidget {
-  const _PickerModelItem({
-    required this.model,
-    required this.selected,
-    required this.highlighted,
-    required this.onTap,
-  });
-
-  final EngineProviderModel model;
-  final bool selected;
-  final bool highlighted;
-  final VoidCallback onTap;
-
-  @override
-  State<_PickerModelItem> createState() => _PickerModelItemState();
-}
-
-class _PickerModelItemState extends State<_PickerModelItem> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: PressableArea(
-          label: widget.model.id,
-          onPressed: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected || widget.highlighted || _hovered
-                  ? theme.hoverTint
-                  : null,
-              borderRadius: BistreRadius.control,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 8,
-                vertical: 6,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      widget.model.id,
-                      role: InkTextRole.captionMeta,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (widget.selected)
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

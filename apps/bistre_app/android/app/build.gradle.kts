@@ -45,6 +45,10 @@ configurations.configureEach {
             useVersion(rustlsPlatformVerifierVersion.get())
             because("Android TLS verifier AAR must match rustls-platform-verifier-android in Cargo.lock")
         }
+        if (requested.group == "org.ow2.asm") {
+            useVersion("9.9")
+            because("Support JDK 25 bytecode in Robolectric JVM unit tests")
+        }
     }
 }
 
@@ -115,6 +119,13 @@ android {
         resValues = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
@@ -163,6 +174,10 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.rustls:rustls-platform-verifier")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.work:work-testing:2.12.0")
 }
 
 flutter {

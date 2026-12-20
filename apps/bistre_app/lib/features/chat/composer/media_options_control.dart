@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -69,70 +69,21 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.of(context);
-    final width = PopoverPlacement.popoverWidthFor(context, 360);
-    final shift = PopoverPlacement.popoverShiftFor(
-      this.context,
-      width: width,
-      alignStart: true,
-    );
-    final vertical = PopoverPlacement.verticalPlacementFor(
-      this.context,
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _popover.hide,
+      preferredWidth: 360,
       preferredMaxHeight: MediaQuery.sizeOf(context).height * 0.65,
-    );
-    final isPhone = isPhoneWidth(context);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _popover.hide,
-            child: isPhone
-                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
-                : const SizedBox.expand(),
-          ),
+      reduceMotionOverride: widget.reduceMotionOverride,
+      child: ScrollEdgeFade(
+        child: MediaOptionsPopoverBody(
+          info: widget.info,
+          value: widget.value,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          onChanged: widget.onChanged,
         ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.bottomStart
-                      : AlignmentDirectional.topStart)
-                  .resolve(dir),
-          followerAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.topStart
-                      : AlignmentDirectional.bottomStart)
-                  .resolve(dir),
-          offset: Offset(shift, vertical.openBelow ? 8 : -8),
-          child: FolioFadeSlide(
-            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
-            fade: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: width,
-                maxWidth: width,
-                maxHeight: vertical.maxHeight,
-              ),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
-                borderRadius: 12,
-                boxShadow: theme.floatingShadow,
-                child: MediaOptionsPopoverBody(
-                  info: widget.info,
-                  value: widget.value,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  onChanged: widget.onChanged,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

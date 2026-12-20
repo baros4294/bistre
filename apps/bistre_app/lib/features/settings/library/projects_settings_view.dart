@@ -1,12 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/bistre_master_detail_pane.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -16,6 +13,9 @@ import '../../../platform/desktop_host.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/workspace_hooks_card.dart';
+import '../shell/settings_helpers.dart';
+import '../shell/settings_rows.dart'
+    show SettingsInputRow, buildSettingsEntityList;
 
 /// Settings > Projects: each project's name, the folder its chats work in, and the
 /// instructions every reply in it reads. The project list sits beside the editor at 680 px
@@ -45,6 +45,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   bool _mobileShowingDetail = false;
   bool _lastWide = true;
   String _folderPath = '';
+  String _syncedName = '';
+  String _syncedInstructions = '';
+  String _syncedFolder = '';
   bool _nameRequiredError = false;
   bool _confirmDelete = false;
 
@@ -76,11 +79,60 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _syncFromController();
   }
 
+  bool get _isDirty {
+    if (_selectedId.isEmpty) {
+      return _nameCtrl.text.isNotEmpty ||
+          _instructionsCtrl.text.isNotEmpty ||
+          _folderPath.isNotEmpty;
+    }
+    return _nameCtrl.text != _syncedName ||
+        _instructionsCtrl.text != _syncedInstructions ||
+        _folderPath != _syncedFolder;
+  }
+
+  void _flushDirtyExisting() {
+    if (_selectedId.isEmpty || !_isDirty) return;
+    final name = _nameCtrl.text;
+    if (name.trim().isEmpty) return;
+    final ctrl = widget.controller;
+    final existing = ctrl.projects
+        .where((p) => p.id == _selectedId)
+        .firstOrNull;
+    final instructions = _instructionsCtrl.text;
+    final folder = _folderPath;
+    _syncedName = name;
+    _syncedInstructions = instructions;
+    _syncedFolder = folder;
+    unawaited(
+      ctrl.saveProject(
+        EngineProject(
+          id: _selectedId,
+          name: name,
+          folderPath: folder,
+          instructions: instructions,
+          createdAtMs: existing?.createdAtMs ?? 0,
+        ),
+      ),
+    );
+  }
+
+  void _discardDirty() {
+    if (_selectedId.isEmpty) {
+      setState(_startNew);
+      return;
+    }
+    final existing = widget.controller.projects
+        .where((p) => p.id == _selectedId)
+        .firstOrNull;
+    if (existing != null) setState(() => _load(existing));
+  }
+
   bool _handleMobileBack() {
     if (!mounted) return false;
     if (!_lastWide &&
         _mobileShowingDetail &&
         widget.controller.projects.isNotEmpty) {
+      _flushDirtyExisting();
       setState(() => _mobileShowingDetail = false);
       return true;
     }
@@ -95,24 +147,36 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   bool _syncFromController() {
-    if (_nameCtrl.value.composing.isValid ||
-        _instructionsCtrl.value.composing.isValid) {
+    if (isImeComposing(_nameCtrl.value) ||
+        isImeComposing(_instructionsCtrl.value)) {
       return false;
     }
     final ctrl = widget.controller;
     if (ctrl.editingProjectId != _followedRequest) {
+      _flushDirtyExisting();
       _followRequest();
       return true;
     }
-    if (_selectedId.isNotEmpty &&
-        !ctrl.projects.any((p) => p.id == _selectedId)) {
-      final next = ctrl.projects.firstOrNull;
-      if (next != null) {
-        _load(next);
-      } else {
-        _startNew();
+    if (_selectedId.isNotEmpty) {
+      final current = ctrl.projects
+          .where((p) => p.id == _selectedId)
+          .firstOrNull;
+      if (current == null) {
+        final next = ctrl.projects.firstOrNull;
+        if (next != null) {
+          _load(next);
+        } else {
+          _startNew();
+        }
+        return true;
       }
-      return true;
+      if (!_isDirty &&
+          (current.name != _syncedName ||
+              current.folderPath != _syncedFolder ||
+              current.instructions != _syncedInstructions)) {
+        _load(current);
+        return true;
+      }
     }
     return false;
   }
@@ -135,13 +199,21 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   @override
+  void deactivate() {
+    _flushDirtyExisting();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    _nameCtrl.dispose();
-    _instructionsCtrl.dispose();
-    _nameFocus.dispose();
-    _instructionsFocus.dispose();
+    disposeNotifiers(<ChangeNotifier>[
+      _nameCtrl,
+      _instructionsCtrl,
+      _nameFocus,
+      _instructionsFocus,
+    ]);
     super.dispose();
   }
 
@@ -150,6 +222,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     unawaited(_loadHooks(p.id, p.folderPath));
     _selectedId = p.id;
     _folderPath = p.folderPath;
+    _syncedName = p.name;
+    _syncedInstructions = p.instructions;
+    _syncedFolder = p.folderPath;
     _nameRequiredError = false;
     _confirmDelete = false;
     _nameCtrl.text = p.name;
@@ -166,6 +241,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _hooks = null;
     _selectedId = '';
     _folderPath = '';
+    _syncedName = '';
+    _syncedInstructions = '';
+    _syncedFolder = '';
     _nameRequiredError = false;
     _confirmDelete = false;
     _nameCtrl.clear();
@@ -231,42 +309,40 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final ctrl = widget.controller;
 
     final showDetailOnly = ctrl.projects.isEmpty || _mobileShowingDetail;
-    return BistreMasterDetailPane(
+    return SettingsMasterDetailPane(
       showingDetail: showDetailOnly,
       onWideChanged: (wide) => _lastWide = wide,
-      masterBuilder: (context, wide) => ListView(
-        padding: wide
-            ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
-            : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        children: [_buildList(theme, l10n, ctrl, phone: !wide)],
-      ),
-      detailBuilder: (context, wide) => ListView(
-        padding: wide
-            ? settingsPagePadding(context, top: 22, bottom: 36)
-            : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-        children: [
-          if (!wide && ctrl.projects.isNotEmpty) ...[
-            Row(
-              children: [
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsTabProjects),
-                  compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.arrowBack,
-                    size: 13,
-                    color: theme.inkPrimary,
-                  ),
-                  onPressed: () => setState(() => _mobileShowingDetail = false),
-                ),
-              ],
-            ),
-            const SizedBox(height: BistreSpacing.s12),
-          ],
-          _buildEditor(theme, l10n, ctrl),
-        ],
-      ),
+      mobileBackLabel: ctrl.projects.isNotEmpty
+          ? l10n.t(L10nKey.settingsTabProjects)
+          : null,
+      onMobileBack: () {
+        _flushDirtyExisting();
+        setState(() => _mobileShowingDetail = false);
+      },
+      masterChildrenBuilder: (_, wide) => [
+        _buildList(theme, l10n, ctrl, phone: !wide),
+      ],
+      detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
     );
   }
+
+  Widget _projectTile(
+    BistreThemeData theme,
+    EngineProject p, {
+    required bool selected,
+    required bool cardRow,
+    required VoidCallback onTap,
+  }) => SettingsEntityTile(
+    label: p.name,
+    selected: selected,
+    cardRow: cardRow,
+    leading: BistreIcon(
+      BistreUiIcon.folder,
+      size: 15,
+      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
+    ),
+    onTap: onTap,
+  );
 
   Widget _buildList(
     BistreThemeData theme,
@@ -285,37 +361,34 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             size: 14,
             color: theme.accentBrass,
           ),
-          onPressed: () => setState(() {
-            _startNew();
-            _mobileShowingDetail = true;
-          }),
+          onPressed: () {
+            _flushDirtyExisting();
+            setState(() {
+              _startNew();
+              _mobileShowingDetail = true;
+            });
+          },
         ),
         if (ctrl.projects.isNotEmpty) ...[
           const SizedBox(height: BistreSpacing.s12),
-          if (phone)
-            BistreSettingsSection(
-              children: [
-                for (final p in ctrl.projects)
-                  _ProjectListTile(
-                    project: p,
-                    selected: false,
-                    cardRow: true,
-                    onTap: () => setState(() {
-                      _load(p);
-                      _mobileShowingDetail = true;
-                    }),
-                  ),
-              ],
-            )
-          else
-            for (final p in ctrl.projects) ...[
-              _ProjectListTile(
-                project: p,
-                selected: p.id == _selectedId,
-                onTap: () => setState(() => _load(p)),
-              ),
-              const SizedBox(height: 4),
-            ],
+          ...buildSettingsEntityList<EngineProject>(
+            ctrl.projects,
+            phone: phone,
+            itemBuilder: (p, cardRow) => _projectTile(
+              theme,
+              p,
+              selected: !cardRow && p.id == _selectedId,
+              cardRow: cardRow,
+              onTap: () {
+                if (!cardRow && p.id == _selectedId) return;
+                _flushDirtyExisting();
+                setState(() {
+                  _load(p);
+                  if (cardRow) _mobileShowingDetail = true;
+                });
+              },
+            ),
+          ),
         ],
       ],
     );
@@ -338,39 +411,27 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
           role: InkTextRole.titleLarge,
         ),
         const SizedBox(height: BistreSpacing.s16),
+        if (!creating && _isDirty)
+          SettingsDirtyBar(
+            onSave: () => unawaited(_save()),
+            onDiscard: _discardDirty,
+          ),
         BistreSettingsSection(
           children: [
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              bottom: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  QuillInput(
-                    controller: _nameCtrl,
-                    focusNode: _nameFocus,
-                    placeholder: l10n.t(
-                      L10nKey.settingsProjectsNamePlaceholder,
-                    ),
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    onChanged: (_) {
-                      if (_nameRequiredError &&
-                          _nameCtrl.text.trim().isNotEmpty) {
-                        setState(() => _nameRequiredError = false);
-                      }
-                    },
-                    onSubmitted: () => unawaited(_save()),
-                  ),
-                  if (_nameRequiredError) ...[
-                    const SizedBox(height: 6),
-                    InkText(
-                      l10n.t(L10nKey.diagValidationInvalidInput),
-                      role: InkTextRole.captionMeta,
-                      color: theme.statusErr,
-                    ),
-                  ],
-                ],
-              ),
+              controller: _nameCtrl,
+              focusNode: _nameFocus,
+              placeholder: l10n.t(L10nKey.settingsProjectsNamePlaceholder),
+              errorText: _nameRequiredError
+                  ? l10n.t(L10nKey.diagValidationInvalidInput)
+                  : null,
+              onChanged: (_) => setState(() {
+                if (_nameRequiredError && _nameCtrl.text.trim().isNotEmpty) {
+                  _nameRequiredError = false;
+                }
+              }),
+              onSubmitted: () => unawaited(_save()),
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsProjectsFolder),
@@ -415,19 +476,17 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                 ],
               ),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.settingsProjectsInstructions),
               description: l10n.t(L10nKey.settingsProjectsInstructionsHint),
-              bottom: QuillInput(
-                controller: _instructionsCtrl,
-                focusNode: _instructionsFocus,
-                placeholder: l10n.t(
-                  L10nKey.settingsProjectsInstructionsPlaceholder,
-                ),
-                minLines: 4,
-                submitOnEnter: false,
-                onSubmitted: () {},
+              controller: _instructionsCtrl,
+              focusNode: _instructionsFocus,
+              placeholder: l10n.t(
+                L10nKey.settingsProjectsInstructionsPlaceholder,
               ),
+              maxLines: 5,
+              minLines: 4,
+              onChanged: (_) => setState(() {}),
             ),
           ],
         ),
@@ -483,125 +542,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ProjectListTile extends StatefulWidget {
-  const _ProjectListTile({
-    required this.project,
-    required this.selected,
-    required this.onTap,
-    this.cardRow = false,
-  });
-
-  final EngineProject project;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool cardRow;
-
-  @override
-  State<_ProjectListTile> createState() => _ProjectListTileState();
-}
-
-class _ProjectListTileState extends State<_ProjectListTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final p = widget.project;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: p.name,
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minTapTarget),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.cardRow
-                        ? (_hovered ? theme.hoverTint : null)
-                        : widget.selected
-                        ? theme.bgElevated
-                        : (_hovered ? theme.hoverTint : null),
-                    borderRadius: widget.cardRow
-                        ? BorderRadius.zero
-                        : BistreRadius.card,
-                    border: _focused
-                        ? Border.all(color: theme.accentBrass, width: 1.4)
-                        : (!widget.cardRow && widget.selected
-                              ? Border.all(color: theme.borderHairline)
-                              : null),
-                    boxShadow: !widget.cardRow && widget.selected
-                        ? theme.cardShadow
-                        : null,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                      horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
-                      vertical: widget.cardRow ? 12 : 9,
-                    ),
-                    child: Row(
-                      children: [
-                        BistreIcon(
-                          BistreUiIcon.folder,
-                          size: 15,
-                          color: widget.selected || widget.cardRow
-                              ? theme.accentBrass
-                              : theme.inkSecondary,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: InkText(
-                            p.name,
-                            role: widget.selected || widget.cardRow
-                                ? InkTextRole.labelStrong
-                                : InkTextRole.bodyCompact,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (widget.cardRow) ...[
-                          const SizedBox(width: 8),
-                          BistreIcon(
-                            BistreUiIcon.chevronEnd,
-                            size: 13,
-                            color: theme.inkMuted,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

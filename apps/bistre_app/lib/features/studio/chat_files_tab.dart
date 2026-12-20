@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
+import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -235,9 +236,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ],
     );
     if (widget.embedded) return content;
-    return SingleChildScrollView(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: content,
+    return ScrollEdgeFade(
+      fadeColor: theme.bgSurface,
+      child: SingleChildScrollView(
+        padding: const EdgeInsetsDirectional.all(14),
+        child: content,
+      ),
     );
   }
 }

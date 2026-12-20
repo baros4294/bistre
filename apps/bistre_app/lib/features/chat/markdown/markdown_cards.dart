@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -14,7 +14,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
-import 'code_wrap_scope.dart' show MdDisplay;
+import 'code_wrap_scope.dart'
+    show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
@@ -103,6 +104,23 @@ class _GfmTableCardState extends State<GfmTableCard> {
       config: theme.typography,
     );
 
+    Widget cell(String text, TextStyle style, int col) => Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 14,
+        vertical: 8,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxCellWidth),
+        child: InlineRichText(
+          text: text,
+          baseStyle: style,
+          textAlign: col < widget.alignments.length
+              ? widget.alignments[col]
+              : TextAlign.start,
+        ),
+      ),
+    );
+
     return ClipRRect(
       borderRadius: BistreRadius.card,
       child: DecoratedBox(
@@ -171,22 +189,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
                     ),
                     children: [
                       for (var c = 0; c < colCount; c++)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: maxCellWidth),
-                            child: InlineRichText(
-                              text: widget.headers[c],
-                              baseStyle: headerStyle,
-                              textAlign: c < widget.alignments.length
-                                  ? widget.alignments[c]
-                                  : TextAlign.start,
-                            ),
-                          ),
-                        ),
+                        cell(widget.headers[c], headerStyle, c),
                     ],
                   ),
                   for (var r = 0; r < widget.rows.length; r++)
@@ -198,25 +201,10 @@ class _GfmTableCardState extends State<GfmTableCard> {
                           : null,
                       children: [
                         for (var c = 0; c < colCount; c++)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: maxCellWidth,
-                              ),
-                              child: InlineRichText(
-                                text: c < widget.rows[r].length
-                                    ? widget.rows[r][c]
-                                    : '',
-                                baseStyle: cellStyle,
-                                textAlign: c < widget.alignments.length
-                                    ? widget.alignments[c]
-                                    : TextAlign.start,
-                              ),
-                            ),
+                          cell(
+                            c < widget.rows[r].length ? widget.rows[r][c] : '',
+                            cellStyle,
+                            c,
                           ),
                       ],
                     ),
@@ -299,50 +287,40 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SelectionContainer.disabled(
-            child: Semantics(
-              button: true,
+            child: BistreInteractive(
+              semanticsLabel: label,
               expanded: _open,
-              label: label,
-              child: FocusableActionDetector(
-                mouseCursor: SystemMouseCursors.click,
-                shortcuts: const <ShortcutActivator, Intent>{
-                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-                },
-                actions: <Type, Action<Intent>>{
-                  ActivateIntent: CallbackAction<ActivateIntent>(
-                    onInvoke: (_) {
-                      _toggle();
-                      return null;
-                    },
-                  ),
-                },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggle,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
-                    child: Row(
-                      children: [
-                        BistreIcon(
-                          _open
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: InlineRichText(
-                            text: label,
-                            baseStyle: BistreTypography.labelStrong(
-                              theme.inkPrimary,
-                              config: theme.typography,
-                            ),
+              pressScale: 1.0,
+              onTap: _toggle,
+              builder: (_, hovered, focused) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: hovered ? theme.hoverTint : null,
+                  border: focused
+                      ? Border.all(color: theme.accentBrass, width: 1.5)
+                      : null,
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      BistreIcon(
+                        _open
+                            ? BistreUiIcon.chevronDown
+                            : BistreUiIcon.chevronEnd,
+                        size: 13,
+                        color: theme.inkSecondary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InlineRichText(
+                          text: label,
+                          baseStyle: BistreTypography.labelStrong(
+                            theme.inkPrimary,
+                            config: theme.typography,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -458,6 +436,13 @@ class InlineRichTextState extends State<InlineRichText> {
     _cachedSpan = TextSpan(style: widget.baseStyle, children: children);
   }
 
+  static TextStyle _linkStyle(TextStyle style, BistreThemeData theme) =>
+      style.copyWith(
+        color: theme.accentBrass,
+        decoration: TextDecoration.underline,
+        decorationColor: theme.accentBrass,
+      );
+
   List<InlineSpan> _renderInlineNodes(
     List<MdInline> nodes,
     TextStyle currentStyle,
@@ -467,6 +452,22 @@ class InlineRichTextState extends State<InlineRichText> {
     TapGestureRecognizer? linkRecognizer,
   ) {
     final spans = <InlineSpan>[];
+    void addChildren(List<MdInline> kids, TextStyle s) => spans.addAll(
+      _renderInlineNodes(kids, s, theme, rendersMath, isRtl, linkRecognizer),
+    );
+    void addScript(String text) {
+      final baseSz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
+      spans.add(
+        TextSpan(
+          text: text,
+          recognizer: linkRecognizer,
+          style: currentStyle.copyWith(
+            fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
+          ),
+        ),
+      );
+    }
+
     for (final node in nodes) {
       switch (node) {
         case MdText(:final text):
@@ -489,7 +490,7 @@ class InlineRichTextState extends State<InlineRichText> {
           );
           // Wrap inline code in LRI/PDI Unicode isolates inside RTL paragraphs so
           // punctuation in identifiers or flags never visually reorders.
-          final isolated = isRtl ? '\u2066$code\u2069' : code;
+          final isolated = isRtl ? bidiIsolateLtr(code) : code;
           spans.add(
             TextSpan(
               text: isolated,
@@ -514,42 +515,19 @@ class InlineRichTextState extends State<InlineRichText> {
             ),
           );
         case MdStrong(:final children):
-          final nextStyle = currentStyle.copyWith(fontWeight: FontWeight.w600);
-          spans.addAll(
-            _renderInlineNodes(
-              children,
-              nextStyle,
-              theme,
-              rendersMath,
-              isRtl,
-              linkRecognizer,
-            ),
+          addChildren(
+            children,
+            currentStyle.copyWith(fontWeight: FontWeight.w600),
           );
         case MdEmphasis(:final children):
-          final nextStyle = currentStyle.copyWith(fontStyle: FontStyle.italic);
-          spans.addAll(
-            _renderInlineNodes(
-              children,
-              nextStyle,
-              theme,
-              rendersMath,
-              isRtl,
-              linkRecognizer,
-            ),
+          addChildren(
+            children,
+            currentStyle.copyWith(fontStyle: FontStyle.italic),
           );
         case MdStrikethrough(:final children):
-          final nextStyle = currentStyle.copyWith(
-            decoration: TextDecoration.lineThrough,
-          );
-          spans.addAll(
-            _renderInlineNodes(
-              children,
-              nextStyle,
-              theme,
-              rendersMath,
-              isRtl,
-              linkRecognizer,
-            ),
+          addChildren(
+            children,
+            currentStyle.copyWith(decoration: TextDecoration.lineThrough),
           );
         case MdLink(:final children, :final url, :final raw):
           final safeUrl = BistreDesktopHost.webLink(url);
@@ -557,27 +535,28 @@ class InlineRichTextState extends State<InlineRichText> {
             final rec = TapGestureRecognizer()
               ..onTap = () => _openLink(safeUrl);
             _linkRecognizers.add(rec);
-            final linkStyle = currentStyle.copyWith(
-              color: theme.accentBrass,
-              decoration: TextDecoration.underline,
-              decorationColor: theme.accentBrass,
+            final linkStyle = _linkStyle(currentStyle, theme);
+            final linkSpans = _renderInlineNodes(
+              children,
+              linkStyle,
+              theme,
+              rendersMath,
+              isRtl,
+              rec,
             );
-            spans.addAll(
-              _renderInlineNodes(
-                children,
-                linkStyle,
-                theme,
-                rendersMath,
-                isRtl,
-                rec,
-              ),
-            );
+            if (isRtl && linkSpans.isNotEmpty) {
+              spans.add(
+                isolateMarkdownLink(children, linkSpans, linkStyle, rec),
+              );
+            } else {
+              spans.addAll(linkSpans);
+            }
           } else {
             spans.add(TextSpan(text: raw, style: currentStyle));
           }
         case MdImage(:final alt, :final url):
           // Never auto-fetch remote images (zero telemetry); render alt text as a safe link.
-          final label = alt.trim().isEmpty ? url : alt.trim();
+          final label = isolateMarkdownImageLabel(alt, url, isRtl: isRtl);
           final safeUrl = BistreDesktopHost.webLink(url);
           if (safeUrl != null) {
             final rec = TapGestureRecognizer()
@@ -588,11 +567,7 @@ class InlineRichTextState extends State<InlineRichText> {
                 text: label,
                 recognizer: rec,
                 mouseCursor: SystemMouseCursors.click,
-                style: currentStyle.copyWith(
-                  color: theme.accentBrass,
-                  decoration: TextDecoration.underline,
-                  decorationColor: theme.accentBrass,
-                ),
+                style: _linkStyle(currentStyle, theme),
               ),
             );
           } else {
@@ -618,29 +593,9 @@ class InlineRichTextState extends State<InlineRichText> {
             spans.add(TextSpan(text: raw, style: currentStyle));
           }
         case MdSubscript(:final text):
-          final baseSz =
-              currentStyle.fontSize ?? theme.typography.baseFontSizePx;
-          spans.add(
-            TextSpan(
-              text: text,
-              recognizer: linkRecognizer,
-              style: currentStyle.copyWith(
-                fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
-              ),
-            ),
-          );
+          addScript(text);
         case MdSuperscript(:final text):
-          final baseSz =
-              currentStyle.fontSize ?? theme.typography.baseFontSizePx;
-          spans.add(
-            TextSpan(
-              text: text,
-              recognizer: linkRecognizer,
-              style: currentStyle.copyWith(
-                fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
-              ),
-            ),
-          );
+          addScript(text);
       }
     }
     return spans;

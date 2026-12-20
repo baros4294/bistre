@@ -15,7 +15,8 @@ import 'composer_trigger_menu.dart';
 import 'media_options_control.dart';
 import 'thinking_control.dart';
 
-export 'composer_slash_commands.dart' show runComposerArgumentCommand;
+export 'composer_slash_commands.dart'
+    show flushImeComposition, runComposerArgumentCommand;
 
 /// Bottom composer controls, measured rather than guessed (any locale, any text size). The
 /// first form that fits in one row wins:

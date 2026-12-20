@@ -180,4 +180,60 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'side answer card caps height safely on landscape phones with soft keyboard',
+    (t) async {
+      final gw = seedTripGateway()
+        ..on<String>(
+          'askSideQuestion',
+          (_) => List<String>.filled(
+            40,
+            'Detailed side-answer paragraph line for small landscape viewport.',
+          ).join('\n\n'),
+        );
+      await openChatShell(t, gw, (s) async {
+        if (s.controller.sidebarOpen) s.controller.toggleSidebar();
+        t.view.physicalSize = const Size(844, 390);
+        t.view.viewInsets = const FakeViewPadding(bottom: 180);
+        addTearDown(t.view.resetViewInsets);
+        await t.pumpAndSettle();
+        await sendComposerText(t, '/btw summarize this');
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(find.byType(ComposerAsides), findsOneWidget);
+        expect(
+          t.getSize(find.byType(ComposerAsides)).height,
+          lessThanOrEqualTo((390.0 - 180.0) * 0.38 + 4.0),
+        );
+
+        for (final (size, insetBottom) in const [
+          (Size(844, 390), 200.0),
+          (Size(640, 360), 240.0),
+        ]) {
+          await pumpFresh(
+            t,
+            MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                viewInsets: EdgeInsets.only(bottom: insetBottom),
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ComposerAsides(controller: s.controller),
+              ),
+            ),
+            size: size,
+            withOverlay: false,
+            settle: true,
+          );
+          expect(t.takeException(), isNull);
+          expect(
+            t.getSize(find.byType(ComposerAsides)).height,
+            lessThanOrEqualTo((size.height - insetBottom) * 0.38 + 4.0),
+          );
+        }
+      });
+    },
+  );
 }

@@ -1,5 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -257,6 +258,90 @@ void main() {
         expect(ed, findsNothing);
         expect(await _titleOf(s, b.id), 'Other chat');
         expect(s.t(L10nKey.threadRenamePlaceholder), isNotEmpty);
+      });
+    },
+  );
+
+  test('applySettingsPatch serializes concurrent patches and quiet merges without clobbering', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final c = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await c.bootstrap('memory');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+
+    gw.gate('saveSettings');
+    final p1 = c.applySettingsPatch((s) => s.copyWith(fontSizePx: 18));
+    final p2 = c.applySettingsPatch((s) => s.copyWith(theme: 'dark'));
+    gw.release('saveSettings');
+    await Future.wait(<Future<void>>[p1, p2]);
+    expect((c.settings.fontSizePx, c.settings.theme), (18, 'dark'));
+    final saved = gw.callsTo('saveSettings').last.arg(0)! as EngineSettings;
+    expect((saved.fontSizePx, saved.theme), (18, 'dark'));
+
+    await c.applySettingsPatch(
+      (s) => s.copyWith(windowBoundsJson: '{"w":960}'),
+      quiet: true,
+    );
+    await c.applySettingsPatch((s) => s.copyWith(layoutMode: 'open_folio'));
+    expect(
+      (c.settings.windowBoundsJson, c.settings.layoutMode),
+      ('{"w":960}', 'open_folio'),
+    );
+    final merged = gw.callsTo('saveSettings').last.arg(0)! as EngineSettings;
+    expect(
+      (merged.windowBoundsJson, merged.layoutMode),
+      ('{"w":960}', 'open_folio'),
+    );
+  });
+
+  testWidgets(
+    'CommandPalette arrow keys scroll selection into view and openSettingsAt routes section keys',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      for (var i = 0; i < 18; i++) {
+        gw.seedThread(title: 'Topic $i', updatedAtMs: 1000 + i);
+      }
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.toggleCommandPalette();
+        await t.pumpAndSettle();
+        expect(find.byType(CommandPalette), findsOneWidget);
+        final pos = t
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(CommandPalette),
+                    matching: find.byType(Scrollable),
+                  )
+                  .last,
+            )
+            .position;
+        expect(pos.pixels, 0.0);
+        for (var i = 0; i < 14; i++) {
+          await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await t.pump();
+        }
+        await t.pumpAndSettle();
+        expect(pos.pixels, greaterThan(0.0));
+
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(find.byType(CommandPalette), findsNothing);
+
+        c.openSettingsAt(SettingsTab.providers, sectionKey: 'default_models');
+        expect(
+          (c.settingsOpen, c.settingsTab, c.pendingSettingsSectionKey),
+          (true, SettingsTab.providers, 'default_models'),
+        );
+        c.clearPendingSettingsSectionKey();
+        expect(c.pendingSettingsSectionKey, isNull);
+        await t.pumpAndSettle();
       });
     },
   );

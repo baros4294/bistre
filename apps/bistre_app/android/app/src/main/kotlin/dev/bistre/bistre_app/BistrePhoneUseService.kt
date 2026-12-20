@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
@@ -34,8 +35,7 @@ class BistrePhoneUseService : AccessibilityService() {
     @Volatile
     private var lastScale: ScaleInfo? = null
 
-    private fun currentScale(): ScaleInfo {
-        lastScale?.let { return it }
+    private fun computeScaleFromDisplayMetrics(): ScaleInfo {
         val dm = resources.displayMetrics
         val pw = dm.widthPixels.coerceAtLeast(1)
         val ph = dm.heightPixels.coerceAtLeast(1)
@@ -51,6 +51,17 @@ class BistrePhoneUseService : AccessibilityService() {
         } else {
             ScaleInfo(pw, ph, pw, ph)
         }
+    }
+
+    private fun currentScale(): ScaleInfo {
+        lastScale?.let { return it }
+        return computeScaleFromDisplayMetrics()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Recompute coordinate scaling immediately on rotation or split-screen resize (`A-166`).
+        lastScale = computeScaleFromDisplayMetrics()
     }
 
     private fun rescalePoint(x: Float, y: Float): Pair<Float, Float> {

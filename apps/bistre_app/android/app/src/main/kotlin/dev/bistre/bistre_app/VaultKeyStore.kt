@@ -9,7 +9,6 @@ import android.util.Log
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
-import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
@@ -18,62 +17,156 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Android half of the secret vault (ADR-0010, `SECURITY.md`).
+ * Typed Android Keystore error surfacing whether the wrapped vault key suffered a permanent
+ * invalidation vs. a transient Keystore HAL/TEE failure (`A-110`).
+ *
+ * Neither condition silently rotates or destroys an existing wrapped vault key.
+ */
+class VaultKeyException(
+    val code: String,
+    val permanent: Boolean,
+    message: String,
+    cause: Throwable? = null,
+) : RuntimeException(message, cause) {
+    companion object {
+        const val CODE_PERMANENTLY_INVALIDATED = "vault_key_permanently_invalidated"
+        const val CODE_TRANSIENT_FAILURE = "vault_key_transient_failure"
+    }
+}
+
+/**
+ * Android half of the secret vault (ADR-0010, `SECURITY.md`, `A-110`).
  *
  * A non-exportable AES-256-GCM key in the Android Keystore (StrongBox when the device has one,
  * otherwise TEE) wraps a random 32-byte vault data key. Only the wrapped form is stored, in
  * `noBackupFilesDir` (never part of Auto Backup). The Rust core receives the unwrapped data key
  * through `init_runtime` and seals every vault entry with it; this class never sees API keys.
+ *
+ * Safety invariant (`A-110`):
+ * - If a wrapped key already exists on disk and unwrapping fails, NEVER silently overwrite or
+ *   rotate the wrapped key. Distinguish `KeyPermanentlyInvalidatedException` (and authenticated
+ *   GCM tag/format corruption) from transient Keystore HAL/TEE/lockscreen failures and fail
+ *   closed with a typed [VaultKeyException] so explicit user recovery is required.
  */
 object VaultKeyStore {
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS = "bistre_vault_kek_v1"
-    private const val WRAPPED_FILE = "bistre_vault.key.wrapped"
+    internal const val WRAPPED_FILE = "bistre_vault.key.wrapped"
     private const val WIPE_MARKER = "erase-on-start"
     private const val FORMAT_VERSION: Byte = 1
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
-    private const val DATA_KEY_LEN = 32
+    internal const val DATA_KEY_LEN = 32
 
-    /** Returns the vault data key, creating and wrapping a new one on first use. */
+    internal interface KeyBackend {
+        fun loadOrCreateKek(): SecretKey
+        fun deleteKek()
+        fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray
+        fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray
+    }
+
+    @Volatile
+    internal var backendOverride: KeyBackend? = null
+
+    private val defaultBackend = object : KeyBackend {
+        override fun loadOrCreateKek(): SecretKey = loadOrCreateAndroidKek()
+
+        override fun deleteKek() {
+            val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+        }
+
+        override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = wrapAesGcm(kek, dataKey)
+
+        override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = unwrapAesGcm(kek, stored)
+    }
+
+    private fun activeBackend(): KeyBackend = backendOverride ?: defaultBackend
+
+    /**
+     * Returns the vault data key, creating and wrapping a new one ONLY on first use (when no
+     * wrapped key file exists on disk). Existing wrapped keys are never silently rotated on error.
+     */
     fun obtainDataKey(context: Context): ByteArray {
-        // Erase-at-next-start (T5): `bistre_data/erase-on-start` is created before restart;
-        // rotate and remove the wrapped key + Keystore KEK here before core deletes the marker.
         val wipeMarker = File(File(context.filesDir, "bistre_data"), WIPE_MARKER)
         if (wipeMarker.exists()) {
             eraseVaultKeyMaterial(context)
         }
-        val kek = loadOrCreateKek()
+        val backend = activeBackend()
         val file = AtomicFile(File(context.noBackupFilesDir, WRAPPED_FILE))
         val stored = if (file.baseFile.exists()) file.readFully() else null
-        var needsSetAside = false
+
+        val kek = try {
+            backend.loadOrCreateKek()
+        } catch (err: Exception) {
+            throw classifyKeystoreError(err, hadExistingWrappedKey = stored != null)
+        }
+
         if (stored != null) {
-            try {
-                return unwrap(kek, stored)
+            return try {
+                backend.unwrap(kek, stored)
             } catch (err: Exception) {
                 Log.w("Bistre", "vault key unwrap failed: ${err.javaClass.simpleName}")
-                val permanent = err is KeyPermanentlyInvalidatedException ||
-                    err is AEADBadTagException ||
-                    err is BadPaddingException ||
-                    err is IllegalArgumentException ||
-                    err is UnrecoverableKeyException
-                if (!permanent) {
-                    // Transient Keystore HAL/TEE failure: fail closed rather than rotating the vault key.
-                    throw err
-                }
-                needsSetAside = true
+                throw classifyKeystoreError(err, hadExistingWrappedKey = true)
             }
         }
-        val dataKey = ByteArray(DATA_KEY_LEN).also { SecureRandom().nextBytes(it) }
-        val wrapped = wrap(kek, dataKey)
-        if (needsSetAside && file.baseFile.exists()) {
-            // The Keystore key permanently changed (e.g. device restore): preserve the old wrapped
-            // key for manual recovery only after wrapping the replacement succeeds.
+
+        return createAndPersistNewKey(file, backend, kek)
+    }
+
+    /**
+     * Explicit user-initiated recovery after a permanent Keystore invalidation: sets aside the
+     * unreadable wrapped file, regenerates the Keystore KEK, and wraps a fresh 32-byte data key.
+     */
+    fun recoverResetVaultKey(context: Context): ByteArray {
+        val backend = activeBackend()
+        val file = AtomicFile(File(context.noBackupFilesDir, WRAPPED_FILE))
+        if (file.baseFile.exists()) {
             val setAside = file.baseFile.renameTo(
                 File(context.noBackupFilesDir, "$WRAPPED_FILE.unreadable-${System.currentTimeMillis()}"),
             )
             if (!setAside) file.delete()
         }
+        runCatching { backend.deleteKek() }
+        val kek = backend.loadOrCreateKek()
+        return createAndPersistNewKey(file, backend, kek)
+    }
+
+    internal fun classifyKeystoreError(
+        err: Throwable,
+        hadExistingWrappedKey: Boolean,
+    ): VaultKeyException {
+        if (err is VaultKeyException) return err
+        val isPermanent = err is KeyPermanentlyInvalidatedException ||
+            (hadExistingWrappedKey && (
+                err is AEADBadTagException ||
+                    err is BadPaddingException ||
+                    err is IllegalArgumentException
+                ))
+        return if (isPermanent) {
+            VaultKeyException(
+                code = VaultKeyException.CODE_PERMANENTLY_INVALIDATED,
+                permanent = true,
+                message = "Android Keystore vault key was permanently invalidated; explicit user recovery is required.",
+                cause = err,
+            )
+        } else {
+            VaultKeyException(
+                code = VaultKeyException.CODE_TRANSIENT_FAILURE,
+                permanent = false,
+                message = "Transient Android Keystore failure (${err.javaClass.simpleName}); existing vault key preserved.",
+                cause = err,
+            )
+        }
+    }
+
+    private fun createAndPersistNewKey(
+        file: AtomicFile,
+        backend: KeyBackend,
+        kek: SecretKey,
+    ): ByteArray {
+        val dataKey = ByteArray(DATA_KEY_LEN).also { SecureRandom().nextBytes(it) }
+        val wrapped = backend.wrap(kek, dataKey)
         val out = file.startWrite()
         try {
             out.write(wrapped)
@@ -95,8 +188,7 @@ object VaultKeyStore {
             }
         }
         runCatching {
-            val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            if (ks.containsAlias(ALIAS)) ks.deleteEntry(ALIAS)
+            activeBackend().deleteKek()
         }.onFailure {
             Log.w("Bistre", "could not delete Keystore alias during erase: ${it.javaClass.simpleName}")
         }
@@ -111,14 +203,12 @@ object VaultKeyStore {
         }
     }
 
-    private fun loadOrCreateKek(): SecretKey {
+    private fun loadOrCreateAndroidKek(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         return try {
             generateKek(strongBox = true)
         } catch (err: Exception) {
-            // Some Android Keystore HALs throw ProviderException or KeyStoreException instead of
-            // StrongBoxUnavailableException when StrongBox is unavailable or refuses AES-GCM.
             Log.i("Bistre", "StrongBox KEK unavailable (${err.javaClass.simpleName}); falling back to TEE")
             generateKek(strongBox = false)
         }
@@ -140,7 +230,7 @@ object VaultKeyStore {
         }
     }
 
-    private fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray {
+    internal fun wrapAesGcm(kek: SecretKey, dataKey: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, kek)
         val iv = cipher.iv
@@ -148,7 +238,7 @@ object VaultKeyStore {
         return byteArrayOf(FORMAT_VERSION) + iv + cipher.doFinal(dataKey)
     }
 
-    private fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray {
+    internal fun unwrapAesGcm(kek: SecretKey, stored: ByteArray): ByteArray {
         require(stored.size > 1 + IV_LEN && stored[0] == FORMAT_VERSION) { "unknown wrapped key format" }
         val iv = stored.copyOfRange(1, 1 + IV_LEN)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

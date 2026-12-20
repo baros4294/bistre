@@ -82,7 +82,7 @@ jobs:
           echo "::group::Install Linux release build dependencies"
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
-            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
           # Align container Flutter toolcache path with bare ubuntu-24.04 runners so release hits
           # the main Flutter cache instead of re-downloading 1.56 GiB or saving a duplicate tag cache.
           mkdir -p /opt/hostedtoolcache

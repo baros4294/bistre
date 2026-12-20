@@ -1,7 +1,8 @@
-import 'package:flutter/services.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -51,6 +52,22 @@ class ComposerTriggerMenu extends StatelessWidget {
     final theme = BistreTheme.of(context);
     if (items.isEmpty) return const SizedBox.shrink();
 
+    final mq = MediaQuery.of(context);
+    final avail = math.max(
+      0.0,
+      mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
+    );
+    final maxH = math.min(272.0, avail * 0.38);
+    Widget buildRow(int index) {
+      final item = items[index];
+      return _TriggerRow(
+        item: item,
+        selected: index == selectedIndex,
+        onHover: () => onHoverIndex(index),
+        onTap: () => onSelect(item),
+      );
+    }
+
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: reduceMotionOverride,
@@ -60,7 +77,7 @@ class ComposerTriggerMenu extends StatelessWidget {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 272),
+          constraints: BoxConstraints(maxHeight: maxH),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,24 +95,29 @@ class ComposerTriggerMenu extends StatelessWidget {
               Flexible(
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    itemCount: items.length,
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      final selected = index == selectedIndex;
-                      return _TriggerRow(
-                        item: item,
-                        selected: selected,
-                        onHover: () => onHoverIndex(index),
-                        onTap: () => onSelect(item),
-                      );
-                    },
-                  ),
+                  child: items.length <= 6
+                      ? SingleChildScrollView(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < items.length; i++)
+                                buildRow(i),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          itemCount: items.length,
+                          itemBuilder: (_, index) => buildRow(index),
+                        ),
                 ),
               ),
             ],
@@ -125,102 +147,76 @@ class _TriggerRow extends StatelessWidget {
     final semanticName = item.description.isEmpty
         ? item.label
         : '${item.label} ${item.description}';
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => onHover(),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: Semantics(
-          button: true,
-          selected: selected,
-          label: semanticName,
-          child: FocusableActionDetector(
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            },
-            actions: <Type, Action<Intent>>{
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  onTap();
-                  return null;
-                },
+    return BistreInteractive(
+      onTap: onTap,
+      selected: selected,
+      semanticsLabel: semanticName,
+      onHoverChanged: (inside) {
+        if (inside) onHover();
+      },
+      builder: (_, _, _) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? theme.hoverTint : null,
+          borderRadius: BistreRadius.control,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 7,
+          ),
+          child: Row(
+            children: [
+              BistreIcon(
+                item.icon,
+                size: 14,
+                color: selected ? theme.accentBrass : theme.inkSecondary,
               ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onTap,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: selected ? theme.hoverTint : null,
-                  borderRadius: BistreRadius.control,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        item.icon,
-                        size: 14,
-                        color: selected
-                            ? theme.accentBrass
-                            : theme.inkSecondary,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkText(
+                      item.label,
+                      role: InkTextRole.labelStrong,
+                      color: selected ? theme.accentBrass : theme.inkPrimary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (item.description.isNotEmpty)
+                      InkText(
+                        item.description,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkText(
-                              item.label,
-                              role: InkTextRole.labelStrong,
-                              color: selected
-                                  ? theme.accentBrass
-                                  : theme.inkPrimary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (item.description.isNotEmpty)
-                              InkText(
-                                item.description,
-                                role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (item.badge != null && item.badge!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgSurface,
-                            borderRadius: BistreRadius.chip,
-                            border: Border.all(color: theme.borderHairline),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            child: InkText(
-                              item.badge!,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                  ],
                 ),
               ),
-            ),
+              if (item.badge != null && item.badge!.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.bgSurface,
+                    borderRadius: BistreRadius.chip,
+                    border: Border.all(color: theme.borderHairline),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: InkText(
+                      item.badge!,
+                      role: InkTextRole.captionMeta,
+                      color: theme.inkSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),

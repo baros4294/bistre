@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -13,6 +12,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart'
+    show SettingsHoverTile, settingsScrollPage;
 
 /// Settings > Shortcuts: click a row and press a new shortcut. A press that would take a key
 /// away from typing or editing, or that another action already uses, is refused with the
@@ -37,6 +38,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
   /// Why the last press while recording was refused.
   String? _refusal;
+  bool _captureHadFocus = false;
   final FocusNode _captureFocus = FocusNode();
 
   /// Cached widest keycap strip width so the shortcuts section decides inline vs stacked once.
@@ -63,12 +65,28 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       )..layout();
       // 16 px horizontal padding + 2 px border.
       total += tp.width + 18;
+      tp.dispose();
     }
     return total;
   }
 
   @override
+  void initState() {
+    super.initState();
+    _captureFocus.addListener(_onCaptureFocusChanged);
+  }
+
+  void _onCaptureFocusChanged() {
+    if (_captureFocus.hasFocus) {
+      _captureHadFocus = true;
+    } else if (_captureHadFocus && _recordingActionId != null) {
+      _cancelRecording();
+    }
+  }
+
+  @override
   void dispose() {
+    _captureFocus.removeListener(_onCaptureFocusChanged);
     _captureFocus.dispose();
     super.dispose();
   }
@@ -77,9 +95,21 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     setState(() {
       _recordingActionId = actionId;
       _refusal = null;
+      _captureHadFocus = _captureFocus.hasFocus;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _captureFocus.requestFocus();
+      if (mounted) {
+        _captureFocus.requestFocus();
+        if (_captureFocus.hasFocus) _captureHadFocus = true;
+      }
+    });
+  }
+
+  void _cancelRecording() {
+    _captureHadFocus = false;
+    setState(() {
+      _recordingActionId = null;
+      _refusal = null;
     });
   }
 
@@ -89,7 +119,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
-      setState(() => _recordingActionId = null);
+      _cancelRecording();
       return KeyEventResult.handled;
     }
     final hw = HardwareKeyboard.instance;
@@ -139,13 +169,35 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       setState(() => _refusal = refusal);
       return KeyEventResult.handled;
     }
-    setState(() => _recordingActionId = null);
+    _cancelRecording();
     unawaited(
       quickEntry
           ? ctrl.setQuickEntryShortcut(combo)
           : ctrl.setShortcutBinding(targetId, combo),
     );
     return KeyEventResult.handled;
+  }
+
+  static Widget _pairLayout({
+    required bool stacked,
+    required Widget leading,
+    required Widget trailing,
+    bool flexTrailing = false,
+  }) {
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [leading, const SizedBox(height: 6), trailing],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: leading),
+        const SizedBox(width: 12),
+        if (flexTrailing) Flexible(child: trailing) else trailing,
+      ],
+    );
   }
 
   @override
@@ -220,6 +272,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     combo: ctrl.shortcutFor(spec.id),
                     recording: _recordingActionId == spec.id,
                     recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+                    isRefusal: _refusal != null,
                     stacked: stackAll,
                     onTap: () => _startRecording(spec.id),
                   ),
@@ -229,50 +282,27 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     horizontal: BistreSpacing.s16,
                     vertical: 14,
                   ),
-                  child: stackAll
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkText(
-                              l10n.t(L10nKey.shortcutEscape),
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkSecondary,
-                            ),
-                            InkText(
-                              l10n.t(L10nKey.shortcutsEscapeFixed),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            ),
-                            const SizedBox(height: 6),
-                            const _KeycapStrip(combo: _kEscCombo),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            // The muted row says why it cannot be recorded.
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  InkText(
-                                    l10n.t(L10nKey.shortcutEscape),
-                                    role: InkTextRole.bodyCompact,
-                                    color: theme.inkSecondary,
-                                  ),
-                                  InkText(
-                                    l10n.t(L10nKey.shortcutsEscapeFixed),
-                                    role: InkTextRole.captionMeta,
-                                    color: theme.inkMuted,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const _KeycapStrip(combo: _kEscCombo),
-                          ],
+                  // The muted row says why it cannot be recorded.
+                  child: _pairLayout(
+                    stacked: stackAll,
+                    leading: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkText(
+                          l10n.t(L10nKey.shortcutEscape),
+                          role: InkTextRole.bodyCompact,
+                          color: theme.inkSecondary,
                         ),
+                        InkText(
+                          l10n.t(L10nKey.shortcutsEscapeFixed),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                        ),
+                      ],
+                    ),
+                    trailing: const _KeycapStrip(combo: _kEscCombo),
+                  ),
                 ),
               ],
             ),
@@ -286,7 +316,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               child: EngravedButton(
                 label: l10n.t(L10nKey.shortcutsResetDefaults),
                 onPressed: () {
-                  setState(() => _recordingActionId = null);
+                  _cancelRecording();
                   unawaited(ctrl.resetShortcuts());
                 },
               ),
@@ -298,12 +328,11 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     return Focus(
       focusNode: _captureFocus,
       onKeyEvent: _handleKeyCapture,
-      child: widget.embedded
-          ? body
-          : SingleChildScrollView(
-              padding: settingsPagePadding(context, top: 22, bottom: 40),
-              child: body,
-            ),
+      child: settingsScrollPage(
+        context,
+        embedded: widget.embedded,
+        child: body,
+      ),
     );
   }
 
@@ -331,6 +360,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               emptyLabel: l10n.t(L10nKey.shortcutsOff),
               recording: _recordingActionId == _kQuickEntryId,
               recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+              isRefusal: _refusal != null,
               stacked: stacked,
               onTap: () => _startRecording(_kQuickEntryId),
             ),
@@ -369,7 +399,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                       label: l10n.t(L10nKey.shortcutsTurnOff),
                       compact: true,
                       onPressed: () {
-                        setState(() => _recordingActionId = null);
+                        _cancelRecording();
                         unawaited(ctrl.setQuickEntryShortcut(''));
                       },
                     ),
@@ -384,7 +414,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   }
 }
 
-class _ShortcutRow extends StatefulWidget {
+class _ShortcutRow extends StatelessWidget {
   const _ShortcutRow({
     super.key,
     required this.label,
@@ -392,6 +422,7 @@ class _ShortcutRow extends StatefulWidget {
     required this.recording,
     required this.recordHint,
     required this.onTap,
+    this.isRefusal = false,
     this.stacked = false,
     this.emptyLabel = '',
   });
@@ -403,113 +434,58 @@ class _ShortcutRow extends StatefulWidget {
   final String emptyLabel;
   final bool recording;
   final String recordHint;
+  final bool isRefusal;
   final bool stacked;
   final VoidCallback onTap;
 
-  @override
-  State<_ShortcutRow> createState() => _ShortcutRowState();
-}
-
-class _ShortcutRowState extends State<_ShortcutRow> {
-  bool _hovered = false;
-  bool _focused = false;
+  Widget _buildStatus(BistreThemeData theme) {
+    if (recording) {
+      final badge = WaxSealBadge(label: recordHint, status: WaxSealStatus.warn);
+      return isRefusal
+          ? Semantics(liveRegion: true, child: badge)
+          : ExcludeSemantics(child: badge);
+    }
+    if (combo.isEmpty) {
+      return ExcludeSemantics(
+        child: InkText(
+          emptyLabel,
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
+        ),
+      );
+    }
+    return ExcludeSemantics(child: _KeycapStrip(combo: combo));
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      label: widget.label,
-      value: widget.recording
-          ? widget.recordHint
-          : (widget.combo.isEmpty ? widget.emptyLabel : widget.combo),
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+    final labelText = ExcludeSemantics(
+      child: InkText(
+        label,
+        role: InkTextRole.bodyCompact,
+        color: theme.inkPrimary,
+      ),
+    );
+    return SettingsHoverTile(
+      label: label,
+      borderRadius: BorderRadius.zero,
+      semanticsValue: recording
+          ? recordHint
+          : (combo.isEmpty ? emptyLabel : combo),
+      onTap: onTap,
+      builder: (_, hovered) => ColoredBox(
+        color: recording || hovered ? theme.hoverTint : theme.bgElevated,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: BistreSpacing.s16,
+            vertical: 13,
           ),
-        },
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: ColoredBox(
-              color: widget.recording || _hovered || _focused
-                  ? theme.hoverTint
-                  : theme.bgElevated,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: BistreSpacing.s16,
-                  vertical: 13,
-                ),
-                child: widget.stacked
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          InkText(
-                            widget.label,
-                            role: InkTextRole.bodyCompact,
-                            color: theme.inkPrimary,
-                          ),
-                          const SizedBox(height: 6),
-                          if (widget.recording)
-                            WaxSealBadge(
-                              label: widget.recordHint,
-                              status: WaxSealStatus.warn,
-                            )
-                          else if (widget.combo.isEmpty)
-                            InkText(
-                              widget.emptyLabel,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            )
-                          else
-                            _KeycapStrip(combo: widget.combo),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              widget.label,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          if (widget.recording)
-                            Flexible(
-                              child: WaxSealBadge(
-                                label: widget.recordHint,
-                                status: WaxSealStatus.warn,
-                              ),
-                            )
-                          else if (widget.combo.isEmpty)
-                            InkText(
-                              widget.emptyLabel,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            )
-                          else
-                            _KeycapStrip(combo: widget.combo),
-                        ],
-                      ),
-              ),
-            ),
+          child: _ShortcutsSettingsViewState._pairLayout(
+            stacked: stacked,
+            leading: labelText,
+            trailing: _buildStatus(theme),
+            flexTrailing: recording,
           ),
         ),
       ),

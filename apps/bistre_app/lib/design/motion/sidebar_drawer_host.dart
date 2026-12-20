@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import 'sidebar_dock_motion.dart';
 
 export 'sidebar_dock.dart'
     show SidebarDock, SidebarDockMotion, SidebarDockSlideFollower;
@@ -70,6 +71,9 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   bool _dragging = false;
   bool _dragAllowed = false;
   bool _unfocusedForDrag = false;
+  final DrawerOverlayTrap _drawerTrap = DrawerOverlayTrap(
+    'mobile_sidebar_drawer',
+  );
   static const double _kBezelPx = 36.0;
 
   bool get isOpen => _anim.value >= 0.5;
@@ -110,6 +114,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
 
   @override
   void dispose() {
+    _drawerTrap.dispose();
     if (widget.controller._state == this) widget.controller._state = null;
     _anim.removeListener(_syncState);
     _anim.dispose();
@@ -135,10 +140,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
       widget.controller.openNotifier.value = !closedNow;
     }
     if (closedNow != _isFullyClosed || openNow != _openState) {
+      final prevOpen = _openState;
       setState(() {
         _isFullyClosed = closedNow;
         _openState = openNow;
       });
+      if (openNow != prevOpen) {
+        _drawerTrap.sync(active: openNow, onDismiss: closeInteractive);
+      }
       widget.onOpenChanged?.call(openNow);
     }
   }
@@ -230,7 +239,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final sidebarLayer = RepaintBoundary(child: widget.sidebar);
+    final sidebarLayer = _drawerTrap.wrapPanel(
+      active: _openState,
+      onDismiss: closeInteractive,
+      child: RepaintBoundary(child: widget.sidebar),
+    );
     final chatLayer = RepaintBoundary(child: widget.child);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -318,13 +331,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                               child: ColoredBox(color: theme.borderHairline),
                             ),
                           if (t > 0.0)
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: closeInteractive,
-                              child: ColoredBox(
-                                color: theme.scrim.withValues(
-                                  alpha: theme.scrim.a * t,
-                                ),
+                            DrawerOverlayTrap.buildScrim(
+                              context,
+                              onDismiss: closeInteractive,
+                              color: theme.scrim.withValues(
+                                alpha: theme.scrim.a * t,
                               ),
                             ),
                         ],

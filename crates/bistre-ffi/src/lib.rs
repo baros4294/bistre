@@ -11,6 +11,8 @@ compile_error!(
     "bistre-ffi requires `--features in-process-engine` on non-desktop targets (Android/mobile)"
 );
 
+#[cfg(feature = "in-process-engine")]
+pub mod android_hooks;
 pub mod api;
 #[allow(
     clippy::all,
@@ -59,5 +61,89 @@ pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeInitTlsVer
     } else {
         tracing::error!("panic caught at Android JNI TLS verifier boundary");
         false
+    }
+}
+
+/// Flushes active runs to `sleep_paused` and checkpoints the SQLite WAL within `timeout_ms` when
+/// Android invokes `BistreAgentService.onTimeout`, bypassing Flutter's async MethodChannel.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
+#[expect(
+    unsafe_code,
+    reason = "JNI entrypoint exported for Android BistreAgentService onTimeout WAL flush."
+)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeFlushWalCheckpoint<
+    'caller,
+>(
+    _unowned_env: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    timeout_ms: jni::sys::jlong,
+) -> jni::sys::jboolean {
+    if let Ok(flushed) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let bounded = u64::try_from(timeout_ms).unwrap_or(0);
+        android_hooks::flush_wal_checkpoint_bounded(bounded)
+    })) {
+        flushed
+    } else {
+        tracing::error!("panic caught at Android JNI WAL checkpoint flush boundary");
+        false
+    }
+}
+
+/// Cancels all active in-process runs directly from `BistreAgentService` when the user taps Stop
+/// on the foreground notification, returning the number of runs signalled.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
+#[expect(
+    unsafe_code,
+    reason = "JNI entrypoint exported for Android BistreAgentService Stop action cancellation."
+)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_bistre_bistre_1app_BistreAgentService_nativeCancelActiveRuns<
+    'caller,
+>(
+    _unowned_env: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    timeout_ms: jni::sys::jlong,
+) -> jni::sys::jint {
+    if let Ok(cancelled) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let bounded = u64::try_from(timeout_ms).unwrap_or(0);
+        let count = android_hooks::cancel_active_runs_bounded(bounded);
+        i32::try_from(count).unwrap_or(i32::MAX)
+    })) {
+        cancelled
+    } else {
+        tracing::error!("panic caught at Android JNI active-run cancel boundary");
+        0
+    }
+}
+
+/// Shares `bistre-core`'s canonical secret-path and traversal filter with Android SAF mirroring
+/// and Termux workspace staging; fails closed (`true`) on decode or panic errors.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
+#[expect(
+    unsafe_code,
+    reason = "JNI entrypoint exported for Android SafWorkspaceMirror secret-path filtering."
+)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_bistre_bistre_1app_SafWorkspaceMirror_nativeIsForbiddenSecretPath<
+    'caller,
+>(
+    mut unowned_env: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    path: jni::objects::JString<'caller>,
+) -> jni::sys::jboolean {
+    if let Ok(forbidden) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let allowed = unowned_env
+            .with_env(|env| -> jni::errors::Result<bool> {
+                let raw = path.try_to_string(env)?;
+                Ok(!android_hooks::is_forbidden_secret_path_ffi(&raw))
+            })
+            .resolve::<jni::errors::LogErrorAndDefault>();
+        !allowed
+    })) {
+        forbidden
+    } else {
+        tracing::error!("panic caught at Android JNI secret-path boundary; failing closed");
+        true
     }
 }

@@ -94,13 +94,21 @@ Future<void> main() async {
     ..maximumSizeBytes = 12 << 20;
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
 
-  // Mount the canvas immediately with zero pre-runApp asset or filesystem I/O.
+  // Mount immediately with zero pre-runApp I/O while inferring initial platform locale & RTL.
   final l10nController = BistreLocalizationController.deferred();
-  final gateway = FrbBistreEngineGateway();
-  final folioController = FolioController(
-    gateway: gateway,
-    defaultThreadTitle: 'New chat',
-    onLocaleSynced: l10nController.setLocale,
+  late final FolioController folioController;
+  folioController = FolioController(
+    gateway: FrbBistreEngineGateway(),
+    defaultThreadTitle: '',
+    translateKey: l10nController.t,
+    onLocaleSynced: (locale) async {
+      await l10nController.setLocaleAndLoad(locale);
+      if (l10nController.hasKey(L10nKey.sidebarNewFolio.key)) {
+        folioController.defaultThreadTitle = l10nController.t(
+          L10nKey.sidebarNewFolio,
+        );
+      }
+    },
     isDevEnvironment: kDebugMode,
   );
 
@@ -164,7 +172,7 @@ Future<void> _bootstrapAfterFirstFrame({
 
   folioController
     ..isDevEnvironment = isDevEnv
-    ..defaultThreadTitle = l10nController.t(L10nKey.shellThreadDefaultTitle)
+    ..defaultThreadTitle = l10nController.t(L10nKey.sidebarNewFolio)
     ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
 
   await folioController.bootstrap(dataDir.path);
@@ -242,8 +250,9 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
 
   void _followLanguage() {
+    if (!widget.l10nController.hasKey(L10nKey.sidebarNewFolio.key)) return;
     widget.folioController.defaultThreadTitle = widget.l10nController.t(
-      L10nKey.shellThreadDefaultTitle,
+      L10nKey.sidebarNewFolio,
     );
     if (_isDesktop) {
       unawaited(

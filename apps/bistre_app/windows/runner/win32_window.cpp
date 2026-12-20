@@ -55,7 +55,8 @@ int Scale(int source, double scale_factor) {
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 // This API is only needed for PerMonitor V1 awareness mode.
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
-  HMODULE user32_module = LoadLibraryA("User32.dll");
+  HMODULE user32_module =
+      LoadLibraryExW(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!user32_module) {
     return;
   }
@@ -301,7 +302,9 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
   }
 
-  return DefWindowProc(window_handle_, message, wparam, lparam);
+  // Pass `hwnd` rather than `window_handle_` so post-WM_DESTROY messages (such as
+  // WM_NCDESTROY after `window_handle_` is cleared) never pass nullptr (A-108).
+  return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
 void Win32Window::Destroy() {
@@ -343,8 +346,10 @@ void Win32Window::SetChildContent(HWND content) {
 }
 
 RECT Win32Window::GetClientArea() {
-  RECT frame;
-  GetClientRect(window_handle_, &frame);
+  RECT frame{};
+  if (window_handle_ != nullptr) {
+    GetClientRect(window_handle_, &frame);
+  }
   return frame;
 }
 

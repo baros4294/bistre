@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -26,6 +27,7 @@ class ChatTabStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tabs = controller.openTabs;
     if (tabs.length < 2) return const SizedBox.shrink();
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final activeId = controller.activeThread?.id;
     final tabH = MediaQuery.textScalerOf(context).scale(32).clamp(32.0, 72.0);
@@ -34,34 +36,38 @@ class ChatTabStrip extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final thread in tabs)
-                  _ChatTab(
-                    thread: thread,
-                    selected: thread.id == activeId,
-                    streaming: controller.isThreadStreaming(thread.id),
-                    reduceMotionOverride: controller.reduceMotionOverride,
-                    onSelect: () =>
-                        unawaited(controller.selectThread(thread.id)),
-                    onClose: () => unawaited(controller.closeTab(thread.id)),
-                    onCloseOthers: () {
-                      for (final other in List<EngineThread>.of(tabs)) {
-                        if (other.id != thread.id) {
-                          unawaited(controller.closeTab(other.id));
+            child: ScrollEdgeFade(
+              axis: Axis.horizontal,
+              fadeColor: theme.bgCanvas,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final thread in tabs)
+                    _ChatTab(
+                      thread: thread,
+                      selected: thread.id == activeId,
+                      streaming: controller.isThreadStreaming(thread.id),
+                      reduceMotionOverride: controller.reduceMotionOverride,
+                      onSelect: () =>
+                          unawaited(controller.selectThread(thread.id)),
+                      onClose: () => unawaited(controller.closeTab(thread.id)),
+                      onCloseOthers: () {
+                        for (final other in List<EngineThread>.of(tabs)) {
+                          if (other.id != thread.id) {
+                            unawaited(controller.closeTab(other.id));
+                          }
                         }
-                      }
-                    },
+                      },
+                    ),
+                  BistreIconButton(
+                    icon: BistreUiIcon.plus,
+                    size: 13,
+                    dimension: 30,
+                    semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
+                    onPressed: () => unawaited(controller.createNewFolio()),
                   ),
-                BistreIconButton(
-                  icon: BistreUiIcon.plus,
-                  size: 13,
-                  dimension: 30,
-                  semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
-                  onPressed: () => unawaited(controller.createNewFolio()),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(width: BistreSpacing.s8),
@@ -186,6 +192,7 @@ class _ChatTabState extends State<_ChatTab> {
                                   ? theme.inkPrimary
                                   : theme.inkSecondary,
                               maxLines: 1,
+                              softWrap: false,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),

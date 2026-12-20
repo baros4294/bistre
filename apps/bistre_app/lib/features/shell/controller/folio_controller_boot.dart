@@ -123,7 +123,7 @@ mixin FolioBootMixin on FolioControllerBase {
       prefs.settings = loadedSettings;
       prefs.sidebarOpen = prefs.settings.sidebarOpen;
       sidebarOpenNotifier.value = prefs.sidebarOpen;
-      onLocaleSynced?.call(prefs.settings.locale);
+      await onLocaleSynced?.call(prefs.settings.locale);
       catalog.providers = loadedProviders;
       catalog.assistants = loadedAssistants;
       threadStore.threads = withoutPendingDeletes(loadedThreads);
@@ -286,6 +286,8 @@ mixin FolioBootMixin on FolioControllerBase {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
+      final pendingSave = prefs.settingsSaveChain;
+      if (pendingSave != null) await pendingSave;
       if (unsaved != null) await gateway.saveSettings(unsaved);
     } catch (e) {
       noteNonFatal('shutdown_flush', e);

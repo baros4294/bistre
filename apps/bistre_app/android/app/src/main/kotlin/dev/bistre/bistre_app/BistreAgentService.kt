@@ -1,5 +1,7 @@
 package dev.bistre.bistre_app
 
+import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -16,21 +19,31 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Run-scoped Android 15/16 `specialUse` Foreground Service for long-horizon Bistre agent runs.
+ * Run-scoped Android foreground service for active Bistre agent runs and voice/media sessions
+ * (`3C P1-2`, `3B D3-4`, `A-024`, ADR-0012, ADR-0013).
  *
- * Lifecycle invariants (ADR-0012 / ADR-0013):
- * - Started strictly while `active_runs > 0` and stopped immediately when active runs drop to `0`.
- * - Holds bounded `PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_LOW_LATENCY` strictly during active runs.
- * - Implements `onTimeout(startId, fgsType)` defensively to flush SQLite WAL and call `stopSelf()`
- *   before Android's ANR deadline.
- * - Watches `ConnectivityManager.NetworkCallback` to recover when the network switches between Wi-Fi and mobile data.
+ * Lifecycle invariants:
+ * - Declares `dataSync|microphone|mediaPlayback|shortService` in the manifest, but passes ONLY the
+ *   dynamically active, permission-satisfied FGS type bitmask to `startForeground()` (never
+ *   including `FOREGROUND_SERVICE_TYPE_MICROPHONE` on text-only runs or without `RECORD_AUDIO`).
+ * - Implements BOTH 1-arg `onTimeout(startId)` (API 34) and 2-arg `onTimeout(startId, fgsType)`
+ *   (API 35+), flushing the Rust SQLite WAL directly over JNI on a dedicated worker thread with a
+ *   bounded `<= 1500 ms` latch before `stopSelf()`, never blocking the main thread or relying on
+ *   async Flutter `MethodChannel` delivery.
+ * - Wires the localized notification Stop button (`ACTION_STOP` / `agent_notif_stop`) directly to
+ *   bounded Rust run cancellation over JNI in addition to notifying any attached Flutter channel.
  */
 class BistreAgentService : Service() {
 
@@ -38,13 +51,16 @@ class BistreAgentService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastActiveCount = 0
-    private val renewalHandler = Handler(Looper.getMainLooper())
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val timeoutHandled = AtomicBoolean(false)
+    @Volatile
+    internal var lastTimeoutFinishThread: Thread? = null
     private val wakeLockRenewal = object : Runnable {
         override fun run() {
             val wl = wakeLock
             if (!isRunning || wl == null) return
             runCatching { wl.acquire(WAKE_LOCK_LEASE_MS) }
-            renewalHandler.postDelayed(this, WAKE_LOCK_RENEW_MS)
+            mainHandler.postDelayed(this, WAKE_LOCK_RENEW_MS)
         }
     }
 
@@ -54,59 +70,112 @@ class BistreAgentService : Service() {
         val action = intent?.action ?: ACTION_START
         if (action == ACTION_STOP) {
             isRunning = false
+            lastActiveCount = 0
+            triggerDirectRunCancellation()
+            MainActivity.emitPowerEvent("stop_requested")
             releaseLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
+        timeoutHandled.set(false)
         val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
         val holdLocks = intent?.getBooleanExtra(EXTRA_HOLD_LOCKS, true) ?: true
         val keepReady = intent?.getBooleanExtra(EXTRA_KEEP_READY, false) ?: false
+        val needsMic = intent?.getBooleanExtra(EXTRA_NEEDS_MIC, false) ?: false
+        val needsMediaPlayback = intent?.getBooleanExtra(EXTRA_NEEDS_MEDIA_PLAYBACK, false) ?: false
         lastActiveCount = activeCount
-        val summary = intent?.getStringExtra(EXTRA_SUMMARY)
-            ?: getString(R.string.agent_notif_running_single)
+
+        val summary = resolveNotificationSummary(
+            rawSummary = intent?.getStringExtra(EXTRA_SUMMARY),
+            activeCount = activeCount,
+            keepReady = keepReady,
+        )
         ensureNotificationChannel()
         val notification = buildNotification(activeCount, summary, keepReady)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val fgsType = computeForegroundServiceType(
+            context = this,
+            needsMic = needsMic,
+            needsMediaPlayback = needsMediaPlayback,
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (err: Throwable) {
+            Log.w("Bistre", "startForeground failed: ${err.javaClass.simpleName}: ${err.message}")
+            isRunning = false
+            releaseLocks()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
 
         isRunning = true
         // Never hold wake/Wi-Fi locks when idle keep-ready or waiting for user approval.
         if (holdLocks && activeCount > 0) acquireLocks() else releaseLocks()
         registerNetworkWatcher()
-        // P14: never restarted by the system after the process is killed (a phantom service
-        // with no run behind it); the app restarts it when a run starts.
+        // Never restarted by the system after the process is killed; the app restarts it per run.
         return START_NOT_STICKY
     }
 
-    // P16: the app was swiped away; with nothing running the service goes too.
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (lastActiveCount <= 0) {
             isRunning = false
             releaseLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
     }
 
+    override fun onTimeout(startId: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            super.onTimeout(startId)
+        }
+        handleOsTimeout(startId)
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
-        super.onTimeout(startId, fgsType)
-        // Checkpoint active WAL runs and enqueue WorkManager continuation before OS ANR window.
-        MainActivity.emitPowerEvent("os_timeout_imminent")
-        scheduleRecoveryWorker(applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            super.onTimeout(startId, fgsType)
+        }
+        handleOsTimeout(startId)
+    }
+
+    internal fun handleOsTimeout(startId: Int) {
+        if (!timeoutHandled.compareAndSet(false, true)) return
         isRunning = false
-        releaseLocks()
-        stopSelf(startId)
+        val appCtx = applicationContext
+        // Best-effort UI notification if Flutter is attached; WAL durability never depends on it.
+        MainActivity.emitPowerEvent("os_timeout_imminent")
+
+        val flushDone = CountDownLatch(1)
+        val flushThread = Thread({
+            try {
+                walFlushHook(WAL_FLUSH_TIMEOUT_MS)
+            } catch (err: Throwable) {
+                Log.w("Bistre", "FGS timeout WAL flush failed: ${err.javaClass.simpleName}")
+            } finally {
+                flushDone.countDown()
+            }
+        }, "bistre-fgs-wal-flush").apply { isDaemon = true }
+        flushThread.start()
+
+        val finishThread = Thread({
+            runCatching { flushDone.await(WAL_FLUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+            runCatching { recoverySchedulerHook(appCtx) }
+            mainHandler.post {
+                releaseLocks()
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf(startId)
+            }
+        }, "bistre-fgs-timeout-finish").apply { isDaemon = true }
+        lastTimeoutFinishThread = finishThread
+        finishThread.start()
     }
 
     override fun onDestroy() {
@@ -114,6 +183,39 @@ class BistreAgentService : Service() {
         unregisterNetworkWatcher()
         releaseLocks()
         super.onDestroy()
+    }
+
+    private fun triggerDirectRunCancellation() {
+        val thread = Thread({
+            try {
+                cancelRunsHook(RUN_CANCEL_TIMEOUT_MS)
+            } catch (err: Throwable) {
+                Log.w("Bistre", "FGS stop run cancel failed: ${err.javaClass.simpleName}")
+            }
+        }, "bistre-fgs-stop-cancel").apply { isDaemon = true }
+        thread.start()
+    }
+
+    private fun resolveNotificationSummary(
+        rawSummary: String?,
+        activeCount: Int,
+        keepReady: Boolean,
+    ): String {
+        val clean = rawSummary?.trim().orEmpty()
+        if (activeCount <= 0 && keepReady) {
+            return getString(R.string.agent_notif_ready_background)
+        }
+        if (clean.isEmpty() ||
+            clean.equals("Ready in background", ignoreCase = true) ||
+            clean.equals("AI agent active", ignoreCase = true)
+        ) {
+            return if (keepReady && activeCount <= 0) {
+                getString(R.string.agent_notif_ready_background)
+            } else {
+                getString(R.string.agent_notif_running_single)
+            }
+        }
+        return clean
     }
 
     private fun acquireLocks() {
@@ -124,13 +226,13 @@ class BistreAgentService : Service() {
                 "Bistre::ActiveAgentRunWakeLock",
             )?.apply {
                 setReferenceCounted(false)
-                // Bounded 30-minute lease renewed every 25 minutes while active so crashes never leak wake locks.
+                // Bounded 30-minute lease renewed every 25 minutes so crashes never leak wake locks.
                 acquire(WAKE_LOCK_LEASE_MS)
             }
         }
-        renewalHandler.removeCallbacks(wakeLockRenewal)
+        mainHandler.removeCallbacks(wakeLockRenewal)
         if (wakeLock != null) {
-            renewalHandler.postDelayed(wakeLockRenewal, WAKE_LOCK_RENEW_MS)
+            mainHandler.postDelayed(wakeLockRenewal, WAKE_LOCK_RENEW_MS)
         }
         if (wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -148,7 +250,7 @@ class BistreAgentService : Service() {
     }
 
     private fun releaseLocks() {
-        renewalHandler.removeCallbacks(wakeLockRenewal)
+        mainHandler.removeCallbacks(wakeLockRenewal)
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
@@ -209,6 +311,15 @@ class BistreAgentService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val stopIntent = Intent(this, BistreAgentService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val title = when {
             activeCount <= 0 && keepReady -> getString(R.string.agent_notif_title)
             activeCount <= 1 -> getString(R.string.agent_notif_title)
@@ -225,6 +336,7 @@ class BistreAgentService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPending)
+            .addAction(0, getString(R.string.agent_notif_stop), stopPending)
             .build()
     }
 
@@ -237,6 +349,12 @@ class BistreAgentService : Service() {
         const val EXTRA_SUMMARY = "summary"
         const val EXTRA_HOLD_LOCKS = "hold_locks"
         const val EXTRA_KEEP_READY = "keep_ready"
+        const val EXTRA_NEEDS_MIC = "needs_mic"
+        const val EXTRA_NEEDS_MEDIA_PLAYBACK = "needs_media_playback"
+
+        /** Hard latch bound (`<= 1500 ms`) for JNI WAL flush during `onTimeout`. */
+        const val WAL_FLUSH_TIMEOUT_MS = 1_500L
+        const val RUN_CANCEL_TIMEOUT_MS = 1_500L
         private const val WAKE_LOCK_LEASE_MS = 30L * 60L * 1000L
         private const val WAKE_LOCK_RENEW_MS = 25L * 60L * 1000L
 
@@ -244,12 +362,69 @@ class BistreAgentService : Service() {
         var isRunning: Boolean = false
             private set
 
+        @JvmStatic
+        private external fun nativeFlushWalCheckpoint(timeoutMs: Long): Boolean
+
+        @JvmStatic
+        private external fun nativeCancelActiveRuns(timeoutMs: Long): Int
+
+        @Volatile
+        internal var walFlushHook: (Long) -> Boolean = { timeoutMs ->
+            try {
+                nativeFlushWalCheckpoint(timeoutMs)
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+        }
+
+        @Volatile
+        internal var cancelRunsHook: (Long) -> Int = { timeoutMs ->
+            try {
+                nativeCancelActiveRuns(timeoutMs)
+            } catch (_: UnsatisfiedLinkError) {
+                0
+            }
+        }
+
+        @Volatile
+        internal var recoverySchedulerHook: (Context) -> Unit = { ctx ->
+            scheduleRecoveryWorker(ctx)
+        }
+
+        /**
+         * Computes the dynamically active, permission-satisfied FGS type bitmask (`A-024`).
+         * Never includes `FOREGROUND_SERVICE_TYPE_MICROPHONE` on text-only runs or when
+         * `RECORD_AUDIO` has not been granted.
+         */
+        internal fun computeForegroundServiceType(
+            context: Context,
+            needsMic: Boolean = false,
+            needsMediaPlayback: Boolean = false,
+        ): Int {
+            var mask = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            if (needsMediaPlayback) {
+                mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            }
+            if (needsMic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+            }
+            return mask
+        }
+
         fun start(
             context: Context,
             activeCount: Int,
             summary: String,
             holdLocks: Boolean = true,
             keepReady: Boolean = false,
+            needsMic: Boolean = false,
+            needsMediaPlayback: Boolean = false,
         ): Boolean {
             val intent = Intent(context, BistreAgentService::class.java).apply {
                 action = ACTION_START
@@ -257,19 +432,30 @@ class BistreAgentService : Service() {
                 putExtra(EXTRA_SUMMARY, summary)
                 putExtra(EXTRA_HOLD_LOCKS, holdLocks)
                 putExtra(EXTRA_KEEP_READY, keepReady)
+                putExtra(EXTRA_NEEDS_MIC, needsMic)
+                putExtra(EXTRA_NEEDS_MEDIA_PLAYBACK, needsMediaPlayback)
             }
-            return runCatching {
+            return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
                 true
-            }.getOrDefault(false)
+            } catch (err: Throwable) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    err is ForegroundServiceStartNotAllowedException
+                ) {
+                    Log.w("Bistre", "FGS start denied by OS background restriction: ${err.message}")
+                } else {
+                    Log.w("Bistre", "FGS start failed: ${err.javaClass.simpleName}: ${err.message}")
+                }
+                isRunning = false
+                false
+            }
         }
 
         fun stop(context: Context) {
-            // stopService works safely on Android 12+ even when the app is backgrounded.
             isRunning = false
             context.stopService(Intent(context, BistreAgentService::class.java))
         }

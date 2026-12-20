@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
@@ -142,37 +145,47 @@ Widget _bistreContextMenu(
   }
   if (visible.isEmpty) return const SizedBox.shrink();
 
-  final mediaPadding = MediaQuery.paddingOf(context);
-  final viewInsets = MediaQuery.viewInsetsOf(context);
+  final mq = MediaQuery.of(context);
+  final mediaPadding = mq.padding;
+  final bottomInset = math.max(mediaPadding.bottom, mq.viewInsets.bottom);
+  final maxW = math.max(120.0, mq.size.width - 16.0);
+  final maxH = math.max(
+    64.0,
+    (mq.size.height - mediaPadding.top - bottomInset - 16.0) * 0.6,
+  );
 
   return CustomSingleChildLayout(
     delegate: _ToolbarLayoutDelegate(
       primaryAnchor: anchors.primaryAnchor,
       secondaryAnchor: anchors.secondaryAnchor,
       topInset: mediaPadding.top,
-      bottomInset: mediaPadding.bottom > viewInsets.bottom
-          ? mediaPadding.bottom
-          : viewInsets.bottom,
+      bottomInset: bottomInset,
     ),
-    child: FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 10,
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s8,
-        vertical: BistreSpacing.s4,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < visible.length; i++) ...[
-            if (i > 0) const SizedBox(width: BistreSpacing.s4),
-            EngravedButton(
-              label: visible[i].$1,
-              compact: true,
-              onPressed: visible[i].$2,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        borderRadius: 10,
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: BistreSpacing.s8,
+          vertical: BistreSpacing.s4,
+        ),
+        child: ScrollEdgeFade(
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: BistreSpacing.s4,
+              runSpacing: BistreSpacing.s4,
+              children: [
+                for (final (label, onPressed) in visible)
+                  EngravedButton(
+                    label: label,
+                    compact: true,
+                    onPressed: onPressed,
+                  ),
+              ],
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     ),
   );
@@ -239,7 +252,8 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
+      BoxConstraints.loose(constraints.biggest)
+          .deflate(const EdgeInsets.all(8));
 
   @override
   Offset getPositionForChild(Size size, Size childSize) =>

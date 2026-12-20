@@ -46,3 +46,6 @@ flutter:
           weight: 400
         - asset: assets/fonts/jetbrains-mono-medium.ttf
           weight: 500
+    - family: BistreArabicFallback
+      fonts:
+        - asset: assets/fonts/noto-sans-arabic-regular.ttf

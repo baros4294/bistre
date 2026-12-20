@@ -4,9 +4,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
+import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -161,465 +161,423 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
               ),
               const FolioDivider(),
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsetsDirectional.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (pinnedCount > 0) ...[
-                        Wrap(
-                          spacing: BistreSpacing.s8,
-                          runSpacing: BistreSpacing.s8,
-                          children: [
-                            EngravedButton(
-                              label: l10n.t(
-                                L10nKey.chatPinnedTitle,
-                                <String, Object?>{'count': pinnedCount},
+                child: ScrollEdgeFade(
+                  fadeColor: theme.bgSurface,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsetsDirectional.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (pinnedCount > 0) ...[
+                          Wrap(
+                            spacing: BistreSpacing.s8,
+                            runSpacing: BistreSpacing.s8,
+                            children: [
+                              EngravedButton(
+                                label: l10n.t(
+                                  L10nKey.chatPinnedTitle,
+                                  <String, Object?>{'count': pinnedCount},
+                                ),
+                                compact: true,
+                                leading: BistreIcon(
+                                  BistreUiIcon.pin,
+                                  size: 12,
+                                  color: theme.accentBrass,
+                                ),
+                                onPressed: ctrl.togglePinnedPanel,
                               ),
-                              compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.pin,
-                                size: 12,
-                                color: theme.accentBrass,
-                              ),
-                              onPressed: ctrl.togglePinnedPanel,
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          const FolioDivider(),
+                          const SizedBox(height: 14),
+                        ],
+                        if (thread != null && ctrl.projects.isNotEmpty) ...[
+                          InkText(
+                            l10n.t(L10nKey.chatInspectorProject),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                          const SizedBox(height: 6),
+                          _OverrideChoiceList<EngineProject>(
+                            items: ctrl.projects,
+                            idOf: (p) => p.id,
+                            labelOf: (p) => p.name,
+                            selectedId: ctrl.projectOf(thread)?.id,
+                            noneLabel: l10n.t(L10nKey.chatInspectorNoProject),
+                            noneIcon: BistreUiIcon.chat,
+                            leadingOf: (p, sel) => BistreIcon(
+                              BistreUiIcon.folder,
+                              size: 14,
+                              color: sel ? theme.accentBrass : theme.inkMuted,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        const FolioDivider(),
-                        const SizedBox(height: 14),
-                      ],
-                      if (thread != null && ctrl.projects.isNotEmpty) ...[
+                            onSelect: (id) => unawaited(
+                              ctrl.moveThreadToProject(thread.id, id),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        // Provider override
                         InkText(
-                          l10n.t(L10nKey.chatInspectorProject),
+                          l10n.t(L10nKey.settingsAssistantsDefaultProvider),
                           role: InkTextRole.captionMeta,
                           color: theme.inkMuted,
                         ),
                         const SizedBox(height: 6),
-                        _ProjectChoiceList(
-                          projects: ctrl.projects,
-                          selectedId: ctrl.projectOf(thread)?.id,
-                          noneLabel: l10n.t(L10nKey.chatInspectorNoProject),
-                          onSelect: (id) => unawaited(
-                            ctrl.moveThreadToProject(thread.id, id),
+                        _OverrideChoiceList<EngineProvider>(
+                          items: ctrl.providers,
+                          idOf: (p) => p.id,
+                          labelOf: (p) => p.name,
+                          selectedId: thread?.providerIdOverride,
+                          noneLabel: l10n.t(
+                            L10nKey.settingsAssistantsUseGlobalDefault,
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      // Provider override
-                      InkText(
-                        l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 6),
-                      _ProviderOverrideList(
-                        providers: ctrl.providers,
-                        selectedId: thread?.providerIdOverride,
-                        defaultLabel: l10n.t(
-                          L10nKey.settingsAssistantsUseGlobalDefault,
-                        ),
-                        onSelect: (pid) {
-                          if (pid == null) {
-                            unawaited(
-                              ctrl.updateActiveThreadOverrides(
-                                clearProviderOverride: true,
-                              ),
-                            );
-                          } else {
-                            unawaited(
-                              ctrl.updateActiveThreadOverrides(
-                                providerIdOverride: pid,
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Model override
-                      InkText(
-                        l10n.t(L10nKey.providerFieldModel),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 6),
-                      ModelPickerField(
-                        controller: ctrl,
-                        providerId: ctrl.activeProvider?.id ?? '',
-                        textController: _modelOverrideCtrl,
-                        focusNode: _modelOverrideFocus,
-                        placeholder: ctrl.activeModelId.isNotEmpty
-                            ? ctrl.activeModelId
-                            : l10n.t(L10nKey.providerFieldModelPlaceholder),
-                        onSelectedModel: (v) {
-                          _noteUnsaved(_unsavedModel, v);
-                          final trimmed = v.trim();
-                          unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              modelIdOverride: trimmed.isEmpty ? null : trimmed,
-                              clearModelOverride: trimmed.isEmpty,
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 16),
-
-                      // System prompt override
-                      InkText(
-                        l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 6),
-                      QuillInput(
-                        controller: _promptCtrl,
-                        focusNode: _promptFocus,
-                        placeholder: l10n.t(
-                          L10nKey.chatInspectorOverridePromptHint,
-                        ),
-                        minLines: 3,
-                        submitOnEnter: false,
-                        onSubmitted: () {},
-                        onChanged: (v) {
-                          _noteUnsaved(_unsavedPrompt, v);
-                          final trimmed = v.trim();
-                          unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              systemPromptOverride: trimmed.isEmpty
-                                  ? null
-                                  : trimmed,
-                              clearSystemPromptOverride: trimmed.isEmpty,
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 18),
-
-                      // Temperature slider
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsAssistantsTemperature),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkSecondary,
-                            ),
+                          noneIcon: BistreUiIcon.assistant,
+                          leadingOf: (p, _) => LabIcon(
+                            iconSlug: p.iconSlug,
+                            customIconPath: p.customIconPath,
+                            dialect: p.dialect,
+                            providerName: p.name,
+                            size: 14,
                           ),
-                          InkText(
-                            tempMilli != null
-                                ? (tempMilli / 1000.0).toStringAsFixed(2)
-                                : l10n.t(
-                                    L10nKey.settingsAssistantsParamsDefault,
-                                  ),
-                            role: InkTextRole.captionMeta,
-                            color: theme.accentBrass,
-                          ),
-                        ],
-                      ),
-                      BistreSlider(
-                        value: (tempMilli ?? 700) / 1000.0,
-                        min: 0.0,
-                        max: 2.0,
-                        step: 0.05,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsAssistantsTemperature,
-                        ),
-                        unset: tempMilli == null,
-                        valueLabel: tempMilli == null
-                            ? l10n.t(L10nKey.settingsAssistantsParamsDefault)
-                            : null,
-                        onChanged: (v) => unawaited(
-                          ctrl.updateActiveThreadOverrides(
-                            temperatureMilli: (v * 1000).round(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Max output tokens slider
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsAssistantsMaxTokens),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkSecondary,
-                            ),
-                          ),
-                          InkText(
-                            maxTok != null
-                                ? maxTok.toString()
-                                : l10n.t(
-                                    L10nKey.settingsAssistantsParamsDefault,
-                                  ),
-                            role: InkTextRole.captionMeta,
-                            color: theme.accentBrass,
-                          ),
-                        ],
-                      ),
-                      BistreSlider(
-                        value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
-                        min: 256,
-                        max: 32768,
-                        step: 256,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsAssistantsMaxTokens,
-                        ),
-                        unset: maxTok == null,
-                        valueLabel: maxTok == null
-                            ? l10n.t(L10nKey.settingsAssistantsParamsDefault)
-                            : null,
-                        onChanged: (v) => unawaited(
-                          ctrl.updateActiveThreadOverrides(
-                            maxOutputTokens: v.round(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Top-P slider
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsAssistantsTopP),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkSecondary,
-                            ),
-                          ),
-                          InkText(
-                            topPMilli != null
-                                ? (topPMilli / 1000.0).toStringAsFixed(2)
-                                : l10n.t(
-                                    L10nKey.settingsAssistantsParamsDefault,
-                                  ),
-                            role: InkTextRole.captionMeta,
-                            color: theme.accentBrass,
-                          ),
-                        ],
-                      ),
-                      BistreSlider(
-                        value: (topPMilli ?? 1000) / 1000.0,
-                        min: 0.1,
-                        max: 1.0,
-                        step: 0.05,
-                        semanticsLabel: l10n.t(L10nKey.settingsAssistantsTopP),
-                        unset: topPMilli == null,
-                        valueLabel: topPMilli == null
-                            ? l10n.t(L10nKey.settingsAssistantsParamsDefault)
-                            : null,
-                        onChanged: (v) => unawaited(
-                          ctrl.updateActiveThreadOverrides(
-                            topPMilli: (v * 1000).round(),
-                          ),
-                        ),
-                      ),
-
-                      if (thread?.hasAnyOverride == true) ...[
-                        const SizedBox(height: 10),
-                        EngravedButton(
-                          label: l10n.t(L10nKey.chatInspectorResetParams),
-                          compact: true,
-                          onPressed: () {
-                            _promptCtrl.clear();
-                            _modelOverrideCtrl.clear();
-                            _noteUnsaved(_unsavedPrompt, '');
-                            _noteUnsaved(_unsavedModel, '');
-                            unawaited(ctrl.resetActiveThreadOverrides());
+                          onSelect: (pid) {
+                            if (pid == null) {
+                              unawaited(
+                                ctrl.updateActiveThreadOverrides(
+                                  clearProviderOverride: true,
+                                ),
+                              );
+                            } else {
+                              unawaited(
+                                ctrl.updateActiveThreadOverrides(
+                                  providerIdOverride: pid,
+                                ),
+                              );
+                            }
                           },
                         ),
-                      ],
+                        const SizedBox(height: 16),
 
-                      const SizedBox(height: 18),
-                      const FolioDivider(),
-                      const SizedBox(height: 14),
+                        // Model override
+                        InkText(
+                          l10n.t(L10nKey.providerFieldModel),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                        ),
+                        const SizedBox(height: 6),
+                        ModelPickerField(
+                          controller: ctrl,
+                          providerId: ctrl.activeProvider?.id ?? '',
+                          textController: _modelOverrideCtrl,
+                          focusNode: _modelOverrideFocus,
+                          placeholder: ctrl.activeModelId.isNotEmpty
+                              ? ctrl.activeModelId
+                              : l10n.t(L10nKey.providerFieldModelPlaceholder),
+                          onSelectedModel: (v) {
+                            _noteUnsaved(_unsavedModel, v);
+                            final trimmed = v.trim();
+                            unawaited(
+                              ctrl.updateActiveThreadOverrides(
+                                modelIdOverride: trimmed.isEmpty
+                                    ? null
+                                    : trimmed,
+                                clearModelOverride: trimmed.isEmpty,
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 16),
 
-                      // Reasoning effort & reversible context compaction
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.chatReasoningEffort),
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                            ),
+                        // System prompt override
+                        InkText(
+                          l10n.t(L10nKey.chatInspectorOverridePrompt),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                        ),
+                        const SizedBox(height: 6),
+                        QuillInput(
+                          controller: _promptCtrl,
+                          focusNode: _promptFocus,
+                          placeholder: l10n.t(
+                            L10nKey.chatInspectorOverridePromptHint,
                           ),
-                          if (isExplicitThinkingValue(
-                            ctrl.settings.reasoningEffort,
-                          ))
-                            InkText(
-                              thinkingDisplayLabel(
-                                l10n,
-                                ctrl.settings.reasoningEffort,
+                          minLines: 3,
+                          submitOnEnter: false,
+                          onSubmitted: () {},
+                          onChanged: (v) {
+                            _noteUnsaved(_unsavedPrompt, v);
+                            final trimmed = v.trim();
+                            unawaited(
+                              ctrl.updateActiveThreadOverrides(
+                                systemPromptOverride: trimmed.isEmpty
+                                    ? null
+                                    : trimmed,
+                                clearSystemPromptOverride: trimmed.isEmpty,
                               ),
-                              role: InkTextRole.captionMeta,
-                              color: theme.accentBrass,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ThinkingEffortPicker(
-                        value: ctrl.settings.reasoningEffort,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        disabledLevels: ctrl.disabledThinkingLevels,
-                        onChanged: (effort) =>
-                            unawaited(ctrl.setReasoningEffort(effort)),
-                      ),
-                      const SizedBox(height: 12),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.chatCompactAction),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.document,
-                          size: 13,
-                          color: theme.inkSecondary,
+                            );
+                          },
                         ),
-                        onPressed:
-                            !ctrl.isStreaming &&
-                                ctrl.visibleBranchNodes.length > 4
-                            ? () => unawaited(ctrl.compactActiveThread())
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      EngravedButton(
-                        label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.newChat,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
-                        onPressed:
-                            !ctrl.isStreaming &&
-                                ctrl.visibleBranchNodes.isNotEmpty
-                            ? () => unawaited(ctrl.summarizeIntoNewChat())
-                            : null,
-                      ),
-                      const SizedBox(height: 8),
-                      // Clearing cannot be undone: the first press asks, the second clears.
-                      EngravedButton(
-                        label: l10n.t(
-                          _confirmClear
-                              ? L10nKey.chatInspectorClearConfirm
-                              : L10nKey.chatInspectorClearMessages,
-                        ),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.trash,
-                          size: 13,
-                          color: _confirmClear
-                              ? theme.statusErr
-                              : theme.inkSecondary,
-                        ),
-                        onPressed:
-                            !ctrl.isStreaming &&
-                                ctrl.visibleBranchNodes.isNotEmpty
-                            ? () {
-                                if (!_confirmClear) {
-                                  setState(() => _confirmClear = true);
-                                  return;
-                                }
-                                setState(() => _confirmClear = false);
-                                unawaited(ctrl.clearActiveMessages());
-                              }
-                            : null,
-                      ),
-
-                      const SizedBox(height: 20),
-                      const FolioDivider(),
-                      const SizedBox(height: 16),
-
-                      // Export section
-                      InkText(
-                        l10n.t(L10nKey.chatInspectorExportSection),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: EngravedButton(
-                              label: l10n.t(L10nKey.chatInspectorExportMd),
-                              compact: true,
-                              leading: const BistreIcon(
-                                BistreUiIcon.exportIcon,
-                                size: 13,
-                              ),
-                              onPressed: () => unawaited(
-                                ctrl.exportActiveThreadToFileOrClipboard(
-                                  'markdown',
-                                  saveTitle: l10n.t(
-                                    L10nKey.chatInspectorExportMd,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: EngravedButton(
-                              label: l10n.t(L10nKey.chatInspectorExportJson),
-                              compact: true,
-                              leading: const BistreIcon(
-                                BistreUiIcon.code,
-                                size: 13,
-                              ),
-                              onPressed: () => unawaited(
-                                ctrl.exportActiveThreadToFileOrClipboard(
-                                  'json',
-                                  saveTitle: l10n.t(
-                                    L10nKey.chatInspectorExportJson,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      if (totalIn > 0 || totalOut > 0) ...[
                         const SizedBox(height: 18),
-                        FolioSurface(
-                          tone: FolioTone.canvas,
-                          padding: const EdgeInsetsDirectional.all(10),
-                          borderRadius: 9,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkText(
+
+                        _InspectorSliderRow(
+                          label: l10n.t(L10nKey.settingsAssistantsTemperature),
+                          displayValue: tempMilli != null
+                              ? (tempMilli / 1000.0).toStringAsFixed(2)
+                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                          value: (tempMilli ?? 700) / 1000.0,
+                          min: 0.0,
+                          max: 2.0,
+                          step: 0.05,
+                          unset: tempMilli == null,
+                          unsetLabel: l10n.t(
+                            L10nKey.settingsAssistantsParamsDefault,
+                          ),
+                          onChanged: (v) => unawaited(
+                            ctrl.updateActiveThreadOverrides(
+                              temperatureMilli: (v * 1000).round(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _InspectorSliderRow(
+                          label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
+                          displayValue: maxTok != null
+                              ? maxTok.toString()
+                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                          value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
+                          min: 256,
+                          max: 32768,
+                          step: 256,
+                          unset: maxTok == null,
+                          unsetLabel: l10n.t(
+                            L10nKey.settingsAssistantsParamsDefault,
+                          ),
+                          onChanged: (v) => unawaited(
+                            ctrl.updateActiveThreadOverrides(
+                              maxOutputTokens: v.round(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _InspectorSliderRow(
+                          label: l10n.t(L10nKey.settingsAssistantsTopP),
+                          displayValue: topPMilli != null
+                              ? (topPMilli / 1000.0).toStringAsFixed(2)
+                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                          value: (topPMilli ?? 1000) / 1000.0,
+                          min: 0.1,
+                          max: 1.0,
+                          step: 0.05,
+                          unset: topPMilli == null,
+                          unsetLabel: l10n.t(
+                            L10nKey.settingsAssistantsParamsDefault,
+                          ),
+                          onChanged: (v) => unawaited(
+                            ctrl.updateActiveThreadOverrides(
+                              topPMilli: (v * 1000).round(),
+                            ),
+                          ),
+                        ),
+
+                        if (thread?.hasAnyOverride == true) ...[
+                          const SizedBox(height: 10),
+                          EngravedButton(
+                            label: l10n.t(L10nKey.chatInspectorResetParams),
+                            compact: true,
+                            onPressed: () {
+                              _promptCtrl.clear();
+                              _modelOverrideCtrl.clear();
+                              _noteUnsaved(_unsavedPrompt, '');
+                              _noteUnsaved(_unsavedModel, '');
+                              unawaited(ctrl.resetActiveThreadOverrides());
+                            },
+                          ),
+                        ],
+
+                        const SizedBox(height: 18),
+                        const FolioDivider(),
+                        const SizedBox(height: 14),
+
+                        // Global setting separated from per-chat overrides above.
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkText(
                                 l10n.t(
-                                  L10nKey.chatTokensMeta,
-                                  <String, Object?>{
-                                    'input': totalIn,
-                                    'output': totalOut,
-                                  },
+                                  L10nKey.settingsDefaultModelsGlobalHeading,
                                 ),
+                                role: InkTextRole.captionMeta,
+                                color: theme.inkMuted,
+                              ),
+                            ),
+                            WaxSealBadge(
+                              label: l10n.t(
+                                L10nKey.settingsAssistantToolsInherit,
+                              ),
+                              status: WaxSealStatus.neutral,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: InkText(
+                                l10n.t(L10nKey.chatReasoningEffort),
                                 role: InkTextRole.captionMeta,
                                 color: theme.inkSecondary,
                               ),
-                              if (totalMicros > 0) ...[
-                                const SizedBox(height: 2),
-                                InkText(
-                                  formatMicrosUsd(
-                                    totalMicros,
-                                    showSubCent: true,
-                                  ),
-                                  role: InkTextRole.labelStrong,
-                                  color: theme.accentBrass,
+                            ),
+                            if (isExplicitThinkingValue(
+                              ctrl.settings.reasoningEffort,
+                            ))
+                              InkText(
+                                thinkingDisplayLabel(
+                                  l10n,
+                                  ctrl.settings.reasoningEffort,
                                 ),
-                              ],
-                            ],
-                          ),
+                                role: InkTextRole.captionMeta,
+                                color: theme.accentBrass,
+                              ),
+                          ],
                         ),
+                        const SizedBox(height: 8),
+                        ThinkingEffortPicker(
+                          value: ctrl.settings.reasoningEffort,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          disabledLevels: ctrl.disabledThinkingLevels,
+                          onChanged: (effort) =>
+                              unawaited(ctrl.setReasoningEffort(effort)),
+                        ),
+                        const SizedBox(height: 14),
+                        const FolioDivider(),
+                        const SizedBox(height: 14),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.chatCompactAction),
+                          compact: true,
+                          leading: BistreIcon(
+                            BistreUiIcon.document,
+                            size: 13,
+                            color: theme.inkSecondary,
+                          ),
+                          onPressed:
+                              !ctrl.isStreaming &&
+                                  ctrl.visibleBranchNodes.length > 4
+                              ? () => unawaited(ctrl.compactActiveThread())
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+                        EngravedButton(
+                          label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
+                          compact: true,
+                          leading: BistreIcon(
+                            BistreUiIcon.newChat,
+                            size: 13,
+                            color: theme.inkSecondary,
+                          ),
+                          onPressed:
+                              !ctrl.isStreaming &&
+                                  ctrl.visibleBranchNodes.isNotEmpty
+                              ? () => unawaited(ctrl.summarizeIntoNewChat())
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+                        // Clearing cannot be undone: the first press asks, the second clears.
+                        EngravedButton(
+                          label: l10n.t(
+                            _confirmClear
+                                ? L10nKey.chatInspectorClearConfirm
+                                : L10nKey.chatInspectorClearMessages,
+                          ),
+                          compact: true,
+                          leading: BistreIcon(
+                            BistreUiIcon.trash,
+                            size: 13,
+                            color: _confirmClear
+                                ? theme.statusErr
+                                : theme.inkSecondary,
+                          ),
+                          onPressed:
+                              !ctrl.isStreaming &&
+                                  ctrl.visibleBranchNodes.isNotEmpty
+                              ? () {
+                                  if (!_confirmClear) {
+                                    setState(() => _confirmClear = true);
+                                    return;
+                                  }
+                                  setState(() => _confirmClear = false);
+                                  unawaited(ctrl.clearActiveMessages());
+                                }
+                              : null,
+                        ),
+
+                        const SizedBox(height: 20),
+                        const FolioDivider(),
+                        const SizedBox(height: 16),
+
+                        // Export section
+                        InkText(
+                          l10n.t(L10nKey.chatInspectorExportSection),
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                        ),
+                        const SizedBox(height: 10),
+                        _exportBtn(
+                          l10n,
+                          ctrl,
+                          'markdown',
+                          L10nKey.chatInspectorExportMd,
+                          BistreUiIcon.exportIcon,
+                        ),
+                        const SizedBox(height: 8),
+                        _exportBtn(
+                          l10n,
+                          ctrl,
+                          'json',
+                          L10nKey.chatInspectorExportJson,
+                          BistreUiIcon.code,
+                        ),
+
+                        if (totalIn > 0 || totalOut > 0) ...[
+                          const SizedBox(height: 18),
+                          FolioSurface(
+                            tone: FolioTone.canvas,
+                            padding: const EdgeInsetsDirectional.all(10),
+                            borderRadius: 9,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkText(
+                                  l10n.t(
+                                    L10nKey.chatTokensMeta,
+                                    <String, Object?>{
+                                      'input': totalIn,
+                                      'output': totalOut,
+                                    },
+                                  ),
+                                  role: InkTextRole.captionMeta,
+                                  color: theme.inkSecondary,
+                                ),
+                                if (totalMicros > 0) ...[
+                                  const SizedBox(height: 2),
+                                  InkText(
+                                    formatMicrosUsd(
+                                      totalMicros,
+                                      showSubCent: true,
+                                      isolateLtr:
+                                          l10n.textDirection ==
+                                          TextDirection.rtl,
+                                    ),
+                                    role: InkTextRole.labelStrong,
+                                    color: theme.accentBrass,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -629,101 +587,129 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       ),
     );
   }
+
+  Widget _exportBtn(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    String format,
+    L10nKey key,
+    BistreUiIcon icon,
+  ) => EngravedButton(
+    label: l10n.t(key),
+    compact: true,
+    leading: BistreIcon(icon, size: 13),
+    onPressed: () => unawaited(
+      ctrl.exportActiveThreadToFileOrClipboard(format, saveTitle: l10n.t(key)),
+    ),
+  );
 }
 
-class _ProviderOverrideList extends StatelessWidget {
-  const _ProviderOverrideList({
-    required this.providers,
-    required this.selectedId,
-    required this.defaultLabel,
-    required this.onSelect,
+class _InspectorSliderRow extends StatelessWidget {
+  const _InspectorSliderRow({
+    required this.label,
+    required this.displayValue,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.unset,
+    required this.unsetLabel,
+    required this.onChanged,
   });
 
-  final List<EngineProvider> providers;
-  final String? selectedId;
-  final String defaultLabel;
-  final ValueChanged<String?> onSelect;
+  final String label;
+  final String displayValue;
+  final double value;
+  final double min;
+  final double max;
+  final double step;
+  final bool unset;
+  final String unsetLabel;
+  final ValueChanged<double> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(4),
-      borderRadius: 10,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _OverrideTile(
-            label: defaultLabel,
-            selected: selectedId == null,
-            leading: BistreIcon(
-              BistreUiIcon.assistant,
-              size: 14,
-              color: selectedId == null ? theme.accentBrass : theme.inkMuted,
-            ),
-            onTap: () => onSelect(null),
-          ),
-          for (final p in providers)
-            _OverrideTile(
-              label: p.name,
-              selected: selectedId == p.id,
-              leading: LabIcon(
-                iconSlug: p.iconSlug,
-                customIconPath: p.customIconPath,
-                dialect: p.dialect,
-                providerName: p.name,
-                size: 14,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: InkText(
+                label,
+                role: InkTextRole.captionMeta,
+                color: theme.inkSecondary,
               ),
-              onTap: () => onSelect(p.id),
             ),
-        ],
-      ),
+            InkText(
+              displayValue,
+              role: InkTextRole.captionMeta,
+              color: theme.accentBrass,
+            ),
+          ],
+        ),
+        BistreSlider(
+          value: value,
+          min: min,
+          max: max,
+          step: step,
+          semanticsLabel: label,
+          unset: unset,
+          valueLabel: unset ? unsetLabel : null,
+          onChanged: onChanged,
+        ),
+      ],
     );
   }
 }
 
-/// Which project the chat belongs to; choosing one moves the chat there.
-class _ProjectChoiceList extends StatelessWidget {
-  const _ProjectChoiceList({
-    required this.projects,
+class _OverrideChoiceList<T> extends StatelessWidget {
+  const _OverrideChoiceList({
+    required this.items,
+    required this.idOf,
+    required this.labelOf,
     required this.selectedId,
     required this.noneLabel,
+    required this.noneIcon,
+    required this.leadingOf,
     required this.onSelect,
   });
 
-  final List<EngineProject> projects;
+  final List<T> items;
+  final String Function(T) idOf;
+  final String Function(T) labelOf;
   final String? selectedId;
   final String noneLabel;
+  final BistreUiIcon noneIcon;
+  final Widget Function(T item, bool selected) leadingOf;
   final ValueChanged<String?> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    Widget mark(BistreUiIcon icon, bool selected) => BistreIcon(
-      icon,
-      size: 14,
-      color: selected ? theme.accentBrass : theme.inkMuted,
-    );
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.all(4),
-      borderRadius: 10,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _OverrideTile(
             label: noneLabel,
             selected: selectedId == null,
-            leading: mark(BistreUiIcon.chat, selectedId == null),
+            leading: BistreIcon(
+              noneIcon,
+              size: 14,
+              color: selectedId == null ? theme.accentBrass : theme.inkMuted,
+            ),
             onTap: () => onSelect(null),
           ),
-          for (final p in projects)
+          for (final item in items)
             _OverrideTile(
-              label: p.name,
-              selected: selectedId == p.id,
-              leading: mark(BistreUiIcon.folder, selectedId == p.id),
-              onTap: () => onSelect(p.id),
+              label: labelOf(item),
+              selected: selectedId == idOf(item),
+              leading: leadingOf(item, selectedId == idOf(item)),
+              onTap: () => onSelect(idOf(item)),
             ),
         ],
       ),
@@ -731,7 +717,7 @@ class _ProjectChoiceList extends StatelessWidget {
   }
 }
 
-class _OverrideTile extends StatefulWidget {
+class _OverrideTile extends StatelessWidget {
   const _OverrideTile({
     required this.label,
     required this.selected,
@@ -745,63 +731,49 @@ class _OverrideTile extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_OverrideTile> createState() => _OverrideTileState();
-}
-
-class _OverrideTileState extends State<_OverrideTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PressFeedback(
-        pressScale: kRowPressScale,
-        hoverScale: 1,
-        child: PressableArea(
-          label: widget.label,
-          onPressed: widget.onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.selected
-                  ? theme.bgSurface
-                  : (_hovered ? theme.hoverTint : null),
-              borderRadius: BistreRadius.control,
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 8,
-                vertical: 6,
+    return BistreInteractive(
+      semanticsLabel: label,
+      selected: selected,
+      onTap: onTap,
+      builder: (_, hovered, focused) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : null),
+          borderRadius: BistreRadius.control,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 1.5)
+              : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 8,
+            vertical: 6,
+          ),
+          child: Row(
+            children: [
+              leading,
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkText(
+                  label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.captionMeta,
+                  color: selected ? theme.inkPrimary : theme.inkSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              child: Row(
-                children: [
-                  widget.leading,
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkText(
-                      widget.label,
-                      role: widget.selected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.captionMeta,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (widget.selected)
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                ],
-              ),
-            ),
+              if (selected)
+                BistreIcon(
+                  BistreUiIcon.check,
+                  size: 13,
+                  color: theme.accentBrass,
+                ),
+            ],
           ),
         ),
       ),

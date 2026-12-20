@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -20,28 +21,35 @@ String linuxAutostartEntryImpl(String executable) {
       'X-GNOME-Autostart-enabled=true\n';
 }
 
-Future<bool> speakTextAloudImpl(MethodChannel channel, String text) async {
+Future<bool> speakTextAloudImpl(
+  MethodChannel channel,
+  String text, {
+  String? locale,
+}) async {
   final clean = text.trim();
   if (clean.isEmpty) return true;
   final bounded = clean.characters.take(4000).toString();
+  final lang = (locale ?? ui.PlatformDispatcher.instance.locale.toLanguageTag())
+      .trim();
+  final payload = <String, Object?>{
+    'text': bounded,
+    if (lang.isNotEmpty) 'locale': lang,
+  };
   if (Platform.isLinux) {
     try {
       final raw = await core.linuxHostCall(
         action: 'speak_text_aloud',
-        argsJson: jsonEncode(<String, Object?>{'text': bounded}),
+        argsJson: jsonEncode(payload),
       );
       return jsonDecode(raw) as bool? ?? false;
-    } catch (e) {
+    } on Object catch (e) {
       debugPrint('[bistre] linuxSpeakTextAloud failed: $e');
       return false;
     }
   }
   if (!(Platform.isAndroid || Platform.isWindows)) return false;
   try {
-    return await channel.invokeMethod<bool>('speakTextAloud', <String, Object?>{
-          'text': bounded,
-        }) ??
-        false;
+    return await channel.invokeMethod<bool>('speakTextAloud', payload) ?? false;
   } on PlatformException catch (e) {
     debugPrint('[bistre] speakTextAloud failed: ${e.code}');
     return false;
@@ -54,7 +62,7 @@ Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
   if (Platform.isLinux) {
     try {
       await core.linuxHostCall(action: 'stop_speaking', argsJson: '{}');
-    } catch (e) {
+    } on Object catch (e) {
       debugPrint('[bistre] linuxStopSpeaking failed: $e');
     }
   }
@@ -64,24 +72,8 @@ Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
     } on PlatformException catch (e) {
       debugPrint('[bistre] stopAudioPlayback failed: ${e.code}');
     } on MissingPluginException {
-      // Headless test runner without platform channel.
+      return;
     }
-  }
-}
-
-Future<T?> invokeVoiceChannel<T>(
-  MethodChannel channel,
-  String method, {
-  required bool supported,
-}) async {
-  if (!supported) return null;
-  try {
-    return await channel.invokeMethod<T>(method);
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] $method failed: ${e.code}');
-    return null;
-  } on MissingPluginException {
-    return null;
   }
 }
 

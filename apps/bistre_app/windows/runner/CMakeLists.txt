@@ -42,6 +42,10 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "ole32.lib" "shell32.lib" "advapi32.lib" "winmm.lib" "sapi.lib" "mfplat.lib" "mfuuid.lib" "oleaut32.lib")
+if(MSVC)
+  # Restrict static OS DLL lookup to the application directory and System32 (A-105).
+  target_link_options(${BINARY_NAME} PRIVATE "/DEPENDENTLOADFLAG:0x800")
+endif()
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

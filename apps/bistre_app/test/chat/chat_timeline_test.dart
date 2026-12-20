@@ -5,6 +5,7 @@ import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -448,4 +449,68 @@ void main() {
       await pumpFrames(t);
     });
   });
+
+  testWidgets(
+    'tool approval submission resets button state on IPC error and surfaces diagnostic banner',
+    (t) async {
+      final reported = <Object>[];
+      final prevOnError = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = prevOnError);
+
+      final l10n = loadShellCatalogs();
+      const entry = ToolActivityEntry(
+        id: 'call-err',
+        toolName: 'shell',
+        summary: 'echo hi',
+        status: 'awaiting_approval',
+        argumentsJson: '{"command":"echo hi"}',
+        threadId: 'thread-1',
+        runId: 'run-1',
+      );
+      await _put(
+        t,
+        ToolTimelineRow(
+          entry: entry,
+          onApproveOnce: (_) => Future<void>.error(StateError('ipc_fail')),
+        ),
+      );
+      final approveBtn = find.widgetWithText(
+        EngravedButton,
+        l10n.t(L10nKey.toolApproveOnce),
+      );
+      expect(t.widget<EngravedButton>(approveBtn).onPressed, isNotNull);
+      await _tap(t, approveBtn);
+      expect(reported, isNotEmpty);
+      expect(t.widget<EngravedButton>(approveBtn).onPressed, isNotNull);
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<bool>(
+          'respondToolApproval',
+          (_) => Future<bool>.error(StateError('diag.daemon.unavailable')),
+        );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final c = s.controller;
+        final tid = c.activeThread!.id;
+        c.recordToolActivity(
+          ToolActivityEntry(
+            id: 'call-ipc',
+            toolName: 'shell',
+            summary: 'echo hi',
+            status: 'awaiting_approval',
+            argumentsJson: '{"command":"echo hi"}',
+            threadId: tid,
+            runId: 'run-ipc',
+          ),
+        );
+        await c.respondToolApproval('call-ipc', 'approve_once');
+        await t.pump();
+        expect(c.lastDiagnosticKey, 'diag.daemon.unavailable');
+        expect(
+          c.toolActivities.firstWhere((e) => e.id == 'call-ipc').status,
+          'awaiting_approval',
+        );
+      });
+    },
+  );
 }

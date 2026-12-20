@@ -162,13 +162,13 @@ mixin FolioCatalogMixin on FolioControllerBase {
         final nextModel = updated.defaultModel.isNotEmpty
             ? updated.defaultModel
             : prefs.settings.activeModelId;
-        replaceSettings(
-          await gateway.saveSettings(
-            prefs.settings.copyWith(
-              activeProviderId: providerId,
-              activeModelId: nextModel,
-            ),
+        await applySettingsPatch(
+          (s) => s.copyWith(
+            activeProviderId: providerId,
+            activeModelId: nextModel,
           ),
+          showSavedToast: false,
+          notifyUi: false,
         );
       }
       session.lastDiagnosticKey = null;
@@ -219,13 +219,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
         );
         catalog.providers = await gateway.listProviders();
       }
-      replaceSettings(
-        await gateway.saveSettings(
-          prefs.settings.copyWith(
-            activeProviderId: providerId,
-            activeModelId: cleanModel,
-          ),
-        ),
+      await applySettingsPatch(
+        (s) =>
+            s.copyWith(activeProviderId: providerId, activeModelId: cleanModel),
+        showSavedToast: false,
+        notifyUi: false,
       );
       final assistant = activeAssistant;
       final hasOverride =

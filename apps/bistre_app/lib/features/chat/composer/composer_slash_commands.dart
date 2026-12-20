@@ -1,6 +1,18 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/primitives/ink_primitives.dart';
 import '../../shell/controller/folio_controller.dart';
+
+/// Finalizes an active IME composition on Send-tap before reading committed text.
+bool flushImeComposition(TextEditingController controller) {
+  final value = controller.value;
+  if (!isImeComposing(value)) return false;
+  controller.value = value.copyWith(
+    composing: TextRange.empty,
+    selection: TextSelection.collapsed(offset: value.text.length),
+  );
+  return true;
+}
 
 final RegExp _kArgCommandRe = RegExp(
   r'^\s*/(compact|goal|btw|guide|draft)(?:\s+(\S[\s\S]*?))?\s*$',
@@ -20,7 +32,7 @@ bool canApplyAsyncComposerInsert(
     ctrl.activeThread?.id == targetThreadId &&
     ctrl.draftEpoch == targetEpoch &&
     (!requireEmpty || textController.text.isEmpty) &&
-    !textController.value.composing.isValid;
+    !isImeComposing(textController.value);
 
 /// The commands that take the rest of the line: `/compact <what to keep>`, `/goal [goal]`
 /// (alone it clears the goal), `/btw <question>`, `/guide <direction>` (regenerates the

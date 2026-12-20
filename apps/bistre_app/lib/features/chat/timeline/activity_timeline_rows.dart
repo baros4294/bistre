@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -30,6 +31,7 @@ class CollapsibleThoughtRow extends StatefulWidget {
     required this.foldCodeBlocks,
     required this.onCopyCode,
     this.onQuote,
+    this.onOpenLink,
   });
 
   final String text;
@@ -39,6 +41,7 @@ class CollapsibleThoughtRow extends StatefulWidget {
   final bool foldCodeBlocks;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuote;
+  final ValueChanged<String>? onOpenLink;
 
   @override
   State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
@@ -59,67 +62,35 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
           })
         : l10n.t(L10nKey.chatThinkingLabel);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ActivityRowTap(
-          semanticsLabel: label,
-          toggled: _open,
-          onPressed: () => setState(() => _open = !_open),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-            child: Row(
-              children: [
-                BistreIcon(
-                  _open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 11,
-                  color: theme.inkMuted,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
+    return _DisclosureActivityRow(
+      label: label,
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      color: theme.inkMuted,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MarkdownFolioView(
+            markdown: widget.text,
+            onCopyCode: widget.onCopyCode,
+            onOpenLink: widget.onOpenLink,
+            renderMath: widget.renderMath,
+            foldCodeBlocks: widget.foldCodeBlocks,
+            compact: true,
           ),
-        ),
-        DisclosureReveal(
-          open: _open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                MarkdownFolioView(
-                  markdown: widget.text,
-                  onCopyCode: widget.onCopyCode,
-                  renderMath: widget.renderMath,
-                  foldCodeBlocks: widget.foldCodeBlocks,
-                  compact: true,
-                ),
-                if (widget.onQuote != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: BistreIconButton(
-                      icon: BistreUiIcon.reply,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                      onPressed: () => widget.onQuote!(widget.text),
-                    ),
-                  ),
-              ],
+          if (widget.onQuote != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: BistreIconButton(
+                icon: BistreUiIcon.reply,
+                size: 12,
+                dimension: 24,
+                semanticsLabel: l10n.t(L10nKey.chatActionReply),
+                onPressed: () => widget.onQuote!(widget.text),
+              ),
             ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -151,56 +122,91 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    return _DisclosureActivityRow(
+      label: widget.label,
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      color: theme.inkSecondary,
+      leadingIcon: widget.icon,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < widget.entries.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
+            ToolTimelineRow(
+              key: ValueKey<String>(widget.entries[i].id),
+              entry: widget.entries[i],
+              onOpenLink: widget.onOpenLink,
+              onRewindCheckpoint: widget.onRewindCheckpoint,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DisclosureActivityRow extends StatelessWidget {
+  const _DisclosureActivityRow({
+    required this.label,
+    required this.open,
+    required this.onToggle,
+    required this.color,
+    required this.child,
+    this.leadingIcon,
+  });
+
+  final String label;
+  final bool open;
+  final VoidCallback onToggle;
+  final Color color;
+  final Widget child;
+  final BistreUiIcon? leadingIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final chevron = BistreIcon(
+      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+      size: 11,
+      color: theme.inkMuted,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         ActivityRowTap(
-          semanticsLabel: widget.label,
-          toggled: _open,
-          onPressed: () => setState(() => _open = !_open),
+          semanticsLabel: label,
+          toggled: open,
+          onPressed: onToggle,
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
             child: Row(
               children: [
-                BistreIcon(widget.icon, size: 12, color: theme.inkMuted),
+                if (leadingIcon case final icon?)
+                  BistreIcon(icon, size: 12, color: theme.inkMuted)
+                else
+                  chevron,
                 const SizedBox(width: 6),
                 Expanded(
                   child: InkText(
-                    widget.label,
+                    label,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkSecondary,
+                    color: color,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                BistreIcon(
-                  _open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 11,
-                  color: theme.inkMuted,
-                ),
+                if (leadingIcon != null) chevron,
               ],
             ),
           ),
         ),
         DisclosureReveal(
-          open: _open,
+          open: open,
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < widget.entries.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 4),
-                  ToolTimelineRow(
-                    key: ValueKey<String>(widget.entries[i].id),
-                    entry: widget.entries[i],
-                    onOpenLink: widget.onOpenLink,
-                    onRewindCheckpoint: widget.onRewindCheckpoint,
-                  ),
-                ],
-              ],
-            ),
+            child: child,
           ),
         ),
       ],
@@ -222,10 +228,10 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
-  final ValueChanged<String>? onApproveOnce;
-  final ValueChanged<String>? onApproveChat;
-  final ValueChanged<String>? onDeny;
-  final ValueChanged<String>? onStop;
+  final FutureOr<void> Function(String)? onApproveOnce;
+  final FutureOr<void> Function(String)? onApproveChat;
+  final FutureOr<void> Function(String)? onDeny;
+  final FutureOr<void> Function(String)? onStop;
   final ValueChanged<String>? onRewindCheckpoint;
   final ValueChanged<String>? onOpenLink;
 
@@ -247,19 +253,29 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     }
   }
 
-  void _submitDecision(
-    ValueChanged<String> handler,
+  Future<void> _submitDecision(
+    FutureOr<void> Function(String) handler,
     String id, {
     bool boundary = false,
-  }) {
+  }) async {
     if (_submittingDecision) return;
     setState(() => _submittingDecision = true);
-    if (boundary) {
-      BistreHaptics.boundary();
-    } else {
-      BistreHaptics.confirm();
+    boundary ? BistreHaptics.boundary() : BistreHaptics.confirm();
+    try {
+      await handler(id);
+    } catch (e, st) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: e,
+          stack: st,
+          library: 'activity_timeline_rows',
+        ),
+      );
+    } finally {
+      if (mounted && _submittingDecision) {
+        setState(() => _submittingDecision = false);
+      }
     }
-    handler(id);
   }
 
   @override
@@ -309,16 +325,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
     // Glob/Grep/List stay clean non-expandable rows with match pills (unless failed).
     // Fetch web is a direct clickable URL row (unless failed).
-    final bool canExpand;
-    if (isSearchList && !failed) {
-      canExpand = false;
-    } else if (isWebFetch && !failed) {
-      canExpand = false;
-    } else if (isWebSearch) {
-      canExpand = searchHits.isNotEmpty || cleanOutput.isNotEmpty;
-    } else {
-      canExpand = hasDiff || cleanOutput.isNotEmpty || fullShellCmd.isNotEmpty;
-    }
+    final canExpand = (isSearchList || isWebFetch) && !failed
+        ? false
+        : isWebSearch
+        ? (searchHits.isNotEmpty || cleanOutput.isNotEmpty)
+        : (hasDiff || cleanOutput.isNotEmpty || fullShellCmd.isNotEmpty);
 
     final iconColor = switch (e.status) {
       'failed' => theme.statusErr,
@@ -451,54 +462,33 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _shellCommandBox(theme, l10n, fullShellCmd),
             const SizedBox(height: 8),
           ] else if (cleanOutput.isNotEmpty) ...[
-            _boundedMonoPreview(theme, clipText(cleanOutput, 1200)),
+            _monoScrollBox(theme, clipText(cleanOutput, 1200)),
             const SizedBox(height: 8),
           ],
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              if (widget.onApproveOnce != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.toolApproveOnce),
+              if (widget.onApproveOnce case final cb?)
+                _approvalBtn(
+                  l10n,
+                  L10nKey.toolApproveOnce,
+                  cb,
+                  e.id,
                   primary: true,
-                  compact: true,
-                  onPressed: _submittingDecision
-                      ? null
-                      : () => _submitDecision(widget.onApproveOnce!, e.id),
                 ),
-              if (widget.onApproveChat != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.toolApproveChat),
-                  compact: true,
-                  onPressed: _submittingDecision
-                      ? null
-                      : () => _submitDecision(widget.onApproveChat!, e.id),
-                ),
-              if (widget.onDeny != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.toolDeny),
-                  compact: true,
-                  onPressed: _submittingDecision
-                      ? null
-                      : () => _submitDecision(
-                          widget.onDeny!,
-                          e.id,
-                          boundary: true,
-                        ),
-                ),
-              if (widget.onStop != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.toolStop),
+              if (widget.onApproveChat case final cb?)
+                _approvalBtn(l10n, L10nKey.toolApproveChat, cb, e.id),
+              if (widget.onDeny case final cb?)
+                _approvalBtn(l10n, L10nKey.toolDeny, cb, e.id, boundary: true),
+              if (widget.onStop case final cb?)
+                _approvalBtn(
+                  l10n,
+                  L10nKey.toolStop,
+                  cb,
+                  e.id,
                   destructive: true,
-                  compact: true,
-                  onPressed: _submittingDecision
-                      ? null
-                      : () => _submitDecision(
-                          widget.onStop!,
-                          e.id,
-                          boundary: true,
-                        ),
+                  boundary: true,
                 ),
             ],
           ),
@@ -514,7 +504,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             if (hasDiff)
               ToolDiffViewer(diffText: effectiveDiff, maxHeight: 220)
             else if (cleanOutput.isNotEmpty)
-              _boundedMonoPreview(theme, clipText(cleanOutput, 2400)),
+              _monoScrollBox(theme, clipText(cleanOutput, 2400)),
           ],
         ],
       ],
@@ -613,90 +603,102 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     ({int added, int removed}) counts,
-  ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (counts.added > 0)
-          InkText(
-            l10n.t(L10nKey.toolDiffAdded, <String, Object?>{
-              'count': counts.added,
-            }),
-            role: InkTextRole.captionMeta,
-            color: theme.statusOk,
-          ),
-        if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
-        if (counts.removed > 0)
-          InkText(
-            l10n.t(L10nKey.toolDiffRemoved, <String, Object?>{
-              'count': counts.removed,
-            }),
-            role: InkTextRole.captionMeta,
-            color: theme.statusErr,
-          ),
-      ],
-    );
-  }
+  ) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (counts.added > 0)
+        InkText(
+          l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
+          role: InkTextRole.captionMeta,
+          color: theme.statusOk,
+        ),
+      if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
+      if (counts.removed > 0)
+        InkText(
+          l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
+          role: InkTextRole.captionMeta,
+          color: theme.statusErr,
+        ),
+    ],
+  );
+
+  Widget _approvalBtn(
+    BistreLocalizationController l10n,
+    L10nKey key,
+    FutureOr<void> Function(String) cb,
+    String entryId, {
+    bool primary = false,
+    bool destructive = false,
+    bool boundary = false,
+  }) => EngravedButton(
+    label: l10n.t(key),
+    primary: primary,
+    destructive: destructive,
+    compact: true,
+    onPressed: _submittingDecision
+        ? null
+        : () => unawaited(_submitDecision(cb, entryId, boundary: boundary)),
+  );
 
   Widget _shellCommandBox(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String command,
-  ) {
+  ) => _monoScrollBox(
+    theme,
+    command,
+    maxHeight: 110,
+    color: theme.inkPrimary,
+    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+    trailing: BistreIconButton(
+      icon: BistreUiIcon.copy,
+      size: 12,
+      dimension: 26,
+      semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+      onPressed: () {
+        BistreHaptics.confirm();
+        unawaited(Clipboard.setData(ClipboardData(text: command)));
+      },
+    ),
+  );
+
+  Widget _monoScrollBox(
+    BistreThemeData theme,
+    String text, {
+    double maxHeight = 132,
+    Color? color,
+    EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
+    Widget? trailing,
+  }) {
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: ScrollEdgeFade(
+        fadeColor: theme.bgCanvas,
+        child: SingleChildScrollView(
+          child: InkText(
+            text,
+            role: InkTextRole.codeBlock,
+            color: color ?? theme.inkSecondary,
+          ),
+        ),
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgCanvas,
         borderRadius: BistreRadius.chip,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 110),
-                child: SingleChildScrollView(
-                  child: InkText(
-                    command,
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkPrimary,
-                  ),
-                ),
+        padding: padding,
+        child: trailing == null
+            ? content
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: content),
+                  trailing,
+                ],
               ),
-            ),
-            BistreIconButton(
-              icon: BistreUiIcon.copy,
-              size: 12,
-              dimension: 26,
-              semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
-              onPressed: () {
-                BistreHaptics.confirm();
-                unawaited(Clipboard.setData(ClipboardData(text: command)));
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _boundedMonoPreview(BistreThemeData theme, String text) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BistreRadius.chip,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 132),
-        child: SingleChildScrollView(
-          padding: const EdgeInsetsDirectional.all(8),
-          child: InkText(
-            text,
-            role: InkTextRole.codeBlock,
-            color: theme.inkSecondary,
-          ),
-        ),
       ),
     );
   }

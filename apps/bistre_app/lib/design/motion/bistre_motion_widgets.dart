@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
 import '../layout/label_control_layout.dart';
+import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
@@ -176,14 +177,7 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
 
   @override
   void dispose() {
-    final back = _returnFocus;
-    // After the frame that removes the modal (and lifts the background's ExcludeFocus).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = back?.context;
-      if (back != null && ctx != null && ctx.mounted && back.canRequestFocus) {
-        back.requestFocus();
-      }
-    });
+    restoreFocusNextFrame(_returnFocus);
     _scope.dispose();
     super.dispose();
   }
@@ -204,7 +198,8 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               autofocus: true,
               onKeyEvent: (_, event) {
                 if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape) {
+                    event.logicalKey == LogicalKeyboardKey.escape &&
+                    !isPrimaryFocusImeComposing()) {
                   widget.onDismiss();
                   return KeyEventResult.handled;
                 }
@@ -213,9 +208,9 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onDismiss,
+                  overlayDismissBackdrop(
+                    context,
+                    onDismiss: widget.onDismiss,
                     child: AnimatedBuilder(
                       animation: _fade,
                       builder: (context, _) => ColoredBox(

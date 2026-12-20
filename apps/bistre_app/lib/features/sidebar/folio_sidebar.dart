@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -115,6 +114,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
     }
   }
 
+  void _closeThen(VoidCallback action) {
+    widget.onCloseSidebar?.call();
+    action();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -128,7 +132,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
         color: theme.bgSurface,
         child: BistreSafeArea(
           end: false,
-          includeKeyboard: true,
+          includeKeyboard: widget.onCloseSidebar != null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -138,6 +142,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 child: textScaleOf(context) >= 1.45
                     ? ScrollEdgeFade(
                         axis: Axis.horizontal,
+                        fadeColor: theme.bgSurface,
                         child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: _buildTabSwitch(ctrl, l10n, expand: false),
@@ -210,25 +215,29 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 // Filter keystrokes rebuild only this list.
                 child: ListenableBuilder(
                   listenable: ctrl.sidebarFilterQuery,
-                  builder: (context, _) => switch (ctrl.sidebarTab) {
-                    SidebarTab.assistant => SingleChildScrollView(
-                      padding: kSidebarListPadding,
-                      child: _buildAssistantsList(theme, l10n, ctrl),
-                    ),
-                    SidebarTab.chat => _buildGroupedChatsList(
-                      theme,
-                      l10n,
-                      ctrl,
-                      ctrl.filteredThreads,
-                      emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
-                      withProjects: true,
-                    ),
-                    SidebarTab.pinned => _buildPinnedCombinedList(
-                      theme,
-                      l10n,
-                      ctrl,
-                    ),
-                  },
+                  builder: (context, _) => ScrollEdgeFade(
+                    key: ValueKey<SidebarTab>(ctrl.sidebarTab),
+                    fadeColor: theme.bgSurface,
+                    child: switch (ctrl.sidebarTab) {
+                      SidebarTab.assistant => SingleChildScrollView(
+                        padding: kSidebarListPadding,
+                        child: _buildAssistantsList(theme, l10n, ctrl),
+                      ),
+                      SidebarTab.chat => _buildGroupedChatsList(
+                        theme,
+                        l10n,
+                        ctrl,
+                        ctrl.filteredThreads,
+                        emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
+                        withProjects: true,
+                      ),
+                      SidebarTab.pinned => _buildPinnedCombinedList(
+                        theme,
+                        l10n,
+                        ctrl,
+                      ),
+                    },
+                  ),
                 ),
               ),
               const FolioDivider(),
@@ -306,10 +315,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
               unawaited(ctrl.selectAssistant(assistant.id));
               widget.onSelectThreadComplete();
             },
-            onEdit: () {
-              widget.onCloseSidebar?.call();
-              ctrl.openAssistantEditor(assistant.id);
-            },
+            onEdit: () =>
+                _closeThen(() => ctrl.openAssistantEditor(assistant.id)),
             onDelete: canDelete
                 ? () => unawaited(ctrl.deleteAssistant(assistant.id))
                 : null,
@@ -323,10 +330,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 13,
             color: theme.accentBrass,
           ),
-          onPressed: () {
-            widget.onCloseSidebar?.call();
-            ctrl.openAssistantEditor();
-          },
+          onPressed: () => _closeThen(ctrl.openAssistantEditor),
         ),
       ],
     );
@@ -346,21 +350,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
         emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
       );
     }
-    final items = <PinnedSidebarEntry>[];
-    if (pinnedThreads.isNotEmpty) {
-      items.add(const PinnedSidebarHeader(isReplies: false, isFirst: true));
-      for (final t in pinnedThreads) {
-        items.add(PinnedSidebarThread(t));
-      }
-    }
-    if (pinnedNodes.isNotEmpty) {
-      items.add(
+    final items = <PinnedSidebarEntry>[
+      if (pinnedThreads.isNotEmpty) ...[
+        const PinnedSidebarHeader(isReplies: false, isFirst: true),
+        for (final t in pinnedThreads) PinnedSidebarThread(t),
+      ],
+      if (pinnedNodes.isNotEmpty) ...[
         PinnedSidebarHeader(isReplies: true, isFirst: pinnedThreads.isEmpty),
-      );
-      for (final n in pinnedNodes) {
-        items.add(PinnedSidebarNode(n));
-      }
-    }
+        for (final n in pinnedNodes) PinnedSidebarNode(n),
+      ],
+    ];
     return ListView.builder(
       padding: kSidebarListPadding,
       itemCount: items.length,
@@ -408,20 +407,23 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
           PinnedSidebarNode(:final node) => Padding(
             padding: const EdgeInsetsDirectional.only(bottom: 4),
-            child: PressFeedback(
-              pressScale: kRowPressScale,
-              hoverScale: 1,
-              // A pinned reply opens at that exact message.
-              child: PressableArea(
-                label: plainPreview(node.content),
-                onPressed: () {
-                  widget.onCloseSidebar?.call();
-                  unawaited(ctrl.revealNode(node.threadId, node.id));
-                },
-                child: FolioSurface(
-                  tone: FolioTone.canvas,
+            // A pinned reply opens at that exact message.
+            child: BistreInteractive(
+              semanticsLabel: plainPreview(node.content),
+              onTap: () => _closeThen(
+                () => unawaited(ctrl.revealNode(node.threadId, node.id)),
+              ),
+              builder: (_, hovered, focused) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: hovered ? theme.hoverTint : theme.bgCanvas,
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(
+                    color: focused ? theme.accentBrass : theme.borderHairline,
+                    width: focused ? 1.5 : 1,
+                  ),
+                ),
+                child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
-                  borderRadius: 8,
                   child: Row(
                     children: [
                       BistreIcon(
@@ -570,10 +572,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   size: 12,
                   dimension: 24,
                   semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                  onPressed: () {
-                    widget.onCloseSidebar?.call();
-                    ctrl.openProjectEditor('');
-                  },
+                  onPressed: () => _closeThen(() => ctrl.openProjectEditor('')),
                 ),
               ],
             ),
@@ -591,10 +590,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 unawaited(ctrl.createChatInProject(project.id));
                 widget.onSelectThreadComplete();
               },
-              onEdit: () {
-                widget.onCloseSidebar?.call();
-                ctrl.openProjectEditor(project.id);
-              },
+              onEdit: () =>
+                  _closeThen(() => ctrl.openProjectEditor(project.id)),
             ),
           ChatListThread(:final thread, :final inProject) => Padding(
             padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
@@ -707,10 +704,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
               icon: BistreUiIcon.settings,
               label: l10n.t(L10nKey.sidebarSettings),
               selected: ctrl.settingsOpen,
-              onTap: () {
-                widget.onCloseSidebar?.call();
-                ctrl.openSettings();
-              },
+              onTap: () => _closeThen(ctrl.openSettings),
             ),
           ),
           if (widget.onCloseSidebar != null) ...[
@@ -721,10 +715,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
               dimension: 32,
               active: ctrl.studioPaneOpen,
               semanticsLabel: l10n.t(L10nKey.studioTitle),
-              onPressed: () {
-                widget.onCloseSidebar?.call();
-                ctrl.toggleStudioPane();
-              },
+              onPressed: () => _closeThen(ctrl.toggleStudioPane),
             ),
           ],
           const SizedBox(width: 4),

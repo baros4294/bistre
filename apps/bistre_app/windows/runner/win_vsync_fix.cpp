@@ -5,8 +5,10 @@
 #include <delayimp.h>
 #include <timeapi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <mutex>
 
@@ -21,6 +23,7 @@ using DwmIsCompositionEnabledFn = HRESULT(WINAPI*)(BOOL*);
 
 DwmGetCompositionTimingInfoFn g_real_dwm_timing = nullptr;
 DwmIsCompositionEnabledFn g_real_dwm_enabled = nullptr;
+HMODULE g_dwm_module = nullptr;
 std::atomic<bool> g_force_swap_sync{false};
 std::atomic<bool> g_timer_period_active{false};
 
@@ -107,60 +110,209 @@ HRESULT WINAPI SyncDwmIsCompositionEnabled(BOOL* enabled) {
   return g_real_dwm_enabled(enabled);
 }
 
+struct ScopedVirtualProtect {
+  void* addr = nullptr;
+  size_t size = 0;
+  DWORD old_protect = 0;
+  bool active = false;
+
+  ScopedVirtualProtect(void* target, size_t len, DWORD new_protect)
+      : addr(target), size(len) {
+    if (addr != nullptr && size > 0) {
+      active = ::VirtualProtect(addr, size, new_protect, &old_protect) != FALSE;
+    }
+  }
+  ~ScopedVirtualProtect() {
+    if (active) {
+      DWORD unused = 0;
+      ::VirtualProtect(addr, size, old_protect, &unused);
+    }
+  }
+  ScopedVirtualProtect(const ScopedVirtualProtect&) = delete;
+  ScopedVirtualProtect& operator=(const ScopedVirtualProtect&) = delete;
+};
+
+struct ScopedModule {
+  HMODULE handle = nullptr;
+  explicit ScopedModule(HMODULE h) : handle(h) {}
+  ~ScopedModule() {
+    if (handle != nullptr) {
+      ::FreeLibrary(handle);
+    }
+  }
+  HMODULE release() {
+    HMODULE h = handle;
+    handle = nullptr;
+    return h;
+  }
+  ScopedModule(const ScopedModule&) = delete;
+  ScopedModule& operator=(const ScopedModule&) = delete;
+};
+
+bool RvaInSections(const IMAGE_SECTION_HEADER* sections,
+                   size_t num_sections,
+                   size_t image_size,
+                   size_t rva,
+                   size_t len) {
+  if (rva == 0 || rva > image_size || len > image_size - rva) {
+    return false;
+  }
+  for (size_t i = 0; i < num_sections; ++i) {
+    const size_t sec_va = static_cast<size_t>(sections[i].VirtualAddress);
+    if (sec_va >= image_size) {
+      continue;
+    }
+    const size_t raw_span = static_cast<size_t>(
+        (std::max)(sections[i].Misc.VirtualSize, sections[i].SizeOfRawData));
+    const size_t sec_span = (std::min)(raw_span, image_size - sec_va);
+    if (rva >= sec_va && rva - sec_va <= sec_span &&
+        len <= sec_span - (rva - sec_va)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool RvaCStringValid(const uint8_t* base,
+                     const IMAGE_SECTION_HEADER* sections,
+                     size_t num_sections,
+                     size_t image_size,
+                     size_t rva,
+                     size_t max_len) {
+  if (rva == 0 || rva >= image_size) {
+    return false;
+  }
+  for (size_t i = 0; i < num_sections; ++i) {
+    const size_t sec_va = static_cast<size_t>(sections[i].VirtualAddress);
+    if (sec_va >= image_size) {
+      continue;
+    }
+    const size_t raw_span = static_cast<size_t>(
+        (std::max)(sections[i].Misc.VirtualSize, sections[i].SizeOfRawData));
+    const size_t sec_span = (std::min)(raw_span, image_size - sec_va);
+    if (rva >= sec_va && rva - sec_va < sec_span) {
+      const size_t avail = (std::min)(max_len, sec_span - (rva - sec_va));
+      return std::memchr(base + rva, '\0', avail) != nullptr;
+    }
+  }
+  return false;
+}
+
 bool PatchDelayImportSlot(HMODULE module,
                           const char* target_dll,
                           const char* target_fn,
                           void* replacement) {
-  if (module == nullptr || replacement == nullptr) {
+  if (module == nullptr || target_dll == nullptr || target_fn == nullptr ||
+      replacement == nullptr) {
     return false;
   }
   auto* base = reinterpret_cast<uint8_t*>(module);
-  auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+  const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
   if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
     return false;
   }
-  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-  if (nt->Signature != IMAGE_NT_SIGNATURE) {
+  constexpr LONG kMaxLfanew = 0x100000;
+  if (dos->e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)) ||
+      dos->e_lfanew > kMaxLfanew) {
     return false;
   }
-  const IMAGE_DATA_DIRECTORY& dir =
-      nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
-  if (dir.VirtualAddress == 0 || dir.Size < sizeof(ImgDelayDescr)) {
+  const size_t lfanew = static_cast<size_t>(dos->e_lfanew);
+  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + lfanew);
+  if (nt->Signature != IMAGE_NT_SIGNATURE ||
+      nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR_MAGIC ||
+      nt->FileHeader.SizeOfOptionalHeader < sizeof(IMAGE_OPTIONAL_HEADER)) {
+    return false;
+  }
+  const size_t image_size = static_cast<size_t>(nt->OptionalHeader.SizeOfImage);
+  if (image_size < lfanew + sizeof(IMAGE_NT_HEADERS) ||
+      nt->OptionalHeader.NumberOfRvaAndSizes <=
+          IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
     return false;
   }
 
-  auto* desc = reinterpret_cast<ImgDelayDescr*>(base + dir.VirtualAddress);
-  for (; desc->rvaDLLName != 0; ++desc) {
-    if ((desc->grAttrs & dlattrRva) == 0) {
+  const size_t sec_offset = lfanew +
+                            offsetof(IMAGE_NT_HEADERS, OptionalHeader) +
+                            static_cast<size_t>(nt->FileHeader.SizeOfOptionalHeader);
+  const size_t num_sections = static_cast<size_t>(nt->FileHeader.NumberOfSections);
+  if (num_sections == 0 || num_sections > 128 || sec_offset > image_size ||
+      num_sections > (image_size - sec_offset) / sizeof(IMAGE_SECTION_HEADER)) {
+    return false;
+  }
+  const auto* sections =
+      reinterpret_cast<const IMAGE_SECTION_HEADER*>(base + sec_offset);
+
+  const IMAGE_DATA_DIRECTORY& dir =
+      nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+  if (dir.VirtualAddress == 0 || dir.Size < sizeof(ImgDelayDescr) ||
+      !RvaInSections(sections, num_sections, image_size, dir.VirtualAddress,
+                     dir.Size)) {
+    return false;
+  }
+
+  const size_t max_descs = static_cast<size_t>(dir.Size) / sizeof(ImgDelayDescr);
+  const auto* descs =
+      reinterpret_cast<const ImgDelayDescr*>(base + dir.VirtualAddress);
+  for (size_t i = 0; i < max_descs && descs[i].rvaDLLName != 0; ++i) {
+    const ImgDelayDescr& desc = descs[i];
+    if ((desc.grAttrs & dlattrRva) == 0 || desc.rvaINT == 0 ||
+        desc.rvaIAT == 0) {
       continue;
     }
-    const char* dll_name = reinterpret_cast<const char*>(base + desc->rvaDLLName);
+    if (!RvaCStringValid(base, sections, num_sections, image_size,
+                         desc.rvaDLLName, 260)) {
+      continue;
+    }
+    const char* dll_name = reinterpret_cast<const char*>(base + desc.rvaDLLName);
     if (_stricmp(dll_name, target_dll) != 0) {
       continue;
     }
-    auto* name_thunk =
-        reinterpret_cast<IMAGE_THUNK_DATA*>(base + desc->rvaINT);
-    auto* iat_thunk =
-        reinterpret_cast<IMAGE_THUNK_DATA*>(base + desc->rvaIAT);
-    for (; name_thunk->u1.AddressOfData != 0; ++name_thunk, ++iat_thunk) {
+    constexpr size_t kMaxThunks = 4096;
+    for (size_t idx = 0; idx < kMaxThunks; ++idx) {
+      const size_t stride = idx * sizeof(IMAGE_THUNK_DATA);
+      if (stride > image_size ||
+          !RvaInSections(sections, num_sections, image_size,
+                         static_cast<size_t>(desc.rvaINT) + stride,
+                         sizeof(IMAGE_THUNK_DATA)) ||
+          !RvaInSections(sections, num_sections, image_size,
+                         static_cast<size_t>(desc.rvaIAT) + stride,
+                         sizeof(IMAGE_THUNK_DATA))) {
+        break;
+      }
+      const auto* name_thunk = reinterpret_cast<const IMAGE_THUNK_DATA*>(
+          base + desc.rvaINT + stride);
+      auto* iat_thunk =
+          reinterpret_cast<IMAGE_THUNK_DATA*>(base + desc.rvaIAT + stride);
+      if (name_thunk->u1.AddressOfData == 0) {
+        break;
+      }
       if (IMAGE_SNAP_BY_ORDINAL(name_thunk->u1.Ordinal)) {
         continue;
       }
-      auto* import_by_name = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(
-          base + name_thunk->u1.AddressOfData);
+      const uint64_t name_rva64 =
+          static_cast<uint64_t>(name_thunk->u1.AddressOfData);
+      if (name_rva64 == 0 || name_rva64 >= image_size) {
+        continue;
+      }
+      const size_t name_rva = static_cast<size_t>(name_rva64);
+      if (!RvaInSections(sections, num_sections, image_size, name_rva,
+                         sizeof(IMAGE_IMPORT_BY_NAME)) ||
+          !RvaCStringValid(base, sections, num_sections, image_size,
+                           name_rva + offsetof(IMAGE_IMPORT_BY_NAME, Name),
+                           256)) {
+        continue;
+      }
+      const auto* import_by_name =
+          reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + name_rva);
       if (std::strcmp(import_by_name->Name, target_fn) != 0) {
         continue;
       }
-      DWORD old_protect = 0;
-      if (!::VirtualProtect(&iat_thunk->u1.Function,
-                            sizeof(iat_thunk->u1.Function), PAGE_READWRITE,
-                            &old_protect)) {
+      ScopedVirtualProtect protect(&iat_thunk->u1.Function,
+                                   sizeof(iat_thunk->u1.Function),
+                                   PAGE_READWRITE);
+      if (!protect.active) {
         return false;
       }
-      iat_thunk->u1.Function = reinterpret_cast<ULONGLONG>(replacement);
-      DWORD unused = 0;
-      ::VirtualProtect(&iat_thunk->u1.Function, sizeof(iat_thunk->u1.Function),
-                       old_protect, &unused);
+      iat_thunk->u1.Function = reinterpret_cast<ULONG_PTR>(replacement);
       return true;
     }
   }
@@ -189,30 +341,40 @@ void InstallWinVsyncFix(WinVsyncFixMode mode) {
     return;
   }
   EnableHighPrecisionTimers();
-  HMODULE dwm = ::LoadLibraryW(L"dwmapi.dll");
-  if (dwm == nullptr) {
+  ScopedModule dwm(
+      ::LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+  if (dwm.handle == nullptr) {
     return;
   }
   g_real_dwm_timing = reinterpret_cast<DwmGetCompositionTimingInfoFn>(
-      ::GetProcAddress(dwm, "DwmGetCompositionTimingInfo"));
+      ::GetProcAddress(dwm.handle, "DwmGetCompositionTimingInfo"));
   g_real_dwm_enabled = reinterpret_cast<DwmIsCompositionEnabledFn>(
-      ::GetProcAddress(dwm, "DwmIsCompositionEnabled"));
+      ::GetProcAddress(dwm.handle, "DwmIsCompositionEnabled"));
 
   HMODULE flutter_dll = ::GetModuleHandleW(L"flutter_windows.dll");
   if (flutter_dll == nullptr) {
     return;
   }
+  bool patched = false;
   if (g_real_dwm_timing != nullptr) {
-    PatchDelayImportSlot(
-        flutter_dll, "dwmapi.dll", "DwmGetCompositionTimingInfo",
-        reinterpret_cast<void*>(&StableDwmGetCompositionTimingInfo));
+    patched = PatchDelayImportSlot(
+                  flutter_dll, "dwmapi.dll", "DwmGetCompositionTimingInfo",
+                  reinterpret_cast<void*>(&StableDwmGetCompositionTimingInfo)) ||
+              patched;
   }
   if (mode == WinVsyncFixMode::kStableRateAndSwapSync &&
       g_real_dwm_enabled != nullptr) {
     g_force_swap_sync.store(true, std::memory_order_relaxed);
-    PatchDelayImportSlot(
-        flutter_dll, "dwmapi.dll", "DwmIsCompositionEnabled",
-        reinterpret_cast<void*>(&SyncDwmIsCompositionEnabled));
+    patched = PatchDelayImportSlot(
+                  flutter_dll, "dwmapi.dll", "DwmIsCompositionEnabled",
+                  reinterpret_cast<void*>(&SyncDwmIsCompositionEnabled)) ||
+              patched;
+  }
+  if (patched) {
+    if (g_dwm_module != nullptr) {
+      ::FreeLibrary(g_dwm_module);
+    }
+    g_dwm_module = dwm.release();
   }
 }
 
@@ -224,5 +386,9 @@ void NotifyWinVsyncDisplayChanged() {
 void ShutdownWinVsyncFix() {
   if (g_timer_period_active.exchange(false, std::memory_order_relaxed)) {
     ::timeEndPeriod(1);
+  }
+  if (g_dwm_module != nullptr) {
+    ::FreeLibrary(g_dwm_module);
+    g_dwm_module = nullptr;
   }
 }

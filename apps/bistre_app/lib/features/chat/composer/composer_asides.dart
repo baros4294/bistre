@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -206,84 +208,134 @@ class _SideAnswerCard extends StatelessWidget {
 
   final FolioController controller;
 
+  Widget _buildHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String? answer,
+  ) => Row(
+    children: [
+      BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
+      const SizedBox(width: BistreSpacing.s8),
+      Expanded(
+        child: InkText(
+          l10n.t(L10nKey.composerSideTitle),
+          role: InkTextRole.labelStrong,
+        ),
+      ),
+      if (answer != null)
+        BistreIconButton(
+          icon: BistreUiIcon.copy,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+          onPressed: () => unawaited(controller.copyText(answer)),
+        ),
+      BistreIconButton(
+        icon: BistreUiIcon.close,
+        size: 13,
+        dimension: 28,
+        semanticsLabel: l10n.t(L10nKey.shellDismiss),
+        onPressed: controller.dismissSideQuestion,
+      ),
+    ],
+  );
+
+  Widget _buildBody({
+    required BistreThemeData theme,
+    required Widget headerRow,
+    required Widget questionText,
+    required Widget answerView,
+    required bool hasAnswer,
+    required double maxBodyHeight,
+    required bool compact,
+  }) {
+    final liveAnswer = Semantics(
+      liveRegion: true,
+      child: compact || !hasAnswer
+          ? answerView
+          : ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxBodyHeight),
+              child: ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: SingleChildScrollView(child: answerView),
+              ),
+            ),
+    );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        headerRow,
+        questionText,
+        const SizedBox(height: BistreSpacing.s8),
+        if (compact) liveAnswer else Flexible(child: liveAnswer),
+      ],
+    );
+    if (!compact) return content;
+    return ScrollEdgeFade(
+      fadeColor: theme.bgElevated,
+      child: SingleChildScrollView(child: content),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
     final answer = ctrl.sideAnswer;
-    final maxHeight = MediaQuery.textScalerOf(context)
-        .scale(kSideAnswerMaxHeight);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 11,
-      boxShadow: theme.cardShadow,
-      padding: const EdgeInsetsDirectional.fromSTEB(
-        BistreSpacing.s12,
-        8,
-        6,
-        10,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
-              const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.composerSideTitle),
-                  role: InkTextRole.labelStrong,
-                ),
-              ),
-              if (answer != null)
-                BistreIconButton(
-                  icon: BistreUiIcon.copy,
-                  size: 13,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                  onPressed: () => unawaited(ctrl.copyText(answer)),
-                ),
-              BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 13,
-                dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.shellDismiss),
-                onPressed: ctrl.dismissSideQuestion,
-              ),
-            ],
-          ),
-          InkText(
-            ctrl.sideQuestion,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-          Semantics(
-            liveRegion: true,
-            child: answer == null
-                ? InkText(
-                    l10n.t(L10nKey.composerSideAnswering),
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkMuted,
-                  )
-                : ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: maxHeight),
-                    child: SingleChildScrollView(
-                      child: MarkdownFolioView(
-                        markdown: answer,
-                        onCopyCode: ctrl.copyCode,
-                        onOpenLink: ctrl.openLink,
-                        renderMath: ctrl.uiPrefs.renderMathFormulas,
-                      ),
-                    ),
-                  ),
-          ),
-        ],
+    final mq = MediaQuery.of(context);
+    final avail = math.max(
+      0.0,
+      mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
+    );
+    final viewportCap = math.min(420.0, avail * 0.38);
+    final maxBodyHeight = math.min(
+      mq.textScaler.scale(kSideAnswerMaxHeight),
+      viewportCap,
+    );
+    final headerRow = _buildHeader(theme, l10n, answer);
+    final questionText = InkText(
+      ctrl.sideQuestion,
+      role: InkTextRole.captionMeta,
+      color: theme.inkSecondary,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    final answerView = answer == null
+        ? InkText(
+            l10n.t(L10nKey.composerSideAnswering),
+            role: InkTextRole.bodyCompact,
+            color: theme.inkMuted,
+          )
+        : MarkdownFolioView(
+            markdown: answer,
+            onCopyCode: ctrl.copyCode,
+            onOpenLink: ctrl.openLink,
+            renderMath: ctrl.uiPrefs.renderMathFormulas,
+          );
+    final compactViewport = viewportCap < 96.0;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: viewportCap),
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        borderRadius: 11,
+        boxShadow: theme.cardShadow,
+        padding: EdgeInsetsDirectional.fromSTEB(
+          BistreSpacing.s12,
+          compactViewport ? 4 : 8,
+          6,
+          compactViewport ? 4 : 10,
+        ),
+        child: _buildBody(
+          theme: theme,
+          headerRow: headerRow,
+          questionText: questionText,
+          answerView: answerView,
+          hasAnswer: answer != null,
+          maxBodyHeight: maxBodyHeight,
+          compact: compactViewport,
+        ),
       ),
     );
   }

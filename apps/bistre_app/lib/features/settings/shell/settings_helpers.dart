@@ -1,0 +1,264 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_settings_section.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+
+export 'settings_master_detail.dart'
+    show SettingsEntityTile, SettingsHoverTile, SettingsMasterDetailPane;
+
+const int _kMaxShareCodeBytes = 16 * 1024;
+int _uniqueIdCounter = 0;
+
+/// Disposes a batch of [ChangeNotifier] controllers / focus nodes in `State.dispose`.
+void disposeNotifiers(Iterable<ChangeNotifier> items) {
+  for (final item in items) {
+    item.dispose();
+  }
+}
+
+/// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
+Widget settingsScrollPage(
+  BuildContext context, {
+  required Widget child,
+  bool embedded = false,
+  double bottom = 40,
+}) => embedded
+    ? child
+    : ScrollEdgeFade(
+        fadeColor: BistreTheme.of(context).bgCanvas,
+        child: SingleChildScrollView(
+          padding: settingsPagePadding(context, top: 22, bottom: bottom),
+          child: child,
+        ),
+      );
+
+/// Scrolls a Settings view to the target [sectionKey] (`GlobalKey`) when [pendingKey] matches,
+/// jumping to the bottom of [scrollController] across frames until the sliver mounts (e.g. at 200%).
+void scrollToPendingSettingsSection({
+  required BuildContext Function() contextOf,
+  required bool Function() isMounted,
+  required String? Function() pendingKey,
+  required String expectedKey,
+  required GlobalKey targetKey,
+  required ScrollController Function() scrollController,
+  required bool reduceMotionOverride,
+  required VoidCallback clearPending,
+  int attempt = 0,
+}) {
+  if (pendingKey() != expectedKey) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted() || pendingKey() != expectedKey) return;
+    final ctx = targetKey.currentContext;
+    if (ctx != null) {
+      final dur =
+          BistreMotion.shouldReduceMotion(
+            contextOf(),
+            reduceMotionOverride: reduceMotionOverride,
+          )
+          ? Duration.zero
+          : BistreMotion.travelling;
+      unawaited(Scrollable.ensureVisible(ctx, duration: dur, alignment: 0.05));
+      clearPending();
+      return;
+    }
+    final sc = scrollController();
+    if (sc.hasClients && attempt < 6) {
+      sc.jumpTo(sc.position.maxScrollExtent);
+      scrollToPendingSettingsSection(
+        contextOf: contextOf,
+        isMounted: isMounted,
+        pendingKey: pendingKey,
+        expectedKey: expectedKey,
+        targetKey: targetKey,
+        scrollController: scrollController,
+        reduceMotionOverride: reduceMotionOverride,
+        clearPending: clearPending,
+        attempt: attempt + 1,
+      );
+    } else {
+      clearPending();
+    }
+  });
+}
+
+/// Returns a guaranteed-unique Settings entity ID not present in [existingIds].
+String uniqueSettingsId(String prefix, Iterable<String> existingIds) {
+  final taken = existingIds.toSet();
+  final base = '${prefix}_${DateTime.now().millisecondsSinceEpoch}';
+  if (!taken.contains(base)) return base;
+  var attempt = ++_uniqueIdCounter;
+  while (taken.contains('${base}_$attempt')) {
+    attempt = ++_uniqueIdCounter;
+  }
+  return '${base}_$attempt';
+}
+
+/// Accepts `https://` URLs or loopback `http://` (`localhost`, `127.0.0.1`, `::1`).
+bool isValidSettingsHttpUrl(String raw) {
+  final clean = raw.trim();
+  if (clean.isEmpty || RegExp(r'\s').hasMatch(clean)) return false;
+  final uri = Uri.tryParse(clean);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme == 'https') return true;
+  if (scheme != 'http') return false;
+  final host = uri.host.toLowerCase();
+  return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+}
+
+/// Accepts an empty string (default), a `owner/repo` slug, or a valid settings HTTP(S) URL.
+bool isValidOtaFeedInput(String raw) {
+  final clean = raw.trim();
+  if (clean.isEmpty) return true;
+  if (RegExp(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$').hasMatch(clean)) {
+    return true;
+  }
+  return isValidSettingsHttpUrl(clean);
+}
+
+/// Parses a positive integer within `[1, max]`, or returns `null` when malformed or out of range.
+int? parsePositiveSettingsInt(String raw, {int max = 100000000}) {
+  final clean = raw.trim();
+  if (!RegExp(r'^\d+$').hasMatch(clean)) return null;
+  final parsed = int.tryParse(clean);
+  if (parsed == null || parsed <= 0 || parsed > max) return null;
+  return parsed;
+}
+
+int _appendQuotedChar(String raw, int index, int quote, StringBuffer buf) {
+  final ch = raw.codeUnitAt(index);
+  if (quote == 34 && ch == 92 && index + 1 < raw.length) {
+    final next = raw.codeUnitAt(index + 1);
+    if (next == 34 || next == 92) {
+      buf.writeCharCode(next);
+      return index + 1;
+    }
+  }
+  buf.writeCharCode(ch);
+  return index;
+}
+
+void _flushToken(List<String> out, StringBuffer buf) {
+  out.add(buf.toString());
+  buf.clear();
+}
+
+/// Tokenizes a stdio command line honoring single/double quotes and `\"` / `\\` escapes.
+/// Returns `null` when empty or when quotes are unbalanced.
+List<String>? tokenizeCommandArgs(String raw) {
+  final out = <String>[];
+  final buf = StringBuffer();
+  var quote = 0;
+  var hasToken = false;
+  for (var i = 0; i < raw.length; i++) {
+    final ch = raw.codeUnitAt(i);
+    if (quote != 0) {
+      if (ch == quote) {
+        quote = 0;
+      } else {
+        i = _appendQuotedChar(raw, i, quote, buf);
+      }
+      continue;
+    }
+    if (ch == 39 || ch == 34) {
+      quote = ch;
+      hasToken = true;
+    } else if (ch <= 32) {
+      if (hasToken) _flushToken(out, buf);
+      hasToken = false;
+    } else {
+      buf.writeCharCode(ch);
+      hasToken = true;
+    }
+  }
+  if (quote != 0) return null;
+  if (hasToken) out.add(buf.toString());
+  return out.isEmpty ? null : out;
+}
+
+/// Inspects a pasted `ai-provider:v1:` share code to detect whether it carries an API key.
+bool shareCodeIncludesApiKey(String raw) {
+  const prefix = 'ai-provider:v1:';
+  final clean = raw.trim();
+  if (!clean.startsWith(prefix) || clean.length > _kMaxShareCodeBytes) {
+    return false;
+  }
+  try {
+    final normalized = base64Url.normalize(clean.substring(prefix.length));
+    final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+    if (decoded is! Map) return false;
+    final key = decoded['apiKey'];
+    return key is String && key.trim().isNotEmpty;
+  } on FormatException catch (_) {
+    return false;
+  }
+}
+
+/// Explicit inline unsaved-changes Save / Discard bar for Settings editors.
+class SettingsDirtyBar extends StatelessWidget {
+  const SettingsDirtyBar({
+    super.key,
+    required this.onSave,
+    required this.onDiscard,
+  });
+
+  final VoidCallback onSave;
+  final VoidCallback onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
+      child: FolioSurface(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: BistreSpacing.s12,
+          vertical: BistreSpacing.s8,
+        ),
+        child: Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            WaxSealBadge(
+              label: l10n.t(L10nKey.settingsUnsavedChanges),
+              status: WaxSealStatus.warn,
+            ),
+            Wrap(
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              children: [
+                EngravedButton(
+                  label: l10n.t(L10nKey.settingsDiscardChanges),
+                  compact: true,
+                  onPressed: onDiscard,
+                ),
+                EngravedButton(
+                  label: l10n.t(L10nKey.threadSave),
+                  primary: true,
+                  compact: true,
+                  leading: BistreIcon(
+                    BistreUiIcon.check,
+                    size: 13,
+                    color: theme.onAccentWax,
+                  ),
+                  onPressed: onSave,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

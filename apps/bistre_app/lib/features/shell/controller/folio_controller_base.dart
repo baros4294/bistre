@@ -28,6 +28,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     required this.gateway,
     required String defaultThreadTitle,
     this.onLocaleSynced,
+    this.translateKey,
     this.isDevEnvironment = false,
     this.clock = DateTime.now,
     String? pendingCrashReport,
@@ -49,8 +50,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineMediaGateway get mediaGateway => gateway;
   EnginePrefsGateway get prefsGateway => gateway;
   final DateTime Function() clock;
-  final void Function(String locale)? onLocaleSynced;
+  final FutureOr<void> Function(String locale)? onLocaleSynced;
+  final String Function(L10nKey key)? translateKey;
   bool isDevEnvironment;
+
+  String tKey(L10nKey key) => translateKey?.call(key) ?? key.key;
 
   void attachPendingCrashReport(String? report) {
     session.pendingCrashReport = report;
@@ -366,11 +370,30 @@ abstract class FolioControllerBase extends ChangeNotifier {
     VoidCallback? onAction,
   });
   void dismissToast();
+  String? get pendingSettingsSectionKey;
+  void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);
+  void openSettingsAt(
+    SettingsTab tab, {
+    String? sectionKey,
+    String? settingKey,
+  });
+  String effectiveWindowTitle({
+    required String appTitle,
+    String? defaultThreadTitle,
+  });
+  void syncPrivacyWindowTitle({required String appTitle});
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
   void copyCode(String text) => unawaited(copyText(text));
+  Future<void> applySettingsPatch(
+    EngineSettings Function(EngineSettings current) patch, {
+    bool quiet = false,
+    bool notifyUi = true,
+    bool? showSavedToast,
+    Duration? debounce,
+  });
   Future<void> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
   Future<void> refreshPrices();

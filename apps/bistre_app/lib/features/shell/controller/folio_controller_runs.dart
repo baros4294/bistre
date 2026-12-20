@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
@@ -452,8 +453,10 @@ mixin FolioRunsMixin on FolioControllerBase {
             activeCount: plan.activeCount,
             holdLocks: plan.holdLocks,
             keepReady: plan.keepReady,
-            summary: plan.keepReady
-                ? 'Ready in background'
+            summary: prefs.settings.maskWindowTitleAndNotifications
+                ? tKey(L10nKey.appTitle)
+                : plan.keepReady
+                ? tKey(L10nKey.agentNotifReadyBackground)
                 : (threadStore.activeThread?.title ??
                       threadStore.defaultThreadTitle),
           )

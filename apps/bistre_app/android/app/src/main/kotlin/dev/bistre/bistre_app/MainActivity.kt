@@ -7,25 +7,26 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
-import android.util.Log
-import android.view.DragEvent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Callable
@@ -33,17 +34,27 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Thrown when `rustls-platform-verifier` Android JNI initialization fails (`A-110` fail-closed). */
+class TlsVerifierInitException(
+    message: String,
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)
 
 class MainActivity : FlutterActivity() {
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveDefaultName: String = "bistre-export.bin"
+    private var pendingPickerKind: String? = null
+    private var pendingPickerRecoveredPath: String? = null
     private val pendingExportUris = ConcurrentHashMap<String, Uri>()
+    private var pendingSharedText: String? = null
+    private var activeAppLocaleTag: String? = null
+
     private var speechDictation: AndroidSpeechDictation? = null
+    private var micCapture: AndroidMicCapture? = null
     private var pendingTermuxPermResult: MethodChannel.Result? = null
     private var termuxPermRequestedAtMs: Long = 0L
     private var pendingNotifPermResult: MethodChannel.Result? = null
@@ -52,31 +63,141 @@ class MainActivity : FlutterActivity() {
     private var activeUtteranceId: String? = null
     private var pendingInitText: String? = null
     private var pendingInitUtteranceId: String? = null
-    private var pendingWavResult: MethodChannel.Result? = null
+    private var pendingInitLocaleTag: String? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
-    private var mediaPlayer: MediaPlayer? = null
-    private var currentTempWav: File? = null
     private var hostChannel: MethodChannel? = null
+    private val activityDestroyed = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "bistre-android-io").apply { isDaemon = true }
     }
+    private lateinit var audioPlayer: AndroidAudioPlayer
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
+        activityDestroyed.set(false)
+        restorePendingState(savedInstanceState)
+        handleIncomingShareIntent(intent)
+
+        audioPlayer = AndroidAudioPlayer(
+            cacheDirProvider = { cacheDir },
+            ioExecutor = ioExecutor,
+            mainHandler = mainHandler,
+            onPlaybackFailed = { mediaPlaybackFailed() },
+        )
+
         val appContext = applicationContext
-        // Overlap native TLS verifier init and Keystore unwrap with Flutter engine boot so
-        // `obtainDataKey` and `DynamicLibrary.open` complete without cold-start stalls.
+        // Overlap native TLS verifier init (fail-closed) and Keystore unwrap with Flutter boot.
         prewarmedVaultKey = ioExecutor.submit(Callable {
-            ensureTlsVerifierInitialized(appContext)
-            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
-            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
-            SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
-            runCatching { VaultKeyStore.obtainDataKey(appContext) }
+            runCatching {
+                ensureTlsVerifierInitialized(appContext)
+                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_PICKED_DIR))
+                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SAF_EXPORTS_DIR))
+                SharedFiles.pruneStaleCacheDir(File(appContext.cacheDir, SharedFiles.SHARED_PASTE_DIR))
+                pruneStaleAudioTempFiles(appContext.cacheDir)
+                SafWorkspaceMirror.pruneStaleTermuxStaging(appContext)
+                VaultKeyStore.obtainDataKey(appContext)
+            }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SAVE_DEFAULT_NAME, pendingSaveDefaultName)
+        outState.putString(STATE_PICKER_KIND, pendingPickerKind)
+        outState.putString(STATE_PICKER_RECOVERED_PATH, pendingPickerRecoveredPath)
+        outState.putString(STATE_SHARED_TEXT, pendingSharedText)
+        outState.putString(STATE_ACTIVE_LOCALE, activeAppLocaleTag)
+        val keys = ArrayList<String>(pendingExportUris.size)
+        val uris = ArrayList<String>(pendingExportUris.size)
+        for ((k, v) in pendingExportUris) {
+            keys.add(k)
+            uris.add(v.toString())
+        }
+        outState.putStringArrayList(STATE_EXPORT_KEYS, keys)
+        outState.putStringArrayList(STATE_EXPORT_URIS, uris)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        scheduleMirrorSyncAll()
+    }
+
+    override fun onStop() {
+        micCapture?.stop()
+        scheduleMirrorSyncAll()
+        super.onStop()
+    }
+
+    private fun restorePendingState(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) return
+        pendingSaveDefaultName = savedInstanceState.getString(STATE_SAVE_DEFAULT_NAME)
+            ?.ifBlank { "bistre-export.bin" } ?: "bistre-export.bin"
+        pendingPickerKind = savedInstanceState.getString(STATE_PICKER_KIND)
+        pendingPickerRecoveredPath = savedInstanceState.getString(STATE_PICKER_RECOVERED_PATH)
+        pendingSharedText = savedInstanceState.getString(STATE_SHARED_TEXT)
+        activeAppLocaleTag = savedInstanceState.getString(STATE_ACTIVE_LOCALE)
+        val keys = savedInstanceState.getStringArrayList(STATE_EXPORT_KEYS)
+        val uris = savedInstanceState.getStringArrayList(STATE_EXPORT_URIS)
+        if (keys != null && uris != null) {
+            val n = minOf(keys.size, uris.size)
+            for (i in 0 until n) {
+                runCatching { Uri.parse(uris[i]) }.getOrNull()?.let { uri ->
+                    pendingExportUris[keys[i]] = uri
+                }
+            }
+        }
+    }
+
+    internal fun handleIncomingShareIntent(incoming: Intent?): Boolean {
+        if (incoming == null || incoming.action != Intent.ACTION_SEND) return false
+        val mime = incoming.type?.lowercase(Locale.ROOT).orEmpty()
+        if (!mime.startsWith("text/")) return false
+        val shared = incoming.getStringExtra(Intent.EXTRA_TEXT)
+            ?.trim()
+            ?.take(MAX_SHARED_TEXT_CHARS)
+            ?.ifEmpty { null }
+            ?: return false
+        pendingSharedText = shared
+        val ch = hostChannel
+        if (ch != null && !activityDestroyed.get()) {
+            mainHandler.post {
+                if (!activityDestroyed.get()) {
+                    ch.invokeMethod("onSharedText", shared)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun scheduleMirrorSyncAll() {
+        if (activityDestroyed.get() || ioExecutor.isShutdown) return
+        val appContext = applicationContext
+        runCatching {
+            ioExecutor.execute {
+                val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
+                val conflicted = reports.filter { it.conflicts.isNotEmpty() || it.error != null }
+                if (conflicted.isNotEmpty() && !activityDestroyed.get()) {
+                    mainHandler.post {
+                        if (!activityDestroyed.get()) {
+                            hostChannel?.invokeMethod(
+                                "onWorkspaceSyncResult",
+                                conflicted.map { it.toMap() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -87,15 +208,25 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_PICK_FOLDER) {
             val cb = pendingFolderResult
             pendingFolderResult = null
-            if (cb != null) {
-                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-                if (uri != null) {
-                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-                    cb.success(resolveTreeUriPath(uri) ?: uri.toString())
-                } else {
-                    cb.success(null)
+            pendingPickerKind = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (uri == null) {
+                cb?.success(null)
+                return
+            }
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                .onFailure { Log.w("Bistre", "takePersistableUriPermission failed: ${it.message}") }
+            val appContext = applicationContext
+            ioExecutor.execute {
+                val mirroredPath = runCatching {
+                    SafWorkspaceMirror.importTree(appContext, uri).mirrorPath
+                }.onFailure { err ->
+                    Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
+                }.getOrNull()
+                mainHandler.post {
+                    deliverPickerResult(cb, "folder", mirroredPath)
                 }
             }
             return
@@ -103,21 +234,20 @@ class MainActivity : FlutterActivity() {
         if (requestCode == REQ_PICK_FILE) {
             val cb = pendingPickFileResult
             pendingPickFileResult = null
-            if (cb != null) {
-                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-                if (uri == null) {
-                    cb.success(null)
-                } else {
-                    val appContext = applicationContext
-                    ioExecutor.execute {
-                        val path = SharedFiles.copyUriToNamedCacheFile(
-                            appContext,
-                            uri,
-                            SharedFiles.SAF_PICKED_DIR,
-                        )
-                        mainHandler.post { cb.success(path) }
-                    }
-                }
+            pendingPickerKind = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (uri == null) {
+                cb?.success(null)
+                return
+            }
+            val appContext = applicationContext
+            ioExecutor.execute {
+                val path = SharedFiles.copyUriToNamedCacheFile(
+                    appContext,
+                    uri,
+                    SharedFiles.SAF_PICKED_DIR,
+                )
+                mainHandler.post { deliverPickerResult(cb, "file", path) }
             }
             return
         }
@@ -125,37 +255,41 @@ class MainActivity : FlutterActivity() {
             val cb = pendingSaveFileResult
             val defaultName = pendingSaveDefaultName
             pendingSaveFileResult = null
-            if (cb != null) {
-                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-                if (uri == null) {
-                    cb.success(null)
-                } else {
-                    val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
-                    if (staged == null) {
-                        runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-                        cb.success(null)
-                    } else {
-                        pendingExportUris[staged.absolutePath] = uri
-                        cb.success(staged.absolutePath)
-                    }
-                }
+            pendingPickerKind = null
+            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (uri == null) {
+                cb?.success(null)
+                return
+            }
+            val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
+            if (staged == null) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+                deliverPickerResult(cb, "save", null)
+            } else {
+                pendingExportUris[staged.absolutePath] = uri
+                deliverPickerResult(cb, "save", staged.absolutePath)
             }
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    private fun resolveTreeUriPath(treeUri: Uri): String? {
-        return runCatching {
-            val docId = DocumentsContract.getTreeDocumentId(treeUri)
-            val parts = docId.split(":", limit = 2)
-            if (parts.size == 2 && parts[0].equals("primary", ignoreCase = true)) {
-                val base = Environment.getExternalStorageDirectory().absolutePath
-                if (parts[1].isEmpty()) base else "$base/${parts[1]}"
-            } else {
-                null
+    private fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
+        if (cb != null) {
+            cb.success(path)
+            return
+        }
+        // Activity was recreated while the system picker was open: persist result for Dart recovery.
+        if (path != null) {
+            pendingPickerKind = kind
+            pendingPickerRecoveredPath = path
+            if (!activityDestroyed.get()) {
+                hostChannel?.invokeMethod(
+                    "onPendingPickerResult",
+                    mapOf("kind" to kind, "path" to path),
+                )
             }
-        }.getOrNull()
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -167,6 +301,10 @@ class MainActivity : FlutterActivity() {
         when (requestCode) {
             REQ_RECORD_AUDIO -> {
                 speechDictation?.onPermissionResult(granted)
+                return
+            }
+            REQ_MIC_CAPTURE_AUDIO -> {
+                micCapture?.onPermissionResult(granted)
                 return
             }
             REQ_TERMUX_PERMISSION -> {
@@ -229,11 +367,23 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "startAgentService" -> {
                     val count = call.argument<Int>("activeCount") ?: 1
-                    val summary = call.argument<String>("summary") ?: "AI agent active"
+                    val summary = call.argument<String>("summary").orEmpty()
                     val holdLocks = call.argument<Boolean>("holdLocks") ?: true
                     val keepReady = call.argument<Boolean>("keepReady") ?: false
-                    BistreAgentService.start(this, count, summary, holdLocks, keepReady)
-                    result.success(currentPowerState())
+                    val needsMic = call.argument<Boolean>("needsMic") ?: false
+                    val needsMediaPlayback = call.argument<Boolean>("needsMediaPlayback") ?: false
+                    val started = BistreAgentService.start(
+                        this,
+                        count,
+                        summary,
+                        holdLocks,
+                        keepReady,
+                        needsMic,
+                        needsMediaPlayback,
+                    )
+                    val state = currentPowerState().toMutableMap()
+                    state["started"] = started
+                    result.success(state)
                 }
                 "stopAgentService" -> {
                     BistreAgentService.stop(this)
@@ -300,8 +450,6 @@ class MainActivity : FlutterActivity() {
         vaultChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
-                    // Keystore (especially StrongBox) calls can take hundreds of ms: consume the
-                    // pre-warmed task when available, keeping all work off the UI thread.
                     val pending = prewarmedVaultKey
                     prewarmedVaultKey = null
                     val appContext = applicationContext
@@ -309,21 +457,25 @@ class MainActivity : FlutterActivity() {
                         val key = if (pending != null) {
                             runCatching { pending.get() }.getOrElse { Result.failure(it) }
                         } else {
-                            ensureTlsVerifierInitialized(appContext)
-                            runCatching { VaultKeyStore.obtainDataKey(appContext) }
+                            runCatching {
+                                ensureTlsVerifierInitialized(appContext)
+                                VaultKeyStore.obtainDataKey(appContext)
+                            }
                         }
                         mainHandler.post {
-                            key.fold(
-                                onSuccess = { bytes ->
-                                    try {
-                                        result.success(bytes)
-                                    } finally {
-                                        // Result.success encodes synchronously into the reply buffer.
-                                        bytes.fill(0)
-                                    }
-                                },
-                                onFailure = { result.error("vault_key", it.javaClass.simpleName, null) },
-                            )
+                            deliverVaultKeyResult(result, key)
+                        }
+                    }
+                }
+                "recoverResetVaultKey" -> {
+                    val appContext = applicationContext
+                    ioExecutor.execute {
+                        val key = runCatching {
+                            ensureTlsVerifierInitialized(appContext)
+                            VaultKeyStore.recoverResetVaultKey(appContext)
+                        }
+                        mainHandler.post {
+                            deliverVaultKeyResult(result, key)
                         }
                     }
                 }
@@ -367,8 +519,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(this))
                 "runCommand" -> {
-                    val path = call.argument<String>("path")
-                        ?: "/data/data/com.termux/files/usr/bin/bash"
+                    val path = call.argument<String>("path") ?: TermuxBridge.TERMUX_BASH
                     val args = call.argument<List<String>>("args") ?: emptyList()
                     val workDir = call.argument<String>("workDir")
                     val started = TermuxBridge.runBackgroundCommand(this, path, args, workDir)
@@ -392,8 +543,6 @@ class MainActivity : FlutterActivity() {
         hostChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "clipboardAttachments" -> {
-                    // Read primaryClip on the main thread (ClipboardManager uses the main looper),
-                    // then stream URI bytes into cache off the UI thread.
                     val clip = SharedFiles.readPrimaryClip(this)
                     if (clip == null) {
                         result.success(mapOf("files" to emptyList<String>()))
@@ -424,6 +573,7 @@ class MainActivity : FlutterActivity() {
                 "pickLocalFolder" -> {
                     pendingFolderResult?.success(null)
                     pendingFolderResult = result
+                    pendingPickerKind = "folder"
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                         addFlags(
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -434,12 +584,33 @@ class MainActivity : FlutterActivity() {
                     runCatching { startActivityForResult(intent, REQ_PICK_FOLDER) }
                         .onFailure {
                             pendingFolderResult = null
+                            pendingPickerKind = null
                             result.success(null)
                         }
+                }
+                "syncWorkspaceMirror" -> {
+                    val targetPath = call.argument<String>("path")?.trim().orEmpty()
+                    val appContext = applicationContext
+                    ioExecutor.execute {
+                        val payload: Any = if (targetPath.isNotEmpty()) {
+                            SafWorkspaceMirror.syncMirrorToSaf(appContext, targetPath).toMap()
+                        } else {
+                            val reports = SafWorkspaceMirror.syncAllMirrors(appContext)
+                            mapOf(
+                                "ok" to reports.all { it.ok },
+                                "reports" to reports.map { it.toMap() },
+                            )
+                        }
+                        mainHandler.post { result.success(payload) }
+                    }
+                }
+                "getWorkspaceMirrorStatus" -> {
+                    result.success(SafWorkspaceMirror.mirrorStatusSummary(applicationContext))
                 }
                 "pickLocalFile" -> {
                     pendingPickFileResult?.success(null)
                     pendingPickFileResult = result
+                    pendingPickerKind = "file"
                     val filterSpec = call.argument<String>("filterSpec").orEmpty()
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -448,12 +619,14 @@ class MainActivity : FlutterActivity() {
                     runCatching { startActivityForResult(intent, REQ_PICK_FILE) }
                         .onFailure {
                             pendingPickFileResult = null
+                            pendingPickerKind = null
                             result.success(null)
                         }
                 }
                 "saveLocalFile" -> {
                     pendingSaveFileResult?.success(null)
                     pendingSaveFileResult = result
+                    pendingPickerKind = "save"
                     val defaultName = call.argument<String>("defaultName")
                         ?.trim()
                         ?.ifEmpty { "bistre-export.bin" }
@@ -468,8 +641,38 @@ class MainActivity : FlutterActivity() {
                     runCatching { startActivityForResult(intent, REQ_SAVE_FILE) }
                         .onFailure {
                             pendingSaveFileResult = null
+                            pendingPickerKind = null
                             result.success(null)
                         }
+                }
+                "takePendingPickerResult" -> {
+                    val path = pendingPickerRecoveredPath
+                    val kind = pendingPickerKind
+                    pendingPickerRecoveredPath = null
+                    pendingPickerKind = null
+                    result.success(
+                        if (path != null && kind != null) {
+                            mapOf("kind" to kind, "path" to path)
+                        } else {
+                            null
+                        },
+                    )
+                }
+                "takePendingSharedText" -> {
+                    val text = pendingSharedText
+                    pendingSharedText = null
+                    result.success(text)
+                }
+                "setLocale" -> {
+                    val localeTag = (call.argument<String>("locale")
+                        ?: call.argument<String>("localeTag"))
+                        ?.trim()
+                        ?.ifEmpty { null }
+                    activeAppLocaleTag = localeTag
+                    if (ttsReady) {
+                        configureTtsLanguage(ttsEngine, activeAppLocaleTag)
+                    }
+                    result.success(true)
                 }
                 "commitSavedFile" -> {
                     val path = call.argument<String>("path").orEmpty()
@@ -495,12 +698,29 @@ class MainActivity : FlutterActivity() {
                         mainHandler.post { result.success(true) }
                     }
                 }
+                "startMicCapture" -> {
+                    val capture = micCapture ?: AndroidMicCapture(
+                        activity = this,
+                        permissionRequestCode = REQ_MIC_CAPTURE_AUDIO,
+                        onPcmChunk = { b64 ->
+                            if (!activityDestroyed.get()) {
+                                this.hostChannel?.invokeMethod("onMicPcmChunk", b64)
+                            }
+                        },
+                    ).also { micCapture = it }
+                    capture.start(result)
+                }
+                "stopMicCapture" -> {
+                    micCapture?.stop()
+                    result.success(true)
+                }
                 "dictateVoiceOnce" -> {
+                    val requestedLocale = call.argument<String>("locale") ?: activeAppLocaleTag
                     val engine = speechDictation ?: AndroidSpeechDictation(
                         this,
                         REQ_RECORD_AUDIO,
                     ).also { speechDictation = it }
-                    engine.start(result)
+                    engine.start(result, requestedLocale)
                 }
                 "stopVoiceDictation" -> {
                     speechDictation?.stop()
@@ -508,96 +728,19 @@ class MainActivity : FlutterActivity() {
                 }
                 "speakTextAloud" -> {
                     val text = call.argument<String>("text")?.trim().orEmpty()
+                    val requestedLocale = call.argument<String>("locale") ?: activeAppLocaleTag
                     if (text.isEmpty()) {
                         result.success(true)
                         return@setMethodCallHandler
                     }
-                    completePendingTts(true)
-                    pendingTtsResult = result
-                    val utteranceId = "bistre_tts_${System.nanoTime()}"
-                    activeUtteranceId = utteranceId
-                    val trimmed = text.take(3500)
-                    if (ttsEngine == null) {
-                        pendingInitText = trimmed
-                        pendingInitUtteranceId = utteranceId
-                        val engineRef = TextToSpeech(applicationContext) { status ->
-                            mainHandler.post {
-                                val queuedText = pendingInitText
-                                val queuedId = pendingInitUtteranceId
-                                pendingInitText = null
-                                pendingInitUtteranceId = null
-                                if (status == TextToSpeech.SUCCESS) {
-                                    ttsReady = true
-                                    configureTtsLanguage(ttsEngine)
-                                    if (queuedText != null && queuedId != null && queuedId == activeUtteranceId) {
-                                        val queued = ttsEngine?.speak(
-                                            queuedText,
-                                            TextToSpeech.QUEUE_FLUSH,
-                                            null,
-                                            queuedId,
-                                        )
-                                        if (queued != TextToSpeech.SUCCESS) {
-                                            completePendingTts(false)
-                                        }
-                                    }
-                                } else {
-                                    ttsReady = false
-                                    runCatching { ttsEngine?.shutdown() }
-                                    ttsEngine = null
-                                    completePendingTts(false)
-                                }
-                            }
-                        }
-                        engineRef.setOnUtteranceProgressListener(
-                            object : UtteranceProgressListener() {
-                                override fun onStart(id: String?) {}
-                                override fun onDone(id: String?) {
-                                    mainHandler.post {
-                                        if (id == activeUtteranceId) completePendingTts(true)
-                                    }
-                                }
-                                @Deprecated("Deprecated in Java")
-                                override fun onError(id: String?) {
-                                    mainHandler.post {
-                                        if (id == activeUtteranceId) completePendingTts(false)
-                                    }
-                                }
-                                override fun onError(id: String?, errorCode: Int) {
-                                    mainHandler.post {
-                                        if (id == activeUtteranceId) completePendingTts(false)
-                                    }
-                                }
-                                override fun onStop(id: String?, interrupted: Boolean) {
-                                    mainHandler.post {
-                                        if (id == activeUtteranceId) completePendingTts(true)
-                                    }
-                                }
-                            },
-                        )
-                        ttsEngine = engineRef
-                    } else if (ttsReady) {
-                        configureTtsLanguage(ttsEngine)
-                        val queued = ttsEngine?.speak(
-                            trimmed,
-                            TextToSpeech.QUEUE_FLUSH,
-                            null,
-                            utteranceId,
-                        )
-                        if (queued != TextToSpeech.SUCCESS) {
-                            completePendingTts(false)
-                        }
-                    } else {
-                        // Initialization is still in progress: keep only the latest utterance.
-                        pendingInitText = trimmed
-                        pendingInitUtteranceId = utteranceId
-                    }
+                    speakTextAloudInternal(text, requestedLocale, result)
                 }
                 "playMediaFile" -> {
                     val path = call.argument<String>("path")
                     val started = path != null && if (call.argument<Boolean>("video") == true) {
                         playVideo(path, call.argument<String>("title") ?: "")
                     } else {
-                        playSound(path)
+                        audioPlayer.playSound(path)
                     }
                     result.success(started)
                 }
@@ -608,66 +751,27 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                         return@setMethodCallHandler
                     }
-                    completePendingWav(true)
-                    if (waitForCompletion) {
-                        pendingWavResult = result
-                    } else {
-                        result.success(true)
-                    }
-                    val cache = cacheDir
-                    ioExecutor.execute {
-                        val tmp = runCatching {
-                            File.createTempFile("bistre_audio_", ".wav", cache).apply {
-                                writeBytes(bytes)
-                            }
-                        }.getOrNull()
-                        if (tmp == null) {
-                            mainHandler.post { completePendingWav(false) }
-                            return@execute
-                        }
-                        mainHandler.post {
-                            releaseMediaPlayerAndTemp(completePending = false)
-                            currentTempWav = tmp
-                            runCatching {
-                                mediaPlayer = MediaPlayer().apply {
-                                    setDataSource(tmp.absolutePath)
-                                    setOnPreparedListener { it.start() }
-                                    setOnCompletionListener {
-                                        it.release()
-                                        if (mediaPlayer === it) mediaPlayer = null
-                                        if (currentTempWav === tmp) currentTempWav = null
-                                        tmp.delete()
-                                        completePendingWav(true)
-                                    }
-                                    setOnErrorListener { player, _, _ ->
-                                        player.release()
-                                        if (mediaPlayer === player) mediaPlayer = null
-                                        if (currentTempWav === tmp) currentTempWav = null
-                                        tmp.delete()
-                                        mediaPlaybackFailed()
-                                        completePendingWav(false)
-                                        true
-                                    }
-                                    prepareAsync()
-                                }
-                            }.onFailure {
-                                if (currentTempWav === tmp) currentTempWav = null
-                                tmp.delete()
-                                completePendingWav(false)
-                            }
-                        }
-                    }
+                    audioPlayer.playWavBytes(bytes, waitForCompletion, result)
                 }
                 "stopAudioPlayback" -> {
                     activeUtteranceId = null
                     pendingInitText = null
                     pendingInitUtteranceId = null
+                    pendingInitLocaleTag = null
                     runCatching { ttsEngine?.stop() }
                     completePendingTts(true)
-                    releaseMediaPlayerAndTemp()
+                    audioPlayer.stop()
                     result.success(true)
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        pendingSharedText?.let { shared ->
+            mainHandler.post {
+                if (!activityDestroyed.get()) {
+                    hostChannel.invokeMethod("onSharedText", shared)
+                }
             }
         }
 
@@ -702,7 +806,7 @@ class MainActivity : FlutterActivity() {
                         @Suppress("UNCHECKED_CAST")
                         val args = (call.arguments as? Map<String, Any?>) ?: emptyMap()
                         service.executeAction(args) { response ->
-                            Handler(Looper.getMainLooper()).post { result.success(response) }
+                            mainHandler.post { result.success(response) }
                         }
                     }
                     else -> result.notImplemented()
@@ -710,7 +814,143 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun deliverVaultKeyResult(result: MethodChannel.Result, key: Result<ByteArray>) {
+        key.fold(
+            onSuccess = { bytes ->
+                try {
+                    result.success(bytes)
+                } finally {
+                    bytes.fill(0)
+                }
+            },
+            onFailure = { err ->
+                when (err) {
+                    is TlsVerifierInitException -> result.error(
+                        "tls_verifier_init_failed",
+                        err.message,
+                        null,
+                    )
+                    is VaultKeyException -> result.error(
+                        err.code,
+                        err.message,
+                        mapOf("permanent" to err.permanent),
+                    )
+                    else -> result.error("vault_key", err.javaClass.simpleName, null)
+                }
+            },
+        )
+    }
+
+    private fun speakTextAloudInternal(
+        text: String,
+        localeTag: String?,
+        result: MethodChannel.Result,
+    ) {
+        completePendingTts(true)
+        pendingTtsResult = result
+        val utteranceId = "bistre_tts_${System.nanoTime()}"
+        activeUtteranceId = utteranceId
+        val trimmed = text.take(3500)
+        if (ttsEngine == null) {
+            pendingInitText = trimmed
+            pendingInitUtteranceId = utteranceId
+            pendingInitLocaleTag = localeTag
+            val engineRef = TextToSpeech(applicationContext) { status ->
+                mainHandler.post {
+                    if (activityDestroyed.get()) {
+                        runCatching { ttsEngine?.shutdown() }
+                        ttsEngine = null
+                        ttsReady = false
+                        completePendingTts(false)
+                        return@post
+                    }
+                    val queuedText = pendingInitText
+                    val queuedId = pendingInitUtteranceId
+                    val queuedLocale = pendingInitLocaleTag
+                    pendingInitText = null
+                    pendingInitUtteranceId = null
+                    pendingInitLocaleTag = null
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        configureTtsLanguage(ttsEngine, queuedLocale)
+                        if (queuedText != null && queuedId != null && queuedId == activeUtteranceId) {
+                            val queued = ttsEngine?.speak(
+                                queuedText,
+                                TextToSpeech.QUEUE_FLUSH,
+                                null,
+                                queuedId,
+                            )
+                            if (queued != TextToSpeech.SUCCESS) {
+                                completePendingTts(false)
+                            }
+                        }
+                    } else {
+                        ttsReady = false
+                        runCatching { ttsEngine?.shutdown() }
+                        ttsEngine = null
+                        completePendingTts(false)
+                    }
+                }
+            }
+            engineRef.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        mainHandler.post {
+                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                                completePendingTts(true)
+                            }
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        mainHandler.post {
+                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                                completePendingTts(false)
+                            }
+                        }
+                    }
+                    override fun onError(id: String?, errorCode: Int) {
+                        mainHandler.post {
+                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                                completePendingTts(false)
+                            }
+                        }
+                    }
+                    override fun onStop(id: String?, interrupted: Boolean) {
+                        mainHandler.post {
+                            if (!activityDestroyed.get() && id == activeUtteranceId) {
+                                completePendingTts(true)
+                            }
+                        }
+                    }
+                },
+            )
+            ttsEngine = engineRef
+        } else if (ttsReady) {
+            configureTtsLanguage(ttsEngine, localeTag)
+            val queued = ttsEngine?.speak(
+                trimmed,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                utteranceId,
+            )
+            if (queued != TextToSpeech.SUCCESS) {
+                completePendingTts(false)
+            }
+        } else {
+            pendingInitText = trimmed
+            pendingInitUtteranceId = utteranceId
+            pendingInitLocaleTag = localeTag
+        }
+    }
+
     override fun onDestroy() {
+        activityDestroyed.set(true)
+        // Detach drag listener and platform channels so decorView/engine references never leak (`A-166`).
+        runCatching { window?.decorView?.setOnDragListener(null) }
+        hostChannel?.setMethodCallHandler(null)
+        hostChannel = null
         pendingFolderResult?.success(null)
         pendingFolderResult = null
         pendingPickFileResult?.error("ACTIVITY_DESTROYED", "Activity destroyed", null)
@@ -720,16 +960,19 @@ class MainActivity : FlutterActivity() {
         pendingExportUris.clear()
         speechDictation?.destroy()
         speechDictation = null
+        micCapture?.destroy()
+        micCapture = null
         pendingTermuxPermResult?.success(null)
         pendingTermuxPermResult = null
         pendingNotifPermResult?.success(null)
         pendingNotifPermResult = null
         completePendingTts(false)
-        completePendingWav(false)
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
         ttsReady = false
-        releaseMediaPlayerAndTemp()
+        if (::audioPlayer.isInitialized) {
+            audioPlayer.destroy()
+        }
         activePowerChannel = null
         prewarmedVaultKey?.cancel(false)
         prewarmedVaultKey = null
@@ -737,13 +980,22 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun configureTtsLanguage(engine: TextToSpeech?) {
+    private fun configureTtsLanguage(engine: TextToSpeech?, localeTag: String? = activeAppLocaleTag) {
         if (engine == null) return
-        val result = engine.setLanguage(Locale.getDefault())
+        val requested = localeTag?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            Locale.forLanguageTag(it).takeIf { loc -> loc.language.isNotEmpty() }
+        }
+        val targetLocale = requested ?: Locale.getDefault()
+        val result = engine.setLanguage(targetLocale)
         if (result == TextToSpeech.LANG_MISSING_DATA ||
             result == TextToSpeech.LANG_NOT_SUPPORTED
         ) {
-            engine.setLanguage(Locale.US)
+            val fallback = engine.setLanguage(Locale.getDefault())
+            if (fallback == TextToSpeech.LANG_MISSING_DATA ||
+                fallback == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                engine.setLanguage(Locale.US)
+            }
         }
     }
 
@@ -754,46 +1006,6 @@ class MainActivity : FlutterActivity() {
         cb?.success(ok)
     }
 
-    private fun completePendingWav(ok: Boolean) {
-        val cb = pendingWavResult
-        pendingWavResult = null
-        cb?.success(ok)
-    }
-
-    private fun releaseMediaPlayerAndTemp(completePending: Boolean = true) {
-        if (completePending) {
-            completePendingWav(true)
-        }
-        runCatching { mediaPlayer?.release() }
-        mediaPlayer = null
-        val tmp = currentTempWav
-        currentTempWav = null
-        runCatching { tmp?.delete() }
-    }
-
-    /** Plays a sound file Bistre holds; a file that cannot be decoded tells Dart. */
-    private fun playSound(path: String): Boolean {
-        releaseMediaPlayerAndTemp()
-        return runCatching {
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(path)
-                setOnPreparedListener { it.start() }
-                setOnCompletionListener {
-                    it.release()
-                    if (mediaPlayer === it) mediaPlayer = null
-                }
-                setOnErrorListener { player, _, _ ->
-                    player.release()
-                    if (mediaPlayer === player) mediaPlayer = null
-                    mediaPlaybackFailed()
-                    true
-                }
-                prepareAsync()
-            }
-        }.onFailure { Log.w("Bistre", "sound not played: ${it.message}") }.isSuccess
-    }
-
-    /** Opens the video in Bistre's own player screen (`VideoActivity`). */
     private fun playVideo(path: String, title: String): Boolean {
         val intent = Intent(this, VideoActivity::class.java)
             .putExtra(VideoActivity.EXTRA_PATH, path)
@@ -804,10 +1016,11 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun mediaPlaybackFailed() {
-        hostChannel?.invokeMethod("onMediaPlaybackFailed", null)
+        if (!activityDestroyed.get()) {
+            hostChannel?.invokeMethod("onMediaPlaybackFailed", null)
+        }
     }
 
-    /** Opens an http(s) page in the browser; any other scheme or a link with a login is refused. */
     private fun openWebLink(url: String): Boolean {
         val uri = Uri.parse(url)
         if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrEmpty() || uri.userInfo != null) {
@@ -819,10 +1032,6 @@ class MainActivity : FlutterActivity() {
             .isSuccess
     }
 
-    /**
-     * Files dragged onto Bistre (split screen, desktop mode) are copied into the cache and sent
-     * to Dart as `onFilesDropped`, as Windows does; a text-only drag is left to Flutter.
-     */
     private fun listenForDrops(hostChannel: MethodChannel) {
         window.decorView.setOnDragListener { _, event ->
             when (event.action) {
@@ -833,16 +1042,32 @@ class MainActivity : FlutterActivity() {
                 DragEvent.ACTION_DROP -> {
                     val permissions = requestDragAndDropPermissions(event)
                     val clip = event.clipData
+                    val appContext = applicationContext
                     ioExecutor.execute {
-                        val files = SharedFiles.copyClip(this, clip)
+                        val files = SharedFiles.copyClip(appContext, clip)
                         permissions?.release()
-                        if (files.isNotEmpty()) {
-                            mainHandler.post { hostChannel.invokeMethod("onFilesDropped", files) }
+                        if (files.isNotEmpty() && !activityDestroyed.get()) {
+                            mainHandler.post {
+                                if (!activityDestroyed.get()) {
+                                    hostChannel.invokeMethod("onFilesDropped", files)
+                                }
+                            }
                         }
                     }
                     true
                 }
                 else -> true
+            }
+        }
+    }
+
+    private fun pruneStaleAudioTempFiles(cacheDir: File) {
+        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+        cacheDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.startsWith("bistre_audio_") && f.name.endsWith(".wav") &&
+                f.lastModified() < cutoff
+            ) {
+                runCatching { f.delete() }
             }
         }
     }
@@ -885,14 +1110,19 @@ class MainActivity : FlutterActivity() {
         private const val REQ_RECORD_AUDIO = 42946
         private const val REQ_TERMUX_PERMISSION = 42947
         private const val REQ_POST_NOTIFICATIONS = 42948
+        private const val REQ_MIC_CAPTURE_AUDIO = 42949
+        private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
+
+        private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
+        private const val STATE_PICKER_KIND = "bistre.pendingPickerKind"
+        private const val STATE_PICKER_RECOVERED_PATH = "bistre.pendingPickerRecoveredPath"
+        private const val STATE_SHARED_TEXT = "bistre.pendingSharedText"
+        private const val STATE_ACTIVE_LOCALE = "bistre.activeAppLocaleTag"
+        private const val STATE_EXPORT_KEYS = "bistre.pendingExportKeys"
+        private const val STATE_EXPORT_URIS = "bistre.pendingExportUris"
 
         private val IMAGE_ONLY_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
 
-        /**
-         * Returns `image/*` only when every requested extension is an image. Document, archive,
-         * font, and database pickers use `*/*` so Android file managers never gray out `.json`,
-         * `.zip`, `.sqlite3`, `.md`, or `.ttf` files served with generic MIME types.
-         */
         private fun resolvePickMimeType(filterSpec: String): String {
             val exts = filterSpec
                 .split(';', ',', ' ')
@@ -932,29 +1162,73 @@ class MainActivity : FlutterActivity() {
         @Volatile
         private var tlsVerifierInitialized: Boolean = false
 
+        @Volatile
+        internal var tlsVerifierInitHook: ((Context) -> Boolean)? = null
+
         @JvmStatic
         private external fun nativeInitTlsVerifier(context: Context): Boolean
 
-        private fun ensureTlsVerifierInitialized(context: Context) {
-            if (tlsVerifierInitialized) return
+        internal fun resetTlsVerifierStateForTest() {
             synchronized(this) {
-                if (tlsVerifierInitialized) return
-                runCatching {
-                    System.loadLibrary("bistre_ffi")
-                    tlsVerifierInitialized = nativeInitTlsVerifier(context.applicationContext)
-                }.onFailure { err ->
-                    Log.w("Bistre", "Android TLS verifier init failed: ${err.javaClass.simpleName}: ${err.message}")
-                }
+                tlsVerifierInitialized = false
+                tlsVerifierInitHook = null
             }
         }
 
-        fun emitPowerEvent(eventKind: String) {
-            val ch = activePowerChannel ?: return
+        internal fun setActivePowerChannelForTest(channel: MethodChannel?) {
+            activePowerChannel = channel
+        }
+
+        /**
+         * Initializes `rustls-platform-verifier` fail-closed (`A-110`): throws
+         * [TlsVerifierInitException] if loading `bistre_ffi` or JNI verifier init fails.
+         */
+        internal fun ensureTlsVerifierInitialized(context: Context) {
+            if (tlsVerifierInitialized) return
+            synchronized(this) {
+                if (tlsVerifierInitialized) return
+                val appContext = context.applicationContext
+                val ok = try {
+                    val hook = tlsVerifierInitHook
+                    if (hook != null) {
+                        hook(appContext)
+                    } else {
+                        System.loadLibrary("bistre_ffi")
+                        val initialized = nativeInitTlsVerifier(appContext)
+                        if (initialized) {
+                            SafWorkspaceMirror.markNativeLibraryLoaded()
+                        }
+                        initialized
+                    }
+                } catch (err: Throwable) {
+                    Log.e("Bistre", "Android TLS verifier init failed: ${err.javaClass.simpleName}: ${err.message}")
+                    throw TlsVerifierInitException(
+                        "Android TLS platform verifier initialization failed (${err.javaClass.simpleName}).",
+                        err,
+                    )
+                }
+                if (!ok) {
+                    Log.e("Bistre", "Android TLS verifier init returned false; failing closed")
+                    throw TlsVerifierInitException(
+                        "Android TLS platform verifier returned false during initialization.",
+                    )
+                }
+                tlsVerifierInitialized = true
+            }
+        }
+
+        /**
+         * Emits a power/lifecycle event to the attached Flutter channel. Returns `false` when no
+         * Flutter channel is attached so callers (such as [AgentRecoveryWorker]) can retry.
+         */
+        fun emitPowerEvent(eventKind: String): Boolean {
+            val ch = activePowerChannel ?: return false
             Handler(Looper.getMainLooper()).post {
                 runCatching {
                     ch.invokeMethod("onPowerEvent", mapOf("event" to eventKind))
                 }
             }
+            return true
         }
     }
 }

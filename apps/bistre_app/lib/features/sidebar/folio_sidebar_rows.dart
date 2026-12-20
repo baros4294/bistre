@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/press_feedback.dart';
+import '../../design/controls/bistre_interactive.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -13,7 +13,12 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 
-class AssistantListTile extends StatefulWidget {
+const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
+    <ShortcutActivator, Intent>{
+      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+    };
+
+class AssistantListTile extends StatelessWidget {
   const AssistantListTile({
     super.key,
     required this.assistant,
@@ -32,148 +37,121 @@ class AssistantListTile extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<AssistantListTile> createState() => _AssistantListTileState();
-}
-
-class _AssistantListTileState extends State<AssistantListTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final showActions =
-        _hovered || _focused || (isTouchPlatform && widget.isSelected);
-    final preview = widget.assistant.roleSubtitle.isNotEmpty
-        ? widget.assistant.roleSubtitle
-        : widget.assistant.systemPrompt;
+    final preview = assistant.roleSubtitle.isNotEmpty
+        ? assistant.roleSubtitle
+        : assistant.systemPrompt;
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 3),
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.isSelected
-                      ? theme.bgElevated
-                      : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BistreRadius.card,
-                  border: _focused
-                      ? Border.all(color: theme.accentBrass, width: 1.4)
-                      : null,
-                  boxShadow: widget.isSelected ? theme.cardShadow : null,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-                  child: Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 28,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: widget.isSelected
-                                ? theme.bgSurface
-                                : theme.bgCanvas.withValues(alpha: 0.7),
-                            borderRadius: BistreRadius.control,
-                          ),
-                          child: Center(
-                            child: AssistantIcon(
-                              iconSlug: widget.assistant.iconSlug,
-                              size: 16,
-                              color: widget.isSelected
-                                  ? theme.accentBrass
-                                  : theme.inkSecondary,
-                            ),
-                          ),
+      child: BistreInteractive(
+        selected: isSelected,
+        shortcuts: _kEnterOnlyShortcut,
+        onTap: onTap,
+        builder: (_, hovered, focused) {
+          final showActions =
+              hovered || focused || (isTouchPlatform && isSelected);
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? theme.bgElevated
+                  : (hovered ? theme.hoverTint : null),
+              borderRadius: BistreRadius.card,
+              border: focused
+                  ? Border.all(color: theme.accentBrass, width: 1.4)
+                  : null,
+              boxShadow: isSelected ? theme.cardShadow : null,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? theme.bgSurface
+                            : theme.bgCanvas.withValues(alpha: 0.7),
+                        borderRadius: BistreRadius.control,
+                      ),
+                      child: Center(
+                        child: AssistantIcon(
+                          iconSlug: assistant.iconSlug,
+                          size: 16,
+                          color: isSelected
+                              ? theme.accentBrass
+                              : theme.inkSecondary,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkText(
-                              widget.assistant.name,
-                              role: widget.isSelected
-                                  ? InkTextRole.labelStrong
-                                  : InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (preview.isNotEmpty)
-                              InkText(
-                                preview,
-                                role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (showActions) ...[
-                        BistreIconButton(
-                          icon: BistreUiIcon.edit,
-                          size: 13,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.settingsAssistantsEditTitle,
-                          ),
-                          onPressed: widget.onEdit,
-                        ),
-                        if (widget.canDelete && widget.onDelete != null)
-                          BistreIconButton(
-                            icon: BistreUiIcon.trash,
-                            size: 13,
-                            dimension: 24,
-                            color: theme.inkMuted,
-                            semanticsLabel: l10n.t(
-                              L10nKey.settingsAssistantsDeleteAction,
-                            ),
-                            onPressed: widget.onDelete,
-                          ),
-                      ] else if (widget.isSelected)
-                        BistreIcon(
-                          BistreUiIcon.check,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
-                    ],
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkText(
+                          assistant.name,
+                          role: isSelected
+                              ? InkTextRole.labelStrong
+                              : InkTextRole.bodyCompact,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (preview.isNotEmpty)
+                          InkText(
+                            preview,
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (showActions) ...[
+                    BistreIconButton(
+                      icon: BistreUiIcon.edit,
+                      size: 13,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAssistantsEditTitle,
+                      ),
+                      onPressed: onEdit,
+                    ),
+                    if (canDelete && onDelete != null)
+                      BistreIconButton(
+                        icon: BistreUiIcon.trash,
+                        size: 13,
+                        dimension: 24,
+                        color: theme.inkMuted,
+                        semanticsLabel: l10n.t(
+                          L10nKey.settingsAssistantsDeleteAction,
+                        ),
+                        onPressed: onDelete,
+                      ),
+                  ] else if (isSelected)
+                    BistreIcon(
+                      BistreUiIcon.check,
+                      size: 13,
+                      color: theme.accentBrass,
+                    ),
+                ],
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 }
 
-class ThreadListTile extends StatefulWidget {
+class ThreadListTile extends StatelessWidget {
   const ThreadListTile({
     super.key,
     required this.thread,
@@ -204,208 +182,173 @@ class ThreadListTile extends StatefulWidget {
   final VoidCallback onRequestDelete;
 
   @override
-  State<ThreadListTile> createState() => _ThreadListTileState();
-}
-
-class _ThreadListTileState extends State<ThreadListTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    // Touch has no hover: the open chat shows its actions.
-    final showActions =
-        _hovered ||
-        _focused ||
-        widget.isConfirmingDelete ||
-        (isTouchPlatform && widget.isSelected);
-
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+      child: ContextMenuRegion(
+        entries: <ContextMenuEntry>[
+          ContextMenuEntry(
+            label: thread.isPinned
+                ? l10n.t(L10nKey.threadUnpin)
+                : l10n.t(L10nKey.threadPin),
+            icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            onSelected: onTogglePin,
           ),
-        },
-        child: ContextMenuRegion(
-          entries: <ContextMenuEntry>[
-            ContextMenuEntry(
-              label: widget.thread.isPinned
-                  ? l10n.t(L10nKey.threadUnpin)
-                  : l10n.t(L10nKey.threadPin),
-              icon: widget.thread.isPinned
-                  ? BistreUiIcon.pinFilled
-                  : BistreUiIcon.pin,
-              onSelected: widget.onTogglePin,
-            ),
-            ContextMenuEntry(
-              label: l10n.t(L10nKey.threadRename),
-              icon: BistreUiIcon.edit,
-              onSelected: widget.onRename,
-            ),
-            ContextMenuEntry(
-              label: l10n.t(L10nKey.threadRegenerateTitle),
-              icon: BistreUiIcon.refresh,
-              onSelected: widget.onRegenerateTitle,
-            ),
-            ContextMenuEntry(
-              label: l10n.t(L10nKey.threadDelete),
-              icon: BistreUiIcon.trash,
-              onSelected: widget.onRequestDelete,
-              destructive: true,
-            ),
-          ],
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: PressFeedback(
-              pressScale: kRowPressScale,
-              hoverScale: 1,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onTap,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.isSelected
-                        ? theme.bgElevated
-                        : (_hovered ? theme.hoverTint : null),
-                    borderRadius: BistreRadius.card,
-                    border: _focused
-                        ? Border.all(color: theme.accentBrass, width: 1.4)
-                        : null,
-                    boxShadow: widget.isSelected ? theme.cardShadow : null,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
-                    child: Row(
-                      children: [
-                        // The single bold rubric mark (`docs/design.md` §1.1).
-                        if (widget.isSelected)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 8),
-                            child: SizedBox(
-                              width: kRubricMarkWidth,
-                              height: 18,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: theme.accentWax,
-                                  borderRadius: BistreRadius.tiny,
-                                ),
-                              ),
+          ContextMenuEntry(
+            label: l10n.t(L10nKey.threadRename),
+            icon: BistreUiIcon.edit,
+            onSelected: onRename,
+          ),
+          ContextMenuEntry(
+            label: l10n.t(L10nKey.threadRegenerateTitle),
+            icon: BistreUiIcon.refresh,
+            onSelected: onRegenerateTitle,
+          ),
+          ContextMenuEntry(
+            label: l10n.t(L10nKey.threadDelete),
+            icon: BistreUiIcon.trash,
+            onSelected: onRequestDelete,
+            destructive: true,
+          ),
+        ],
+        child: BistreInteractive(
+          selected: isSelected,
+          shortcuts: _kEnterOnlyShortcut,
+          onTap: onTap,
+          builder: (_, hovered, focused) {
+            // Touch has no hover: the open chat shows its actions.
+            final showActions =
+                hovered ||
+                focused ||
+                isConfirmingDelete ||
+                (isTouchPlatform && isSelected);
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? theme.bgElevated
+                    : (hovered ? theme.hoverTint : null),
+                borderRadius: BistreRadius.card,
+                border: focused
+                    ? Border.all(color: theme.accentBrass, width: 1.4)
+                    : null,
+                boxShadow: isSelected ? theme.cardShadow : null,
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+                child: Row(
+                  children: [
+                    // The single bold rubric mark (`docs/design.md` §1.1).
+                    if (isSelected)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: SizedBox(
+                          width: kRubricMarkWidth,
+                          height: 18,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: theme.accentWax,
+                              borderRadius: BistreRadius.tiny,
                             ),
-                          ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              OwnDirection(
-                                text: widget.thread.title,
-                                child: InkText(
-                                  widget.thread.title,
-                                  role: widget.isSelected
-                                      ? InkTextRole.labelStrong
-                                      : InkTextRole.bodyCompact,
-                                  color: theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (widget.subtitle != null &&
-                                  widget.subtitle!.isNotEmpty)
-                                InkText(
-                                  widget.subtitle!,
-                                  role: InkTextRole.captionMeta,
-                                  color: theme.inkMuted,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                            ],
                           ),
                         ),
-                        if (widget.runState != ThreadRunState.idle)
-                          _RunStateMark(state: widget.runState),
-                        if (showActions) ...[
-                          BistreIconButton(
-                            icon: widget.thread.isPinned
-                                ? BistreUiIcon.pinFilled
-                                : BistreUiIcon.pin,
-                            size: 13,
-                            dimension: 24,
-                            color: widget.thread.isPinned
-                                ? theme.accentBrass
-                                : theme.inkMuted,
-                            semanticsLabel: widget.thread.isPinned
-                                ? l10n.t(L10nKey.threadUnpin)
-                                : l10n.t(L10nKey.threadPin),
-                            onPressed: widget.onTogglePin,
-                          ),
-                          BistreIconButton(
-                            icon: BistreUiIcon.edit,
-                            size: 13,
-                            dimension: 24,
-                            semanticsLabel: l10n.t(L10nKey.threadRename),
-                            onPressed: widget.onRename,
-                          ),
-                          BistreIconButton(
-                            icon: BistreUiIcon.refresh,
-                            size: 13,
-                            dimension: 24,
-                            color: widget.isGeneratingTitle
-                                ? theme.accentBrass
-                                : theme.inkMuted,
-                            semanticsLabel: l10n.t(
-                              L10nKey.threadRegenerateTitle,
-                            ),
-                            onPressed: widget.isGeneratingTitle
-                                ? null
-                                : widget.onRegenerateTitle,
-                          ),
-                          BistreIconButton(
-                            icon: BistreUiIcon.trash,
-                            size: 13,
-                            dimension: 24,
-                            color: widget.isConfirmingDelete
-                                ? theme.statusErr
-                                : theme.inkMuted,
-                            semanticsLabel: widget.isConfirmingDelete
-                                ? l10n.t(L10nKey.threadConfirmDelete)
-                                : l10n.t(L10nKey.threadDelete),
-                            onPressed: widget.onRequestDelete,
-                          ),
-                        ] else if (widget.thread.isPinned)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 4),
-                            child: BistreIcon(
-                              BistreUiIcon.pinFilled,
-                              size: 12,
-                              color: theme.accentBrass.withValues(alpha: 0.78),
+                      ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OwnDirection(
+                            text: thread.title,
+                            child: InkText(
+                              thread.title,
+                              role: isSelected
+                                  ? InkTextRole.labelStrong
+                                  : InkTextRole.bodyCompact,
+                              color: theme.inkPrimary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                      ],
+                          if (subtitle != null && subtitle!.isNotEmpty)
+                            InkText(
+                              subtitle!,
+                              role: InkTextRole.captionMeta,
+                              color: theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    if (runState != ThreadRunState.idle)
+                      _RunStateMark(state: runState),
+                    if (showActions) ...[
+                      BistreIconButton(
+                        icon: thread.isPinned
+                            ? BistreUiIcon.pinFilled
+                            : BistreUiIcon.pin,
+                        size: 13,
+                        dimension: 24,
+                        color: thread.isPinned
+                            ? theme.accentBrass
+                            : theme.inkMuted,
+                        semanticsLabel: thread.isPinned
+                            ? l10n.t(L10nKey.threadUnpin)
+                            : l10n.t(L10nKey.threadPin),
+                        onPressed: onTogglePin,
+                      ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.edit,
+                        size: 13,
+                        dimension: 24,
+                        semanticsLabel: l10n.t(L10nKey.threadRename),
+                        onPressed: onRename,
+                      ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.refresh,
+                        size: 13,
+                        dimension: 24,
+                        color: isGeneratingTitle
+                            ? theme.accentBrass
+                            : theme.inkMuted,
+                        semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
+                        onPressed: isGeneratingTitle ? null : onRegenerateTitle,
+                      ),
+                      BistreIconButton(
+                        icon: BistreUiIcon.trash,
+                        size: 13,
+                        dimension: 24,
+                        color: isConfirmingDelete
+                            ? theme.statusErr
+                            : theme.inkMuted,
+                        semanticsLabel: isConfirmingDelete
+                            ? l10n.t(L10nKey.threadConfirmDelete)
+                            : l10n.t(L10nKey.threadDelete),
+                        onPressed: onRequestDelete,
+                      ),
+                    ] else if (thread.isPinned)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 4),
+                        child: BistreIcon(
+                          BistreUiIcon.pinFilled,
+                          size: 12,
+                          color: theme.accentBrass.withValues(alpha: 0.78),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class QuietSidebarAction extends StatefulWidget {
+class QuietSidebarAction extends StatelessWidget {
   const QuietSidebarAction({
     super.key,
     required this.icon,
@@ -420,83 +363,46 @@ class QuietSidebarAction extends StatefulWidget {
   final bool selected;
 
   @override
-  State<QuietSidebarAction> createState() => _QuietSidebarActionState();
-}
-
-class _QuietSidebarActionState extends State<QuietSidebarAction> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.label,
+    return BistreInteractive(
+      selected: selected,
+      semanticsLabel: label,
       excludeSemantics: true,
-      child: FocusableActionDetector(
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+      onTap: onTap,
+      builder: (_, hovered, focused) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.bgElevated
+              : (hovered ? theme.hoverTint : null),
+          borderRadius: BistreRadius.control,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 1.4)
+              : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 8,
           ),
-        },
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.selected
-                      ? theme.bgElevated
-                      : (_hovered ? theme.hoverTint : null),
-                  borderRadius: BistreRadius.control,
-                  border: _focused
-                      ? Border.all(color: theme.accentBrass, width: 1.4)
-                      : null,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        widget.icon,
-                        size: 15,
-                        color: widget.selected
-                            ? theme.accentBrass
-                            : theme.inkSecondary,
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: InkText(
-                          widget.label,
-                          role: InkTextRole.bodyCompact,
-                          color: theme.inkPrimary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+          child: Row(
+            children: [
+              BistreIcon(
+                icon,
+                size: 15,
+                color: selected ? theme.accentBrass : theme.inkSecondary,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: InkText(
+                  label,
+                  role: InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

@@ -1,6 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -15,7 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
 /// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
 @visibleForTesting
-class ComposerCircleAction extends StatefulWidget {
+class ComposerCircleAction extends StatelessWidget {
   const ComposerCircleAction({
     super.key,
     required this.icon,
@@ -36,93 +36,57 @@ class ComposerCircleAction extends StatefulWidget {
   final bool danger;
   final double size;
   final double iconSize;
-  @override
-  State<ComposerCircleAction> createState() => _ComposerCircleActionState();
-}
-
-class _ComposerCircleActionState extends State<ComposerCircleAction> {
-  bool _hovered = false;
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final enabled = widget.onPressed != null;
-    final bg = widget.primary && enabled
-        ? theme.accentWax
-        : widget.danger && enabled
-        ? theme.statusErr.withValues(alpha: _hovered ? 0.22 : 0.14)
-        : _hovered && enabled
-        ? theme.hoverTint
-        : theme.bgSurface;
-    final fg = widget.primary && enabled
+    final enabled = onPressed != null;
+    final fg = primary && enabled
         ? theme.onAccentWax
-        : widget.danger && enabled
+        : danger && enabled
         ? theme.statusErr
-        : widget.muted || !enabled
+        : muted || !enabled
         ? theme.inkMuted
         : theme.inkPrimary;
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: widget.semanticsLabel,
-        child: PressFeedback(
+        message: semanticsLabel,
+        child: BistreInteractive(
+          onTap: onPressed,
           enabled: enabled,
-          child: Semantics(
-            button: true,
-            enabled: enabled,
-            label: widget.semanticsLabel,
-            child: FocusableActionDetector(
-              enabled: enabled,
-              mouseCursor: enabled
-                  ? SystemMouseCursors.click
-                  : SystemMouseCursors.basic,
-              onShowHoverHighlight: (v) => setState(() => _hovered = v),
-              onShowFocusHighlight: (v) => setState(() => _focused = v),
-              shortcuts: const <ShortcutActivator, Intent>{
-                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed?.call();
-                    return null;
-                  },
+          semanticsLabel: semanticsLabel,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          builder: (_, hovered, focused) {
+            final bg = primary && enabled
+                ? theme.accentWax
+                : danger && enabled
+                ? theme.statusErr.withValues(alpha: hovered ? 0.22 : 0.14)
+                : hovered && enabled
+                ? theme.hoverTint
+                : theme.bgSurface;
+            return SizedBox.square(
+              dimension: size,
+              child: EaseDecoration(
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                  border: focused
+                      ? Border.all(color: theme.accentBrass, width: 2)
+                      : danger && enabled
+                      ? Border.all(
+                          color: theme.statusErr.withValues(alpha: 0.45),
+                        )
+                      : null,
+                  boxShadow: primary && enabled ? theme.cardShadow : null,
                 ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onPressed,
-                child: SizedBox.square(
-                  dimension: widget.size,
-                  child: EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: bg,
-                      shape: BoxShape.circle,
-                      border: _focused
-                          ? Border.all(color: theme.accentBrass, width: 2)
-                          : widget.danger && enabled
-                          ? Border.all(
-                              color: theme.statusErr.withValues(alpha: 0.45),
-                            )
-                          : null,
-                      boxShadow: widget.primary && enabled
-                          ? theme.cardShadow
-                          : null,
-                    ),
-                    child: Center(
-                      child: BistreIcon(
-                        widget.icon,
-                        size: widget.iconSize,
-                        color: fg,
-                      ),
-                    ),
-                  ),
+                child: Center(
+                  child: BistreIcon(icon, size: iconSize, color: fg),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -144,7 +108,7 @@ class ComposerTrayPillScope extends InheritedWidget {
 
 /// Borderless tonal ghost pill for secondary composer controls (`Tools`, `Thinking`) so the
 /// elevated composer frame carries no redundant nested button borders.
-class ComposerGhostChip extends StatefulWidget {
+class ComposerGhostChip extends StatelessWidget {
   const ComposerGhostChip({
     super.key,
     required this.leading,
@@ -161,92 +125,62 @@ class ComposerGhostChip extends StatefulWidget {
   final bool active;
 
   @override
-  State<ComposerGhostChip> createState() => _ComposerGhostChipState();
-}
-
-class _ComposerGhostChipState extends State<ComposerGhostChip> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final hasText = widget.label.isNotEmpty;
+    final hasText = label.isNotEmpty;
     final tonal = ComposerTrayPillScope.isTonal(context);
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: widget.semanticsLabel,
-        child: PressFeedback(
-          child: Semantics(
-            button: true,
-            label: widget.semanticsLabel,
-            child: FocusableActionDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowHoverHighlight: (v) => setState(() => _hovered = v),
-              onShowFocusHighlight: (v) => setState(() => _focused = v),
-              shortcuts: const <ShortcutActivator, Intent>{
-                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed();
-                    return null;
-                  },
+        message: semanticsLabel,
+        child: BistreInteractive(
+          onTap: onPressed,
+          semanticsLabel: semanticsLabel,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          builder: (_, hovered, focused) => ConstrainedBox(
+            constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: active || hovered
+                    ? theme.hoverTint
+                    : tonal
+                    ? theme.bgElevated
+                    : null,
+                borderRadius: BistreRadius.control,
+                border: focused
+                    ? Border.all(color: theme.accentBrass, width: 2)
+                    : tonal
+                    ? Border.all(
+                        color: active
+                            ? theme.accentBrass.withValues(alpha: 0.45)
+                            : theme.borderHairline,
+                      )
+                    : null,
+              ),
+              child: Padding(
+                padding: EdgeInsetsDirectional.symmetric(
+                  horizontal: hasText ? (tonal ? 8 : 9) : 8,
+                  vertical: tonal ? 4 : 5,
                 ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onPressed,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
-                  child: EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: widget.active || _hovered
-                          ? theme.hoverTint
-                          : tonal
-                          ? theme.bgElevated
-                          : null,
-                      borderRadius: BistreRadius.control,
-                      border: _focused
-                          ? Border.all(color: theme.accentBrass, width: 2)
-                          : tonal
-                          ? Border.all(
-                              color: widget.active
-                                  ? theme.accentBrass.withValues(alpha: 0.45)
-                                  : theme.borderHairline,
-                            )
-                          : null,
-                    ),
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: hasText ? (tonal ? 8 : 9) : 8,
-                        vertical: tonal ? 4 : 5,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    leading,
+                    if (hasText) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: InkText(
+                          label,
+                          role: InkTextRole.labelStrong,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          color: active ? theme.inkPrimary : theme.inkSecondary,
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          widget.leading,
-                          if (hasText) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: InkText(
-                                widget.label,
-                                role: InkTextRole.labelStrong,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                color: widget.active
-                                    ? theme.inkPrimary
-                                    : theme.inkSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                    ],
+                  ],
                 ),
               ),
             ),

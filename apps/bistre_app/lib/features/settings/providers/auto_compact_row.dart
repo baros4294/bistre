@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -92,7 +93,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            width: 64,
+            width: textScaledWidth(context, 68),
             child: QuillInput(
               controller: _box,
               focusNode: _focus,

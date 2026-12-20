@@ -3,6 +3,37 @@
   "locale": "vi",
   "direction": "ltr",
   "entries": {
+    "agent.notif.ready_background": {
+      "message": "Sẵn sàng chạy nền",
+      "context": "Foreground service notification body when Bistre is idle and ready in the background",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "app.compact_millions": {
+      "message": "{value} Tr",
+      "context": "Compact number in millions (e.g. 1.2M)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.2"
+        }
+      }
+    },
+    "app.compact_thousands": {
+      "message": "{value} N",
+      "context": "Compact number in thousands (e.g. 1.5k or 12k)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.5"
+        }
+      }
+    },
     "app.meta_separator": {
       "message": " · ",
       "context": "Separator between short meta fragments such as 'Inter · 15px'; keep the surrounding spaces",
@@ -58,6 +89,20 @@
         }
       }
     },
+    "app.time.am": {
+      "message": "SA",
+      "context": "Ante meridiem morning period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
+    "app.time.pm": {
+      "message": "CH",
+      "context": "Post meridiem afternoon/evening period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
     "app.title": {
       "message": "Bistre",
       "context": "Application window title and root brand header",
@@ -96,6 +141,90 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "assistant.preset.bolt": {
+      "message": "Nhanh",
+      "context": "Accessible label for the fast bolt assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.book": {
+      "message": "Học giả",
+      "context": "Accessible label for the scholar book assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.code": {
+      "message": "Mã",
+      "context": "Accessible label for the code assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.compass": {
+      "message": "La bàn",
+      "context": "Accessible label for the compass assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.flask": {
+      "message": "Nghiên cứu",
+      "context": "Accessible label for the research flask assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.globe": {
+      "message": "Thế giới",
+      "context": "Accessible label for the world globe assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.leaf": {
+      "message": "Nhẹ nhàng",
+      "context": "Accessible label for the calm leaf assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.owl": {
+      "message": "Cố vấn",
+      "context": "Accessible label for the advisor owl assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.palette": {
+      "message": "Thiết kế",
+      "context": "Accessible label for the design palette assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.quill": {
+      "message": "Bút",
+      "context": "Accessible label for the pen assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.scales": {
+      "message": "Phân tích",
+      "context": "Accessible label for the analyst scales assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.spark": {
+      "message": "Tia sáng",
+      "context": "Accessible label for the spark assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "Thêm lịch chạy",
       "context": "Button to create a scheduled task",
@@ -130,6 +259,13 @@
           "example": "UTC+07:00"
         }
       }
+    },
+    "automations.delete": {
+      "message": "Xóa lịch chạy",
+      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "automations.empty": {
       "message": "Chưa có tác vụ định kỳ nào. Hãy tạo lịch tóm tắt, kiểm tra hoặc nhắc việc tự động.",
@@ -1141,6 +1277,18 @@
       "placeholders": {
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "chat.diag.unknown_code": {
+      "message": "Chi tiết: {detail}",
+      "context": "Fallback diagnostic line when an unrecognized diagnostic detail string is displayed",
+      "tone": "diagnostic",
+      "max_chars": 120,
+      "placeholders": {
+        "detail": {
+          "type": "string",
+          "example": "connection reset"
         }
       }
     },
@@ -2471,7 +2619,7 @@
       "placeholders": {}
     },
     "composer.goal.clear": {
-      "message": "Xoá mục tiêu",
+      "message": "Xóa mục tiêu",
       "context": "Button that removes the chat goal",
       "tone": "concise_action",
       "max_chars": 24,
@@ -2670,7 +2818,7 @@
       "placeholders": {}
     },
     "composer.slash.goal_desc": {
-      "message": "Đặt mục tiêu cho cuộc trò chuyện, gõ riêng /goal để xoá",
+      "message": "Đặt mục tiêu cho cuộc trò chuyện, gõ riêng /goal để xóa",
       "context": "Slash command menu: /goal sets the chat goal; typed alone it clears the goal",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -3219,6 +3367,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "memory.delete": {
+      "message": "Xóa ghi nhớ",
+      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "Chưa có mục ghi nhớ nào. Hãy thêm thông tin bạn muốn trợ lý nhớ qua các cuộc trò chuyện.",
       "context": "Empty state for cross-chat memory",
@@ -3226,11 +3381,25 @@
       "max_chars": 110,
       "placeholders": {}
     },
+    "memory.pin": {
+      "message": "Ghim ghi nhớ",
+      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.title": {
       "message": "Bộ nhớ đã lưu",
       "context": "Heading for cross-chat local SQLite memory entries",
       "tone": "calm_editorial",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "memory.unpin": {
+      "message": "Bỏ ghim ghi nhớ",
+      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "mode.act": {
@@ -3717,6 +3886,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "provider.import_confirm_key": {
+      "message": "Nhập kèm khóa API",
+      "context": "Confirm button label when importing a provider share code that contains an API key",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "provider.import_invalid": {
       "message": "Không đọc được mã này. Hãy sao chép lại và dán toàn bộ mã.",
       "context": "Inline error under the share code field when core rejects the code; says what to do next",
@@ -3724,11 +3900,25 @@
       "max_chars": 90,
       "placeholders": {}
     },
+    "provider.import_key_warning": {
+      "message": "Mã này có kèm khóa API. Chỉ nhập từ người bạn tin cậy.",
+      "context": "Security warning shown when pasting a provider share code that embeds an API key",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
     "provider.import_placeholder": {
       "message": "Dán mã chia sẻ",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "provider.import_security_note": {
+      "message": "Header tùy chỉnh không bao giờ được kèm theo. Chỉ nhập mã từ nguồn tin cậy.",
+      "context": "Security note on the provider share code import card",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.import_share_code": {
@@ -3771,6 +3961,13 @@
       "context": "Badge on the first API key in a provider key list",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "provider.key.remove": {
+      "message": "Gỡ khóa API",
+      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "provider.model_settings": {
@@ -3820,6 +4017,20 @@
       "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_key_warning": {
+      "message": "Mã chia sẻ này chứa khóa API gốc chưa mã hóa. Bất kỳ ai có mã đều có thể tiêu tiền từ tài khoản của bạn.",
+      "context": "Security warning shown when Include the API key is turned on before copying a share code",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "provider.share_strip_note": {
+      "message": "Khóa API và header tùy chỉnh sẽ được bỏ qua trừ khi bạn bật Kèm khóa API.",
+      "context": "Security note explaining what provider share codes exclude by default",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.share_with_key": {
@@ -3934,6 +4145,13 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "settings.agent.invalid_url": {
+      "message": "Nhập URL máy chủ HTTPS hoặc địa chỉ cục bộ.",
+      "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_add": {
       "message": "Thêm máy chủ MCP",
       "context": "Button to configure a new MCP server",
@@ -4023,6 +4241,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_invalid_cmd": {
+      "message": "Nhập lệnh hợp lệ với dấu ngoặc kép khớp nhau.",
+      "context": "Inline validation error for MCP stdio command input with unbalanced quotes or empty command",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_name_label": {
       "message": "Tên máy chủ",
       "context": "Field label for MCP server display name",
@@ -4098,6 +4323,13 @@
       "context": "Settings > Agent > MCP servers > MCP Registry browser: placeholder and screen-reader label of the search box",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_remove": {
+      "message": "Gỡ máy chủ MCP",
+      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
@@ -4278,6 +4510,13 @@
       "context": "Button opening guided Phone use Accessibility setup",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.remove_folder": {
+      "message": "Gỡ thư mục",
+      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
@@ -4835,6 +5074,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.appearance.reset_color": {
+      "message": "Đặt lại {name}",
+      "context": "Accessible label for resetting one custom theme color token in Settings > Appearance",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Primary text"
+        }
+      }
+    },
     "settings.appearance.show_tokens": {
       "message": "Hiển thị token & chi phí",
       "context": "Toggle displaying model token counts and estimated cost below replies",
@@ -5253,6 +5504,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.budget.invalid_amount": {
+      "message": "Nhập số tiền USD dương, dùng dấu chấm cho phần thập phân (vd: 10.00).",
+      "context": "Inline validation error for daily or per-chat spending limit input",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "settings.budget.today_spend": {
       "message": "Chi tiêu hôm nay",
       "context": "Heading for today Wallet Shield spend bar",
@@ -5389,6 +5647,55 @@
       "context": "Target translation language field label",
       "tone": "calm_editorial",
       "max_chars": 26,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_high": {
+      "message": "Phân tích sâu hơn cho bài toán khó",
+      "context": "Short description for High thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_low": {
+      "message": "Kiểm tra nhẹ từng bước cho việc nhanh",
+      "context": "Short description for Low thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_max": {
+      "message": "Mức suy luận sâu nhất có thể",
+      "context": "Short description for Max thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_medium": {
+      "message": "Độ sâu cân bằng cho câu hỏi hằng ngày",
+      "context": "Short description for Medium thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_minimal": {
+      "message": "Kiểm tra nhanh trước khi trả lời",
+      "context": "Short description for Minimal thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_off": {
+      "message": "Trả lời ngay, không suy luận thêm",
+      "context": "Short description for Off thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_xhigh": {
+      "message": "Phân tích mở rộng cho tác vụ nhiều bước",
+      "context": "Short description for Extra thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.default_models.thinking_levels_heading": {
@@ -5533,6 +5840,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.discard_changes": {
+      "message": "Hủy bỏ",
+      "context": "Button to discard unsaved edits in a Settings editor",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.engine.metrics": {
       "message": "Lõi v{version} · Schema v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
       "context": "Live local engine metrics",
@@ -5627,6 +5941,20 @@
       "context": "Button to refresh/fill model limits and prices from catalog",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.model.invalid_limit": {
+      "message": "Nhập số nguyên dương cho giới hạn token.",
+      "context": "Inline validation error for model token limits in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.model.invalid_price": {
+      "message": "Nhập giá USD hợp lệ không âm (vd: 2.50).",
+      "context": "Inline validation error for per-million token pricing inputs in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.model.limits_heading": {
@@ -5900,6 +6228,13 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "settings.ota.invalid_feed_url": {
+      "message": "Nhập owner/repo hoặc URL nguồn HTTPS.",
+      "context": "Inline validation error for update feed repository slug or URL in Settings > Updates",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.ota.open_updates": {
       "message": "Mở Cập nhật",
       "context": "Toast action that opens Settings > Updates after an update download failed",
@@ -6089,7 +6424,7 @@
       "placeholders": {}
     },
     "settings.prefs.new_chat_after_delete": {
-      "message": "Mở cuộc trò chuyện mới sau khi xoá",
+      "message": "Mở cuộc trò chuyện mới sau khi xóa",
       "context": "Behavior toggle: deleting the open chat opens a new chat instead of the next one",
       "tone": "concise_action",
       "max_chars": 60,
@@ -6571,6 +6906,13 @@
       "max_chars": 37,
       "placeholders": {}
     },
+    "settings.provider.loading_advanced": {
+      "message": "Đang tải cài đặt nâng cao...",
+      "context": "Status note shown while provider advanced settings are loading from storage",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.provider.own_tools": {
       "message": "Dùng công cụ riêng của {name}",
       "context": "Switch: send the provider's own link reader and code runner",
@@ -6636,6 +6978,13 @@
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
+      "placeholders": {}
+    },
+    "settings.provider.remove_model": {
+      "message": "Gỡ mô hình",
+      "context": "Accessible label for removing a model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.provider.requests_go_to": {
@@ -7006,6 +7355,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.storage.delete_file": {
+      "message": "Xóa tệp",
+      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.storage.dev_badge": {
       "message": "Môi trường Dev",
       "context": "Badge shown when isolated inside .bistre-dev",
@@ -7014,14 +7370,14 @@
       "placeholders": {}
     },
     "settings.storage.erase_action": {
-      "message": "Xoá tất cả",
+      "message": "Xóa tất cả",
       "context": "Button that asks to erase everything (a second press confirms)",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.storage.erase_all": {
-      "message": "Xoá mọi dữ liệu trên thiết bị này",
+      "message": "Xóa mọi dữ liệu trên thiết bị này",
       "context": "Storage setting: erase everything Bistre keeps on this device",
       "tone": "concise_action",
       "max_chars": 48,
@@ -7035,21 +7391,21 @@
       "placeholders": {}
     },
     "settings.storage.erase_confirm": {
-      "message": "Nhấn lần nữa để xoá",
+      "message": "Nhấn lần nữa để xóa",
       "context": "The erase button after the first press",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
     },
     "settings.storage.erase_hint": {
-      "message": "Gồm cuộc trò chuyện, tệp, cài đặt và khoá. Bistre xoá chúng ở lần khởi động tới.",
+      "message": "Gồm cuộc trò chuyện, tệp, cài đặt và khóa. Bistre xóa chúng ở lần khởi động tới.",
       "context": "Description of the erase setting",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
     },
     "settings.storage.erase_pending": {
-      "message": "Bistre sẽ xoá mọi thứ ở lần khởi động tới. Hãy đóng rồi mở lại Bistre để hoàn tất.",
+      "message": "Bistre sẽ xóa mọi thứ ở lần khởi động tới. Hãy đóng rồi mở lại Bistre để hoàn tất.",
       "context": "Description while an erase waits for the next start",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -7371,6 +7727,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.trust.mask_titles": {
+      "message": "Ẩn tiêu đề trò chuyện trên cửa sổ & thông báo",
+      "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.trust.mask_titles_hint": {
+      "message": "Hiện tiêu đề chung trên thanh cửa sổ và thông báo hệ thống để giữ riêng tư khi chia sẻ màn hình.",
+      "context": "Description under the privacy toggle that hides chat titles in window chrome and desktop notifications",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
     "settings.trust.off_label": {
       "message": "Tắt công cụ",
       "context": "Tool access preset that disables all tools",
@@ -7424,6 +7794,13 @@
       "message": "Cho phép hết",
       "context": "Auto-run inside isolated sandbox",
       "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.unsaved_changes": {
+      "message": "Thay đổi chưa lưu",
+      "context": "Status label on the inline Save/Discard bar when a Settings form has unsaved edits",
+      "tone": "calm_editorial",
       "max_chars": 28,
       "placeholders": {}
     },
@@ -8671,7 +9048,7 @@
       "placeholders": {}
     },
     "toast.goal_cleared": {
-      "message": "Đã xoá mục tiêu",
+      "message": "Đã xóa mục tiêu",
       "context": "Toast after the chat goal was removed",
       "tone": "calm_editorial",
       "max_chars": 40,

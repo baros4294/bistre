@@ -25,10 +25,15 @@ object SharedFiles {
     /** Largest file picked via SAF document picker (covers database backups and chat zips). */
     const val MAX_SAF_FILE_BYTES = 128L * 1024 * 1024
 
-    /** Cache subdirectories managed for SAF transfers and pasted/dropped files. */
-    const val SAF_PICKED_DIR = "saf_picked"
+    /**
+     * Cache subdirectories managed for SAF transfers and pasted/dropped files (`A-106`).
+     * Only `shared_exports/` is exposed by `res/xml/shared_paths.xml`; `saf_exports/` (which
+     * temporarily stages database backups and chat zips before SAF commit) stays strictly private.
+     */
+    const val SHARED_EXPORTS_DIR = "shared_exports"
+    const val SAF_PICKED_DIR = "shared_exports/saf_picked"
     const val SAF_EXPORTS_DIR = "saf_exports"
-    const val SHARED_PASTE_DIR = "shared_paste"
+    const val SHARED_PASTE_DIR = "shared_exports/shared_paste"
 
     /** Reads the clipboard's primary clip on the main thread; null when empty or unavailable. */
     fun readPrimaryClip(context: Context): ClipData? {

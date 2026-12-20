@@ -18,7 +18,9 @@ import java.util.Locale
 
 /**
  * Background Android speech-to-text controller backed by `SpeechRecognizer` + `RecognitionListener`.
- * Runs entirely behind Bistre's own composer pill without launching any foreground Google Speech UI.
+ * Runs entirely behind Bistre's composer pill without launching any foreground speech popup,
+ * honors the active in-app locale (`P2-2`), and guards every async callback with a session
+ * generation counter + destroyed flag.
  */
 class AndroidSpeechDictation(
     private val activity: Activity,
@@ -31,14 +33,23 @@ class AndroidSpeechDictation(
     private var stopRequested = false
     private var triedOnDeviceFallback = false
     private var lastPartialText = ""
+    private var activeLocaleTag: String? = null
+    private var sessionGeneration: Long = 0L
+    private var destroyed = false
 
-    fun start(result: MethodChannel.Result) {
+    fun start(result: MethodChannel.Result, localeTag: String? = null) {
         mainHandler.post {
+            if (destroyed || activity.isDestroyed) {
+                result.success("__bistre_status:cancelled")
+                return@post
+            }
+            sessionGeneration++
             finishPending("__bistre_status:cancelled")
             pendingResult = result
             stopRequested = false
             triedOnDeviceFallback = false
             lastPartialText = ""
+            activeLocaleTag = localeTag?.trim()?.ifEmpty { null }
 
             val hasMic = ContextCompat.checkSelfPermission(
                 activity,
@@ -53,26 +64,28 @@ class AndroidSpeechDictation(
                 )
                 return@post
             }
-            beginListening(useOnDevice = false)
+            beginListening(useOnDevice = false, myGen = sessionGeneration)
         }
     }
 
     fun onPermissionResult(granted: Boolean) {
         mainHandler.post {
-            if (!waitingForPermission) return@post
+            if (destroyed || activity.isDestroyed || !waitingForPermission) return@post
             waitingForPermission = false
             if (!granted) {
                 finishPending("__bistre_status:mic_unavailable")
                 return@post
             }
-            beginListening(useOnDevice = false)
+            beginListening(useOnDevice = false, myGen = sessionGeneration)
         }
     }
 
     fun stop() {
         mainHandler.post {
+            if (destroyed) return@post
             if (waitingForPermission) {
                 waitingForPermission = false
+                sessionGeneration++
                 finishPending("__bistre_status:cancelled")
                 return@post
             }
@@ -81,13 +94,14 @@ class AndroidSpeechDictation(
                 return@post
             }
             stopRequested = true
+            val stopGen = sessionGeneration
             runCatching { active.stopListening() }.onFailure {
                 destroyRecognizer()
                 finishPending(lastPartialText.ifBlank { "__bistre_status:cancelled" })
             }
             // Safety fallback if the recognizer does not emit onResults/onError after stopListening.
             mainHandler.postDelayed({
-                if (stopRequested && pendingResult != null) {
+                if (!destroyed && stopGen == sessionGeneration && stopRequested && pendingResult != null) {
                     destroyRecognizer()
                     finishPending(lastPartialText.ifBlank { "__bistre_status:cancelled" })
                 }
@@ -96,15 +110,26 @@ class AndroidSpeechDictation(
     }
 
     fun destroy() {
-        mainHandler.post {
-            waitingForPermission = false
-            stopRequested = false
-            destroyRecognizer()
-            finishPending(null)
-        }
+        destroyed = true
+        sessionGeneration++
+        mainHandler.removeCallbacksAndMessages(null)
+        waitingForPermission = false
+        stopRequested = false
+        destroyRecognizer()
+        finishPending(null)
     }
 
-    private fun beginListening(useOnDevice: Boolean) {
+    internal fun resolvedLanguageTag(): String {
+        val tag = activeLocaleTag
+        if (!tag.isNullOrBlank()) {
+            val locale = Locale.forLanguageTag(tag)
+            if (locale.language.isNotEmpty()) return locale.toLanguageTag()
+        }
+        return Locale.getDefault().toLanguageTag()
+    }
+
+    private fun beginListening(useOnDevice: Boolean, myGen: Long) {
+        if (destroyed || activity.isDestroyed || myGen != sessionGeneration) return
         destroyRecognizer()
         val sr = createRecognizer(useOnDevice)
         if (sr == null) {
@@ -121,6 +146,7 @@ class AndroidSpeechDictation(
             override fun onEvent(eventType: Int, params: Bundle?) {}
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (destroyed || myGen != sessionGeneration) return
                 val partial = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -132,6 +158,7 @@ class AndroidSpeechDictation(
             }
 
             override fun onResults(results: Bundle?) {
+                if (destroyed || myGen != sessionGeneration) return
                 val spoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -143,6 +170,7 @@ class AndroidSpeechDictation(
             }
 
             override fun onError(error: Int) {
+                if (destroyed || myGen != sessionGeneration) return
                 val partial = lastPartialText.trim()
                 if (stopRequested && partial.isNotEmpty()) {
                     destroyRecognizer()
@@ -158,7 +186,7 @@ class AndroidSpeechDictation(
                         error == SpeechRecognizer.ERROR_SERVER)
                 if (canRetryOnDevice) {
                     triedOnDeviceFallback = true
-                    beginListening(useOnDevice = true)
+                    beginListening(useOnDevice = true, myGen = myGen)
                     return
                 }
                 destroyRecognizer()
@@ -175,12 +203,14 @@ class AndroidSpeechDictation(
             }
         })
 
+        val languageTag = resolvedLanguageTag()
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)

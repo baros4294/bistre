@@ -1,7 +1,11 @@
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/ota_fixtures.dart';
@@ -151,6 +155,189 @@ void main() {
             .map((c) => c.args['allowLoosening']);
         expect(allow, [false, true]);
       });
+    }
+  });
+
+  test('parseUsdToMicros validates decimals and rejects comma decimals or overflow', () {
+    expect(FolioController.parseUsdToMicros('12.50'), 12500000);
+    expect(FolioController.parseUsdToMicros(r'$0.75'), 750000);
+    expect(FolioController.parseUsdToMicros('1,250.50'), 1250500000);
+    expect(FolioController.parseUsdToMicros('1000000000'), 1000000000000000);
+    expect(FolioController.parseUsdToMicros('0.000001'), 1);
+    for (final bad in const [
+      '1,50',
+      '12,5',
+      '-5.00',
+      '1000000000.01',
+      '999999999999999',
+      'abc',
+      '',
+      '1.2.3',
+    ]) {
+      expect(FolioController.parseUsdToMicros(bad), isNull, reason: bad);
+    }
+  });
+
+  testWidgets(
+    'Budget view validates amounts inline, syncs chat cap revert, and toggles privacy masking',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        if (c.activeThread == null) await c.createNewFolio();
+        await openSettingsTab(t, c, SettingsTab.trust);
+        final unlimited = switchByLabel(
+          s.t(L10nKey.settingsBudgetUnlimitedToggle),
+        );
+        expect(c.settings.walletDailyCeilingMicros, 5000000);
+        await tapVisible(t, unlimited);
+        expect(c.settings.walletDailyCeilingMicros, isNull);
+        await tapVisible(t, unlimited);
+        expect(c.settings.walletDailyCeilingMicros, 5000000);
+
+        final inputs = find.descendant(
+          of: find.byType(BudgetSafetySettingsView),
+          matching: find.byType(EditableText),
+        );
+        final applies = find.text(s.t(L10nKey.settingsBudgetApplyAmount));
+        await t.enterText(inputs.first, '1,50');
+        await tapVisible(t, applies.first);
+        expect(
+          find.text(s.t(L10nKey.settingsBudgetInvalidAmount)),
+          findsOneWidget,
+        );
+        expect(c.settings.walletDailyCeilingMicros, 5000000);
+
+        await t.enterText(inputs.first, '25.00');
+        await tapVisible(t, applies.first);
+        expect(
+          find.text(s.t(L10nKey.settingsBudgetInvalidAmount)),
+          findsNothing,
+        );
+        expect(c.settings.walletDailyCeilingMicros, 25000000);
+
+        await t.enterText(inputs.at(1), '4.50');
+        await tapVisible(t, applies.at(1));
+        expect(c.activeChatSpendLimitMicros, 4500000);
+        await t.enterText(inputs.at(1), '99.00');
+        await t.pump();
+        await c.setActiveChatSpendLimitMicros(2000000);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(inputs.at(1)).controller.text, '2.00');
+
+        final maskSwitch = switchByLabel(s.t(L10nKey.settingsTrustMaskTitles));
+        expect(c.settings.maskWindowTitleAndNotifications, isFalse);
+        await tapScrolled(t, maskSwitch);
+        expect(c.settings.maskWindowTitleAndNotifications, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings validation helpers and inline forms reject malformed URLs, commands, and limits',
+    (t) async {
+      expect(isValidSettingsHttpUrl('https://api.example.com/v1'), isTrue);
+      expect(isValidSettingsHttpUrl('http://127.0.0.1:8080/mcp'), isTrue);
+      expect(isValidSettingsHttpUrl('http://remote.example/mcp'), isFalse);
+      expect(isValidOtaFeedInput('owner/repo'), isTrue);
+      expect(isValidOtaFeedInput('not a url'), isFalse);
+      expect(parsePositiveSettingsInt('4096'), 4096);
+      expect(parsePositiveSettingsInt('0'), isNull);
+      expect(tokenizeCommandArgs('npx -y "my server" --flag=1'), const [
+        'npx',
+        '-y',
+        'my server',
+        '--flag=1',
+      ]);
+      expect(tokenizeCommandArgs('npx "unclosed'), isNull);
+      expect(uniqueSettingsId('mcp', const ['mcp_1']), isNot('mcp_1'));
+
+      Finder inputByPlaceholder(String ph) => find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is QuillInput && w.placeholder == ph,
+        ),
+        matching: find.byType(EditableText),
+      );
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.updates);
+        final feedInput = inputByPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
+        await scrollSettingsTo(t, feedInput);
+        final checksBefore = s.gateway.callsTo('checkForUpdates').length;
+        await t.enterText(feedInput, 'bad feed url');
+        await tapScrolled(t, find.text(s.t(L10nKey.settingsOtaCheckButton)));
+        expect(
+          find.text(s.t(L10nKey.settingsOtaInvalidFeedUrl)),
+          findsOneWidget,
+        );
+        expect(s.gateway.callsTo('checkForUpdates'), hasLength(checksBefore));
+
+        await openSettingsTab(t, c, SettingsTab.agent);
+        final nameIn = inputByPlaceholder(
+          s.t(L10nKey.settingsAgentMcpServerPlaceholder),
+        );
+        final urlIn = inputByPlaceholder(s.t(L10nKey.placeholderServerUrl));
+        await scrollSettingsTo(t, nameIn);
+        await t.enterText(nameIn, 'Remote');
+        await t.enterText(urlIn, 'http://remote.example/mcp');
+        await tapScrolled(t, find.text(s.t(L10nKey.settingsAgentMcpAdd)));
+        expect(find.text(s.t(L10nKey.settingsAgentInvalidUrl)), findsOneWidget);
+
+        await tapScrolled(
+          t,
+          find.text(s.t(L10nKey.settingsAgentTransportStdio)),
+        );
+        final cmdIn = inputByPlaceholder(s.t(L10nKey.placeholderMcpCommand));
+        await t.enterText(cmdIn, 'npx "unclosed');
+        await tapScrolled(t, find.text(s.t(L10nKey.settingsAgentMcpAdd)));
+        expect(
+          find.text(s.t(L10nKey.settingsAgentMcpInvalidCmd)),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  test('settingsSearchPrefixes covers all 7 Settings tabs and subsections', () {
+    final l10n = loadShellCatalogs();
+    expect(kSettingsTabs, hasLength(7));
+    final probes = <SettingsTab, List<L10nKey>>{
+      SettingsTab.providers: [
+        L10nKey.settingsDefaultModelsThinkingLevelsHeading,
+        L10nKey.settingsHistoryLimit,
+      ],
+      SettingsTab.assistants: [
+        L10nKey.settingsPresetsLabel,
+        L10nKey.settingsAssistantsGreeting,
+      ],
+      SettingsTab.projects: [L10nKey.settingsProjectsInstructions],
+      SettingsTab.appearance: [
+        L10nKey.settingsTabShortcuts,
+        L10nKey.settingsLanguageHeading,
+      ],
+      SettingsTab.trust: [
+        L10nKey.settingsTrustMaskTitles,
+        L10nKey.settingsPricesHeading,
+      ],
+      SettingsTab.agent: [
+        L10nKey.automationsTitle,
+        L10nKey.memoryTitle,
+        L10nKey.skillsTitle,
+      ],
+      SettingsTab.updates: [
+        L10nKey.settingsStorageAppLogTitle,
+        L10nKey.settingsOtaFeedUrl,
+      ],
+    };
+    for (final entry in kSettingsTabs) {
+      expect(settingsSearchPrefixes[entry.$1], isNotEmpty);
+      for (final key in probes[entry.$1]!) {
+        final q = l10n.t(key).toLowerCase();
+        expect(
+          settingsTabMatches(l10n, entry, q),
+          isTrue,
+          reason: '${entry.$1.name} should match ${key.key}',
+        );
+      }
     }
   });
 }

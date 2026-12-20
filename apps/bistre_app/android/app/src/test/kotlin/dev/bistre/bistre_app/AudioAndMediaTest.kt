@@ -1,0 +1,142 @@
+package dev.bistre.bistre_app
+
+import android.app.Activity
+import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import io.flutter.plugin.common.MethodChannel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.Executor
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AudioAndMediaTest {
+    private lateinit var app: Application
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        app.cacheDir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("bistre_audio_")) f.delete()
+        }
+    }
+
+    @Test
+    fun playWavBytesCancellationGuardStopsStalePlaybackAndCleansTempFiles() {
+        val pendingIo = ArrayDeque<Runnable>()
+        val manualExecutor = Executor { runnable -> pendingIo.addLast(runnable) }
+        val created = mutableListOf<FakePlayerHandle>()
+
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = manualExecutor,
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = { FakePlayerHandle().also { created.add(it) } },
+        )
+
+        // Case 1: Cancelled before background temp-file write runs.
+        val res1 = RecordingResult()
+        player.playWavBytes(byteArrayOf(1, 2, 3, 4), waitForCompletion = true, result = res1)
+        player.stop()
+        while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, res1.successValues.size)
+        assertEquals(0, created.size)
+        assertTrue(tempAudioFiles().isEmpty())
+
+        // Case 2: Cancelled after prepareAsync() but before OnPreparedListener fires.
+        val res2 = RecordingResult()
+        player.playWavBytes(byteArrayOf(5, 6, 7, 8), waitForCompletion = true, result = res2)
+        while (pendingIo.isNotEmpty()) pendingIo.removeFirst().run()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, created.size)
+        val firstHandle = created.first()
+        assertEquals(0, firstHandle.startCount)
+
+        player.stop()
+        // Late prepared callback from the cancelled generation must NEVER call start().
+        firstHandle.firePrepared()
+        assertEquals(0, firstHandle.startCount)
+        assertTrue(firstHandle.releaseCount >= 1)
+        assertTrue(tempAudioFiles().isEmpty())
+    }
+
+    @Test
+    fun playWavBytesAfterDestroyRefusesPlayback() {
+        val manualExecutor = Executor { it.run() }
+        val created = mutableListOf<FakePlayerHandle>()
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = manualExecutor,
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = { FakePlayerHandle().also { created.add(it) } },
+        )
+        player.destroy()
+        val res = RecordingResult()
+        player.playWavBytes(byteArrayOf(9, 9, 9), waitForCompletion = true, result = res)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(false), res.successValues)
+        assertEquals(0, created.size)
+        assertTrue(tempAudioFiles().isEmpty())
+        assertFalse(player.playSound("/nonexistent.wav"))
+    }
+
+    @Test
+    fun speechDictationForwardsActiveAppLocaleTag() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val dictation = AndroidSpeechDictation(activity, 42946)
+        dictation.start(RecordingResult(), localeTag = "vi")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("vi", dictation.resolvedLanguageTag())
+        dictation.destroy()
+    }
+
+    private fun tempAudioFiles(): List<File> =
+        app.cacheDir.listFiles()?.filter { it.name.startsWith("bistre_audio_") }.orEmpty()
+
+    private class FakePlayerHandle : AndroidAudioPlayer.PlayerHandle {
+        var startCount = 0
+        var releaseCount = 0
+        private var onPrepared: (() -> Unit)? = null
+        override fun setDataSource(path: String) {}
+        override fun setOnPreparedListener(listener: () -> Unit) {
+            onPrepared = listener
+        }
+        override fun setOnCompletionListener(listener: () -> Unit) {}
+        override fun setOnErrorListener(listener: () -> Unit) {}
+        override fun prepareAsync() {}
+        override fun start() {
+            startCount++
+        }
+        override fun release() {
+            releaseCount++
+        }
+        fun firePrepared() {
+            onPrepared?.invoke()
+        }
+    }
+
+    private class RecordingResult : MethodChannel.Result {
+        val successValues = mutableListOf<Any?>()
+        override fun success(result: Any?) {
+            successValues.add(result)
+        }
+        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+        override fun notImplemented() {}
+    }
+}

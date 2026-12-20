@@ -412,7 +412,7 @@ void main() {
         expect(t.getTopLeft(upd).dx, t.getTopLeft(app).dx);
 
         await tapSettled(t, app);
-        expect(f(L10nKey.settingsProfileName), findsWidgets);
+        expect(f(L10nKey.settingsAppearanceTypographySection), findsWidgets);
         expect(upd, findsNothing);
         await popRoute(t);
         expect(app, findsOne);
@@ -442,6 +442,83 @@ void main() {
           .padding
           .resolve(TextDirection.rtl);
       expect((r.left, r.right, r.top, r.bottom), (44, 16, 12, 20));
+    },
+  );
+
+  testWidgets(
+    'overlay SidebarDock and mobile InteractiveSidebarHost trap focus and dismiss on scrim or Escape',
+    (t) async {
+      var dockDismissed = 0;
+      final dockBtnFocus = FocusNode(debugLabel: 'dock_bg');
+      final drawerCtrl = InteractiveSidebarController();
+      addTearDown(() {
+        dockBtnFocus.dispose();
+        drawerCtrl.dispose();
+      });
+
+      final l10n = await pumpThemed(
+        t,
+        SidebarDock(
+          open: true,
+          minDockedContentWidth: 400,
+          reduceMotionOverride: true,
+          onDismissOverlay: () => dockDismissed++,
+          sidebar: SizedBox(
+            width: 240,
+            child: EngravedButton(label: 'Panel Action', onPressed: () {}),
+          ),
+          child: Center(
+            child: Focus(
+              focusNode: dockBtnFocus,
+              child: EngravedButton(label: 'Main Action', onPressed: () {}),
+            ),
+          ),
+        ),
+        size: const Size(500, 600),
+        settle: true,
+      );
+      final dismissLabel = l10n.t(L10nKey.shellDismiss);
+      expect(_sem(dismissLabel), findsOneWidget);
+      expect(
+        t
+            .widgetList<ExcludeFocus>(find.byType(ExcludeFocus))
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      expect(dockDismissed, 1);
+      await t.tapAt(const Offset(460, 300));
+      await t.pump();
+      expect(dockDismissed, 2);
+
+      await pumpFresh(
+        t,
+        InteractiveSidebarHost(
+          controller: drawerCtrl,
+          reduceMotionOverride: true,
+          sidebar: SizedBox(
+            width: 260,
+            child: EngravedButton(label: 'Drawer Item', onPressed: () {}),
+          ),
+          child: const Center(child: InkText('Main Canvas')),
+        ),
+        size: const Size(390, 844),
+        settle: true,
+      );
+      drawerCtrl.open();
+      await t.pumpAndSettle();
+      expect(drawerCtrl.isOpen, isTrue);
+      expect(_sem(dismissLabel), findsOneWidget);
+      expect(
+        t
+            .widgetList<ExcludeFocus>(find.byType(ExcludeFocus))
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      await t.tapAt(const Offset(360, 400));
+      await t.pumpAndSettle();
+      expect(drawerCtrl.isOpen, isFalse);
     },
   );
 }

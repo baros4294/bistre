@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../controls/press_feedback.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
@@ -47,6 +48,8 @@ class VerticalFuzzyPicker<T> extends StatefulWidget {
 class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final ScrollController _scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
   late FuzzySearchIndex<T> _index;
   int _highlightedIndex = 0;
 
@@ -78,13 +81,28 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   void dispose() {
     _searchCtrl.dispose();
     _searchFocus.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
+  bool get _isComposing => isImeComposing(_searchCtrl.value);
+
   void _moveHighlight(int delta, int count) {
-    if (count <= 0) return;
-    setState(() {
-      _highlightedIndex = (_highlightedIndex + delta).clamp(0, count - 1);
+    if (count <= 0 || _isComposing) return;
+    final next = (_highlightedIndex + delta).clamp(0, count - 1);
+    setState(() => _highlightedIndex = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _itemKeys[next]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: BistreMotion.shouldReduceMotion(context)
+              ? Duration.zero
+              : BistreMotion.leaving,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
     });
   }
 
@@ -97,18 +115,22 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         ? 0
         : _highlightedIndex.clamp(0, filtered.length - 1);
 
-    return FocusableActionDetector(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowDown): _PickerNavIntent(1),
-        SingleActivator(LogicalKeyboardKey.arrowUp): _PickerNavIntent(-1),
-      },
-      actions: <Type, Action<Intent>>{
-        _PickerNavIntent: CallbackAction<_PickerNavIntent>(
-          onInvoke: (intent) {
-            _moveHighlight(intent.delta, filtered.length);
-            return null;
-          },
-        ),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent || _isComposing) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          _moveHighlight(1, filtered.length);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          _moveHighlight(-1, filtered.length);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
       },
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -174,91 +196,28 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               else
                 ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: widget.maxHeight),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 2),
-                    itemBuilder: (_, index) {
-                      final item = filtered[index];
-                      final selected = widget.isSelected(item);
-                      final highlighted =
-                          _searchCtrl.text.trim().isNotEmpty &&
-                          index == safeIdx;
-                      final label = widget.labelOf(item);
-                      final subtitle = widget.subtitleOf?.call(item) ?? '';
-                      final leading = widget.leadingOf?.call(item, selected);
-                      return PressableArea(
-                        label: label,
-                        onPressed: () => widget.onSelected(item),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? theme.accentWax.withValues(alpha: 0.12)
-                                : highlighted
-                                ? theme.hoverTint
-                                : null,
-                            borderRadius: BorderRadius.circular(7),
-                            border: selected
-                                ? Border.all(
-                                    color: theme.accentWax.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 10,
-                              vertical: 7,
+                  child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                      controller: _scrollCtrl,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var index = 0; index < filtered.length; index++)
+                            Padding(
+                              key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+                              padding: EdgeInsetsDirectional.only(
+                                top: index == 0 ? 0 : 2,
+                              ),
+                              child: _buildItemRow(
+                                theme,
+                                filtered[index],
+                                index == safeIdx,
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                if (leading != null) ...[
-                                  leading,
-                                  const SizedBox(width: 8),
-                                ],
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      InkText(
-                                        label,
-                                        role: selected
-                                            ? InkTextRole.labelStrong
-                                            : InkTextRole.bodyCompact,
-                                        color: selected
-                                            ? theme.accentWax
-                                            : theme.inkPrimary,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      if (subtitle.isNotEmpty)
-                                        InkText(
-                                          subtitle,
-                                          role: InkTextRole.captionMeta,
-                                          color: theme.inkMuted,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (selected) ...[
-                                  const SizedBox(width: 6),
-                                  BistreIcon(
-                                    BistreUiIcon.check,
-                                    size: 13,
-                                    color: theme.accentWax,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                        ],
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -267,9 +226,71 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       ),
     );
   }
-}
 
-class _PickerNavIntent extends Intent {
-  const _PickerNavIntent(this.delta);
-  final int delta;
+  Widget _buildItemRow(BistreThemeData theme, T item, bool isActive) {
+    final selected = widget.isSelected(item);
+    final highlighted = _searchCtrl.text.trim().isNotEmpty && isActive;
+    final label = widget.labelOf(item);
+    final subtitle = widget.subtitleOf?.call(item) ?? '';
+    final leading = widget.leadingOf?.call(item, selected);
+    return PressableArea(
+      label: label,
+      onPressed: () => widget.onSelected(item),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.accentWax.withValues(alpha: 0.12)
+              : highlighted
+              ? theme.hoverTint
+              : null,
+          borderRadius: BorderRadius.circular(7),
+          border: selected ? Border.all(color: theme.accentWax) : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 7,
+          ),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading, const SizedBox(width: 8)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkText(
+                      label,
+                      role: selected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: selected ? theme.accentWax : theme.inkPrimary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (subtitle.isNotEmpty)
+                      InkText(
+                        subtitle,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 6),
+                BistreIcon(
+                  BistreUiIcon.check,
+                  size: 13,
+                  color: theme.accentWax,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

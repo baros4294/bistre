@@ -117,6 +117,9 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Restrict runtime DLL searches to the application directory and System32 (A-105).
+  ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+
   // Enforce one GUI instance per user session before spinning up a Flutter engine.
   HANDLE raw_mutex =
       ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);

@@ -2,6 +2,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -442,6 +443,97 @@ void main() {
           tester.getSize(row.first).height,
           greaterThanOrEqualTo(minTapTarget),
         );
+      },
+    );
+
+    testWidgets(
+      'BistreAnchoredPopover traps Tab focus, mounts BlockSemantics and dismiss scrim, dismisses via registry, and restores focus',
+      (tester) async {
+        final overlayCtrl = FolioOverlayController();
+        final link = LayerLink();
+        final triggerFocus = FocusNode(debugLabel: 'trigger');
+        final firstFocus = FocusNode(debugLabel: 'first');
+        final secondFocus = FocusNode(debugLabel: 'second');
+        addTearDown(() {
+          triggerFocus.dispose();
+          firstFocus.dispose();
+          secondFocus.dispose();
+        });
+        late BuildContext anchorCtx;
+        final l10n = await pumpThemed(
+          tester,
+          Center(
+            child: FolioOverlay(
+              controller: overlayCtrl,
+              overlayBuilder: (_) => BistreAnchoredPopover(
+                anchorContext: anchorCtx,
+                link: link,
+                onDismiss: overlayCtrl.hide,
+                preferredWidth: 220,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BistreInteractive(
+                      focusNode: firstFocus,
+                      semanticsLabel: 'First item',
+                      onTap: () {},
+                      builder: (_, _, _) => const InkText('First item'),
+                    ),
+                    BistreInteractive(
+                      focusNode: secondFocus,
+                      semanticsLabel: 'Second item',
+                      onTap: () {},
+                      builder: (_, _, _) => const InkText('Second item'),
+                    ),
+                  ],
+                ),
+              ),
+              child: Builder(
+                builder: (ctx) {
+                  anchorCtx = ctx;
+                  return CompositedTransformTarget(
+                    link: link,
+                    child: BistreInteractive(
+                      focusNode: triggerFocus,
+                      semanticsLabel: 'Open popover',
+                      onTap: overlayCtrl.show,
+                      builder: (_, _, _) => const InkText('Open popover'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          size: const Size(800, 600),
+          settle: true,
+        );
+        triggerFocus.requestFocus();
+        await tester.pump();
+        expect(triggerFocus.hasFocus, isTrue);
+
+        overlayCtrl.show();
+        await tester.pumpAndSettle();
+        expect(find.byType(BlockSemantics), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(l10n.t(L10nKey.shellDismiss)),
+          findsOneWidget,
+        );
+        expect(triggerFocus.hasFocus, isFalse);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(firstFocus.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(secondFocus.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(firstFocus.hasFocus, isTrue);
+
+        expect(AnchoredPopoverRegistry.dismissTop(), isTrue);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreAnchoredPopover), findsNothing);
+        expect(triggerFocus.hasFocus, isTrue);
       },
     );
   });

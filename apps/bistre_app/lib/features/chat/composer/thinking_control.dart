@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -114,7 +114,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   }
 
   void _syncCustomFieldFromValue(String raw) {
-    if (_customCtrl.value.composing.isValid) return;
+    if (isImeComposing(_customCtrl.value)) return;
     final norm = normalizeThinkingValue(raw);
     final nextText = _isKnownPreset(norm) ? '' : norm;
     if (_customCtrl.text != nextText) {
@@ -186,9 +186,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                     child: InkText(
                       l10n.t(L10nKey.chatThinkingFaster),
                       role: InkTextRole.captionMeta,
-                      color: at < 0
-                          ? theme.inkMuted.withValues(alpha: 0.55)
-                          : theme.inkMuted,
+                      color: theme.inkMuted,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -198,9 +196,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                     child: InkText(
                       l10n.t(L10nKey.chatThinkingThorough),
                       role: InkTextRole.captionMeta,
-                      color: at < 0
-                          ? theme.inkMuted.withValues(alpha: 0.55)
-                          : theme.inkMuted,
+                      color: theme.inkMuted,
                       textAlign: TextAlign.end,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -306,136 +302,73 @@ class _ThinkingControlState extends State<ThinkingControl> {
         size: 14,
         color: active ? theme.accentBrass : theme.inkSecondary,
       ),
-      onPressed: () {
-        if (_popover.isShowing) {
-          _hidePopover();
-        } else {
-          _popover.show();
-          AnchoredPopoverRegistry.register(_hidePopover);
-        }
-      },
+      onPressed: _popover.toggle,
     );
-  }
-
-  void _hidePopover() {
-    AnchoredPopoverRegistry.unregister(_hidePopover);
-    _popover.hide();
-  }
-
-  @override
-  void dispose() {
-    AnchoredPopoverRegistry.unregister(_hidePopover);
-    super.dispose();
   }
 
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
-    final width = PopoverPlacement.popoverWidthFor(context, 332);
-    final shift = PopoverPlacement.popoverShiftFor(
-      this.context,
-      width: width,
-      alignStart: true,
-    );
-    final isPhone = isPhoneWidth(context);
-    final vertical = PopoverPlacement.verticalPlacementFor(
-      this.context,
+    final explicit = isExplicitThinkingValue(widget.value);
+    final label = thinkingDisplayLabel(l10n, widget.value);
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _popover.hide,
+      preferredWidth: 332,
       preferredMaxHeight: 340,
       minAboveBeforeFlip: 280,
-    );
-    final label = thinkingDisplayLabel(l10n, widget.value);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _hidePopover,
-            child: isPhone
-                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
-                : const SizedBox.expand(),
-          ),
-        ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.bottomStart
-                      : AlignmentDirectional.topStart)
-                  .resolve(dir),
-          followerAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.topStart
-                      : AlignmentDirectional.bottomStart)
-                  .resolve(dir),
-          offset: Offset(shift, vertical.openBelow ? 8 : -8),
-          child: FolioFadeSlide(
-            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
-            fade: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: width,
-                maxWidth: width,
-                maxHeight: vertical.maxHeight,
-              ),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
-                borderRadius: 12,
-                boxShadow: theme.floatingShadow,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.chatReasoningEffort),
-                              role: InkTextRole.labelStrong,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: InkText(
-                              label,
-                              role: InkTextRole.captionMeta,
-                              color: isExplicitThinkingValue(widget.value)
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              textAlign: TextAlign.end,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: BistreSpacing.s8),
-                      ThinkingEffortPicker(
-                        value: widget.value,
-                        onChanged: widget.onChanged,
-                        reduceMotionOverride: widget.reduceMotionOverride,
-                        disabledLevels: widget.disabledLevels,
-                      ),
-                      const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        l10n.t(L10nKey.chatThinkingHint),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ],
+      reduceMotionOverride: widget.reduceMotionOverride,
+      padding: EdgeInsetsDirectional.zero,
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          padding: BistreAnchoredPopover.defaultPadding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: InkText(
+                      l10n.t(L10nKey.chatReasoningEffort),
+                      role: InkTextRole.labelStrong,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
+                  if (explicit) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: InkText(
+                        label,
+                        role: InkTextRole.captionMeta,
+                        color: theme.accentBrass,
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ),
+              const SizedBox(height: BistreSpacing.s8),
+              ThinkingEffortPicker(
+                value: widget.value,
+                onChanged: widget.onChanged,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                disabledLevels: widget.disabledLevels,
+              ),
+              const SizedBox(height: BistreSpacing.s8),
+              InkText(
+                l10n.t(L10nKey.chatThinkingHint),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -58,12 +57,6 @@ class ContextGaugeRing extends StatefulWidget {
   final VoidCallback? onShorten;
   final VoidCallback? onOpenPrices;
 
-  static String compact(int n) {
-    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
-    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k';
-    return '$n';
-  }
-
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
 }
@@ -73,19 +66,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   final LayerLink _link = LayerLink();
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
-  bool _hovered = false;
-  bool _focused = false;
 
-  void _hidePopover() {
-    AnchoredPopoverRegistry.unregister(_hidePopover);
-    _popover.hide();
-  }
-
-  @override
-  void dispose() {
-    AnchoredPopoverRegistry.unregister(_hidePopover);
-    super.dispose();
-  }
+  void _hidePopover() => _popover.hide();
 
   void _toggle() {
     if (_popover.isShowing) {
@@ -94,7 +76,6 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     }
     _withDraft = null;
     _popover.show();
-    AnchoredPopoverRegistry.register(_hidePopover);
     final load = widget.loadWithDraft;
     if (load == null) return;
     final seq = ++_loadSeq;
@@ -133,51 +114,39 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         : fraction >= 0.75
         ? theme.statusWarn
         : theme.accentBrass;
-    const compact = ContextGaugeRing.compact;
     final label = limit == null
         ? l10n.t(L10nKey.chatContextGaugeUsed, <String, Object?>{
-            'used': compact(used),
+            'used': l10n.compactCount(used),
           })
         : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
-            'used': compact(used),
-            'limit': compact(limit),
+            'used': l10n.compactCount(used),
+            'limit': l10n.compactCount(limit),
           });
-    final gauge = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        RepaintBoundary(
-          // The fill eases to a new value (DESIGN §6: counters ease, never snap).
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: fraction),
-            duration: BistreMotion.shouldReduceMotion(context)
-                ? Duration.zero
-                : BistreMotion.travelling,
-            curve: Curves.easeOut,
-            builder: (context, value, _) => CustomPaint(
-              size: Size.square(widget.size),
-              painter: _GaugePainter(
-                fraction: value,
-                track: theme.borderHairline,
-                fill: ringColor,
-              ),
-            ),
+    final ring = RepaintBoundary(
+      // The fill eases to a new value (DESIGN §6: counters ease, never snap).
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fraction),
+        duration: BistreMotion.shouldReduceMotion(context)
+            ? Duration.zero
+            : BistreMotion.travelling,
+        curve: Curves.easeOut,
+        builder: (context, value, _) => CustomPaint(
+          size: Size.square(widget.size),
+          painter: _GaugePainter(
+            fraction: value,
+            track: theme.borderHairline,
+            fill: ringColor,
           ),
         ),
-        if (widget.showLabel) const SizedBox(width: 6),
-        if (widget.showLabel)
-          InkText(
-            limit == null
-                ? compact(used)
-                : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
-                    'used': compact(used),
-                    'limit': compact(limit),
-                    'percent': contextPercent(used, limit),
-                  }),
-            role: InkTextRole.captionMeta,
-            color: _hovered ? theme.inkSecondary : theme.inkMuted,
-          ),
-      ],
+      ),
     );
+    final shortLabel = limit == null
+        ? l10n.compactCount(used)
+        : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
+            'used': l10n.compactCount(used),
+            'limit': l10n.compactCount(limit),
+            'percent': contextPercent(used, limit),
+          });
     return FolioOverlay(
       controller: _popover,
       overlayBuilder: _buildPopover,
@@ -187,42 +156,34 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
           minSize: minTapTarget,
           child: HoverHint(
             message: l10n.t(L10nKey.chatContextOpen),
-            child: PressFeedback(
-              child: Semantics(
-                button: true,
-                label: label,
-                hint: l10n.t(L10nKey.chatContextOpen),
-                excludeSemantics: true,
-                child: FocusableActionDetector(
-                  onShowHoverHighlight: (v) => setState(() => _hovered = v),
-                  onShowFocusHighlight: (v) => setState(() => _focused = v),
-                  shortcuts: const <ShortcutActivator, Intent>{
-                    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-                  },
-                  actions: <Type, Action<Intent>>{
-                    ActivateIntent: CallbackAction<ActivateIntent>(
-                      onInvoke: (_) {
-                        _toggle();
-                        return null;
-                      },
-                    ),
-                  },
-                  mouseCursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _toggle,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.control,
-                        border: _focused
-                            ? Border.all(color: theme.accentBrass, width: 1.6)
-                            : null,
+            child: BistreInteractive(
+              onTap: _toggle,
+              semanticsLabel: label,
+              semanticsHint: l10n.t(L10nKey.chatContextOpen),
+              excludeSemantics: true,
+              pressScale: 0.96,
+              hoverScale: 1.012,
+              builder: (_, hovered, focused) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: hovered ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.control,
+                  border: focused
+                      ? Border.all(color: theme.accentBrass, width: 1.6)
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ring,
+                    if (widget.showLabel) ...[
+                      const SizedBox(width: 6),
+                      InkText(
+                        shortLabel,
+                        role: InkTextRole.captionMeta,
+                        color: hovered ? theme.inkSecondary : theme.inkMuted,
                       ),
-                      child: gauge,
-                    ),
-                  ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -233,78 +194,30 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.of(context);
-    final isPhone = isPhoneWidth(context);
-    final width = PopoverPlacement.popoverWidthFor(context, 360);
-    final vertical = PopoverPlacement.verticalPlacementFor(
-      this.context,
+    return BistreAnchoredPopover(
+      anchorContext: this.context,
+      link: _link,
+      onDismiss: _hidePopover,
+      preferredWidth: 360,
+      minWidth: 300,
       preferredMaxHeight: 420,
       minAboveBeforeFlip: 260,
-    );
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _hidePopover,
-            child: isPhone
-                ? ColoredBox(color: theme.scrim.withValues(alpha: 0.45))
-                : const SizedBox.expand(),
+      alignStart: false,
+      padding: EdgeInsetsDirectional.zero,
+      child: ScrollEdgeFade(
+        child: SingleChildScrollView(
+          padding: BistreAnchoredPopover.defaultPadding,
+          child: ContextBreakdownPanel(
+            breakdown: _withDraft ?? widget.usage,
+            limitTokens: widget.limitTokens,
+            sessionSpendMicros: widget.sessionSpendMicros,
+            uploadedFilesCount: widget.uploadedFilesCount,
+            onClose: _hidePopover,
+            onShorten: widget.onShorten,
+            onOpenPrices: widget.onOpenPrices,
           ),
         ),
-        CompositedTransformFollower(
-          link: _link,
-          showWhenUnlinked: false,
-          targetAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.bottomEnd
-                      : AlignmentDirectional.topEnd)
-                  .resolve(dir),
-          followerAnchor:
-              (vertical.openBelow
-                      ? AlignmentDirectional.topEnd
-                      : AlignmentDirectional.bottomEnd)
-                  .resolve(dir),
-          // Moved back inside the window on a narrow screen (never off its edge).
-          offset: Offset(
-            PopoverPlacement.popoverShiftFor(
-              this.context,
-              width: width,
-              alignStart: false,
-            ),
-            vertical.openBelow ? 8 : -8,
-          ),
-          child: FolioFadeSlide(
-            beginOffset: Offset(0, vertical.openBelow ? -0.06 : 0.06),
-            fade: false,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: PopoverPlacement.popoverWidthFor(context, 300),
-                maxWidth: width,
-                maxHeight: vertical.maxHeight,
-              ),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
-                borderRadius: 12,
-                boxShadow: theme.floatingShadow,
-                child: SingleChildScrollView(
-                  child: ContextBreakdownPanel(
-                    breakdown: _withDraft ?? widget.usage,
-                    limitTokens: widget.limitTokens,
-                    sessionSpendMicros: widget.sessionSpendMicros,
-                    uploadedFilesCount: widget.uploadedFilesCount,
-                    onClose: _hidePopover,
-                    onShorten: widget.onShorten,
-                    onOpenPrices: widget.onOpenPrices,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

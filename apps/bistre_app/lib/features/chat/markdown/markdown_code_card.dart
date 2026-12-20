@@ -52,6 +52,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
   Timer? _copiedTimer;
+  final ScrollController _hScrollCtrl = ScrollController();
 
   /// Completed chunks each behind their own `RepaintBoundary` so finished chunks keep
   /// identical widget and RenderObject identity while only the growing tail updates.
@@ -82,6 +83,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   @override
   void dispose() {
     _copiedTimer?.cancel();
+    _hScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -250,6 +252,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       language: widget.language,
       lineCount: _lineCount,
       isOpen: widget.isOpen,
+      isRtl: Directionality.of(context) == TextDirection.rtl,
     );
     final isSvg =
         widget.language.trim().toLowerCase() == 'svg' ||
@@ -271,6 +274,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       _shellKey = shellKey;
       final codeSurface = theme.codeCardSurface;
       final headerSurface = theme.bgSurface;
+      const codePad = EdgeInsetsDirectional.fromSTEB(14, 12, 18, 12);
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = LineSelection(
         appendOrder: true,
@@ -309,158 +313,147 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
               onSelected: () => widget.onSave!(_resolvedCode, widget.language),
             ),
         ],
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: codeSurface,
-              borderRadius: BistreRadius.card,
-              border: Border.all(color: theme.borderHairline),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SelectionContainer.disabled(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: headerSurface,
-                      borderRadius: _folded
-                          ? BistreRadius.card
-                          : BorderRadius.vertical(
-                              top: BistreRadius.card.topLeft,
-                            ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        12,
-                        5,
-                        8,
-                        5,
-                      ),
-                      child: Row(
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.code,
-                            size: 13,
-                            color: theme.accentBrass,
-                          ),
-                          const SizedBox(width: 7),
-                          const Expanded(
-                            child: RepaintBoundary(child: CodeLangLabel()),
-                          ),
-                          RepaintBoundary(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (isSvg) ...[
-                                  InkChip(
-                                    label: _previewSvg
-                                        ? l10n.t(L10nKey.chatSvgSource)
-                                        : l10n.t(L10nKey.chatSvgPreview),
-                                    selected: _previewSvg,
-                                    onSelected: () => setState(
-                                      () => _previewSvg = !_previewSvg,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                if (overrides != null)
-                                  BistreIconButton(
-                                    icon: BistreUiIcon.wrap,
-                                    size: 13,
-                                    dimension: 26,
-                                    active: wrap,
-                                    semanticsLabel: wrap
-                                        ? l10n.t(L10nKey.chatCodeNoWrap)
-                                        : l10n.t(L10nKey.chatCodeWrap),
-                                    onPressed: () =>
-                                        overrides.set(fenceKey, !wrap),
-                                  ),
-                                BistreIconButton(
-                                  icon: _folded
-                                      ? BistreUiIcon.chevronDown
-                                      : BistreUiIcon.chevronUp,
-                                  size: 13,
-                                  dimension: 26,
-                                  semanticsLabel: _folded
-                                      ? l10n.t(L10nKey.chatCodeUnfold)
-                                      : l10n.t(L10nKey.chatCodeFold),
-                                  onPressed: () =>
-                                      setState(() => _folded = !_folded),
-                                ),
-                                if (widget.onSave != null)
-                                  BistreIconButton(
-                                    icon: BistreUiIcon.download,
-                                    size: 13,
-                                    dimension: 26,
-                                    semanticsLabel: l10n.t(
-                                      L10nKey.chatCodeSave,
-                                    ),
-                                    onPressed: () => widget.onSave!(
-                                      _resolvedCode,
-                                      widget.language,
-                                    ),
-                                  ),
-                                BistreIconButton(
-                                  icon: _copied
-                                      ? BistreUiIcon.check
-                                      : BistreUiIcon.copy,
-                                  size: 13,
-                                  dimension: 26,
-                                  color: _copied
-                                      ? theme.statusOk
-                                      : theme.inkSecondary,
-                                  semanticsLabel: _copied
-                                      ? l10n.t(L10nKey.chatActionCopied)
-                                      : l10n.t(L10nKey.chatCodeCopy),
-                                  onPressed: _handleCopy,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: codeSurface,
+            borderRadius: BistreRadius.card,
+            border: Border.all(color: theme.borderHairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SelectionContainer.disabled(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: headerSurface,
+                    borderRadius: _folded
+                        ? BistreRadius.card
+                        : BorderRadius.vertical(top: BistreRadius.card.topLeft),
                   ),
-                ),
-                DisclosureReveal(
-                  open: !_folded,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const FolioDivider(),
-                      if (isSvg && _previewSvg)
-                        const CodeSvgPreviewSlot()
-                      else if (wrap)
-                        const Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(
-                            14,
-                            12,
-                            18,
-                            12,
-                          ),
-                          child: codeText,
-                        )
-                      else
-                        ScrollEdgeFade(
-                          axis: Axis.horizontal,
-                          fadeColor: codeSurface,
-                          child: const SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            padding: EdgeInsetsDirectional.fromSTEB(
-                              14,
-                              12,
-                              18,
-                              12,
-                            ),
-                            child: codeText,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+                    child: Row(
+                      children: [
+                        BistreIcon(
+                          BistreUiIcon.code,
+                          size: 13,
+                          color: theme.accentBrass,
+                        ),
+                        const SizedBox(width: 7),
+                        const Expanded(
+                          child: RepaintBoundary(child: CodeLangLabel()),
+                        ),
+                        RepaintBoundary(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isSvg) ...[
+                                InkChip(
+                                  label: _previewSvg
+                                      ? l10n.t(L10nKey.chatSvgSource)
+                                      : l10n.t(L10nKey.chatSvgPreview),
+                                  selected: _previewSvg,
+                                  onSelected: () => setState(
+                                    () => _previewSvg = !_previewSvg,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              if (overrides != null)
+                                BistreIconButton(
+                                  icon: BistreUiIcon.wrap,
+                                  size: 13,
+                                  dimension: 26,
+                                  active: wrap,
+                                  semanticsLabel: wrap
+                                      ? l10n.t(L10nKey.chatCodeNoWrap)
+                                      : l10n.t(L10nKey.chatCodeWrap),
+                                  onPressed: () =>
+                                      overrides.set(fenceKey, !wrap),
+                                ),
+                              BistreIconButton(
+                                icon: _folded
+                                    ? BistreUiIcon.chevronDown
+                                    : BistreUiIcon.chevronUp,
+                                size: 13,
+                                dimension: 26,
+                                semanticsLabel: _folded
+                                    ? l10n.t(L10nKey.chatCodeUnfold)
+                                    : l10n.t(L10nKey.chatCodeFold),
+                                onPressed: () =>
+                                    setState(() => _folded = !_folded),
+                              ),
+                              if (widget.onSave != null)
+                                BistreIconButton(
+                                  icon: BistreUiIcon.download,
+                                  size: 13,
+                                  dimension: 26,
+                                  semanticsLabel: l10n.t(L10nKey.chatCodeSave),
+                                  onPressed: () => widget.onSave!(
+                                    _resolvedCode,
+                                    widget.language,
+                                  ),
+                                ),
+                              BistreIconButton(
+                                icon: _copied
+                                    ? BistreUiIcon.check
+                                    : BistreUiIcon.copy,
+                                size: 13,
+                                dimension: 26,
+                                color: _copied
+                                    ? theme.statusOk
+                                    : theme.inkSecondary,
+                                semanticsLabel: _copied
+                                    ? l10n.t(L10nKey.chatActionCopied)
+                                    : l10n.t(L10nKey.chatCodeCopy),
+                                onPressed: _handleCopy,
+                              ),
+                            ],
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              DisclosureReveal(
+                open: !_folded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FolioDivider(),
+                    if (isSvg && _previewSvg)
+                      const CodeSvgPreviewSlot()
+                    else
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: wrap
+                            ? const Padding(padding: codePad, child: codeText)
+                            : ScrollEdgeFade(
+                                axis: Axis.horizontal,
+                                fadeColor: codeSurface,
+                                child: RawScrollbar(
+                                  controller: _hScrollCtrl,
+                                  thumbColor: theme.inkMuted.withValues(
+                                    alpha: 0.28,
+                                  ),
+                                  radius: const Radius.circular(999),
+                                  thickness: 4,
+                                  scrollbarOrientation:
+                                      ScrollbarOrientation.bottom,
+                                  child: SingleChildScrollView(
+                                    controller: _hScrollCtrl,
+                                    scrollDirection: Axis.horizontal,
+                                    padding: codePad,
+                                    child: codeText,
+                                  ),
+                                ),
+                              ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       );

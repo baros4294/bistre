@@ -375,7 +375,7 @@ void main() {
       await t.tap(find.bySemanticsLabel(s.t(L10nKey.shellComposerSend)).last);
       await t.pump(const Duration(milliseconds: 300));
       expect(s.gateway.callsTo('sendAndStreamReply'), hasLength(1));
-      expect(t.widget<EditableText>(f).controller.text, 'xin ch\u00E0o');
+      expect(t.widget<EditableText>(f).controller.text, isEmpty);
       await _commitIme(t, 'xin ch\u00E0o');
       await t.pump(const Duration(milliseconds: 300));
       expect(t.widget<EditableText>(f).controller.text, isEmpty);

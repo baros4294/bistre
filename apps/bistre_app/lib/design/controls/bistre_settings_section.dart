@@ -38,7 +38,10 @@ class BistreSettingsSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title.isNotEmpty) ...[
-            InkText(title, role: InkTextRole.titleMedium),
+            Semantics(
+              header: true,
+              child: InkText(title, role: InkTextRole.titleMedium),
+            ),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: 3),
               InkText(
@@ -105,7 +108,10 @@ class SliverSettingsSection extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  InkText(title, role: InkTextRole.titleMedium),
+                  Semantics(
+                    header: true,
+                    child: InkText(title, role: InkTextRole.titleMedium),
+                  ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     InkText(

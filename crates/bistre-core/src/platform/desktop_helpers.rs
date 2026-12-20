@@ -21,8 +21,22 @@ fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(key, detail)
 }
 
+fn internal_err(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
 fn owned(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| (*a).to_owned()).collect()
+}
+
+async fn run_helper(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+) -> BistreResult<std::process::Output> {
+    let mut cmd = desktop_host_command(program);
+    cmd.args(args);
+    run_bounded(cmd, timeout).await
 }
 
 /// The folder picker waits for the user, but never forever.
@@ -37,16 +51,9 @@ pub const MAX_NOTIFICATION_CHARS: usize = 512;
 pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
     let title = clip(title);
     let z_title = format!("--title={title}");
-    [
-        (
-            "zenity",
-            owned(&["--file-selection", "--directory", &z_title]),
-        ),
-        (
-            "kdialog",
-            owned(&["--title", &title, "--getexistingdirectory", "."]),
-        ),
-    ]
+    let z = owned(&["--file-selection", "--directory", &z_title]);
+    let k = owned(&["--title", &title, "--getexistingdirectory", "."]);
+    [("zenity", z), ("kdialog", k)]
 }
 
 /// `notify-send` arguments; `--` ends the options, so a title or body that starts with `-` is
@@ -70,36 +77,34 @@ fn clip(text: &str) -> String {
         .collect()
 }
 
+fn first_on_path<const N: usize>(
+    cmds: [(&'static str, Vec<String>); N],
+) -> Option<(&'static str, Vec<String>)> {
+    cmds.into_iter().find(|(p, _)| find_on_path(p).is_some())
+}
+
 /// Asks the desktop for a folder. `Ok(None)` when the user cancels or no picker is installed
 /// (the caller then offers to type the path).
 pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
-    for (program, args) in folder_picker_commands(title) {
-        if find_on_path(program).is_none() {
-            continue;
-        }
-        let mut cmd = desktop_host_command(program);
-        cmd.args(&args);
-        let out = run_bounded(cmd, PICKER_TIMEOUT).await?;
-        if !out.status.success() {
-            return Ok(None);
-        }
-        let chosen = String::from_utf8(out.stdout)
-            .map_err(|_| helper_err(DiagnosticKey::InvalidInput, "picked_path_not_utf8"))?;
-        let chosen = chosen.trim_end_matches(['\r', '\n']);
-        return Ok((!chosen.is_empty()).then(|| chosen.to_owned()));
+    let Some((program, args)) = first_on_path(folder_picker_commands(title)) else {
+        tracing::info!("no folder picker (zenity or kdialog) on PATH");
+        return Ok(None);
+    };
+    let out = run_helper(program, &args, PICKER_TIMEOUT).await?;
+    if !out.status.success() {
+        return Ok(None);
     }
-    tracing::info!("no folder picker (zenity or kdialog) on PATH");
-    Ok(None)
+    let chosen = String::from_utf8(out.stdout)
+        .map_err(|_| helper_err(DiagnosticKey::InvalidInput, "picked_path_not_utf8"))?;
+    let chosen = chosen.trim_end_matches(['\r', '\n']);
+    Ok((!chosen.is_empty()).then(|| chosen.to_owned()))
 }
 
 /// Shows a desktop notification through `notify-send`.
 pub async fn notify(title: &str, body: &str, play_sound: bool) -> BistreResult<()> {
-    let mut cmd = desktop_host_command("notify-send");
-    cmd.args(notification_args(title, body, play_sound));
-    finished_ok(
-        &run_bounded(cmd, HANDOFF_TIMEOUT).await?,
-        "notify_send_failed",
-    )
+    let args = notification_args(title, body, play_sound);
+    let out = run_helper("notify-send", &args, HANDOFF_TIMEOUT).await?;
+    finished_ok(&out, "notify_send_failed")
 }
 
 async fn run_xdg_open(arg: impl AsRef<std::ffi::OsStr>) -> BistreResult<()> {
@@ -133,11 +138,10 @@ pub async fn open_web_link(url: &str) -> BistreResult<()> {
 }
 
 fn finished_ok(out: &std::process::Output, detail: &'static str) -> BistreResult<()> {
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(helper_err(DiagnosticKey::InternalError, detail))
-    }
+    out.status
+        .success()
+        .then_some(())
+        .ok_or_else(|| internal_err(detail))
 }
 
 /// The clipboard tool answers at once; a stuck one is killed.
@@ -152,46 +156,68 @@ pub struct ClipboardAttachments {
     pub png: Option<Vec<u8>>,
 }
 
+/// Supported clipboard image MIME types in preference order.
+pub const CLIPBOARD_IMAGE_MIMES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+
 /// The clipboard reader and its arguments for `mime` (`None` lists the types): `wl-paste`
 /// on Wayland, else `xclip`.
 #[must_use]
 pub fn clipboard_command(wayland: bool, mime: Option<&str>) -> (&'static str, Vec<String>) {
-    match (wayland, mime) {
-        (true, None) => ("wl-paste", owned(&["--list-types"])),
-        (true, Some(m)) => ("wl-paste", owned(&["--no-newline", "--type", m])),
-        (false, None) => (
+    if wayland {
+        match mime {
+            None => ("wl-paste", owned(&["--list-types"])),
+            Some(m) => ("wl-paste", owned(&["--no-newline", "--type", m])),
+        }
+    } else {
+        let target = mime.unwrap_or("TARGETS");
+        (
             "xclip",
-            owned(&["-selection", "clipboard", "-o", "-t", "TARGETS"]),
-        ),
-        (false, Some(m)) => ("xclip", owned(&["-selection", "clipboard", "-o", "-t", m])),
+            owned(&["-selection", "clipboard", "-o", "-t", target]),
+        )
     }
+}
+
+/// Picks the clipboard backend (`true` = `wl-paste`, `false` = `xclip`), falling back from
+/// Wayland to `XWayland` `xclip` when `wl-paste` is absent and `DISPLAY` is available.
+#[must_use]
+pub fn select_clipboard_backend(
+    wayland: bool,
+    x11: bool,
+    has: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    (wayland && has("wl-paste"))
+        .then_some(true)
+        .or_else(|| ((x11 || !wayland) && has("xclip")).then_some(false))
+}
+
+/// Picks the highest-priority supported image MIME from `wl-paste --list-types` / `TARGETS`.
+#[must_use]
+pub fn select_clipboard_image_mime(targets: &str) -> Option<&'static str> {
+    CLIPBOARD_IMAGE_MIMES.into_iter().find(|&mime| {
+        targets.lines().any(|line| {
+            line.split(';')
+                .next()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case(mime))
+        })
+    })
 }
 
 /// The local files a `text/uri-list` names (`file://` URIs, percent-decoded), at most
 /// `MAX_PASTED_FILES`; other schemes, comments, and paths that are not files are skipped.
 #[must_use]
 pub fn uri_list_files(list: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in list.lines().map(str::trim) {
-        if out.len() >= MAX_PASTED_FILES {
-            break;
-        }
-        let Some(rest) = line.strip_prefix("file://") else {
-            continue;
-        };
-        // `file://host/path`: only the local host (empty or `localhost`).
-        let path = rest.strip_prefix("localhost").unwrap_or(rest);
-        if !path.starts_with('/') {
-            continue;
-        }
-        let Some(decoded) = percent_decode(path) else {
-            continue;
-        };
-        if std::fs::metadata(&decoded).is_ok_and(|m| m.is_file()) {
-            out.push(decoded);
-        }
-    }
-    out
+    list.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("file://")?;
+            // `file://host/path`: only the local host (empty or `localhost`).
+            let path = rest.strip_prefix("localhost").unwrap_or(rest);
+            let decoded = path.starts_with('/').then(|| percent_decode(path))??;
+            std::fs::metadata(&decoded)
+                .is_ok_and(|m| m.is_file())
+                .then_some(decoded)
+        })
+        .take(MAX_PASTED_FILES)
+        .collect()
 }
 
 fn percent_decode(text: &str) -> Option<String> {
@@ -220,47 +246,38 @@ fn percent_decode(text: &str) -> Option<String> {
 /// Reads one clipboard type; `None` when the tool reports nothing of that type.
 async fn read_clipboard(wayland: bool, mime: Option<&str>) -> BistreResult<Option<Vec<u8>>> {
     let (program, args) = clipboard_command(wayland, mime);
-    let mut cmd = desktop_host_command(program);
-    cmd.args(&args);
-    let out = run_bounded(cmd, CLIPBOARD_TIMEOUT).await?;
+    let out = run_helper(program, &args, CLIPBOARD_TIMEOUT).await?;
     Ok(out.status.success().then_some(out.stdout))
 }
 
-/// What the Linux clipboard holds as files or a picture. Text stays with Flutter's own
-/// clipboard; no clipboard tool installed means none (logged).
+/// What the Linux clipboard holds as files or a picture (`png`, `jpeg`, or `webp`). Text stays
+/// with Flutter's own clipboard; missing clipboard tools degrade cleanly to empty.
 pub async fn clipboard_attachments() -> BistreResult<ClipboardAttachments> {
-    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    let (program, _) = clipboard_command(wayland, None);
-    if find_on_path(program).is_none() {
-        tracing::info!(
-            program,
-            "no clipboard tool on PATH; pasted files are not read"
-        );
-        return Ok(ClipboardAttachments::default());
-    }
+    let wl = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let x11 = std::env::var_os("DISPLAY").is_some();
+    let mut out = ClipboardAttachments::default();
+    let Some(wayland) = select_clipboard_backend(wl, x11, |p| find_on_path(p).is_some()) else {
+        tracing::info!("no clipboard tool (wl-paste or xclip) on PATH; pasted files not read");
+        return Ok(out);
+    };
     let Some(types) = read_clipboard(wayland, None).await? else {
-        return Ok(ClipboardAttachments::default());
+        return Ok(out);
     };
     let types = String::from_utf8_lossy(&types);
-    let has = |mime: &str| types.lines().any(|t| t.trim() == mime);
-    if has("text/uri-list")
+    if types.lines().any(|t| t.trim() == "text/uri-list")
         && let Some(list) = read_clipboard(wayland, Some("text/uri-list")).await?
     {
-        let files = uri_list_files(&String::from_utf8_lossy(&list));
-        if !files.is_empty() {
-            return Ok(ClipboardAttachments { files, png: None });
+        out.files = uri_list_files(&String::from_utf8_lossy(&list));
+        if !out.files.is_empty() {
+            return Ok(out);
         }
     }
-    if has("image/png") {
-        let png = read_clipboard(wayland, Some("image/png"))
+    if let Some(mime) = select_clipboard_image_mime(&types) {
+        out.png = read_clipboard(wayland, Some(mime))
             .await?
             .filter(|b| !b.is_empty());
-        return Ok(ClipboardAttachments {
-            files: Vec::new(),
-            png,
-        });
     }
-    Ok(ClipboardAttachments::default())
+    Ok(out)
 }
 
 /// Longest reply read aloud by a Linux speech synthesizer (in characters).
@@ -291,15 +308,37 @@ fn clip_speech(text: &str) -> String {
         .to_owned()
 }
 
-/// Linux speech synthesizers tried in order; `--` ends options so text starting with `-` is
-/// spoken rather than parsed as a flag.
+fn normalize_tts_locale(raw: Option<&str>) -> Option<String> {
+    let base = raw?.trim().split(['.', '@']).next()?.replace('_', "-");
+    let valid = (1..=16).contains(&base.len())
+        && !["C", "POSIX"].iter().any(|p| base.eq_ignore_ascii_case(p))
+        && base.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    valid.then(|| base.to_ascii_lowercase())
+}
+
+fn env_tts_locale() -> Option<String> {
+    ["BISTRE_LOCALE", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|k| normalize_tts_locale(std::env::var_os(k)?.to_str()))
+}
+
+/// Linux speech synthesizers tried in order, passing a sanitized locale flag when known;
+/// `--` ends options so text starting with `-` is spoken rather than parsed as a flag.
 #[must_use]
-pub fn speak_commands(text: &str) -> [(&'static str, Vec<String>); 3] {
-    let spoken = clip_speech(text);
+pub fn speak_commands(text: &str, locale: Option<&str>) -> [(&'static str, Vec<String>); 3] {
+    let s = clip_speech(text);
+    if let Some(l) = normalize_tts_locale(locale) {
+        return [
+            ("spd-say", owned(&["--wait", "-l", &l, "--", &s])),
+            ("espeak-ng", owned(&["-v", &l, "--", &s])),
+            ("espeak", owned(&["-v", &l, "--", &s])),
+        ];
+    }
     [
-        ("spd-say", owned(&["--wait", "--", &spoken])),
-        ("espeak-ng", owned(&["--", &spoken])),
-        ("espeak", owned(&["--", &spoken])),
+        ("spd-say", owned(&["--wait", "--", &s])),
+        ("espeak-ng", owned(&["--", &s])),
+        ("espeak", owned(&["--", &s])),
     ]
 }
 
@@ -311,9 +350,7 @@ pub fn stop_speech_command() -> (&'static str, Vec<String>) {
 
 async fn cancel_spd_say() {
     let (program, args) = stop_speech_command();
-    let mut cmd = desktop_host_command(program);
-    cmd.args(&args);
-    if let Err(err) = run_bounded(cmd, SPD_CANCEL_TIMEOUT).await {
+    if let Err(err) = run_helper(program, &args, SPD_CANCEL_TIMEOUT).await {
         tracing::debug!(key = err.key.as_key(), "spd-say --cancel failed");
     }
 }
@@ -360,18 +397,14 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
         return Ok(true);
     }
     stop_speaking();
-    let Some((program, args)) = speak_commands(&spoken)
-        .into_iter()
-        .find(|(prog, _)| find_on_path(prog).is_some())
-    else {
+    let locale = env_tts_locale();
+    let Some((program, args)) = first_on_path(speak_commands(&spoken, locale.as_deref())) else {
         tracing::info!("no linux speech synthesizer (spd-say, espeak-ng, espeak) on PATH");
         return Ok(false);
     };
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel").replace(ActiveSpeech {
-        cancel: cancel_tx,
-        program,
-    });
+    let (cancel, cancel_rx) = tokio::sync::oneshot::channel();
+    let previous = lock_or_recover(speech_cancel_slot(), "speech_cancel")
+        .replace(ActiveSpeech { cancel, program });
     if let Some(prev) = previous
         && prev.cancel.send(()).is_err()
     {
@@ -379,18 +412,12 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
     }
     let mut cmd = desktop_host_command(program);
     cmd.args(&args);
-    let (mut child, guard) = spawn_contained(&mut cmd).map_err(|err| {
-        helper_err(
-            DiagnosticKey::InternalError,
-            format!("speech_spawn_failed:{err}"),
-        )
-    })?;
+    let (mut child, guard) =
+        spawn_contained(&mut cmd).map_err(|e| internal_err(format!("speech_spawn_failed:{e}")))?;
     let finished = tokio::select! {
         res = child.wait() => res
             .map(|status| status.success())
-            .map_err(|err| {
-                helper_err(DiagnosticKey::InternalError, format!("speech_wait_failed:{err}"))
-            }),
+            .map_err(|e| internal_err(format!("speech_wait_failed:{e}"))),
         res = cancel_rx => {
             if res.is_err() {
                 tracing::debug!("speech cancel channel closed");
@@ -436,7 +463,7 @@ fn private_runtime_dir() -> Option<PathBuf> {
 }
 
 /// Plays a short RIFF/WAVE clip on Linux through the first installed player (`pw-play`, `paplay`,
-/// or `aplay`), cleaning up its temp file afterward. Returns `Ok(false)` when no player is on `PATH`.
+/// or `aplay`), removing its temp file afterward. Returns `Ok(false)` when no player is on `PATH`.
 pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     if wav.len() < 44
         || wav.len() > MAX_SOUND_CLIP_BYTES
@@ -449,32 +476,22 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         tracing::info!("no private user runtime/cache dir for chime wav");
         return Ok(false);
     };
-    let nonce =
-        random_hex(16).map_err(|_| helper_err(DiagnosticKey::InternalError, "chime_rng"))?;
+    let nonce = random_hex(16).map_err(|_| internal_err("chime_rng"))?;
     let file_name = format!("bistre_chime_{nonce}.wav");
     let tmp_path = base_dir.join(&file_name);
-    let Some((program, args)) = wav_player_commands(&tmp_path)
-        .into_iter()
-        .find(|(prog, _)| find_on_path(prog).is_some())
-    else {
+    let Some((program, args)) = first_on_path(wav_player_commands(&tmp_path)) else {
         tracing::info!("no linux wav player (pw-play, paplay, aplay) on PATH");
         return Ok(false);
     };
-    let (dir_for_write, name_for_write, wav_owned) =
-        (base_dir.clone(), file_name.clone(), wav.to_vec());
-    crate::off_worker::blocking(move || {
-        write_private_chime_wav(&dir_for_write, &name_for_write, &wav_owned)
-    })
-    .await?;
-    let mut cmd = desktop_host_command(program);
-    cmd.args(&args);
-    let run_result = run_bounded(cmd, SOUND_PLAY_TIMEOUT).await;
-    let cleanup = crate::off_worker::blocking(move || {
+    let (dir, name, data) = (base_dir.clone(), file_name.clone(), wav.to_vec());
+    crate::off_worker::blocking(move || write_private_chime_wav(&dir, &name, &data)).await?;
+    let run_result = run_helper(program, &args, SOUND_PLAY_TIMEOUT).await;
+    if let Err(err) = crate::off_worker::blocking(move || {
         unlink_confined_file(&base_dir, Path::new(&file_name))
             .map_err(|_| helper_err(DiagnosticKey::StorageIoError, "chime_cleanup"))
     })
-    .await;
-    if let Err(err) = cleanup {
+    .await
+    {
         tracing::debug!(
             key = err.key.as_key(),
             "failed to remove temporary chime wav"
@@ -484,126 +501,5 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_uri_list_gives_its_local_files_only() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let file = dir.path().join("a b.png");
-        bistre_protocol::atomic_write_bytes(&file, b"x")?;
-        let uri = format!("file://{}", file.to_string_lossy().replace(' ', "%20"));
-        let list =
-            format!("# comment\n{uri}\nhttps://example.com/x.png\nfile://other-host/etc/passwd\n");
-        let files = uri_list_files(&list);
-        if cfg!(windows) {
-            // Windows paths are not `/`-rooted, so no Linux URI resolves there.
-            assert_eq!(files, Vec::<String>::new());
-        } else {
-            assert_eq!(files, [file.to_string_lossy().into_owned()]);
-        }
-        assert_eq!(
-            uri_list_files("file:///no/such/bistre/file"),
-            Vec::<String>::new()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_clipboard_type_is_one_argument() {
-        let (wl, args) = clipboard_command(true, Some("image/png"));
-        assert_eq!(wl, "wl-paste");
-        assert_eq!(args.last().map(String::as_str), Some("image/png"));
-        let (x, targets) = clipboard_command(false, None);
-        assert_eq!(x, "xclip");
-        assert_eq!(targets.last().map(String::as_str), Some("TARGETS"));
-    }
-
-    #[test]
-    fn only_a_plain_local_file_is_handed_to_the_default_app()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let note = dir.path().join("note.txt");
-        let script = dir.path().join("run.sh");
-        for f in [&note, &script] {
-            bistre_protocol::atomic_write_bytes(f, b"x")?;
-        }
-        let text = |p: &Path| p.to_string_lossy().into_owned();
-        assert!(checked_open_file_path(&text(&note)).is_ok());
-        for refused in [
-            text(&script),
-            text(dir.path()),
-            "note.txt".to_owned(),
-            r"\\server\share\note.txt".to_owned(),
-        ] {
-            assert!(checked_open_file_path(&refused).is_err(), "{refused}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn notification_text_is_never_read_as_an_option() {
-        let args = notification_args("--help", "-u critical\u{7}", true);
-        let dashes = args.iter().position(|a| a == "--");
-        assert_eq!(dashes, Some(args.len() - 3), "{args:?}");
-        assert_eq!(args.get(args.len() - 2).map(String::as_str), Some("--help"));
-        let last = args.last().map(String::as_str);
-        assert_eq!(last, Some("-u critical"));
-        assert!(args.contains(&"string:sound-name:message-new-instant".to_owned()));
-        let silent = notification_args("a", "b", false);
-        assert!(silent.contains(&"--hint".to_owned()));
-        assert!(silent.contains(&"boolean:suppress-sound:true".to_owned()));
-    }
-
-    #[test]
-    fn wav_player_commands_target_the_exact_path() {
-        let [a, b, c] = wav_player_commands(Path::new("/tmp/bistre_chime.wav"));
-        assert_eq!([a.0, b.0, c.0], ["pw-play", "paplay", "aplay"]);
-        assert_eq!(a.1, ["/tmp/bistre_chime.wav"]);
-        assert_eq!(c.1, ["-q", "/tmp/bistre_chime.wav"]);
-    }
-
-    #[tokio::test]
-    async fn play_wav_bytes_rejects_malformed_or_oversized_clips() {
-        assert!(play_wav_bytes(b"not a wav").await.is_err());
-        let huge = vec![0u8; MAX_SOUND_CLIP_BYTES + 1];
-        assert!(play_wav_bytes(&huge).await.is_err());
-    }
-
-    #[test]
-    fn long_text_is_cut_by_characters() {
-        let body = "é".repeat(MAX_NOTIFICATION_CHARS + 50);
-        let args = notification_args("t", &body, false);
-        let n = args.last().map(|b| b.chars().count());
-        assert_eq!(n, Some(MAX_NOTIFICATION_CHARS));
-    }
-
-    #[test]
-    fn picker_titles_stay_one_argument() {
-        let [(zenity, z), (kdialog, k)] = folder_picker_commands("Choose --directory");
-        assert_eq!((zenity, kdialog), ("zenity", "kdialog"));
-        let z_last = z.last().map(String::as_str);
-        assert_eq!(z_last, Some("--title=Choose --directory"));
-        assert_eq!(k.get(1).map(String::as_str), Some("Choose --directory"));
-    }
-
-    #[test]
-    fn speak_commands_end_options_before_text() {
-        let [a, b, c] = speak_commands("--rate=99 hello\u{7}");
-        assert_eq!([a.0, b.0, c.0], ["spd-say", "espeak-ng", "espeak"]);
-        assert_eq!(a.1, ["--wait", "--", "--rate=99 hello"]);
-        assert_eq!(b.1, ["--", "--rate=99 hello"]);
-        assert_eq!(c.1, ["--", "--rate=99 hello"]);
-        let (stop_prog, stop_args) = stop_speech_command();
-        assert_eq!(stop_prog, "spd-say");
-        assert_eq!(stop_args, ["--cancel"]);
-    }
-
-    #[tokio::test]
-    async fn only_an_existing_absolute_folder_opens() {
-        for bad in ["relative/dir", "/definitely/not/a/bistre/dir"] {
-            let key = open_folder(bad).await.err().map(|e| e.key);
-            assert_eq!(key, Some(DiagnosticKey::InvalidInput), "{bad}");
-        }
-    }
-}
+#[path = "desktop_helpers_tests.rs"]
+mod tests;

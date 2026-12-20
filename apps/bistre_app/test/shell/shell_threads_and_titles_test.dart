@@ -183,8 +183,10 @@ void main() {
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         c.dismissToast();
         await openSettingsOn(s, SettingsTab.appearance);
+        await scrollSettingsTo(t, find.text('Tiếng Việt'));
         await tapVisible(t, find.text('Tiếng Việt'));
         expect(find.text('Quay lại trò chuyện'), findsOne);
+        await scrollSettingsTo(t, find.text('العربية'));
         await tapVisible(t, find.text('العربية'));
         final ar = find.text('العودة إلى المحادثة');
         expect(ar, findsOne);

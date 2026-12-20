@@ -3,6 +3,37 @@
   "locale": "ar",
   "direction": "rtl",
   "entries": {
+    "agent.notif.ready_background": {
+      "message": "جاهز في الخلفية",
+      "context": "Foreground service notification body when Bistre is idle and ready in the background",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "app.compact_millions": {
+      "message": "{value} م",
+      "context": "Compact number in millions (e.g. 1.2M)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.2"
+        }
+      }
+    },
+    "app.compact_thousands": {
+      "message": "{value} ألف",
+      "context": "Compact number in thousands (e.g. 1.5k or 12k)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "1.5"
+        }
+      }
+    },
     "app.meta_separator": {
       "message": " · ",
       "context": "Separator between short meta fragments such as 'Inter · 15px'; keep the surrounding spaces",
@@ -58,8 +89,22 @@
         }
       }
     },
+    "app.time.am": {
+      "message": "ص",
+      "context": "Ante meridiem morning period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
+    "app.time.pm": {
+      "message": "م",
+      "context": "Post meridiem afternoon/evening period suffix for 12-hour timestamps",
+      "tone": "concise_action",
+      "max_chars": 8,
+      "placeholders": {}
+    },
     "app.title": {
-      "message": "بيستر",
+      "message": "Bistre",
       "context": "Application window title and root brand header",
       "tone": "calm_editorial",
       "max_chars": 24,
@@ -96,6 +141,90 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "assistant.preset.bolt": {
+      "message": "سريع",
+      "context": "Accessible label for the fast bolt assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.book": {
+      "message": "باحث",
+      "context": "Accessible label for the scholar book assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.code": {
+      "message": "برمجة",
+      "context": "Accessible label for the code assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.compass": {
+      "message": "بوصلة",
+      "context": "Accessible label for the compass assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.flask": {
+      "message": "بحث",
+      "context": "Accessible label for the research flask assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.globe": {
+      "message": "عالم",
+      "context": "Accessible label for the world globe assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.leaf": {
+      "message": "هادئ",
+      "context": "Accessible label for the calm leaf assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.owl": {
+      "message": "مستشار",
+      "context": "Accessible label for the advisor owl assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.palette": {
+      "message": "تصميم",
+      "context": "Accessible label for the design palette assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.quill": {
+      "message": "قلم",
+      "context": "Accessible label for the pen assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.scales": {
+      "message": "محلل",
+      "context": "Accessible label for the analyst scales assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "assistant.preset.spark": {
+      "message": "شرارة",
+      "context": "Accessible label for the spark assistant avatar preset icon",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "إضافة جدول",
       "context": "Button to create a scheduled task",
@@ -130,6 +259,13 @@
           "example": "UTC+07:00"
         }
       }
+    },
+    "automations.delete": {
+      "message": "حذف الجدول",
+      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "automations.empty": {
       "message": "لا توجد مهام مجدولة بعد. أنشئ ملخصات أو فحوصات أو تذكيرات دورية.",
@@ -525,7 +661,7 @@
       }
     },
     "chat.activity.matches_count": {
-      "message": "{count} نتائج",
+      "message": "{count, plural, zero{0 مطابقات} one{مطابقة واحدة} two{مطابقتان} few{{count} مطابقات} many{{count} مطابقة} other{{count} مطابقة}}",
       "context": "Match count pill on a Grep row",
       "tone": "concise_action",
       "max_chars": 64,
@@ -573,7 +709,7 @@
       }
     },
     "chat.activity.results_count": {
-      "message": "{count} نتائج",
+      "message": "{count, plural, zero{0 نتائج} one{نتيجة واحدة} two{نتيجتان} few{{count} نتائج} many{{count} نتيجة} other{{count} نتيجة}}",
       "context": "Result count pill on a Search web row",
       "tone": "concise_action",
       "max_chars": 64,
@@ -1048,7 +1184,7 @@
       }
     },
     "chat.context_gauge.short": {
-      "message": "{used}/{limit} ({percent}٪)",
+      "message": "{used}/{limit} ({percent}%)",
       "context": "Composer conversation-limit ring label: tokens used, limit, percent",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -1141,6 +1277,18 @@
       "placeholders": {
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "chat.diag.unknown_code": {
+      "message": "التفاصيل: {detail}",
+      "context": "Fallback diagnostic line when an unrecognized diagnostic detail string is displayed",
+      "tone": "diagnostic",
+      "max_chars": 120,
+      "placeholders": {
+        "detail": {
+          "type": "string",
+          "example": "connection reset"
         }
       }
     },
@@ -1781,7 +1929,7 @@
       "placeholders": {}
     },
     "chat.peek.hidden_steps": {
-      "message": "تم إخفاء {count} خطوات سابقة",
+      "message": "{count, plural, zero{لا خطوات سابقة مخفية} one{تم إخفاء خطوة سابقة واحدة} two{تم إخفاء خطوتين سابقتين} few{تم إخفاء {count} خطوات سابقة} many{تم إخفاء {count} خطوة سابقة} other{تم إخفاء {count} خطوة سابقة}}",
       "context": "Tail window truncation note inside unified drawer",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -1962,7 +2110,7 @@
       "placeholders": {}
     },
     "chat.sources.drawer_label": {
-      "message": "{count} مصادر",
+      "message": "{count, plural, zero{0 مصادر} one{مصدر واحد} two{مصدران} few{{count} مصادر} many{{count} مصدرًا} other{{count} مصدر}}",
       "context": "Expandable inline sources chip under an assistant reply",
       "tone": "concise_action",
       "max_chars": 64,
@@ -2026,7 +2174,7 @@
       }
     },
     "chat.status.word_count": {
-      "message": "{count} كلمة",
+      "message": "{count, plural, zero{0 كلمات} one{كلمة واحدة} two{كلمتان} few{{count} كلمات} many{{count} كلمة} other{{count} كلمة}}",
       "context": "Live word count segment in status bar",
       "tone": "concise_action",
       "max_chars": 64,
@@ -3045,7 +3193,7 @@
       "placeholders": {}
     },
     "diag.runtime.already_running": {
-      "message": "توجد نسخة أخرى من بيستر تعمل بالخلفية.",
+      "message": "توجد نسخة أخرى من Bistre تعمل بالخلفية.",
       "context": "Rust DiagnosticKey::RuntimeAlreadyRunning message",
       "tone": "diagnostic",
       "max_chars": 80,
@@ -3219,6 +3367,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "memory.delete": {
+      "message": "حذف الذاكرة",
+      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.empty": {
       "message": "لا توجد ذكريات محفوظة بعد. أضف معلومات تريد تذكرها عبر المحادثات.",
       "context": "Empty state for cross-chat memory",
@@ -3226,11 +3381,25 @@
       "max_chars": 110,
       "placeholders": {}
     },
+    "memory.pin": {
+      "message": "تثبيت الذاكرة",
+      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "memory.title": {
       "message": "الذاكرة المحفوظة",
       "context": "Heading for cross-chat local SQLite memory entries",
       "tone": "calm_editorial",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "memory.unpin": {
+      "message": "إلغاء تثبيت الذاكرة",
+      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "mode.act": {
@@ -3717,6 +3886,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "provider.import_confirm_key": {
+      "message": "استيراد مع مفتاح API",
+      "context": "Confirm button label when importing a provider share code that contains an API key",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "provider.import_invalid": {
       "message": "تعذّرت قراءة هذا الرمز. انسخه مرة أخرى والصق الرمز كاملاً.",
       "context": "Inline error under the share code field when core rejects the code; says what to do next",
@@ -3724,11 +3900,25 @@
       "max_chars": 90,
       "placeholders": {}
     },
+    "provider.import_key_warning": {
+      "message": "يتضمن هذا الرمز مفتاح API. استورده فقط من شخص تثق به.",
+      "context": "Security warning shown when pasting a provider share code that embeds an API key",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
     "provider.import_placeholder": {
       "message": "الصق رمز المشاركة",
       "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "provider.import_security_note": {
+      "message": "لا تُضمَّن الترويسات المخصصة أبدًا. استورد الرموز من مصادر موثوقة فقط.",
+      "context": "Security note on the provider share code import card",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.import_share_code": {
@@ -3771,6 +3961,13 @@
       "context": "Badge on the first API key in a provider key list",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "provider.key.remove": {
+      "message": "إزالة مفتاح API",
+      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "provider.model_settings": {
@@ -3820,6 +4017,20 @@
       "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_key_warning": {
+      "message": "يحتوي رمز المشاركة هذا على مفتاح API غير مشفر. أي شخص لديه الرمز يمكنه الإنفاق من حسابك.",
+      "context": "Security warning shown when Include the API key is turned on before copying a share code",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "provider.share_strip_note": {
+      "message": "تُستبعد مفاتيح API والترويسات المخصصة ما لم تفعّل خيار تضمين مفتاح API.",
+      "context": "Security note explaining what provider share codes exclude by default",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "provider.share_with_key": {
@@ -3934,6 +4145,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.invalid_url": {
+      "message": "أدخل رابط خادم HTTPS أو عنوانًا محليًا.",
+      "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_add": {
       "message": "إضافة خادم MCP",
       "context": "Button to configure a new MCP server",
@@ -4023,6 +4241,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_invalid_cmd": {
+      "message": "أدخل أمرًا صالحًا بعلامات اقتباس متوازنة.",
+      "context": "Inline validation error for MCP stdio command input with unbalanced quotes or empty command",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_name_label": {
       "message": "اسم الخادم",
       "context": "Field label for MCP server display name",
@@ -4098,6 +4323,13 @@
       "context": "Settings > Agent > MCP servers > MCP Registry browser: placeholder and screen-reader label of the search box",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_remove": {
+      "message": "إزالة خادم MCP",
+      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
@@ -4278,6 +4510,13 @@
       "context": "Button opening guided Phone use Accessibility setup",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.remove_folder": {
+      "message": "إزالة المجلد",
+      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
@@ -4835,6 +5074,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.appearance.reset_color": {
+      "message": "إعادة تعيين {name}",
+      "context": "Accessible label for resetting one custom theme color token in Settings > Appearance",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Primary text"
+        }
+      }
+    },
     "settings.appearance.show_tokens": {
       "message": "عرض تفاصيل الرموز والتكلفة",
       "context": "Toggle displaying model token counts and estimated cost below replies",
@@ -5253,6 +5504,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.budget.invalid_amount": {
+      "message": "أدخل مبلغًا موجبًا بالدولار باستخدام نقطة للكسور (مثل 10.00).",
+      "context": "Inline validation error for daily or per-chat spending limit input",
+      "tone": "diagnostic",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "settings.budget.today_spend": {
       "message": "إنفاق اليوم",
       "context": "Heading for today Wallet Shield spend bar",
@@ -5275,7 +5533,7 @@
       "placeholders": {}
     },
     "settings.chat": {
-      "message": "الدردشة",
+      "message": "المحادثة",
       "context": "Phone settings header: returns to the chat",
       "tone": "concise_action",
       "max_chars": 16,
@@ -5303,14 +5561,14 @@
       "placeholders": {}
     },
     "settings.default_models.auto_compact_unit": {
-      "message": "٪",
+      "message": "%",
       "context": "Percent sign shown after the auto-shorten number box",
       "tone": "concise_action",
       "max_chars": 4,
       "placeholders": {}
     },
     "settings.default_models.auto_compact_value": {
-      "message": "ممتلئ بنسبة {percent}٪",
+      "message": "ممتلئ بنسبة {percent}%",
       "context": "Screen-reader value of the auto-shorten slider: the chosen fill level of the context window",
       "tone": "calm_editorial",
       "max_chars": 24,
@@ -5389,6 +5647,55 @@
       "context": "Target translation language field label",
       "tone": "calm_editorial",
       "max_chars": 26,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_high": {
+      "message": "تحليل أعمق للمسائل الأصعب",
+      "context": "Short description for High thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_low": {
+      "message": "مراجعة خفيفة خطوة بخطوة للمهام السريعة",
+      "context": "Short description for Low thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_max": {
+      "message": "أعمق قدر متاح من التفكير",
+      "context": "Short description for Max thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_medium": {
+      "message": "عمق متوازن للأسئلة اليومية",
+      "context": "Short description for Medium thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_minimal": {
+      "message": "مراجعة سريعة قبل الرد",
+      "context": "Short description for Minimal thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_off": {
+      "message": "الإجابة فورًا دون تفكير إضافي",
+      "context": "Short description for Off thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.default_models.thinking_desc_xhigh": {
+      "message": "تحليل موسّع للأعمال متعددة الخطوات",
+      "context": "Short description for Extra thinking level in Settings > Default models",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.default_models.thinking_levels_heading": {
@@ -5533,8 +5840,15 @@
       "max_chars": 41,
       "placeholders": {}
     },
+    "settings.discard_changes": {
+      "message": "تجاهل",
+      "context": "Button to discard unsaved edits in a Settings editor",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.engine.metrics": {
-      "message": "النواة v{version} · المخطط v{schema} · {threads, plural, one{محادثة واحدة} two{محادثتان} other{{threads} محادثات}} · {nodes, plural, one{رسالة واحدة} two{رسالتان} other{{nodes} رسائل}} · النشطة: {runs}",
+      "message": "النواة v{version} · المخطط v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -5627,6 +5941,20 @@
       "context": "Button to refresh/fill model limits and prices from catalog",
       "tone": "calm_editorial",
       "max_chars": 26,
+      "placeholders": {}
+    },
+    "settings.model.invalid_limit": {
+      "message": "أدخل عددًا صحيحًا موجبًا لحدود الرموز.",
+      "context": "Inline validation error for model token limits in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.model.invalid_price": {
+      "message": "أدخل سعرًا صالحًا غير سالب بالدولار (مثل 2.50).",
+      "context": "Inline validation error for per-million token pricing inputs in Settings",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.model.limits_heading": {
@@ -5898,6 +6226,13 @@
       "context": "Install update button label while the installer starts",
       "tone": "concise_action",
       "max_chars": 30,
+      "placeholders": {}
+    },
+    "settings.ota.invalid_feed_url": {
+      "message": "أدخل owner/repo أو رابط تحديثات HTTPS.",
+      "context": "Inline validation error for update feed repository slug or URL in Settings > Updates",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.ota.open_updates": {
@@ -6571,6 +6906,13 @@
       "max_chars": 37,
       "placeholders": {}
     },
+    "settings.provider.loading_advanced": {
+      "message": "جارٍ تحميل الإعدادات المتقدمة...",
+      "context": "Status note shown while provider advanced settings are loading from storage",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.provider.own_tools": {
       "message": "استخدام أدوات {name} الخاصة",
       "context": "Switch: send the provider's own link reader and code runner",
@@ -6636,6 +6978,13 @@
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
+      "placeholders": {}
+    },
+    "settings.provider.remove_model": {
+      "message": "إزالة النموذج",
+      "context": "Accessible label for removing a model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.provider.requests_go_to": {
@@ -7006,6 +7355,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.storage.delete_file": {
+      "message": "حذف الملف",
+      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.storage.dev_badge": {
       "message": "بيئة التطوير",
       "context": "Badge shown when isolated inside .bistre-dev",
@@ -7344,7 +7700,7 @@
       "placeholders": {}
     },
     "settings.trust.desc_off": {
-      "message": "دردشة فقط. الأدوات والبحث في الويب متوقفة.",
+      "message": "محادثة فقط. الأدوات والبحث في الويب متوقفة.",
       "context": "Description of No tools preset",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7369,6 +7725,20 @@
       "context": "Default safe mode with easy undo",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.trust.mask_titles": {
+      "message": "إخفاء عناوين المحادثات في النافذة والإشعارات",
+      "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.trust.mask_titles_hint": {
+      "message": "إظهار عناوين عامة في شريط النافذة وإشعارات سطح المكتب لحماية الخصوصية أثناء مشاركة الشاشة.",
+      "context": "Description under the privacy toggle that hides chat titles in window chrome and desktop notifications",
+      "tone": "calm_editorial",
+      "max_chars": 120,
       "placeholders": {}
     },
     "settings.trust.off_label": {
@@ -7424,6 +7794,13 @@
       "message": "سماح للكل",
       "context": "Auto-run inside isolated sandbox",
       "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.unsaved_changes": {
+      "message": "تغييرات غير محفوظة",
+      "context": "Status label on the inline Save/Discard bar when a Settings form has unsaved edits",
+      "tone": "calm_editorial",
       "max_chars": 28,
       "placeholders": {}
     },
@@ -7540,7 +7917,7 @@
       "placeholders": {}
     },
     "shell.role.assistant": {
-      "message": "بيستر",
+      "message": "Bistre",
       "context": "Speaker label for assistant replies",
       "tone": "calm_editorial",
       "max_chars": 20,
@@ -7906,7 +8283,7 @@
       "placeholders": {}
     },
     "sidebar.clear_all_confirm": {
-      "message": "حذف جميع المحادثات ({count})؟",
+      "message": "{count, plural, zero{حذف 0 محادثات؟} one{حذف محادثة واحدة؟} two{حذف كلتا المحادثتين؟} few{حذف {count} محادثات كلها؟} many{حذف {count} محادثة كلها؟} other{حذف {count} محادثة كلها؟}}",
       "context": "Inline confirmation prompt before clearing all chats in the sidebar",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -8752,7 +9129,7 @@
       }
     },
     "toast.provider.connection_ok": {
-      "message": "الاتصال سليم ({duration}، {count} نماذج متاحة)",
+      "message": "الاتصال سليم ({duration}، {count, plural, zero{لا نماذج متاحة} one{نموذج واحد متاح} two{نموذجان متاحان} few{{count} نماذج متاحة} many{{count} نموذجًا متاحًا} other{{count} نموذج متاح}})",
       "context": "Toast confirming successful provider connection test",
       "tone": "calm_editorial",
       "max_chars": 128,
@@ -8998,7 +9375,7 @@
       }
     },
     "tool.name.loaded_skills_count": {
-      "message": "تم تحميل {count} مهارات",
+      "message": "{count, plural, zero{تم تحميل 0 مهارات} one{تم تحميل مهارة واحدة} two{تم تحميل مهارتين} few{تم تحميل {count} مهارات} many{تم تحميل {count} مهارة} other{تم تحميل {count} مهارة}}",
       "context": "Grouped activity row for consecutive skill loads",
       "tone": "calm_editorial",
       "max_chars": 80,

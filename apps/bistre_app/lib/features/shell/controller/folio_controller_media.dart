@@ -293,7 +293,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshLibrary();
     if (session.disposed) return;
     appearance.value = currentAppearance();
-    onLocaleSynced?.call(prefs.settings.locale);
+    await onLocaleSynced?.call(prefs.settings.locale);
     threadStore.contextUsageKey = null;
     syncContextUsage();
   }

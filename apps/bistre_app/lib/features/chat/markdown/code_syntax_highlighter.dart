@@ -85,9 +85,17 @@ TextSpan highlightCodeSpans(
     styles = _lastStyleEntry!;
   } else {
     final syntaxId = syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId;
-    final palette = BistreSyntaxPalette.forId(syntaxId, isDark: theme.isDark);
+    final rawPalette = BistreSyntaxPalette.forId(
+      syntaxId,
+      isDark: theme.isDark,
+    );
+    final surface = syntaxThemeIdOverride != null
+        ? rawPalette.background
+        : theme.codeCardSurface;
+    final palette = rawPalette.resolvedOn(surface);
     cacheKey =
-        '${palette.id}:${theme.typography.monoFontFamily}:'
+        '${palette.id}:${surface.toARGB32().toRadixString(16)}:'
+        '${theme.typography.monoFontFamily}:'
         '${theme.typography.baseFontSizePx}';
     styles = _codeStyleCache.putIfAbsent(cacheKey, () {
       if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {

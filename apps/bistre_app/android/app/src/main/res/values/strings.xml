@@ -9,5 +9,6 @@
         <item quantity="one">Working on 1 reply…</item>
         <item quantity="other">Working on %d replies…</item>
     </plurals>
+    <string name="agent_notif_ready_background">Ready in background</string>
     <string name="agent_notif_stop">Stop</string>
 </resources>

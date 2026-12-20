@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -217,41 +217,18 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                       child: hasDetails
                           ? TapTargetExpander(
                               minSize: minTapTarget,
-                              child: Semantics(
-                                button: true,
+                              child: BistreInteractive(
+                                semanticsLabel: g.objective,
                                 toggled: _expanded,
-                                label: g.objective,
-                                child: FocusableActionDetector(
-                                  mouseCursor: SystemMouseCursors.click,
-                                  shortcuts: const <ShortcutActivator, Intent>{
-                                    SingleActivator(LogicalKeyboardKey.enter):
-                                        ActivateIntent(),
-                                    SingleActivator(LogicalKeyboardKey.space):
-                                        ActivateIntent(),
-                                  },
-                                  actions: <Type, Action<Intent>>{
-                                    ActivateIntent:
-                                        CallbackAction<ActivateIntent>(
-                                          onInvoke: (_) {
-                                            setState(
-                                              () => _expanded = !_expanded,
-                                            );
-                                            return null;
-                                          },
-                                        ),
-                                  },
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () =>
-                                        setState(() => _expanded = !_expanded),
-                                    child: InkText(
-                                      g.objective,
-                                      role: InkTextRole.bodyCompact,
-                                      color: theme.inkPrimary,
-                                      maxLines: _expanded ? 6 : 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
+                                pressScale: 1.0,
+                                onTap: () =>
+                                    setState(() => _expanded = !_expanded),
+                                builder: (_, _, _) => InkText(
+                                  g.objective,
+                                  role: InkTextRole.bodyCompact,
+                                  color: theme.inkPrimary,
+                                  maxLines: _expanded ? 6 : 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             )
@@ -579,7 +556,11 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       l10n.t(L10nKey.studioRunStep, <String, Object?>{
         'step': run.stepIndex + 1,
       }),
-      formatMicrosUsd(run.costMicros, showSubCent: true),
+      formatMicrosUsd(
+        run.costMicros,
+        showSubCent: true,
+        isolateLtr: l10n.textDirection == TextDirection.rtl,
+      ),
     ]);
 
     final body = Column(

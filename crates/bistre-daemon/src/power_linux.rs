@@ -8,28 +8,29 @@
 //!   `SystemPowerEvent::WillSuspend` / `DidResume` to `PowerCoordinator` (`3B D5-4`).
 
 #[cfg(target_os = "linux")]
-use std::path::Path;
-#[cfg(target_os = "linux")]
-use std::process::{Child, Command, Stdio};
-#[cfg(target_os = "linux")]
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-#[cfg(target_os = "linux")]
-use std::sync::{Arc, Mutex};
-#[cfg(target_os = "linux")]
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-#[cfg(target_os = "linux")]
-use bistre_core::power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
-#[cfg(target_os = "linux")]
-use bistre_core::process_util::{desktop_host_command, find_on_path, spawn_contained};
+use bistre_core::{
+    power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy},
+    process_util::{desktop_host_command, find_on_path, spawn_contained},
+};
 #[cfg(any(target_os = "linux", test))]
 use bistre_protocol::SystemPowerEvent;
 #[cfg(target_os = "linux")]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 #[cfg(target_os = "linux")]
-use tokio::io::{AsyncBufReadExt, BufReader};
+use std::{
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicI64, Ordering},
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 #[cfg(target_os = "linux")]
-use tokio::sync::watch;
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    sync::watch,
+};
 
 #[cfg(target_os = "linux")]
 const AC_PROBE_TTL_MS: i64 = 5_000;
@@ -269,21 +270,14 @@ pub(crate) struct LinuxPowerGuard {
 }
 
 #[cfg(target_os = "linux")]
-impl Default for LinuxPowerGuard {
-    fn default() -> Self {
-        Self {
+impl LinuxPowerGuard {
+    pub(crate) fn new() -> Arc<Self> {
+        let guard = Arc::new(Self {
             holder: Mutex::new(None),
             ac_power: Arc::new(AtomicBool::new(true)),
             last_probe_ms: Arc::new(AtomicI64::new(0)),
             probing: Arc::new(AtomicBool::new(false)),
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl LinuxPowerGuard {
-    pub(crate) fn new() -> Arc<Self> {
-        let guard = Arc::new(Self::default());
+        });
         guard.trigger_ac_probe();
         guard
     }
@@ -375,38 +369,50 @@ impl PowerGuardBackend for LinuxPowerGuard {
     }
 }
 
+/// Returns `true` when no `Mains` supplies are present (desktop) or ANY `Mains` supply is online
+/// (`"1"`), so multi-port USB-C PD laptops stay on AC even if port 0 reports `"0"` (`A-162`).
+#[cfg(any(target_os = "linux", test))]
+fn any_mains_online<S: AsRef<str>>(mains_online: impl IntoIterator<Item = S>) -> bool {
+    let mut saw_mains = false;
+    for raw in mains_online {
+        saw_mains = true;
+        if raw.as_ref().trim() == "1" {
+            return true;
+        }
+    }
+    !saw_mains
+}
+
 #[cfg(target_os = "linux")]
 fn probe_sysfs_ac_power() -> bool {
     let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
         return true;
     };
-    for entry in entries.flatten() {
-        let is_mains = std::fs::read_to_string(entry.path().join("type"))
-            .is_ok_and(|kind| kind.trim().eq_ignore_ascii_case("Mains"));
-        if is_mains {
-            return std::fs::read_to_string(entry.path().join("online"))
-                .is_ok_and(|online| online.trim() == "1");
+    any_mains_online(entries.flatten().filter_map(|e| {
+        let p = e.path();
+        std::fs::read_to_string(p.join("type"))
+            .is_ok_and(|k| k.trim().eq_ignore_ascii_case("Mains"))
+            .then(|| match std::fs::read_to_string(p.join("online")) {
+                Ok(v) => v,
+                Err(_) => String::new(),
+            })
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn reap_inhibitor_off_worker(mut child: Child) {
+    let reap = move || {
+        if child.kill().is_err() {
+            tracing::debug!("systemd-inhibit already exited");
         }
-    }
-    true
-}
-
-#[cfg(target_os = "linux")]
-fn reap_inhibitor_off_worker(child: Child) {
+        if child.wait().is_err() {
+            tracing::debug!("systemd-inhibit could not be reaped");
+        }
+    };
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn_blocking(move || reap_inhibitor(child));
+        handle.spawn_blocking(reap);
     } else {
-        reap_inhibitor(child);
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn reap_inhibitor(mut child: Child) {
-    if child.kill().is_err() {
-        tracing::debug!("systemd-inhibit already exited");
-    }
-    if child.wait().is_err() {
-        tracing::debug!("systemd-inhibit could not be reaped");
+        reap();
     }
 }
 
@@ -477,5 +483,15 @@ mod tests {
             sleep_monitor_candidates().first().map(|c| c.0),
             Some("gdbus")
         );
+    }
+
+    #[test]
+    fn ac_power_reports_online_when_any_mains_node_is_online() {
+        assert!(any_mains_online(["0\n", "1\n"]));
+        assert!(any_mains_online(["1", "0"]));
+        assert!(any_mains_online(["0", " 1 \n"]));
+        assert!(!any_mains_online(["0", "0"]));
+        assert!(!any_mains_online(["0\n", ""]));
+        assert!(any_mains_online(Vec::<&str>::new()));
     }
 }

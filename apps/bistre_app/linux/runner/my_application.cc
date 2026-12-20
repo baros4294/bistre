@@ -11,9 +11,12 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
   // `bistre/desktop_host`: the runner tells Dart about dropped files on it and answers its
   // file dialogs and picture copies.
   FlMethodChannel* host_channel;
+  GtkNativeDialog* active_dialog;
+  FlMethodCall* active_dialog_call;
 };
 
 // Most files one drop sends, as on Windows.
@@ -33,40 +36,93 @@ static const gchar* string_arg(FlValue* args, const gchar* key) {
              : "";
 }
 
-// A modal GTK file dialog (the desktop portal's where one runs) to open or save one file:
-// the chosen path, or null when cancelled. `filterSpec` has the Windows form, `*.zip;*.json`.
-static FlValue* choose_file(GtkWindow* window, FlValue* args, GtkFileChooserAction action) {
+static gboolean is_wayland_window(GtkWindow* window) {
+  if (window == nullptr) return FALSE;
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+  if (display == nullptr) return FALSE;
+  const gchar* type_name = G_OBJECT_TYPE_NAME(display);
+  return type_name != nullptr && g_strstr_len(type_name, -1, "Wayland") != nullptr;
+}
+
+static void file_dialog_response_cb(GtkNativeDialog* dialog, gint response_id,
+                                    gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self == nullptr || self->active_dialog != dialog) {
+    return;
+  }
+  FlMethodCall* call = self->active_dialog_call;
+  self->active_dialog_call = nullptr;
+  self->active_dialog = nullptr;
+
+  if (call != nullptr) {
+    g_autoptr(FlValue) chosen = nullptr;
+    if (response_id == GTK_RESPONSE_ACCEPT) {
+      g_autofree gchar* path =
+          gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
+      if (path != nullptr) chosen = fl_value_new_string(path);
+    }
+    if (chosen == nullptr) {
+      chosen = fl_value_new_null();
+    }
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(chosen));
+    g_autoptr(GError) error = nullptr;
+    if (!fl_method_call_respond(call, response, &error)) {
+      g_warning("bistre/desktop_host dialog reply failed: %s",
+                error != nullptr ? error->message : "unknown");
+    }
+    g_object_unref(call);
+  }
+  gtk_native_dialog_destroy(dialog);
+  g_object_unref(dialog);
+}
+
+// Parent-attached async native dialog (XDG Desktop Portal where available) to open/save one
+// file or pick a folder without blocking the GTK main loop.
+static void start_choose_file(MyApplication* self, GtkWindow* window, FlMethodCall* call,
+                              FlValue* args, GtkFileChooserAction action) {
+  if (self->active_dialog != nullptr) {
+    g_autoptr(FlValue) none = fl_value_new_null();
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_success_response_new(none));
+    g_autoptr(GError) error = nullptr;
+    if (!fl_method_call_respond(call, response, &error)) {
+      g_warning("bistre/desktop_host dialog busy reply failed: %s",
+                error != nullptr ? error->message : "unknown");
+    }
+    return;
+  }
   GtkFileChooserNative* chooser =
       gtk_file_chooser_native_new(string_arg(args, "title"), window, action, nullptr, nullptr);
+  gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(chooser), TRUE);
   GtkFileChooser* files = GTK_FILE_CHOOSER(chooser);
   if (action == GTK_FILE_CHOOSER_ACTION_SAVE) {
     gtk_file_chooser_set_do_overwrite_confirmation(files, TRUE);
     gtk_file_chooser_set_current_name(files, string_arg(args, "defaultName"));
   }
-  g_auto(GStrv) patterns = g_strsplit(string_arg(args, "filterSpec"), ";", kMaxFilterPatterns);
-  GtkFileFilter* filter = gtk_file_filter_new();
-  gtk_file_filter_set_name(filter, string_arg(args, "filterLabel"));
-  guint added = 0;
-  for (gchar** pattern = patterns; *pattern != nullptr; ++pattern) {
-    if (**pattern != '\0' && g_strcmp0(*pattern, "*.*") != 0) {
-      gtk_file_filter_add_pattern(filter, *pattern);
-      ++added;
+  if (action != GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER) {
+    g_auto(GStrv) patterns = g_strsplit(string_arg(args, "filterSpec"), ";", kMaxFilterPatterns);
+    GtkFileFilter* filter = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter, string_arg(args, "filterLabel"));
+    guint added = 0;
+    for (gchar** pattern = patterns; *pattern != nullptr; ++pattern) {
+      if (**pattern != '\0' && g_strcmp0(*pattern, "*.*") != 0) {
+        gtk_file_filter_add_pattern(filter, *pattern);
+        ++added;
+      }
+    }
+    // The chooser takes the floating filter; with no pattern every file shows.
+    if (added > 0) {
+      gtk_file_chooser_add_filter(files, filter);
+    } else {
+      g_object_ref_sink(filter);
+      g_object_unref(filter);
     }
   }
-  // The chooser takes the floating filter; with no pattern every file shows.
-  if (added > 0) {
-    gtk_file_chooser_add_filter(files, filter);
-  } else {
-    g_object_ref_sink(filter);
-    g_object_unref(filter);
-  }
-  FlValue* chosen = nullptr;
-  if (gtk_native_dialog_run(GTK_NATIVE_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT) {
-    g_autofree gchar* path = gtk_file_chooser_get_filename(files);
-    if (path != nullptr) chosen = fl_value_new_string(path);
-  }
-  g_object_unref(chooser);
-  return chosen != nullptr ? chosen : fl_value_new_null();
+  self->active_dialog = GTK_NATIVE_DIALOG(chooser);
+  self->active_dialog_call = FL_METHOD_CALL(g_object_ref(call));
+  g_signal_connect(chooser, "response", G_CALLBACK(file_dialog_response_cb), self);
+  gtk_native_dialog_show(self->active_dialog);
 }
 
 // Straight RGBA pixels (`rgba`, `width`, `height`) onto the clipboard as a picture.
@@ -107,24 +163,49 @@ static gboolean copy_picture(FlValue* args) {
   if (pixbuf == nullptr) {
     return FALSE;
   }
-  gtk_clipboard_set_image(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), pixbuf);
+  GtkClipboard* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  if (clipboard == nullptr) {
+    return FALSE;
+  }
+  gtk_clipboard_set_image(clipboard, pixbuf);
+  gtk_clipboard_set_can_store(clipboard, nullptr, 0);
+  // Persist copied image across exit on X11/XWayland; native Wayland exit persistence depends on compositor ext-data-control support.
+  gtk_clipboard_store(clipboard);
   return TRUE;
 }
 
-// Calls from Dart on `bistre/desktop_host`; `user_data` is the app window.
+// Calls from Dart on `bistre/desktop_host`; `user_data` is `MyApplication`.
 static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
-  GtkWindow* window = GTK_WINDOW(user_data);
+  (void)channel;
+  MyApplication* self = MY_APPLICATION(user_data);
+  GtkWindow* window = self != nullptr ? self->window : nullptr;
+  if (window == nullptr) {
+    g_autoptr(FlMethodResponse) response =
+        FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+    g_autoptr(GError) error = nullptr;
+    if (!fl_method_call_respond(call, response, &error)) {
+      g_warning("bistre/desktop_host teardown reply failed: %s",
+                error != nullptr ? error->message : "unknown");
+    }
+    return;
+  }
   const gchar* method = fl_method_call_get_name(call);
   FlValue* args = fl_method_call_get_args(call);
   const gboolean has_map = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP;
-  g_autoptr(FlMethodResponse) response = nullptr;
   if (has_map && g_strcmp0(method, "saveLocalFile") == 0) {
-    g_autoptr(FlValue) chosen = choose_file(window, args, GTK_FILE_CHOOSER_ACTION_SAVE);
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(chosen));
-  } else if (has_map && g_strcmp0(method, "pickLocalFile") == 0) {
-    g_autoptr(FlValue) chosen = choose_file(window, args, GTK_FILE_CHOOSER_ACTION_OPEN);
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(chosen));
-  } else if (has_map && g_strcmp0(method, "playMediaFile") == 0) {
+    start_choose_file(self, window, call, args, GTK_FILE_CHOOSER_ACTION_SAVE);
+    return;
+  }
+  if (has_map && g_strcmp0(method, "pickLocalFile") == 0) {
+    start_choose_file(self, window, call, args, GTK_FILE_CHOOSER_ACTION_OPEN);
+    return;
+  }
+  if (has_map && g_strcmp0(method, "pickLocalFolder") == 0) {
+    start_choose_file(self, window, call, args, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
+    return;
+  }
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (has_map && g_strcmp0(method, "playMediaFile") == 0) {
     g_autoptr(FlValue) started = fl_value_new_bool(host_media_play(string_arg(args, "path")));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(started));
   } else if (g_strcmp0(method, "stopAudioPlayback") == 0) {
@@ -180,12 +261,17 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     g_autoptr(FlValue) active = fl_value_new_bool(gtk_window_is_active(window));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(active));
   } else if (g_strcmp0(method, "getWindowBounds") == 0) {
-    gint x = 0, y = 0, w = 1280, h = 720;
-    gtk_window_get_position(window, &x, &y);
+    gint w = 1280, h = 720;
     gtk_window_get_size(window, &w, &h);
     g_autoptr(FlValue) map = fl_value_new_map();
-    fl_value_set_string_take(map, "x", fl_value_new_int(x));
-    fl_value_set_string_take(map, "y", fl_value_new_int(y));
+    // Wayland top-level windows cannot query global coordinates (`gtk_window_get_position`
+    // always reports `(0, 0)`); omit `x`/`y` so bogus `(0, 0)` bounds are never persisted.
+    if (!is_wayland_window(window)) {
+      gint x = 0, y = 0;
+      gtk_window_get_position(window, &x, &y);
+      fl_value_set_string_take(map, "x", fl_value_new_int(x));
+      fl_value_set_string_take(map, "y", fl_value_new_int(y));
+    }
     fl_value_set_string_take(map, "width", fl_value_new_int(w));
     fl_value_set_string_take(map, "height", fl_value_new_int(h));
     fl_value_set_string_take(map, "maximized",
@@ -227,7 +313,12 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
 static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context, gint x,
                                   gint y, GtkSelectionData* data, guint info, guint time,
                                   gpointer user_data) {
-  FlMethodChannel* channel = FL_METHOD_CHANNEL(user_data);
+  (void)widget;
+  (void)x;
+  (void)y;
+  (void)info;
+  MyApplication* self = MY_APPLICATION(user_data);
+  FlMethodChannel* channel = self != nullptr ? self->host_channel : nullptr;
   g_auto(GStrv) uris = gtk_selection_data_get_uris(data);
   g_autoptr(FlValue) paths = fl_value_new_list();
   guint count = 0;
@@ -239,17 +330,39 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context, gi
       ++count;
     }
   }
-  if (count > 0) {
+  if (count > 0 && channel != nullptr) {
     fl_method_channel_invoke_method(channel, "onFilesDropped", paths, nullptr, nullptr,
                                     nullptr);
   }
-  gtk_drag_finish(context, count > 0, FALSE, time);
+  gtk_drag_finish(context, count > 0 && channel != nullptr, FALSE, time);
 }
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Detach the `bistre/desktop_host` method-call handler and native callbacks before
+// teardown so no stale callback fires against a disposed window or channel (A-162).
+static void clear_host_channel(MyApplication* self) {
+  if (self == nullptr) return;
+  if (self->active_dialog != nullptr) {
+    g_signal_handlers_disconnect_by_data(self->active_dialog, self);
+    gtk_native_dialog_destroy(self->active_dialog);
+    g_clear_object(&self->active_dialog);
+  }
+  g_clear_object(&self->active_dialog_call);
+  host_mic_stop();
+  host_mic_set_callback(nullptr, nullptr);
+  host_media_stop();
+  host_media_init(nullptr, nullptr);
+  if (self->host_channel != nullptr) {
+    fl_method_channel_set_method_call_handler(self->host_channel, nullptr, nullptr,
+                                              nullptr);
+    g_clear_object(&self->host_channel);
+  }
+}
+
 // A file that started but cannot be decoded: the app opens it in its default app.
 static void media_failed_cb(gpointer user_data) {
+  if (user_data == nullptr) return;
   fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data), "onMediaPlaybackFailed",
                                   nullptr, nullptr, nullptr, nullptr);
 }
@@ -262,12 +375,14 @@ static void mic_chunk_cb(const gchar* base64, gpointer user_data) {
                                   arg, nullptr, nullptr, nullptr);
 }
 
-// Stop active capture and playback cleanly when the top-level window is destroyed.
+// Stop active capture and playback and detach host callbacks when the window is destroyed.
 static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   (void)widget;
-  (void)user_data;
-  host_mic_stop();
-  host_media_stop();
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self != nullptr) {
+    self->window = nullptr;
+    clear_host_channel(self);
+  }
 }
 
 // Called when first Flutter frame received.
@@ -292,6 +407,7 @@ static void my_application_activate(GApplication* application) {
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
   gtk_window_set_default_size(window, 1280, 720);
 
   // The product name, not the binary's.
@@ -335,19 +451,19 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  clear_host_channel(self);
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->host_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), "bistre/desktop_host",
       FL_METHOD_CODEC(codec));
   gtk_drag_dest_set(GTK_WIDGET(view), GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
   gtk_drag_dest_add_uri_targets(GTK_WIDGET(view));
-  g_signal_connect(view, "drag-data-received", G_CALLBACK(drag_data_received_cb),
-                   self->host_channel);
-  fl_method_channel_set_method_call_handler(self->host_channel, host_method_cb, window,
+  g_signal_connect(view, "drag-data-received", G_CALLBACK(drag_data_received_cb), self);
+  fl_method_channel_set_method_call_handler(self->host_channel, host_method_cb, self,
                                             nullptr);
   host_media_init(media_failed_cb, self->host_channel);
   host_mic_set_callback(mic_chunk_cb, self->host_channel);
-  g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), nullptr);
+  g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), self);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -386,12 +502,9 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
-  host_mic_stop();
-  host_mic_set_callback(nullptr, nullptr);
-  host_media_stop();
-  host_media_init(nullptr, nullptr);
+  self->window = nullptr;
+  clear_host_channel(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
-  g_clear_object(&self->host_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

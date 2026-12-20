@@ -343,7 +343,7 @@ void main() {
       expect(
         find.text(
           s.t(L10nKey.chatDiagProviderReason, {
-            'reason': 'The model `m` does not exist',
+            'reason': s.l10n.isolate('The model `m` does not exist'),
           }),
         ),
         findsOne,

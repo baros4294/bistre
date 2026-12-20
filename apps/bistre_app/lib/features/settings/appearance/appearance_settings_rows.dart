@@ -1,15 +1,20 @@
-import 'package:flutter/services.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/font_manager.dart';
+import '../shell/settings_helpers.dart' show SettingsHoverTile;
+import '../shell/settings_rows.dart';
 
-class AccentSwatchPill extends StatefulWidget {
+class AccentSwatchPill extends StatelessWidget {
   const AccentSwatchPill({
     super.key,
     required this.label,
@@ -24,89 +29,54 @@ class AccentSwatchPill extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<AccentSwatchPill> createState() => _AccentSwatchPillState();
-}
-
-class _AccentSwatchPillState extends State<AccentSwatchPill> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+    return TapTargetExpander(
+      minSize: minTapTarget,
+      child: SettingsHoverTile(
+        label: label,
+        selected: selected,
+        borderRadius: BistreRadius.full,
+        onTap: onTap,
+        builder: (_, hovered) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected
+                ? theme.bgSurface
+                : (hovered ? theme.hoverTint : theme.bgCanvas),
+            borderRadius: BistreRadius.full,
+            border: Border.all(
+              color: selected ? swatch : theme.borderHairline,
+              width: selected ? 1.5 : 1,
+            ),
           ),
-        },
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.selected
-                    ? theme.bgSurface
-                    : (_hovered ? theme.hoverTint : theme.bgCanvas),
-                borderRadius: BistreRadius.full,
-                border: Border.all(
-                  color: _focused
-                      ? theme.accentBrass
-                      : (widget.selected
-                            ? widget.swatch
-                            : theme.borderHairline),
-                  width: _focused ? 2.0 : (widget.selected ? 1.5 : 1),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: 12,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.swatch,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox.square(
+                  dimension: 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: swatch,
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: InkText(
-                        widget.label,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        color: widget.selected
-                            ? theme.inkPrimary
-                            : theme.inkSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -115,92 +85,162 @@ class _AccentSwatchPillState extends State<AccentSwatchPill> {
   }
 }
 
-class FontListRow extends StatefulWidget {
-  const FontListRow({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+/// Live Typography & Theme Preview Card displayed above the fold in Appearance Settings.
+class AppearancePreviewCard extends StatelessWidget {
+  const AppearancePreviewCard({super.key});
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<FontListRow> createState() => _FontListRowState();
-}
-
-class _FontListRowState extends State<FontListRow> {
-  bool _hovered = false;
-  bool _focused = false;
+  static const String _kPreviewCode =
+      'let total = MoneyMicros(1_000_000); // exact integer USD';
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
+    final l10n = BistreLocalizations.of(context);
+    return FolioSurface(
+      tone: FolioTone.elevated,
+      padding: const EdgeInsetsDirectional.all(20),
+      borderRadius: 14,
+      boxShadow: theme.cardShadow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkText(
+            l10n.t(L10nKey.settingsAppearancePreviewTitle),
+            role: InkTextRole.captionMeta,
+            color: theme.accentBrass,
           ),
-        },
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.selected || _hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-                border: _focused
-                    ? Border.all(color: theme.accentBrass, width: 2.0)
-                    : null,
+          const SizedBox(height: 10),
+          InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
+          const SizedBox(height: 12),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.control,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12,
+                vertical: 9,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkText(
-                        widget.label,
-                        role: InkTextRole.bodyCompact,
-                        color: widget.selected
-                            ? theme.inkPrimary
-                            : theme.inkSecondary,
-                      ),
-                    ),
-                    if (widget.selected)
-                      BistreIcon(
-                        BistreUiIcon.check,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
-                  ],
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText(
+                  _kPreviewCode,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkPrimary,
                 ),
               ),
             ),
           ),
-        ),
+        ],
       ),
+    );
+  }
+}
+
+/// Searchable font picker list for bundled and installed system fonts.
+class AppearanceFontPickerList extends StatelessWidget {
+  const AppearanceFontPickerList({
+    super.key,
+    required this.fonts,
+    required this.filterCtrl,
+    required this.filterFocus,
+    required this.filter,
+    required this.selectedFamily,
+    required this.onFilterChanged,
+    required this.onReset,
+    required this.onBrowse,
+    required this.onPickFont,
+  });
+
+  final List<LocalFontEntry> fonts;
+  final TextEditingController filterCtrl;
+  final FocusNode filterFocus;
+  final String filter;
+  final String selectedFamily;
+  final ValueChanged<String> onFilterChanged;
+  final VoidCallback onReset;
+  final VoidCallback onBrowse;
+  final ValueChanged<LocalFontEntry> onPickFont;
+
+  Widget _sectionLabel(String text, Color color, {double top = 2}) => Padding(
+    padding: EdgeInsetsDirectional.fromSTEB(6, top, 6, 4),
+    child: InkText(text, role: InkTextRole.captionMeta, color: color),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final visible = filter.isEmpty
+        ? fonts
+        : fonts
+              .where((f) => f.familyName.toLowerCase().contains(filter))
+              .toList(growable: false);
+    final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsInputActionBar(
+          controller: filterCtrl,
+          focusNode: filterFocus,
+          placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
+          actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
+          onChanged: onFilterChanged,
+          onSubmit: () {},
+          onAction: onBrowse,
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: math.min(
+            204.0,
+            math.max(72.0, count * 34.0 * textScaleOf(context)),
+          ),
+          child: ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.builder(
+              itemCount: count,
+              itemBuilder: (_, i) {
+                if (i == 0) {
+                  return _sectionLabel(
+                    l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                    theme.accentBrass,
+                  );
+                }
+                if (i == 1) {
+                  return TapTargetExpander(
+                    minSize: minTapTarget,
+                    child: SettingsOptionTile(
+                      label: l10n.t(L10nKey.settingsAppearanceFontDefault),
+                      selected: selectedFamily.isEmpty,
+                      minHeight: 32,
+                      onTap: onReset,
+                    ),
+                  );
+                }
+                if (i == 2) {
+                  return _sectionLabel(
+                    l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                    theme.inkMuted,
+                    top: 8,
+                  );
+                }
+                final f = visible[i - 3];
+                return TapTargetExpander(
+                  minSize: minTapTarget,
+                  child: SettingsOptionTile(
+                    label: f.familyName,
+                    selected: selectedFamily == f.familyName,
+                    minHeight: 32,
+                    onTap: () => onPickFont(f),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -264,7 +304,7 @@ class ThemePresetChoices extends StatelessWidget {
 }
 
 /// Miniature preview of the app in [preset]: sidebar strip, page, sample letters, and accent rule.
-class _ThemePreviewCard extends StatefulWidget {
+class _ThemePreviewCard extends StatelessWidget {
   const _ThemePreviewCard({
     required this.preset,
     required this.label,
@@ -282,58 +322,28 @@ class _ThemePreviewCard extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_ThemePreviewCard> createState() => _ThemePreviewCardState();
-}
-
-class _ThemePreviewCardState extends State<_ThemePreviewCard> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final preview = widget.preset.theme;
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.label,
-      excludeSemantics: true,
-      onTap: widget.onTap,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (f) {
-          if (_focused != f) setState(() => _focused = f);
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: PressFeedback(
-          pressScale: 0.97,
-          hoverScale: 1.01,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
+    final preview = preset.theme;
+    return PressFeedback(
+      pressScale: 0.97,
+      hoverScale: 1.01,
+      child: Semantics(
+        selected: selected,
+        child: PressableArea(
+          label: label,
+          borderRadius: BistreRadius.card,
+          onPressed: onTap,
+          child: ExcludeSemantics(
             child: SizedBox(
-              width: widget.width,
+              width: width,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgElevated,
                   borderRadius: BistreRadius.card,
                   border: Border.all(
-                    color: widget.selected || _focused
-                        ? theme.accentWax
-                        : theme.borderHairline,
-                    width: widget.selected || _focused ? 1.5 : 1,
+                    color: selected ? theme.accentWax : theme.borderHairline,
+                    width: selected ? 1.5 : 1,
                   ),
                 ),
                 child: Padding(
@@ -368,7 +378,7 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                                             MainAxisAlignment.center,
                                         children: [
                                           InkText(
-                                            widget.sampleAa,
+                                            sampleAa,
                                             role: InkTextRole.labelStrong,
                                             color: preview.inkPrimary,
                                             maxLines: 1,
@@ -401,11 +411,9 @@ class _ThemePreviewCardState extends State<_ThemePreviewCard> {
                           horizontal: 2,
                         ),
                         child: InkText(
-                          widget.label,
+                          label,
                           role: InkTextRole.captionMeta,
-                          color: widget.selected
-                              ? theme.accentWax
-                              : theme.inkPrimary,
+                          color: selected ? theme.accentWax : theme.inkPrimary,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),

@@ -8,13 +8,9 @@ import '../../../bridge/bistre_engine.dart';
 /// Standalone store for threads, DAG nodes, branch selection cache, windowed paging,
 /// open tabs, drafts, search, workspace context, grounding, and pins.
 class ThreadStore extends ChangeNotifier {
-  ThreadStore({required String defaultThreadTitle})
-    : defaultThreadTitle = defaultThreadTitle,
-      defaultTitles = <String>{
-        defaultThreadTitle,
-        'New chat',
-        'Cuộc trò chuyện mới',
-        'محادثة جديدة',
+  ThreadStore({required this.defaultThreadTitle})
+    : defaultTitles = <String>{
+        if (defaultThreadTitle.isNotEmpty) defaultThreadTitle,
       };
 
   static const Duration searchDebounce = Duration(milliseconds: 150);

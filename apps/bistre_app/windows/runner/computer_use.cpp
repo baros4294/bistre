@@ -43,19 +43,75 @@ std::pair<int, int> ComputeScaledDims(int sw, int sh) {
   return {dw, dh};
 }
 
-// Rescales coordinates from screenshot space (<= 1280 long edge) back to primary display pixels.
+struct ScopedScreenDc {
+  HDC dc = nullptr;
+  explicit ScopedScreenDc(HDC h) : dc(h) {}
+  ~ScopedScreenDc() {
+    if (dc != nullptr) ReleaseDC(nullptr, dc);
+  }
+  ScopedScreenDc(const ScopedScreenDc&) = delete;
+  ScopedScreenDc& operator=(const ScopedScreenDc&) = delete;
+};
+
+struct ScopedMemDc {
+  HDC dc = nullptr;
+  explicit ScopedMemDc(HDC h) : dc(h) {}
+  ~ScopedMemDc() {
+    if (dc != nullptr) DeleteDC(dc);
+  }
+  ScopedMemDc(const ScopedMemDc&) = delete;
+  ScopedMemDc& operator=(const ScopedMemDc&) = delete;
+};
+
+struct ScopedBitmap {
+  HBITMAP bmp = nullptr;
+  explicit ScopedBitmap(HBITMAP h) : bmp(h) {}
+  ~ScopedBitmap() {
+    if (bmp != nullptr) DeleteObject(bmp);
+  }
+  ScopedBitmap(const ScopedBitmap&) = delete;
+  ScopedBitmap& operator=(const ScopedBitmap&) = delete;
+};
+
+struct ScopedSelectObject {
+  HDC dc = nullptr;
+  HGDIOBJ old = nullptr;
+  ScopedSelectObject(HDC target_dc, HGDIOBJ obj) : dc(target_dc) {
+    if (dc != nullptr && obj != nullptr) {
+      old = SelectObject(dc, obj);
+    }
+  }
+  bool valid() const { return old != nullptr && old != HGDI_ERROR; }
+  void Restore() {
+    if (dc != nullptr && valid()) {
+      SelectObject(dc, old);
+    }
+    dc = nullptr;
+    old = nullptr;
+  }
+  ~ScopedSelectObject() { Restore(); }
+  ScopedSelectObject(const ScopedSelectObject&) = delete;
+  ScopedSelectObject& operator=(const ScopedSelectObject&) = delete;
+};
+
+// Rescales coordinates from screenshot space (<= 1280 long edge) back to primary display pixels,
+// refreshing cached scale if the active display resolution changed since the last capture.
 std::pair<int64_t, int64_t> RescaleToPhysical(int64_t x, int64_t y) {
+  const int live_w = GetSystemMetrics(SM_CXSCREEN);
+  const int live_h = GetSystemMetrics(SM_CYSCREEN);
   ScreenshotScale s;
   {
     std::lock_guard<std::mutex> lock(g_scale_mutex);
+    if (live_w > 0 && live_h > 0 &&
+        (g_last_scale.phys_w != live_w || g_last_scale.phys_h != live_h ||
+         g_last_scale.scaled_w <= 0 || g_last_scale.scaled_h <= 0)) {
+      const auto [dw, dh] = ComputeScaledDims(live_w, live_h);
+      g_last_scale = {live_w, live_h, dw, dh};
+    }
     s = g_last_scale;
   }
   if (s.phys_w <= 0 || s.phys_h <= 0 || s.scaled_w <= 0 || s.scaled_h <= 0) {
-    const int sw = GetSystemMetrics(SM_CXSCREEN);
-    const int sh = GetSystemMetrics(SM_CYSCREEN);
-    if (sw <= 0 || sh <= 0) return {x, y};
-    const auto [dw, dh] = ComputeScaledDims(sw, sh);
-    s = {sw, sh, dw, dh};
+    return {x, y};
   }
   const int64_t px = static_cast<int64_t>(
       std::llround(static_cast<double>(x) * static_cast<double>(s.phys_w) /
@@ -109,12 +165,18 @@ std::string EncodeHBitmapPngBase64(HBITMAP hbmp) {
       SUCCEEDED(frame->WriteSource(wic_bmp, nullptr)) &&
       SUCCEEDED(frame->Commit()) &&
       SUCCEEDED(encoder->Commit())) {
+    STATSTG stat{};
     HGLOBAL hglobal = nullptr;
-    if (SUCCEEDED(GetHGlobalFromStream(mem_stream, &hglobal)) && hglobal != nullptr) {
-      const SIZE_T sz = GlobalSize(hglobal);
+    if (SUCCEEDED(mem_stream->Stat(&stat, STATFLAG_NONAME)) &&
+        stat.cbSize.QuadPart > 0 &&
+        SUCCEEDED(GetHGlobalFromStream(mem_stream, &hglobal)) &&
+        hglobal != nullptr) {
+      const SIZE_T alloc_size = GlobalSize(hglobal);
+      const size_t exact_size = static_cast<size_t>((std::min<uint64_t>)(
+          stat.cbSize.QuadPart, static_cast<uint64_t>(alloc_size)));
       const void* ptr = GlobalLock(hglobal);
-      if (ptr != nullptr && sz > 0) {
-        out = Base64EncodeBytes(static_cast<const uint8_t*>(ptr), static_cast<size_t>(sz));
+      if (ptr != nullptr && exact_size > 0) {
+        out = Base64EncodeBytes(static_cast<const uint8_t*>(ptr), exact_size);
       }
       if (ptr != nullptr) GlobalUnlock(hglobal);
     }
@@ -196,27 +258,56 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
       return out;
     }
     const auto [dw, dh] = ComputeScaledDims(sw, sh);
-    {
-      std::lock_guard<std::mutex> lock(g_scale_mutex);
-      g_last_scale = {sw, sh, dw, dh};
+    ScopedScreenDc screen_dc(GetDC(nullptr));
+    if (screen_dc.dc == nullptr) {
+      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+      out[flutter::EncodableValue("outputText")] =
+          flutter::EncodableValue("Unable to acquire display device context.");
+      return out;
     }
-    HDC screen_dc = GetDC(nullptr);
-    HDC mem_dc = CreateCompatibleDC(screen_dc);
-    HBITMAP hbmp = CreateCompatibleBitmap(screen_dc, dw, dh);
-    HGDIOBJ old = SelectObject(mem_dc, hbmp);
-    SetStretchBltMode(mem_dc, HALFTONE);
-    SetBrushOrgEx(mem_dc, 0, 0, nullptr);
-    StretchBlt(mem_dc, 0, 0, dw, dh, screen_dc, 0, 0, sw, sh, SRCCOPY);
-    SelectObject(mem_dc, old);
-    const std::string b64 = EncodeHBitmapPngBase64(hbmp);
-    DeleteObject(hbmp);
-    DeleteDC(mem_dc);
-    ReleaseDC(nullptr, screen_dc);
+    ScopedMemDc mem_dc(CreateCompatibleDC(screen_dc.dc));
+    if (mem_dc.dc == nullptr) {
+      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+      out[flutter::EncodableValue("outputText")] =
+          flutter::EncodableValue("Unable to allocate compatible device context.");
+      return out;
+    }
+    ScopedBitmap hbmp(CreateCompatibleBitmap(screen_dc.dc, dw, dh));
+    if (hbmp.bmp == nullptr) {
+      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+      out[flutter::EncodableValue("outputText")] =
+          flutter::EncodableValue("Unable to allocate screenshot bitmap.");
+      return out;
+    }
+    std::string b64;
+    {
+      ScopedSelectObject selected(mem_dc.dc, hbmp.bmp);
+      if (!selected.valid()) {
+        out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+        out[flutter::EncodableValue("outputText")] =
+            flutter::EncodableValue("Unable to select screenshot bitmap.");
+        return out;
+      }
+      SetStretchBltMode(mem_dc.dc, HALFTONE);
+      SetBrushOrgEx(mem_dc.dc, 0, 0, nullptr);
+      if (!StretchBlt(mem_dc.dc, 0, 0, dw, dh, screen_dc.dc, 0, 0, sw, sh, SRCCOPY)) {
+        out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+        out[flutter::EncodableValue("outputText")] =
+            flutter::EncodableValue("Unable to copy screen pixels.");
+        return out;
+      }
+      selected.Restore();
+      b64 = EncodeHBitmapPngBase64(hbmp.bmp);
+    }
     if (b64.empty()) {
       out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
       out[flutter::EncodableValue("outputText")] =
           flutter::EncodableValue("Failed to encode PNG screenshot.");
       return out;
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_scale_mutex);
+      g_last_scale = {sw, sh, dw, dh};
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
     out[flutter::EncodableValue("outputText")] =

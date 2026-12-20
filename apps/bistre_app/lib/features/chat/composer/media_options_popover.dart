@@ -147,7 +147,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }
 
   void _syncField(TextEditingController ctrl, FocusNode focus, String next) {
-    if (focus.hasFocus || ctrl.value.composing.isValid) return;
+    if (focus.hasFocus || isImeComposing(ctrl.value)) return;
     if (ctrl.text != next) ctrl.text = next;
   }
 

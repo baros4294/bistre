@@ -11,19 +11,47 @@ class BistreInteractive extends StatefulWidget {
     required this.onTap,
     required this.builder,
     this.semanticsLabel,
+    this.semanticsValue,
+    this.semanticsHint,
     this.selected,
+    this.checked,
+    this.toggled,
+    this.expanded,
+    this.inMutuallyExclusiveGroup,
+    this.excludeSemantics = false,
     this.enabled = true,
+    this.autofocus = false,
+    this.focusNode,
+    this.onHoverChanged,
+    this.shortcuts,
     this.pressScale = kRowPressScale,
     this.hoverScale = 1.0,
     this.cursor = SystemMouseCursors.click,
   });
 
+  static const Map<ShortcutActivator, Intent> defaultShortcuts =
+      <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      };
+
   final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool hovered, bool focused)
   builder;
   final String? semanticsLabel;
+  final String? semanticsValue;
+  final String? semanticsHint;
   final bool? selected;
+  final bool? checked;
+  final bool? toggled;
+  final bool? expanded;
+  final bool? inMutuallyExclusiveGroup;
+  final bool excludeSemantics;
   final bool enabled;
+  final bool autofocus;
+  final FocusNode? focusNode;
+  final ValueChanged<bool>? onHoverChanged;
+  final Map<ShortcutActivator, Intent>? shortcuts;
   final double pressScale;
   final double hoverScale;
   final MouseCursor cursor;
@@ -40,13 +68,25 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     if (widget.enabled) widget.onTap?.call();
   }
 
+  void _onHover(bool value) {
+    if (_hovered != value) setState(() => _hovered = value);
+    widget.onHoverChanged?.call(value);
+  }
+
+  void _onFocus(bool value) {
+    if (_focused != value) setState(() => _focused = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = widget.enabled && widget.onTap != null;
-    Widget child = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: active ? _activate : null,
-      child: widget.builder(context, _hovered && active, _focused && active),
+    Widget child = DefaultSelectionStyle.merge(
+      mouseCursor: MouseCursor.defer,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: active ? _activate : null,
+        child: widget.builder(context, _hovered && active, _focused && active),
+      ),
     );
     if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {
       child = PressFeedback(
@@ -60,16 +100,22 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       button: true,
       enabled: active,
       selected: widget.selected,
+      checked: widget.checked,
+      toggled: widget.toggled,
+      expanded: widget.expanded,
+      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
+      excludeSemantics: widget.excludeSemantics,
       label: widget.semanticsLabel,
+      value: widget.semanticsValue,
+      hint: widget.semanticsHint,
       child: FocusableActionDetector(
         enabled: active,
+        autofocus: widget.autofocus,
+        focusNode: widget.focusNode,
         mouseCursor: active ? widget.cursor : SystemMouseCursors.basic,
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
+        onShowHoverHighlight: _onHover,
+        onShowFocusHighlight: _onFocus,
+        shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {

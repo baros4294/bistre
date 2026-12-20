@@ -4,8 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -13,10 +11,12 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart';
+import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
 import 'provider_share_import.dart';
 
-class ProviderListRow extends StatefulWidget {
+class ProviderListRow extends StatelessWidget {
   const ProviderListRow({
     super.key,
     required this.provider,
@@ -33,113 +33,31 @@ class ProviderListRow extends StatefulWidget {
   final bool cardRow;
 
   @override
-  State<ProviderListRow> createState() => _ProviderListRowState();
-}
-
-class _ProviderListRowState extends State<ProviderListRow> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final p = widget.provider;
-
-    return RepaintBoundary(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: PressableArea(
-            label: p.name,
-            borderRadius: BistreRadius.card,
-            onPressed: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.cardRow
-                    ? (_hovered ? theme.hoverTint : null)
-                    : widget.selected
-                    ? theme.bgElevated
-                    : (_hovered ? theme.hoverTint : null),
-                borderRadius: widget.cardRow
-                    ? BorderRadius.zero
-                    : BistreRadius.card,
-                border: !widget.cardRow && widget.selected
-                    ? Border.all(color: theme.borderHairline)
-                    : null,
-                boxShadow: !widget.cardRow && widget.selected
-                    ? theme.cardShadow
-                    : null,
-              ),
-              child: Padding(
-                padding: EdgeInsetsDirectional.symmetric(
-                  horizontal: widget.cardRow ? BistreSpacing.s16 : 10,
-                  vertical: widget.cardRow ? 12 : 9,
-                ),
-                child: Row(
-                  children: [
-                    LabIcon(
-                      iconSlug: p.iconSlug,
-                      customIconPath: p.customIconPath,
-                      dialect: p.dialect,
-                      providerName: p.name,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkText(
-                            p.name,
-                            role: widget.selected || widget.cardRow
-                                ? InkTextRole.labelStrong
-                                : InkTextRole.bodyCompact,
-                            color: p.isEnabled
-                                ? theme.inkPrimary
-                                : theme.inkMuted,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (p.defaultModel.isNotEmpty)
-                            InkText(
-                              p.defaultModel,
-                              role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox.square(
-                      dimension: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.isActiveGlobal
-                              ? theme.accentWax
-                              : (p.isReady
-                                    ? theme.statusOk
-                                    : theme.borderHairline),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    if (widget.cardRow) ...[
-                      const SizedBox(width: 8),
-                      BistreIcon(
-                        BistreUiIcon.chevronEnd,
-                        size: 13,
-                        color: theme.inkMuted,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+    final p = provider;
+    return SettingsEntityTile(
+      label: p.name,
+      subtitle: p.defaultModel,
+      muted: !p.isEnabled,
+      selected: selected,
+      cardRow: cardRow,
+      onTap: onTap,
+      leading: LabIcon(
+        iconSlug: p.iconSlug,
+        customIconPath: p.customIconPath,
+        dialect: p.dialect,
+        providerName: p.name,
+        size: 18,
+      ),
+      trailing: SizedBox.square(
+        dimension: 7,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: isActiveGlobal
+                ? theme.accentWax
+                : (p.isReady ? theme.statusOk : theme.borderHairline),
+            shape: BoxShape.circle,
           ),
         ),
       ),
@@ -147,7 +65,7 @@ class _ProviderListRowState extends State<ProviderListRow> {
   }
 }
 
-class SelectableModelRow extends StatefulWidget {
+class SelectableModelRow extends StatelessWidget {
   const SelectableModelRow({
     super.key,
     required this.model,
@@ -164,79 +82,156 @@ class SelectableModelRow extends StatefulWidget {
   final VoidCallback onHide;
 
   @override
-  State<SelectableModelRow> createState() => _SelectableModelRowState();
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return SettingsHoverTile(
+      label: model.id,
+      repaintBoundary: true,
+      onTap: onTap,
+      builder: (_, hovered) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected || hovered ? theme.hoverTint : null,
+          borderRadius: BistreRadius.control,
+        ),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 6,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkText(
+                  model.id,
+                  role: InkTextRole.captionMeta,
+                  color: selected ? theme.inkPrimary : theme.inkSecondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (selected) ...[
+                BistreIcon(
+                  BistreUiIcon.check,
+                  size: 13,
+                  color: theme.accentBrass,
+                ),
+                const SizedBox(width: 4),
+              ],
+              BistreIconButton(
+                icon: BistreUiIcon.settings,
+                size: 12,
+                dimension: 28,
+                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                onPressed: onConfigure,
+              ),
+              const SizedBox(width: 4),
+              BistreIconButton(
+                icon: BistreUiIcon.trash,
+                size: 12,
+                dimension: 28,
+                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel),
+                onPressed: onHide,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _SelectableModelRowState extends State<SelectableModelRow> {
-  bool _hovered = false;
+/// Shared icon selector row for both creating and editing providers.
+class ProviderIconRow extends StatelessWidget {
+  const ProviderIconRow({
+    super.key,
+    required this.searchFieldKey,
+    required this.iconSlug,
+    required this.open,
+    required this.onToggle,
+    required this.onSelected,
+    this.customIconPath = '',
+    this.dialect = '',
+    this.providerName = '',
+    this.maxHeight = 220,
+    this.onUploadCustom,
+    this.onClearCustom,
+  });
+
+  final Key searchFieldKey;
+  final String iconSlug;
+  final String customIconPath;
+  final String dialect;
+  final String providerName;
+  final bool open;
+  final double maxHeight;
+  final VoidCallback onToggle;
+  final ValueChanged<LabIconEntry> onSelected;
+  final VoidCallback? onUploadCustom;
+  final VoidCallback? onClearCustom;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return RepaintBoundary(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: PressFeedback(
-          pressScale: kRowPressScale,
-          hoverScale: 1,
-          child: PressableArea(
-            label: widget.model.id,
-            onPressed: widget.onTap,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.selected || _hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Row(
+    final picker = VerticalFuzzyPicker<LabIconEntry>(
+      searchFieldKey: searchFieldKey,
+      items: LabIconCatalog.all,
+      maxHeight: maxHeight,
+      searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchIcons),
+      labelOf: (e) => e.displayName,
+      searchFieldsOf: (e) => <String>[e.displayName, e.slug],
+      leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
+      isSelected: (e) => customIconPath.isEmpty && iconSlug == e.slug,
+      onSelected: onSelected,
+    );
+    return BistreSettingRow(
+      label: l10n.t(L10nKey.providerIconLabel),
+      trailing: EngravedButton(
+        label: l10n.t(L10nKey.providerIconChange),
+        compact: true,
+        leading: LabIcon(
+          iconSlug: iconSlug,
+          customIconPath: customIconPath,
+          dialect: dialect,
+          providerName: providerName,
+          size: 15,
+        ),
+        trailing: BistreIcon(
+          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+          size: 12,
+          color: theme.inkMuted,
+        ),
+        onPressed: onToggle,
+      ),
+      bottom: !open
+          ? null
+          : onUploadCustom == null
+          ? picker
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      child: InkText(
-                        widget.model.id,
-                        role: InkTextRole.captionMeta,
-                        color: widget.selected
-                            ? theme.inkPrimary
-                            : theme.inkSecondary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    EngravedButton(
+                      label: l10n.t(L10nKey.providerIconCustomUpload),
+                      compact: true,
+                      onPressed: onUploadCustom,
+                    ),
+                    if (customIconPath.isNotEmpty && onClearCustom != null)
+                      EngravedButton(
+                        label: l10n.t(L10nKey.providerIconClearCustom),
+                        compact: true,
+                        onPressed: onClearCustom,
                       ),
-                    ),
-                    if (widget.selected) ...[
-                      BistreIcon(
-                        BistreUiIcon.check,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    BistreIconButton(
-                      icon: BistreUiIcon.settings,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.providerModelSettings),
-                      onPressed: widget.onConfigure,
-                    ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.trash,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.threadDelete),
-                      onPressed: widget.onHide,
-                    ),
                   ],
                 ),
-              ),
+                const SizedBox(height: BistreSpacing.s8),
+                picker,
+              ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -346,14 +341,16 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _urlCtrl.dispose();
-    _modelCtrl.dispose();
-    _keyCtrl.dispose();
-    _nameFocus.dispose();
-    _urlFocus.dispose();
-    _modelFocus.dispose();
-    _keyFocus.dispose();
+    disposeNotifiers(<ChangeNotifier>[
+      _nameCtrl,
+      _urlCtrl,
+      _modelCtrl,
+      _keyCtrl,
+      _nameFocus,
+      _urlFocus,
+      _modelFocus,
+      _keyFocus,
+    ]);
     super.dispose();
   }
 
@@ -401,115 +398,61 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
         const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
           children: [
-            BistreSettingRow(
-              label: l10n.t(L10nKey.providerIconLabel),
-              trailing: EngravedButton(
-                label: l10n.t(L10nKey.providerIconChange),
-                compact: true,
-                leading: LabIcon(iconSlug: _iconSlug, size: 15),
-                trailing: BistreIcon(
-                  _iconPickerOpen
-                      ? BistreUiIcon.chevronUp
-                      : BistreUiIcon.chevronDown,
-                  size: 12,
-                  color: theme.inkMuted,
-                ),
-                onPressed: () =>
-                    setState(() => _iconPickerOpen = !_iconPickerOpen),
+            ProviderIconRow(
+              searchFieldKey: const ValueKey<String>(
+                'provider_create_icon_search',
               ),
-              bottom: _iconPickerOpen
-                  ? VerticalFuzzyPicker<LabIconEntry>(
-                      searchFieldKey: const ValueKey<String>(
-                        'provider_create_icon_search',
-                      ),
-                      items: LabIconCatalog.all,
-                      maxHeight: 220,
-                      searchPlaceholder: l10n.t(
-                        L10nKey.settingsProvidersSearchIcons,
-                      ),
-                      labelOf: (e) => e.displayName,
-                      searchFieldsOf: (e) => <String>[e.displayName, e.slug],
-                      leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
-                      isSelected: (e) => _iconSlug == e.slug,
-                      onSelected: (e) => setState(() {
-                        _iconSlug = e.slug;
-                        _iconPickerOpen = false;
-                      }),
-                    )
-                  : null,
+              iconSlug: _iconSlug,
+              open: _iconPickerOpen,
+              onToggle: () =>
+                  setState(() => _iconPickerOpen = !_iconPickerOpen),
+              onSelected: (e) => setState(() {
+                _iconSlug = e.slug;
+                _iconPickerOpen = false;
+              }),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldName),
-              bottom: QuillInput(
-                controller: _nameCtrl,
-                focusNode: _nameFocus,
-                placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
+              controller: _nameCtrl,
+              focusNode: _nameFocus,
+              placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
-            BistreSettingRow(
+            SettingsDropdownRow<String>(
+              dropdownKey: const ValueKey<String>(
+                'provider_add_format_dropdown',
+              ),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
-              trailing: BistreDropdown<String>(
-                key: const ValueKey<String>('provider_add_format_dropdown'),
-                semanticsLabel: l10n.t(L10nKey.settingsProviderApiFormat),
-                selected: _dialect,
-                onSelected: (v) => setState(() => _dialect = v),
-                options: <BistreDropdownOption<String>>[
-                  BistreDropdownOption<String>(
-                    value: 'openai',
-                    label: l10n.t(L10nKey.providerDialectOpenai),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'google_gemini',
-                    label: l10n.t(L10nKey.providerDialectGemini),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'anthropic',
-                    label: l10n.t(L10nKey.providerDialectAnthropic),
-                  ),
-                  BistreDropdownOption<String>(
-                    value: 'custom_openai',
-                    label: l10n.t(L10nKey.providerDialectCustom),
-                  ),
+              selected: _dialect,
+              onSelected: (v) => setState(() => _dialect = v),
+              options: settingsDropdownOptions<String>(
+                l10n,
+                const <(String, L10nKey)>[
+                  ('openai', L10nKey.providerDialectOpenai),
+                  ('google_gemini', L10nKey.providerDialectGemini),
+                  ('anthropic', L10nKey.providerDialectAnthropic),
+                  ('custom_openai', L10nKey.providerDialectCustom),
                 ],
               ),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldBaseUrl),
-              bottom: QuillInput(
-                controller: _urlCtrl,
-                focusNode: _urlFocus,
-                placeholder: l10n.t(L10nKey.placeholderServerUrl),
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
+              controller: _urlCtrl,
+              focusNode: _urlFocus,
+              placeholder: l10n.t(L10nKey.placeholderServerUrl),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldModel),
-              bottom: QuillInput(
-                controller: _modelCtrl,
-                focusNode: _modelFocus,
-                placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
-                maxLines: 1,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
+              controller: _modelCtrl,
+              focusNode: _modelFocus,
+              placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldApiKey),
               description: l10n.t(L10nKey.providerVaultNote),
-              bottom: QuillInput(
-                controller: _keyCtrl,
-                focusNode: _keyFocus,
-                placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
-                maxLines: 1,
-                obscureText: true,
-                submitOnEnter: false,
-                onSubmitted: () {},
-              ),
+              controller: _keyCtrl,
+              focusNode: _keyFocus,
+              placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
+              obscureText: true,
             ),
             Padding(
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
@@ -563,15 +506,21 @@ List<Widget> buildProviderFooterActions({
 }) {
   return <Widget>[
     if (provider.hasApiKey)
-      BistreSettingRow(
+      SettingsToggleRow(
         label: l10n.t(L10nKey.providerShareWithKey),
         description: l10n.t(L10nKey.providerShareWithKeyHint),
-        trailing: BistreSwitch(
-          value: shareWithKey,
-          semanticsLabel: l10n.t(L10nKey.providerShareWithKey),
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: onShareWithKeyChanged,
-        ),
+        value: shareWithKey,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onChanged: onShareWithKeyChanged,
+        bottom: shareWithKey
+            ? SettingsNoticeBox(
+                message: l10n.t(L10nKey.providerShareKeyWarning),
+              )
+            : InkText(
+                l10n.t(L10nKey.providerShareStripNote),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
       ),
     Padding(
       padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),

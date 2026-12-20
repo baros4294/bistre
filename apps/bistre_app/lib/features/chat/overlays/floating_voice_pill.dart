@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -227,20 +226,11 @@ class FloatingVoicePill extends StatelessWidget {
 
 /// Borderless single-line text action inside [FloatingVoicePill] with hover tint, keyboard
 /// focus ring, and an expanded accessible tap target.
-class _PillTextAction extends StatefulWidget {
+class _PillTextAction extends StatelessWidget {
   const _PillTextAction({required this.label, required this.onPressed});
 
   final String label;
   final VoidCallback onPressed;
-
-  @override
-  State<_PillTextAction> createState() => _PillTextActionState();
-}
-
-class _PillTextActionState extends State<_PillTextAction> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -248,62 +238,34 @@ class _PillTextActionState extends State<_PillTextAction> {
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: widget.label,
-        child: PressFeedback(
-          child: Semantics(
-            button: true,
-            label: widget.label,
-            child: FocusableActionDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowHoverHighlight: (v) => setState(() => _hovered = v),
-              onShowFocusHighlight: (v) => setState(() => _focused = v),
-              shortcuts: const <ShortcutActivator, Intent>{
-                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed();
-                    return null;
-                  },
+        message: label,
+        child: BistreInteractive(
+          semanticsLabel: label,
+          onTap: onPressed,
+          builder: (_, hovered, focused) => DecoratedBox(
+            decoration: BoxDecoration(
+              color: hovered ? theme.hoverTint : null,
+              borderRadius: BistreRadius.sheet,
+              border: focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : null,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) {
-                  setState(() => _pressed = false);
-                  widget.onPressed();
-                },
-                onTapCancel: () => setState(() => _pressed = false),
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: _pressed || _hovered ? theme.hoverTint : null,
-                    borderRadius: BistreRadius.sheet,
-                    border: _focused
-                        ? Border.all(color: theme.accentBrass, width: 2)
-                        : null,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 32),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      child: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: InkText(
-                          widget.label,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkSecondary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),

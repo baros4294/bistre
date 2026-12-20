@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n_keys.g.dart';
 import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
@@ -79,11 +80,12 @@ enum BistreUiIcon {
 
   String get assetPath => 'assets/icons/ui/$fileStem.vec';
 
-  /// Horizontal directional glyphs mirror in RTL so back and disclosure cues match reading flow.
-  bool get mirrorsInRtl =>
-      this == BistreUiIcon.arrowBack ||
-      this == BistreUiIcon.chevronStart ||
-      this == BistreUiIcon.chevronEnd;
+  /// Horizontal directional glyphs mirror in RTL so navigation and flow cues match reading order.
+  bool get mirrorsInRtl => switch (this) {
+    arrowBack || chevronStart || chevronEnd || send || wrap => true,
+    volume || sidebar || reply || rewind || exportIcon => true,
+    _ => false,
+  };
 }
 
 /// Renders one of Bistre's bespoke `.vec` UI icons tinted cleanly to the active ink color.
@@ -630,22 +632,22 @@ class LabIcon extends StatelessWidget {
 
 /// Curated 24x24 editorial vector preset icons for assistants (`preset:<slug>`).
 enum AssistantPresetIcon {
-  quill('quill', 'Quill'),
-  code('code', 'Code'),
-  compass('compass', 'Compass'),
-  flask('flask', 'Research'),
-  book('book', 'Scholar'),
-  palette('palette', 'Design'),
-  owl('owl', 'Advisor'),
-  leaf('leaf', 'Calm'),
-  bolt('bolt', 'Fast'),
-  scales('scales', 'Analyst'),
-  globe('globe', 'World'),
-  spark('spark', 'Spark');
+  quill('quill', L10nKey.assistantPresetQuill),
+  code('code', L10nKey.assistantPresetCode),
+  compass('compass', L10nKey.assistantPresetCompass),
+  flask('flask', L10nKey.assistantPresetFlask),
+  book('book', L10nKey.assistantPresetBook),
+  palette('palette', L10nKey.assistantPresetPalette),
+  owl('owl', L10nKey.assistantPresetOwl),
+  leaf('leaf', L10nKey.assistantPresetLeaf),
+  bolt('bolt', L10nKey.assistantPresetBolt),
+  scales('scales', L10nKey.assistantPresetScales),
+  globe('globe', L10nKey.assistantPresetGlobe),
+  spark('spark', L10nKey.assistantPresetSpark);
 
-  const AssistantPresetIcon(this.slug, this.label);
+  const AssistantPresetIcon(this.slug, this.labelKey);
   final String slug;
-  final String label;
+  final L10nKey labelKey;
 
   String get storedSlug => '${AssistantIcon.presetPrefix}$slug';
   String get assetPath => 'assets/icons/assistants/$slug.vec';
@@ -654,10 +656,7 @@ enum AssistantPresetIcon {
     final trimmed = raw.trim().toLowerCase();
     if (!trimmed.startsWith(AssistantIcon.presetPrefix)) return null;
     final stem = trimmed.substring(AssistantIcon.presetPrefix.length).trim();
-    for (final item in values) {
-      if (item.slug == stem) return item;
-    }
-    return null;
+    return values.where((item) => item.slug == stem).firstOrNull;
   }
 }
 

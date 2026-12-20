@@ -61,11 +61,12 @@ Anchored directly to pigments in `apps/bistre_app/assets/icons/bistre-icon.svg` 
 - 4-surface auto-contrast: `readableInk` nudges `inkMuted`, `accentWax`, `accentBrass`, `statusOk`, `statusWarn`, and `statusErr` until each reaches `>= 4.5:1` on all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and the `hoverTint` composite) across all presets; `onFillInk` picks warm ivory `#FFFDF8` before pure white/black for text on filled accents.
 
 ## 3. Offline Bundled & Local Custom Typography
-Bundled static OFL weights serve as zero-network defaults (zero runtime font fetches):
-- Prose & UI: `Inter` (`Regular` 400, `Medium` 500, `SemiBold` 600, `Bold` 700)
+Bundled OFL faces serve as zero-network defaults (zero runtime font fetches):
+- Prose & UI: `Inter` (variable font covering weights 400–700)
+- Arabic Fallback: `BistreArabicFallback` (`Noto Sans Arabic` Regular 400), bundled for offline RTL prose and monospace fallback
 - Code & Diffs: `JetBrainsMono` (`Regular` 400, `Medium` 500)
 - Math: `NotoSansMath` (`Regular` 400), registered lazily on the first rendered math block
-- Budget: all bundled font files together ≤ 2.0 MB (currently 1.58 MB), OFL-subsetted with fontTools `subset` to Basic Latin, Latin-1, Latin Extended-A/B, Latin Extended Additional (full Vietnamese), combining marks, Greek, punctuation, currency, letterlike, arrows, math operators, technical, box drawing, shapes, and dingbats; `NotoSansMath` additionally keeps math alphanumerics and supplemental operators. Arabic renders through the platform fallback font. None of the three fonts declares a Reserved Font Name, so subsets keep their names (`docs/specs/11-performance-and-budgets.md`).
+- Budget: all bundled font files together ≤ 2.0 MiB (currently 1.09 MiB), OFL-subsetted with fontTools `subset` to Basic Latin, Latin-1, Latin Extended-A/B, Latin Extended Additional (full Vietnamese), combining marks, Greek, punctuation, currency, letterlike, arrows, math operators, technical, box drawing, shapes, and dingbats; `NotoSansArabic` keeps full Arabic blocks (`U+0600-06FF`, `U+0750-077F`, `U+08A0-08FF`, `U+FB50-FDFF`, `U+FE70-FEFF`), bidi controls, basic ASCII digits/punctuation, and all OpenType shaping features (`GSUB`/`GPOS`); `NotoSansMath` additionally keeps math alphanumerics and supplemental operators. None of the four fonts declares a Reserved Font Name, so subsets keep their names (`docs/specs/11-performance-and-budgets.md`).
 - End-User Typography Control: Users can pick any locally installed OS font or browse a local `.ttf`/`.otf` file (`apps/bistre_app/lib/platform/font_manager.dart` via `FontLoader`), and continuously adjust base font size (`12–28px`), line height (`1.30–2.00`), reading column width (`600–1120px`), theme (`System | Light | Dark`), and accent presets or custom `#RRGGBB` hex (with automatic WCAG AA contrast selection via `BistreAccentOption.highContrastInkOn`).
 
 | Role | Default Family | Default Size / Line-Height | Weight |

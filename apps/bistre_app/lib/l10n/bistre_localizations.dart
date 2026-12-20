@@ -1,25 +1,43 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'l10n_keys.g.dart';
 
+/// Normalizes locale tags (`ar_EG`, `ar-SA`, `vi_VN`, `en_US`) to lowercase base language code.
+String normalizeLocaleCode(String raw) {
+  final clean = raw.trim().toLowerCase().replaceAll('_', '-');
+  if (clean.isEmpty) return 'en';
+  final base = clean.split('-').first.trim();
+  return base.isEmpty ? 'en' : base;
+}
+
+/// Whether [locale] is a right-to-left language (used before async catalog hydration finishes).
+bool isRtlLocaleCode(String locale) => switch (normalizeLocaleCode(locale)) {
+  'ar' || 'he' || 'fa' || 'ur' || 'ps' || 'sd' || 'yi' => true,
+  _ => false,
+};
+
+/// Wraps arbitrary-language [text] in a Unicode First-Strong Isolate (FSI ... PDI, UAX #9).
+String bidiIsolateAuto(String text) => '\u2068$text\u2069';
+
+/// Wraps inherently left-to-right [text] in a Unicode LTR Isolate (LRI ... PDI, UAX #9).
+String bidiIsolateLtr(String text) => '\u2066$text\u2069';
+
 /// Pure-Dart CLDR cardinal plural category resolver (en, vi, ar + standard CLDR formulas).
 enum PluralCategory { zero, one, two, few, many, other }
 
 PluralCategory resolveCldrPlural(String languageCode, num value) {
+  if (!value.isFinite) return PluralCategory.other;
   final n = value.abs();
   final i = n.truncate();
   final isInt = n == i;
 
-  switch (languageCode.toLowerCase()) {
-    case 'vi':
-    case 'ja':
-    case 'ko':
-    case 'zh':
-    case 'th':
+  switch (normalizeLocaleCode(languageCode)) {
+    case 'vi' || 'ja' || 'ko' || 'zh' || 'th':
       return PluralCategory.other;
     case 'ar':
       if (n == 0) return PluralCategory.zero;
@@ -31,8 +49,7 @@ PluralCategory resolveCldrPlural(String languageCode, num value) {
         if (mod100 >= 11 && mod100 <= 99) return PluralCategory.many;
       }
       return PluralCategory.other;
-    case 'fr':
-    case 'pt':
+    case 'fr' || 'pt':
       return (i == 0 || i == 1) ? PluralCategory.one : PluralCategory.other;
     default:
       // English, German, Spanish, Italian, Dutch, etc.
@@ -89,15 +106,10 @@ String _evalSegment(
 
 String _evalPlaceholder(String expr, String locale, Map<String, Object?> args) {
   final firstComma = expr.indexOf(',');
-  if (firstComma == -1) {
-    final name = expr.trim();
-    return '${args[name] ?? '{$name}'}';
-  }
-
-  final name = expr.substring(0, firstComma).trim();
-  final rest = expr.substring(firstComma + 1);
+  final name = (firstComma == -1 ? expr : expr.substring(0, firstComma)).trim();
+  final rest = firstComma == -1 ? '' : expr.substring(firstComma + 1);
   final secondComma = rest.indexOf(',');
-  if (secondComma == -1) {
+  if (firstComma == -1 || secondComma == -1) {
     return '${args[name] ?? '{$name}'}';
   }
 
@@ -106,13 +118,16 @@ String _evalPlaceholder(String expr, String locale, Map<String, Object?> args) {
   final rawValue = args[name];
 
   if (kind == 'plural') {
-    final numValue = rawValue is num
-        ? rawValue
-        : num.tryParse('$rawValue') ?? 0;
+    final parsed = rawValue is num ? rawValue : num.tryParse('$rawValue') ?? 0;
+    final finite = parsed.isFinite;
+    final numValue = finite ? parsed : 0;
     final options = _parseBranches(body);
-    final exactKey =
-        '=${numValue is int || numValue == numValue.truncate() ? numValue.truncate() : numValue}';
-    final category = resolveCldrPlural(locale.split('-').first, numValue).name;
+    final exactKey = finite
+        ? '=${numValue is int || numValue == numValue.truncate() ? numValue.truncate() : numValue}'
+        : '';
+    final category = finite
+        ? resolveCldrPlural(locale, numValue).name
+        : PluralCategory.other.name;
     final chosen =
         options[exactKey] ?? options[category] ?? options['other'] ?? '';
     return _evalSegment(chosen, locale, args, numValue);
@@ -189,17 +204,11 @@ class BistreLocaleCatalog {
     final msgs = <String, String>{};
     for (final entry in entries.entries) {
       final value = entry.value;
-      if (value is Map<String, dynamic>) {
-        final msg = value['message'];
-        if (msg is String) {
-          msgs[entry.key] = msg;
-        }
-      } else if (value is String) {
-        msgs[entry.key] = value;
-      }
+      final msg = value is Map<String, dynamic> ? value['message'] : value;
+      if (msg is String) msgs[entry.key] = msg;
     }
     return BistreLocaleCatalog(
-      locale: locale,
+      locale: normalizeLocaleCode(locale),
       direction: dirStr == 'rtl' ? TextDirection.rtl : TextDirection.ltr,
       messages: Map<String, String>.unmodifiable(msgs),
     );
@@ -213,17 +222,19 @@ class BistreLocalizationController extends ChangeNotifier {
     String initialLocale = 'en',
     List<String>? bundledLocales,
     AssetBundle? assetBundle,
-  }) : _catalogs = Map<String, BistreLocaleCatalog>.from(catalogs),
+  }) : _catalogs = <String, BistreLocaleCatalog>{
+         for (final e in catalogs.entries) normalizeLocaleCode(e.key): e.value,
+       },
        _bundledLocales = List<String>.unmodifiable(
-         bundledLocales ?? catalogs.keys.toList(),
+         (bundledLocales ?? catalogs.keys.toList()).map(normalizeLocaleCode),
        ),
        _assetBundle = assetBundle,
-       _activeLocale = catalogs.containsKey(initialLocale)
-           ? initialLocale
-           : 'en',
-       _desiredLocale = catalogs.containsKey(initialLocale)
-           ? initialLocale
-           : 'en';
+       _desiredLocale = normalizeLocaleCode(initialLocale),
+       _activeLocale = 'en' {
+    if (_catalogs.containsKey(_desiredLocale)) {
+      _activeLocale = _desiredLocale;
+    }
+  }
 
   static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
     locale: 'en',
@@ -231,14 +242,15 @@ class BistreLocalizationController extends ChangeNotifier {
     messages: <String, String>{},
   );
 
-  /// Creates a zero-I/O controller ready for immediate `runApp` mount; call
-  /// [hydrateBundled] asynchronously after Frame 1 to load bundled catalogs.
+  /// Creates a zero-I/O controller ready for immediate `runApp` mount; infers initial
+  /// locale and RTL directionality from the platform locale before async hydration.
   factory BistreLocalizationController.deferred({
     AssetBundle? bundle,
-    String initialLocale = 'en',
+    String? initialLocale,
   }) => BistreLocalizationController(
     catalogs: const <String, BistreLocaleCatalog>{'en': _emptyFallback},
-    initialLocale: initialLocale,
+    initialLocale:
+        initialLocale ?? PlatformDispatcher.instance.locale.toLanguageTag(),
     bundledLocales: const <String>['en'],
     assetBundle: bundle ?? rootBundle,
   );
@@ -257,21 +269,34 @@ class BistreLocalizationController extends ChangeNotifier {
   BistreLocaleCatalog get currentCatalog =>
       _catalogs[_activeLocale] ?? _catalogs['en'] ?? _emptyFallback;
 
-  TextDirection get textDirection => currentCatalog.direction;
+  TextDirection get textDirection {
+    final cat = _catalogs[_activeLocale];
+    if (cat != null && cat.messages.isNotEmpty) return cat.direction;
+    return isRtlLocaleCode(_desiredLocale)
+        ? TextDirection.rtl
+        : (cat?.direction ?? TextDirection.ltr);
+  }
 
   /// Switches active locale instantaneously when already cached, or lazy-loads the bundled
   /// locale catalog from Flutter assets on first switch (saving ~65% startup l10n RAM/I/O).
-  void setLocale(String locale) {
+  void setLocale(String locale) => unawaited(setLocaleAndLoad(locale));
+
+  /// Switches active locale and awaits lazy catalog loading when not yet cached.
+  Future<void> setLocaleAndLoad(String locale) async {
     if (_disposed) return;
-    _desiredLocale = locale;
-    if (_activeLocale == locale) return;
-    if (_catalogs.containsKey(locale)) {
-      _activeLocale = locale;
+    final norm = normalizeLocaleCode(locale);
+    _desiredLocale = norm;
+    if (_activeLocale == norm &&
+        (_catalogs[norm]?.messages.isNotEmpty ?? false)) {
+      return;
+    }
+    if (_catalogs.containsKey(norm)) {
+      _activeLocale = norm;
       notifyListeners();
       return;
     }
-    if (_bundledLocales.contains(locale) && _assetBundle != null) {
-      unawaited(_loadBundledLocaleAndActivate(locale));
+    if (_bundledLocales.contains(norm) && _assetBundle != null) {
+      await _loadBundledLocaleAndActivate(norm);
     }
   }
 
@@ -300,6 +325,11 @@ class BistreLocalizationController extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Whether [dotKey] exists in the active catalog or English fallback.
+  bool hasKey(String dotKey) =>
+      currentCatalog.messages.containsKey(dotKey) ||
+      (_catalogs['en']?.messages.containsKey(dotKey) ?? false);
+
   /// Resolves a compile-time checked `L10nKey` with optional ICU arguments.
   String t(L10nKey key, [Map<String, Object?> args = const {}]) {
     return tRawKey(key.key, args);
@@ -322,132 +352,128 @@ class BistreLocalizationController extends ChangeNotifier {
       .map(isolate)
       .join(t(L10nKey.appMetaSeparator));
 
-  /// Formats a large integer compactly (`1.2M`, `12k`, `1.5k`, `420`).
+  /// Formats a large integer compactly using localized thousand/million units.
   String compactCount(int n) {
-    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
-    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}k';
-    return '$n';
+    final sign = n < 0 ? '-' : '';
+    final abs = n.abs();
+    if (abs < 1000) return '$n';
+    final millions = abs >= 1000000;
+    final scaled = (abs / (millions ? 1000000 : 1000)).toStringAsFixed(
+      millions || abs < 10000 ? 1 : 0,
+    );
+    return t(
+      millions ? L10nKey.appCompactMillions : L10nKey.appCompactThousands,
+      <String, Object?>{'value': '$sign$scaled'},
+    );
+  }
+
+  /// Formats [dt] as 24-hour (`HH:mm`) or localized 12-hour (`h:mm AM`/`PM`).
+  String formatClockTime(DateTime dt, {required bool use24Hour}) {
+    final rtl = textDirection == TextDirection.rtl;
+    final mm = dt.minute.toString().padLeft(2, '0');
+    if (use24Hour) {
+      final hh = dt.hour.toString().padLeft(2, '0');
+      return rtl ? isolateLtr('$hh:$mm') : '$hh:$mm';
+    }
+    final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final digits = rtl ? isolateLtr('$h12:$mm') : '$h12:$mm';
+    final period = t(dt.hour >= 12 ? L10nKey.appTimePm : L10nKey.appTimeAm);
+    return '$digits $period';
   }
 
   /// A file size in the locale's units: bytes, KB, MB, then GB (1 KB = 1024 bytes).
   String fileSize(int bytes) {
-    const kb = 1024;
-    const mb = kb * kb;
-    const gb = mb * kb;
-    if (bytes < kb) return t(L10nKey.appSizeBytes, {'size': '$bytes'});
-    if (bytes < mb) {
-      return t(L10nKey.appSizeKb, {'size': (bytes / kb).toStringAsFixed(1)});
+    const units = <(int, L10nKey, int)>[
+      (1024 * 1024 * 1024, L10nKey.appSizeGb, 2),
+      (1024 * 1024, L10nKey.appSizeMb, 2),
+      (1024, L10nKey.appSizeKb, 1),
+    ];
+    for (final (scale, key, decimals) in units) {
+      if (bytes >= scale) {
+        return t(key, {'size': (bytes / scale).toStringAsFixed(decimals)});
+      }
     }
-    if (bytes < gb) {
-      return t(L10nKey.appSizeMb, {'size': (bytes / mb).toStringAsFixed(2)});
-    }
-    return t(L10nKey.appSizeGb, {'size': (bytes / gb).toStringAsFixed(2)});
+    return t(L10nKey.appSizeBytes, {'size': '$bytes'});
   }
 
   /// Formats an elapsed duration in localized compact units:
   /// `<60s` -> `Ns` (or `N.Ns` when [subSecondDecimals] and `<10s`),
-  /// `>=60s` -> `Xm Ys` (omitting `0s`),
-  /// `>=60m` -> `Xh Ym` (omitting `0m`),
-  /// `>=24h` -> `Xd Yh` (omitting `0h`).
+  /// `>=60s` -> `Xm Ys` (omitting `0s`), `>=60m` -> `Xh Ym`, `>=24h` -> `Xd Yh`.
   String formatDuration(int ms, {bool subSecondDecimals = false}) {
     final safeMs = ms < 0 ? 0 : ms;
     if (subSecondDecimals && safeMs < 10000) {
-      final secs = (safeMs / 1000.0).toStringAsFixed(1);
-      return t(L10nKey.usageUnitSeconds, <String, Object?>{'value': secs});
-    }
-    final totalSeconds = safeMs ~/ 1000;
-    if (totalSeconds < 60) {
-      return t(L10nKey.usageUnitSeconds, <String, Object?>{
-        'value': '$totalSeconds',
+      return t(L10nKey.usageUnitSeconds, {
+        'value': (safeMs / 1000.0).toStringAsFixed(1),
       });
     }
-    const secondsPerMinute = 60;
-    const secondsPerHour = 3600;
-    const secondsPerDay = 86400;
-    if (totalSeconds < secondsPerHour) {
-      final minutes = totalSeconds ~/ secondsPerMinute;
-      final remSeconds = totalSeconds % secondsPerMinute;
-      final major = t(L10nKey.usageUnitMinutes, <String, Object?>{
-        'value': '$minutes',
-      });
-      if (remSeconds == 0) return major;
-      final minor = t(L10nKey.usageUnitSeconds, <String, Object?>{
-        'value': '$remSeconds',
-      });
-      return t(L10nKey.usageDurationCompound, <String, Object?>{
-        'major': major,
-        'minor': minor,
-      });
+    final s = safeMs ~/ 1000;
+    const units = <(int, int, L10nKey, L10nKey)>[
+      (86400, 3600, L10nKey.usageUnitDays, L10nKey.usageUnitHours),
+      (3600, 60, L10nKey.usageUnitHours, L10nKey.usageUnitMinutes),
+      (60, 1, L10nKey.usageUnitMinutes, L10nKey.usageUnitSeconds),
+    ];
+    for (final (majDiv, minDiv, majK, minK) in units) {
+      if (s >= majDiv) {
+        final maj = t(majK, {'value': '${s ~/ majDiv}'});
+        final minor = (s % majDiv) ~/ minDiv;
+        return minor == 0
+            ? maj
+            : t(L10nKey.usageDurationCompound, {
+                'major': maj,
+                'minor': t(minK, {'value': '$minor'}),
+              });
+      }
     }
-    if (totalSeconds < secondsPerDay) {
-      final hours = totalSeconds ~/ secondsPerHour;
-      final remMinutes = (totalSeconds % secondsPerHour) ~/ secondsPerMinute;
-      final major = t(L10nKey.usageUnitHours, <String, Object?>{
-        'value': '$hours',
-      });
-      if (remMinutes == 0) return major;
-      final minor = t(L10nKey.usageUnitMinutes, <String, Object?>{
-        'value': '$remMinutes',
-      });
-      return t(L10nKey.usageDurationCompound, <String, Object?>{
-        'major': major,
-        'minor': minor,
-      });
-    }
-    final days = totalSeconds ~/ secondsPerDay;
-    final remHours = (totalSeconds % secondsPerDay) ~/ secondsPerHour;
-    final major = t(L10nKey.usageUnitDays, <String, Object?>{'value': '$days'});
-    if (remHours == 0) return major;
-    final minor = t(L10nKey.usageUnitHours, <String, Object?>{
-      'value': '$remHours',
-    });
-    return t(L10nKey.usageDurationCompound, <String, Object?>{
-      'major': major,
-      'minor': minor,
-    });
+    return t(L10nKey.usageUnitSeconds, {'value': '$s'});
   }
 
   /// [text] as its own direction run (Unicode first-strong isolate), so a Latin name next
   /// to Arabic text keeps its place in either direction.
-  String isolate(String text) => '\u2068$text\u2069';
+  String isolate(String text) => bidiIsolateAuto(text);
+
+  /// Inherently left-to-right [text] (currency, URLs, code, technical tokens) wrapped in LRI.
+  String isolateLtr(String text) => bidiIsolateLtr(text);
+
+  static Future<(List<String>, Map<String, BistreLocaleCatalog>)>
+  _readBundledCatalogs(AssetBundle bundle, String desiredLocale) async {
+    final manifestRaw = await bundle.loadString('assets/l10n/manifest.json');
+    final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
+    final locales = (manifest['locales'] as List<dynamic>).cast<String>();
+    final eager = <String>{
+      if (locales.contains('en')) 'en',
+      if (locales.contains(desiredLocale)) desiredLocale,
+    };
+    if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
+    final entries = await Future.wait<MapEntry<String, BistreLocaleCatalog>>(
+      eager.map((code) async {
+        final raw = await bundle.loadString(
+          'assets/l10n/$code.bistre-l10n.json',
+        );
+        return MapEntry<String, BistreLocaleCatalog>(
+          code,
+          BistreLocaleCatalog.fromJsonString(raw),
+        );
+      }),
+    );
+    return (locales, Map<String, BistreLocaleCatalog>.fromEntries(entries));
+  }
 
   /// Asynchronously loads bundled `en` (and [_desiredLocale] when different)
   /// after `runApp` so startup never blocks Frame 1 on asset I/O.
   Future<void> hydrateBundled() async {
     if (_hydrated || _disposed) return;
     _hydrated = true;
-    final bundle = _assetBundle ?? rootBundle;
     try {
-      final manifestRaw = await bundle.loadString('assets/l10n/manifest.json');
-      if (_disposed) return;
-      final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
-      final locales = (manifest['locales'] as List<dynamic>).cast<String>();
-      _bundledLocales = List<String>.unmodifiable(locales);
-      final eager = <String>{
-        if (locales.contains('en')) 'en',
-        if (locales.contains(_desiredLocale)) _desiredLocale,
-      };
-      if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
-      final loaded = await Future.wait<MapEntry<String, BistreLocaleCatalog>>(
-        eager.map((code) async {
-          final raw = await bundle.loadString(
-            'assets/l10n/$code.bistre-l10n.json',
-          );
-          return MapEntry<String, BistreLocaleCatalog>(
-            code,
-            BistreLocaleCatalog.fromJsonString(raw),
-          );
-        }),
+      final (locales, loaded) = await _readBundledCatalogs(
+        _assetBundle ?? rootBundle,
+        _desiredLocale,
       );
       if (_disposed) return;
-      for (final entry in loaded) {
-        _catalogs[entry.key] = entry.value;
-      }
-      if (_catalogs.containsKey(_desiredLocale)) {
-        _activeLocale = _desiredLocale;
-      } else if (_catalogs.containsKey('en')) {
-        _activeLocale = 'en';
-      }
+      _bundledLocales = List<String>.unmodifiable(locales);
+      _catalogs.addAll(loaded);
+      _activeLocale = _catalogs.containsKey(_desiredLocale)
+          ? _desiredLocale
+          : (_catalogs.containsKey('en') ? 'en' : _activeLocale);
       notifyListeners();
     } on Object catch (e) {
       debugPrint('[bistre] non-fatal deferred l10n hydration: $e');
@@ -460,27 +486,15 @@ class BistreLocalizationController extends ChangeNotifier {
     AssetBundle? bundle,
     String initialLocale = 'en',
   }) async {
+    final norm = normalizeLocaleCode(initialLocale);
     final effectiveBundle = bundle ?? rootBundle;
-    final manifestRaw = await effectiveBundle.loadString(
-      'assets/l10n/manifest.json',
+    final (locales, catalogs) = await _readBundledCatalogs(
+      effectiveBundle,
+      norm,
     );
-    final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
-    final locales = (manifest['locales'] as List<dynamic>).cast<String>();
-    final eager = <String>{
-      if (locales.contains('en')) 'en',
-      if (locales.contains(initialLocale)) initialLocale,
-    };
-    if (eager.isEmpty && locales.isNotEmpty) eager.add(locales.first);
-    final catalogs = <String, BistreLocaleCatalog>{};
-    for (final code in eager) {
-      final raw = await effectiveBundle.loadString(
-        'assets/l10n/$code.bistre-l10n.json',
-      );
-      catalogs[code] = BistreLocaleCatalog.fromJsonString(raw);
-    }
     return BistreLocalizationController(
       catalogs: catalogs,
-      initialLocale: initialLocale,
+      initialLocale: norm,
       bundledLocales: locales,
       assetBundle: effectiveBundle,
     );

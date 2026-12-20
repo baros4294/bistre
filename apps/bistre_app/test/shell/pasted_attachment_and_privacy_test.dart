@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/recording_stub_gateway.dart';
@@ -230,6 +231,73 @@ void main() {
       );
       expect(withDisabled, equals(sameDisabled));
       expect(withDisabled.hashCode, equals(sameDisabled.hashCode));
+    });
+
+    test('maskWindowTitleAndNotifications masks effectiveWindowTitle and syncPrivacyWindowTitle', () async {
+      const channel = MethodChannel('bistre/desktop_host');
+      final sentTitles = <String>[];
+      Completer<String>? nextTitle;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'setWindowTitle') {
+              final args = call.arguments as Map<Object?, Object?>?;
+              final title = args?['title'] as String?;
+              if (title != null) {
+                sentTitles.add(title);
+                if (nextTitle != null && !nextTitle.isCompleted) {
+                  nextTitle.complete(title);
+                }
+              }
+              return true;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..seedThread(title: 'Confidential Contract', updatedAtMs: 2000);
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: 'New chat',
+        isDevEnvironment: true,
+      );
+      await ctrl.bootstrap('memory');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      expect(
+        ctrl.effectiveWindowTitle(appTitle: 'Bistre'),
+        'Confidential Contract — Bistre',
+      );
+      await ctrl.applySettingsPatch(
+        (s) => s.copyWith(maskWindowTitleAndNotifications: true),
+      );
+      expect(ctrl.effectiveWindowTitle(appTitle: 'Bistre'), 'Bistre');
+      nextTitle = Completer<String>();
+      ctrl.syncPrivacyWindowTitle(appTitle: 'Bistre');
+      if (Platform.isWindows || Platform.isLinux) {
+        expect(await nextTitle.future, 'Bistre');
+        expect(sentTitles, contains('Bistre'));
+      }
+
+      await ctrl.applySettingsPatch(
+        (s) => s.copyWith(maskWindowTitleAndNotifications: false),
+      );
+      expect(
+        ctrl.effectiveWindowTitle(appTitle: 'Bistre'),
+        'Confidential Contract — Bistre',
+      );
+      nextTitle = Completer<String>();
+      ctrl.syncPrivacyWindowTitle(appTitle: 'Bistre');
+      if (Platform.isWindows || Platform.isLinux) {
+        expect(await nextTitle.future, 'Confidential Contract — Bistre');
+        expect(sentTitles.last, 'Confidential Contract — Bistre');
+      }
     });
   });
 }

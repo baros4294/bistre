@@ -1,10 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -16,10 +15,24 @@ import '../../chat/feed/content_direction.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
+/// Formats toast arguments, converting `durationMs` into a localized duration label.
+Map<String, Object?> resolveToastArgs(
+  Map<String, Object?>? raw,
+  BistreLocalizationController l10n,
+) {
+  if (raw == null || raw.isEmpty) return const <String, Object?>{};
+  final durationMs = raw['durationMs'];
+  if (durationMs is! int) return raw;
+  return <String, Object?>{
+    ...raw,
+    'duration': l10n.formatDuration(durationMs, subSecondDecimals: true),
+  };
+}
+
 /// Compact header tab counter badge shown on narrow screens (`TopEditorialBar`,
 /// Compact tab switcher badge shown when `> 1` tab is open or any
 /// background chat is streaming.
-class CompactTabBadge extends StatefulWidget {
+class CompactTabBadge extends StatelessWidget {
   const CompactTabBadge({
     super.key,
     required this.count,
@@ -36,90 +49,52 @@ class CompactTabBadge extends StatefulWidget {
   final VoidCallback onPressed;
 
   @override
-  State<CompactTabBadge> createState() => _CompactTabBadgeState();
-}
-
-class _CompactTabBadgeState extends State<CompactTabBadge> {
-  bool _focused = false;
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final active = widget.backgroundStreaming;
+    final active = backgroundStreaming;
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: widget.semanticsLabel,
-        child: PressFeedback(
-          child: Semantics(
-            button: true,
-            label: widget.semanticsLabel,
-            excludeSemantics: true,
-            child: FocusableActionDetector(
-              mouseCursor: SystemMouseCursors.click,
-              onShowHoverHighlight: (v) => setState(() => _hovered = v),
-              onShowFocusHighlight: (v) => setState(() => _focused = v),
-              shortcuts: const <ShortcutActivator, Intent>{
-                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              },
-              actions: <Type, Action<Intent>>{
-                ActivateIntent: CallbackAction<ActivateIntent>(
-                  onInvoke: (_) {
-                    widget.onPressed();
-                    return null;
-                  },
+        message: semanticsLabel,
+        child: BistreInteractive(
+          semanticsLabel: semanticsLabel,
+          excludeSemantics: true,
+          onTap: onPressed,
+          builder: (_, hovered, focused) => ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: active
+                    ? theme.accentBrass.withValues(alpha: 0.16)
+                    : (hovered ? theme.hoverTint : theme.bgSurface),
+                borderRadius: BistreRadius.chip,
+                border: Border.all(
+                  color: focused || active
+                      ? theme.accentBrass
+                      : theme.borderHairline,
+                  width: focused ? 1.8 : 1,
                 ),
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onPressed,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  child: EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: active
-                          ? theme.accentBrass.withValues(alpha: 0.16)
-                          : (_hovered ? theme.hoverTint : theme.bgSurface),
-                      borderRadius: BistreRadius.chip,
-                      border: Border.all(
-                        color: _focused || active
-                            ? theme.accentBrass
-                            : theme.borderHairline,
-                        width: _focused ? 1.8 : 1,
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (active) ...[
+                      StreamingPulseDot(
+                        color: theme.accentBrass,
+                        size: 6,
+                        reduceMotionOverride: reduceMotionOverride,
                       ),
+                      const SizedBox(width: 4),
+                    ],
+                    InkText(
+                      count.toString(),
+                      role: InkTextRole.labelStrong,
+                      color: active ? theme.accentBrass : theme.inkPrimary,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 6,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (active) ...[
-                            StreamingPulseDot(
-                              color: theme.accentBrass,
-                              size: 6,
-                              reduceMotionOverride: widget.reduceMotionOverride,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          InkText(
-                            widget.count.toString(),
-                            role: InkTextRole.labelStrong,
-                            color: active
-                                ? theme.accentBrass
-                                : theme.inkPrimary,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -192,7 +167,7 @@ class BootFailedPage extends StatelessWidget {
 
 /// A focusable, labelled header control (title rename, model picker): keyboard Enter/Space
 /// activates it, and a 2 px focus ring appears only for keyboard focus.
-class HeaderPressable extends StatefulWidget {
+class HeaderPressable extends StatelessWidget {
   const HeaderPressable({
     super.key,
     required this.child,
@@ -207,56 +182,29 @@ class HeaderPressable extends StatefulWidget {
   final MouseCursor cursor;
 
   @override
-  State<HeaderPressable> createState() => _HeaderPressableState();
-}
-
-class _HeaderPressableState extends State<HeaderPressable> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final onPressed = widget.onPressed;
     return HoverHint(
-      message: onPressed != null ? widget.semanticsLabel : '',
-      child: Semantics(
-        button: onPressed != null,
-        label: widget.semanticsLabel,
-        child: FocusableActionDetector(
-          enabled: onPressed != null,
-          mouseCursor: onPressed != null ? widget.cursor : MouseCursor.defer,
-          onShowFocusHighlight: (v) => setState(() => _focused = v),
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                onPressed?.call();
-                return null;
-              },
-            ),
-          },
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onPressed,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BistreRadius.chip,
-                  border: _focused
-                      ? Border.all(color: theme.accentBrass, width: 2)
-                      : null,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 24),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    widthFactor: 1,
-                    heightFactor: 1,
-                    child: widget.child,
-                  ),
-                ),
-              ),
+      message: onPressed != null ? semanticsLabel : '',
+      child: BistreInteractive(
+        semanticsLabel: semanticsLabel,
+        enabled: onPressed != null,
+        cursor: onPressed != null ? cursor : MouseCursor.defer,
+        onTap: onPressed,
+        builder: (_, _, focused) => DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BistreRadius.chip,
+            border: focused
+                ? Border.all(color: theme.accentBrass, width: 2)
+                : null,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: child,
             ),
           ),
         ),
@@ -418,6 +366,7 @@ class HeaderTitleRow extends StatelessWidget {
                     thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
                     role: InkTextRole.titleMedium,
                     maxLines: 1,
+                    softWrap: false,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

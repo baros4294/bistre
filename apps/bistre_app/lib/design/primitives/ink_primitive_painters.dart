@@ -441,3 +441,86 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     child: FadeTransition(opacity: _curved, child: widget.child),
   );
 }
+
+/// Guards against desktop IMEs (`ibus`/`fcitx5`/Windows TSF) collapsing `composing`
+/// right before dispatching `KeyDownEvent(Enter)` and against stale post-clear IME
+/// deltas re-inserting freshly sent text immediately after a Send-tap.
+class ImeSubmitGuard {
+  ImeSubmitGuard({
+    this.windowMs = 60,
+    this.staleClearWindowMs = 400,
+    int Function()? nowMs,
+  }) : _nowMs = nowMs;
+
+  static final Stopwatch _clock = Stopwatch()..start();
+
+  final int windowMs;
+  final int staleClearWindowMs;
+  final int Function()? _nowMs;
+  bool _wasComposing = false;
+  int? _endedMs;
+  ({String text, int ms})? _cleared;
+  Timer? _endedTimer;
+  Timer? _clearedTimer;
+
+  int get _now => _nowMs?.call() ?? _clock.elapsedMilliseconds;
+
+  bool _fresh(int stampMs, int limitMs) {
+    final elapsed = _now - stampMs;
+    return elapsed >= 0 && elapsed <= limitMs;
+  }
+
+  Timer? _armTimer(Timer? prev, int ms, VoidCallback onExpire) {
+    prev?.cancel();
+    return _nowMs == null ? Timer(Duration(milliseconds: ms), onExpire) : null;
+  }
+
+  void observeComposing(bool active) {
+    if (_wasComposing && !active) {
+      _endedMs = _now;
+      _endedTimer = _armTimer(_endedTimer, windowMs, () => _endedMs = null);
+    }
+    _wasComposing = active;
+  }
+
+  void reset() {
+    _wasComposing = false;
+    _endedMs = null;
+    _cleared = null;
+    _endedTimer?.cancel();
+    _clearedTimer?.cancel();
+    _endedTimer = _clearedTimer = null;
+  }
+
+  bool recentlyEndedComposing() {
+    final end = _endedMs;
+    if (end != null && _fresh(end, windowMs)) return true;
+    _endedMs = null;
+    return false;
+  }
+
+  void armStaleClear(String sentText) {
+    if (sentText.isEmpty) return;
+    _cleared = (text: sentText, ms: _now);
+    _clearedTimer = _armTimer(
+      _clearedTimer,
+      staleClearWindowMs,
+      () => _cleared = null,
+    );
+  }
+
+  /// True when [text] is a stale IME delta re-inserting freshly sent text right after clear.
+  bool consumeStaleClearedText(String text) {
+    final c = _cleared;
+    if (c == null) return false;
+    if (!_fresh(c.ms, staleClearWindowMs)) {
+      _cleared = null;
+      return false;
+    }
+    if (text.isEmpty) return false;
+    _cleared = null;
+    _clearedTimer?.cancel();
+    _clearedTimer = null;
+    return text == c.text;
+  }
+}

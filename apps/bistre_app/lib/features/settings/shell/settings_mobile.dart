@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -15,6 +16,7 @@ import '../library/projects_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
 import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
+import 'settings_rows.dart' show SettingsSearchField;
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
@@ -67,7 +69,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   }
 
   void _openMobilePage(SettingsTab tab, [String? matchLabel]) {
-    widget.controller.openSettingsAt(tab, matchLabel);
+    widget.controller.openSettingsAt(tab, settingKey: matchLabel);
     setState(() {
       _mobilePage = tab;
       _mobileQuery.clear();
@@ -103,6 +105,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    if (ctrl.pendingSettingsSectionKey != null &&
+        _mobilePage != ctrl.settingsTab) {
+      _mobilePage = ctrl.settingsTab;
+    }
     final page = _mobilePage;
     final q = _mobileQuery.text.trim().toLowerCase();
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -111,6 +117,37 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final pageEntry = page == null
         ? null
         : kSettingsTabs.firstWhere((t) => t.$1 == page);
+
+    final backButton = EngravedButton(
+      label: l10n.t(L10nKey.settingsTitle),
+      compact: true,
+      leading: BistreIcon(
+        BistreUiIcon.chevronStart,
+        size: 13,
+        color: theme.inkSecondary,
+      ),
+      onPressed: () => setState(() => _mobilePage = null),
+    );
+    final chatButton = EngravedButton(
+      label: l10n.t(L10nKey.settingsChat),
+      compact: true,
+      onPressed: ctrl.closeSettings,
+    );
+    final rootHeading = Row(
+      mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        BistreIcon(BistreUiIcon.settings, size: 17, color: theme.accentBrass),
+        const SizedBox(width: BistreSpacing.s8),
+        Flexible(
+          child: InkText(
+            l10n.t(L10nKey.settingsTitle),
+            role: InkTextRole.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
 
     final header = ColoredBox(
       color: theme.bgSurface,
@@ -131,82 +168,21 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (pageEntry != null)
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsTitle),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.chevronStart,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
-                        onPressed: () => setState(() => _mobilePage = null),
-                      )
-                    else
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.settings,
-                            size: 17,
-                            color: theme.accentBrass,
-                          ),
-                          const SizedBox(width: BistreSpacing.s8),
-                          Flexible(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsTitle),
-                              role: InkTextRole.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsChat),
-                      compact: true,
-                      onPressed: ctrl.closeSettings,
-                    ),
+                    if (pageEntry != null) backButton else rootHeading,
+                    chatButton,
                   ],
                 )
               else
                 Row(
                   children: [
                     if (pageEntry != null) ...[
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsTitle),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.chevronStart,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
-                        onPressed: () => setState(() => _mobilePage = null),
-                      ),
+                      backButton,
                       const SizedBox(width: BistreSpacing.s8),
                       Expanded(child: _pageTitle(theme, l10n, pageEntry)),
-                    ] else ...[
-                      BistreIcon(
-                        BistreUiIcon.settings,
-                        size: 17,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: BistreSpacing.s8),
-                      Expanded(
-                        child: InkText(
-                          l10n.t(L10nKey.settingsTitle),
-                          role: InkTextRole.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                    ] else
+                      Expanded(child: rootHeading),
                     const SizedBox(width: BistreSpacing.s8),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsChat),
-                      compact: true,
-                      onPressed: ctrl.closeSettings,
-                    ),
+                    chatButton,
                   ],
                 ),
               if (pageEntry != null && stackTitle) ...[
@@ -215,29 +191,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               ],
               if (page == null) ...[
                 const SizedBox(height: BistreSpacing.s8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: QuillInput(
-                        controller: _mobileQuery,
-                        focusNode: _mobileQueryFocus,
-                        placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                        maxLines: 1,
-                        compact: true,
-                        submitOnEnter: false,
-                        onSubmitted: () {},
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    if (_mobileQuery.text.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                        onPressed: () => setState(_mobileQuery.clear),
-                      ),
-                    ],
-                  ],
+                SettingsSearchField(
+                  controller: _mobileQuery,
+                  focusNode: _mobileQueryFocus,
+                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  onChanged: () => setState(() {}),
                 ),
               ],
             ],
@@ -270,47 +228,46 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         top: false,
         includeKeyboard: true,
       );
+      final listPad = EdgeInsetsDirectional.fromSTEB(
+        BistreSpacing.s12 + safeBody.start,
+        BistreSpacing.s12,
+        BistreSpacing.s12 + safeBody.end,
+        BistreSpacing.s12 + safeBody.bottom,
+      );
       final visible = [
         for (final t in kSettingsTabs)
           if (settingsTabMatches(l10n, t, q)) t,
       ];
       body = visible.isEmpty
           ? Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                BistreSpacing.s12 + safeBody.start,
-                BistreSpacing.s12,
-                BistreSpacing.s12 + safeBody.end,
-                BistreSpacing.s12 + safeBody.bottom,
-              ),
+              padding: listPad,
               child: InkText(
                 l10n.t(L10nKey.settingsSearchEmpty),
                 role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
               ),
             )
-          : ListView.separated(
-              primary: false,
-              padding: EdgeInsetsDirectional.fromSTEB(
-                BistreSpacing.s12 + safeBody.start,
-                BistreSpacing.s12,
-                BistreSpacing.s12 + safeBody.end,
-                BistreSpacing.s12 + safeBody.bottom,
+          : ScrollEdgeFade(
+              fadeColor: theme.bgCanvas,
+              child: ListView.separated(
+                primary: false,
+                padding: listPad,
+                itemCount: visible.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (_, i) {
+                  final t = visible[i];
+                  return MobileSettingsCard(
+                    icon: t.$3,
+                    label: l10n.t(t.$2),
+                    summary: _summary(l10n, t.$1),
+                    matches: settingsMatchingLabels(l10n, t.$1, q),
+                    onTap: () {
+                      final m = settingsMatchingLabels(l10n, t.$1, q);
+                      _openMobilePage(t.$1, m.isEmpty ? null : m.first);
+                    },
+                  );
+                },
               ),
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final t = visible[i];
-                return MobileSettingsCard(
-                  icon: t.$3,
-                  label: l10n.t(t.$2),
-                  summary: _summary(l10n, t.$1),
-                  matches: settingsMatchingLabels(l10n, t.$1, q),
-                  onTap: () {
-                    final m = settingsMatchingLabels(l10n, t.$1, q);
-                    _openMobilePage(t.$1, m.isEmpty ? null : m.first);
-                  },
-                );
-              },
             );
     }
 

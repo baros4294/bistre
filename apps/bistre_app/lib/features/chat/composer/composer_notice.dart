@@ -42,7 +42,7 @@ class ComposerNotice extends StatelessWidget {
     final fix = _fixFor(diag, interrupted != null, ctrl, l10n);
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
-        : l10n.tRawKey(diag);
+        : _resolveDiagText(diag, l10n);
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.12),
@@ -86,13 +86,10 @@ class ComposerNotice extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         InkText(displayText, role: InkTextRole.bodyCompact),
-                        // The provider's own reason, as it said it.
+                        // The provider's own reason, localized when structured and isolated per UAX #9.
                         if (providerReason != null)
                           InkText(
-                            l10n.t(
-                              L10nKey.chatDiagProviderReason,
-                              <String, Object?>{'reason': providerReason},
-                            ),
+                            _formatReason(providerReason, l10n),
                             role: InkTextRole.captionMeta,
                             color: theme.inkSecondary,
                           ),
@@ -190,6 +187,27 @@ class ComposerNotice extends StatelessWidget {
       ),
       _ => null,
     };
+  }
+
+  static final RegExp _kStructuredCodeRe = RegExp(
+    r'^(?:diag\.[a-z0-9_.]+|[a-zA-Z0-9]+(?:[_.:/-][a-zA-Z0-9]+)+)$',
+  );
+
+  static String _resolveDiagText(
+    String code,
+    BistreLocalizationController l10n,
+  ) => l10n.hasKey(code)
+      ? l10n.tRawKey(code)
+      : l10n.t(L10nKey.chatDiagUnknownCode, {'detail': l10n.isolateLtr(code)});
+
+  static String _formatReason(String raw, BistreLocalizationController l10n) {
+    final reason = raw.trim();
+    if (l10n.hasKey(reason) || _kStructuredCodeRe.hasMatch(reason)) {
+      return _resolveDiagText(reason, l10n);
+    }
+    return l10n.t(L10nKey.chatDiagProviderReason, {
+      'reason': l10n.isolate(reason),
+    });
   }
 
   static String _healMessageFor(

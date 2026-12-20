@@ -38,65 +38,57 @@ mixin FolioNavigationMixin on FolioControllerBase {
     }
   }
 
+  Future<void> _commitFont(
+    bool mono,
+    String loaded,
+    String family,
+    String path,
+    L10nKey toast,
+  ) async {
+    if (mono) {
+      prefs.loadedMonoFontFamily = loaded;
+    } else {
+      prefs.loadedProseFontFamily = loaded;
+    }
+    await applySettingsPatch(
+      (s) => mono
+          ? s.copyWith(monoFontFamily: family, monoFontPath: path)
+          : s.copyWith(proseFontFamily: family, proseFontPath: path),
+      quiet: true,
+    );
+    showToast(toast);
+  }
+
+  Future<bool> _applyFont(bool mono, String family, String path) async {
+    final loaded = await BistreFontManager.loadFontFromFile(
+      path,
+      preferredFamily: family,
+    );
+    if (loaded == null) return false;
+    await _commitFont(mono, loaded, family, path, L10nKey.toastFontLoaded);
+    return true;
+  }
+
   Future<bool> applyLocalProseFont({
     required String familyLabel,
     required String filePath,
-  }) async {
-    final loaded = await BistreFontManager.loadFontFromFile(
-      filePath,
-      preferredFamily: familyLabel,
-    );
-    if (loaded == null) return false;
-    prefs.loadedProseFontFamily = loaded;
-    await updateSettings(
-      prefs.settings.copyWith(
-        proseFontFamily: familyLabel,
-        proseFontPath: filePath,
-      ),
-      quiet: true,
-    );
-    showToast(L10nKey.toastFontLoaded);
-    return true;
-  }
+  }) => _applyFont(false, familyLabel, filePath);
 
   Future<bool> applyLocalMonoFont({
     required String familyLabel,
     required String filePath,
-  }) async {
-    final loaded = await BistreFontManager.loadFontFromFile(
-      filePath,
-      preferredFamily: familyLabel,
-    );
-    if (loaded == null) return false;
-    prefs.loadedMonoFontFamily = loaded;
-    await updateSettings(
-      prefs.settings.copyWith(
-        monoFontFamily: familyLabel,
-        monoFontPath: filePath,
-      ),
-      quiet: true,
-    );
-    showToast(L10nKey.toastFontLoaded);
-    return true;
-  }
+  }) => _applyFont(true, familyLabel, filePath);
 
-  Future<void> resetProseFont() async {
-    prefs.loadedProseFontFamily = BistreTypography.fontProse;
-    await updateSettings(
-      prefs.settings.copyWith(proseFontFamily: '', proseFontPath: ''),
-      quiet: true,
-    );
-    showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> _resetFont(bool mono) => _commitFont(
+    mono,
+    mono ? BistreTypography.fontMono : BistreTypography.fontProse,
+    '',
+    '',
+    L10nKey.toastSettingsSaved,
+  );
 
-  Future<void> resetMonoFont() async {
-    prefs.loadedMonoFontFamily = BistreTypography.fontMono;
-    await updateSettings(
-      prefs.settings.copyWith(monoFontFamily: '', monoFontPath: ''),
-      quiet: true,
-    );
-    showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> resetProseFont() => _resetFont(false);
+  Future<void> resetMonoFont() => _resetFont(true);
 
   /// The app is going to the background or closing: the bounds are saved at once.
   Future<void> persistCurrentWindowBounds() async {
@@ -106,9 +98,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     await persistWindowBounds(bounds, immediate: true);
   }
 
-  /// A resize sends bounds on every tick; they join the quiet, debounced settings save
-  /// (one write after the window settles), and the save always carries the latest settings,
-  /// so a change made meanwhile is never undone.
+  /// A resize sends bounds on every tick; they join the serialized settings patch pipeline
+  /// so a change made meanwhile is never undone (`A-045`).
   Future<void> persistWindowBounds(
     DesktopWindowBounds bounds, {
     bool immediate = false,
@@ -116,22 +107,15 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
     if (encoded == prefs.settings.windowBoundsJson &&
-        prefs.pendingQuietSettings == null)
-      return;
-    final seq = ++prefs.settingsSeq;
-    final next = prefs.settings.copyWith(windowBoundsJson: encoded);
-    prefs.settings = next;
-    prefs.settingsSaveTimer?.cancel();
-    if (immediate) {
-      prefs.pendingQuietSettings = null;
-      await _persistSettings(seq, next, quiet: true);
+        prefs.pendingQuietSettings == null) {
       return;
     }
-    prefs.pendingQuietSettings = next;
-    prefs.settingsSaveTimer = Timer(UiPrefsStore.settingsSaveDebounce, () {
-      prefs.pendingQuietSettings = null;
-      unawaited(_persistSettings(seq, next, quiet: true));
-    });
+    await applySettingsPatch(
+      (s) => s.copyWith(windowBoundsJson: encoded),
+      quiet: !immediate,
+      notifyUi: false,
+      showSavedToast: false,
+    );
   }
 
   // --- Shortcuts ---
@@ -159,32 +143,25 @@ mixin FolioNavigationMixin on FolioControllerBase {
     return result;
   }
 
-  String shortcutFor(String actionId) =>
-      shortcutBindings[actionId] ??
-      ShortcutActionSpec.defaults
-          .where((s) => s.id == actionId)
-          .firstOrNull
-          ?.defaultCombo ??
-      '';
+  String shortcutFor(String actionId) => shortcutBindings[actionId] ?? '';
 
-  Future<void> setShortcutBinding(String actionId, String combo) async {
-    final next = Map<String, String>.from(shortcutBindings);
-    next[actionId] = combo;
-    await updateSettings(
-      prefs.settings.copyWith(customShortcutsJson: jsonEncode(next)),
-    );
-  }
+  Future<void> setShortcutBinding(String actionId, String combo) =>
+      updateSettings(
+        prefs.settings.copyWith(
+          customShortcutsJson: jsonEncode(<String, String>{
+            ...shortcutBindings,
+            actionId: combo,
+          }),
+        ),
+      );
 
-  Future<void> resetShortcuts() async {
-    await updateSettings(prefs.settings.copyWith(customShortcutsJson: ''));
-  }
+  Future<void> resetShortcuts() =>
+      updateSettings(prefs.settings.copyWith(customShortcutsJson: ''));
 
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;
-    if (prefs.settings.theme == 'system') {
-      notify();
-    }
+    if (prefs.settings.theme == 'system') notify();
   }
 
   // --- Open Chat Tabs ---
@@ -244,35 +221,37 @@ mixin FolioNavigationMixin on FolioControllerBase {
     await selectThread(tabs[wrapped].id);
   }
 
-  void openTabSwitcher() {
-    if (prefs.tabSwitcherOpen) return;
-    prefs.tabSwitcherOpen = true;
-    prefs.commandPaletteOpen = false;
+  void _setBoolFlag(bool current, void Function() update) {
+    if (!current) return;
+    update();
     notify();
   }
 
-  void closeTabSwitcher() {
-    if (!prefs.tabSwitcherOpen) return;
-    prefs.tabSwitcherOpen = false;
-    notify();
-  }
+  void openTabSwitcher() => _setBoolFlag(!prefs.tabSwitcherOpen, () {
+    prefs.tabSwitcherOpen = true;
+    prefs.commandPaletteOpen = false;
+  });
+
+  void closeTabSwitcher() =>
+      _setBoolFlag(prefs.tabSwitcherOpen, () => prefs.tabSwitcherOpen = false);
 
   // --- Navigation & Layout Controls ---
 
   void toggleSidebar() {
-    prefs.sidebarOpen = !prefs.sidebarOpen;
-    sidebarOpenNotifier.value = prefs.sidebarOpen;
+    final nextOpen = !prefs.sidebarOpen;
+    prefs.sidebarOpen = nextOpen;
+    sidebarOpenNotifier.value = nextOpen;
     if (session.bootState != BootState.ready) return;
-    final seq = ++prefs.settingsSeq;
-    final next = prefs.settings.copyWith(sidebarOpen: prefs.sidebarOpen);
-    prefs.settings = next;
-    prefs.settingsSaveTimer?.cancel();
-    prefs.pendingQuietSettings = next;
     // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
-    prefs.settingsSaveTimer = Timer(UiPrefsStore.sidebarSaveDebounce, () {
-      prefs.pendingQuietSettings = null;
-      unawaited(_persistSettings(seq, next, quiet: true, notify: false));
-    });
+    unawaited(
+      applySettingsPatch(
+        (s) => s.copyWith(sidebarOpen: nextOpen),
+        quiet: true,
+        notifyUi: false,
+        showSavedToast: false,
+        debounce: UiPrefsStore.sidebarSaveDebounce,
+      ),
+    );
   }
 
   void toggleInspector() {
@@ -294,15 +273,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify();
   }
 
-  void setSidebarTab(SidebarTab tab) {
-    if (prefs.sidebarTab == tab) return;
-    prefs.sidebarTab = tab;
-    notify();
-  }
+  void setSidebarTab(SidebarTab tab) =>
+      _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
 
-  void setSidebarFilter(String query) {
-    sidebarFilterQuery.value = query;
-  }
+  void setSidebarFilter(String query) => sidebarFilterQuery.value = query;
 
   void toggleSearchPanel() {
     prefs.searchPanelOpen = !prefs.searchPanelOpen;
@@ -315,15 +289,65 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (search.query.isNotEmpty) unawaited(updateSearch(search.query));
   }
 
-  void openSettings([SettingsTab? tab]) {
+  String? get pendingSettingsSectionKey => prefs.pendingSettingsSectionKey;
+
+  void clearPendingSettingsSectionKey() =>
+      prefs.pendingSettingsSectionKey = null;
+
+  /// Resolves the native window title, hiding sensitive chat titles when privacy masking is on.
+  String effectiveWindowTitle({
+    required String appTitle,
+    String? defaultThreadTitle,
+  }) {
+    if (prefs.settings.maskWindowTitleAndNotifications || prefs.settingsOpen) {
+      return appTitle;
+    }
+    final raw = threadStore.activeThread?.title.trim() ?? '';
+    final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
+    if (raw.isEmpty || raw == def) return appTitle;
+    return '$raw — $appTitle';
+  }
+
+  void syncPrivacyWindowTitle({required String appTitle}) {
+    final masked = prefs.settings.maskWindowTitleAndNotifications;
+    final key =
+        '$masked|${prefs.settingsOpen}|${threadStore.activeThread?.title ?? ''}';
+    if (prefs.lastWindowTitleKey == key) return;
+    final wasMasked = prefs.lastWindowTitleKey?.startsWith('true|') ?? false;
+    prefs.lastWindowTitleKey = key;
+    if (!masked && !wasMasked) return;
+    unawaited(
+      BistreDesktopHost.setWindowTitle(
+        effectiveWindowTitle(appTitle: appTitle),
+      ),
+    );
+  }
+
+  void openSettings([SettingsTab? tab]) =>
+      _openSettingsInternal(tab, sectionKey: null);
+
+  void openSettingsAt(
+    SettingsTab tab, {
+    String? sectionKey,
+    String? settingKey,
+  }) {
+    prefs.highlightedSettingKey = (settingKey != null && settingKey.isNotEmpty)
+        ? settingKey
+        : null;
+    _openSettingsInternal(tab, sectionKey: sectionKey);
+  }
+
+  void _selectSettingsTab(SettingsTab tab) {
+    prefs.settingsTab = tab;
+    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
+  }
+
+  void _openSettingsInternal(SettingsTab? tab, {required String? sectionKey}) {
+    prefs.pendingSettingsSectionKey = sectionKey;
     prefs.commandPaletteOpen = false;
     prefs.settingsOpenedExplicitly = tab != null;
-    final target = tab ?? SettingsTab.providers;
-    prefs.settingsTab = target;
+    _selectSettingsTab(tab ?? SettingsTab.providers);
     prefs.settingsOpen = true;
-    if (target == SettingsTab.appearance) {
-      unawaited(ensureSystemFontsLoaded());
-    }
     notify();
   }
 
@@ -332,17 +356,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
     openSettings(SettingsTab.assistants);
   }
 
-  void closeSettings() {
-    if (!prefs.settingsOpen) return;
-    prefs.settingsOpen = false;
-    notify();
-  }
+  void closeSettings() =>
+      _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
 
   void setSettingsTab(SettingsTab tab) {
-    prefs.settingsTab = tab;
-    if (tab == SettingsTab.appearance) {
-      unawaited(ensureSystemFontsLoaded());
-    }
+    _selectSettingsTab(tab);
     notify();
   }
 
@@ -351,57 +369,31 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify();
   }
 
-  void closeCommandPalette() {
-    if (!prefs.commandPaletteOpen) return;
-    prefs.commandPaletteOpen = false;
-    notify();
-  }
+  void closeCommandPalette() => _setBoolFlag(
+    prefs.commandPaletteOpen,
+    () => prefs.commandPaletteOpen = false,
+  );
 
+  /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
   void handleEscape() {
-    if (media.previewingAttachment != null) {
-      closeAttachmentPreview();
-      return;
-    }
-    if (media.inspectingTurnNode != null) {
-      closeTurnDetails();
-      return;
-    }
-    if (prefs.pinnedPanelOpen) {
-      closePinnedPanel();
-      return;
-    }
-    if (prefs.tabSwitcherOpen) {
-      closeTabSwitcher();
-      return;
-    }
-    if (prefs.sessionTreeOpen) {
-      closeSessionTree();
-      return;
-    }
-    if (prefs.commandPaletteOpen) {
-      closeCommandPalette();
-      return;
-    }
-    if (prefs.settingsOpen) {
-      closeSettings();
-      return;
-    }
-    // Esc never stops a reply from here (it may come from any text field); only the
-    // empty composer, the Stop button, and the stop shortcut do.
-    if (threadStore.quotedExcerpt != null) {
-      clearQuote();
-      return;
-    }
-    if (prefs.searchPanelOpen) {
-      toggleSearchPanel();
-      return;
-    }
-    if (prefs.inspectorOpen) {
-      toggleInspector();
-      return;
-    }
-    if (prefs.studioPaneOpen) {
-      toggleStudioPane();
+    final actions = <(bool, VoidCallback)>[
+      (media.previewingAttachment != null, closeAttachmentPreview),
+      (media.inspectingTurnNode != null, closeTurnDetails),
+      (prefs.pinnedPanelOpen, closePinnedPanel),
+      (prefs.tabSwitcherOpen, closeTabSwitcher),
+      (prefs.sessionTreeOpen, closeSessionTree),
+      (prefs.commandPaletteOpen, closeCommandPalette),
+      (prefs.settingsOpen, closeSettings),
+      (threadStore.quotedExcerpt != null, clearQuote),
+      (prefs.searchPanelOpen, toggleSearchPanel),
+      (prefs.inspectorOpen, toggleInspector),
+      (prefs.studioPaneOpen, toggleStudioPane),
+    ];
+    for (final (open, dismiss) in actions) {
+      if (open) {
+        dismiss();
+        return;
+      }
     }
   }
 
@@ -451,45 +443,90 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   // --- Settings Persistence ---
 
-  /// Applies [next] at once. Quiet changes (sliders, toggles) are saved after
-  /// [UiPrefsStore.settingsSaveDebounce] so a drag writes once; other changes
-  /// save immediately.
-  Future<void> updateSettings(EngineSettings next, {bool quiet = false}) async {
+  /// Applies [patch] to the latest settings state (merging any pending quiet update) and
+  /// serializes writes through `prefs.settingsSaveChain` keyed by `prefs.settingsSeq` (`A-045`).
+  Future<void> applySettingsPatch(
+    EngineSettings Function(EngineSettings current) patch, {
+    bool quiet = false,
+    bool notifyUi = true,
+    bool? showSavedToast,
+    Duration? debounce,
+  }) async {
     if (session.bootState != BootState.ready) return;
+    final prevLocale = prefs.settings.locale;
+    final base = prefs.pendingQuietSettings ?? prefs.settings;
+    final next = patch(base);
     final seq = ++prefs.settingsSeq;
     prefs.settings = next;
     prefs.sidebarOpen = next.sidebarOpen;
     sidebarOpenNotifier.value = prefs.sidebarOpen;
-    onLocaleSynced?.call(next.locale);
-    notify();
+    if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
+    if (notifyUi) notify();
     prefs.settingsSaveTimer?.cancel();
+    final toast = showSavedToast ?? !quiet;
     if (quiet) {
       prefs.pendingQuietSettings = next;
-      prefs.settingsSaveTimer = Timer(UiPrefsStore.settingsSaveDebounce, () {
-        prefs.pendingQuietSettings = null;
-        unawaited(_persistSettings(seq, next, quiet: true));
-      });
+      prefs.settingsSaveTimer = Timer(
+        debounce ?? UiPrefsStore.settingsSaveDebounce,
+        () {
+          final latest = prefs.pendingQuietSettings;
+          final latestSeq = prefs.settingsSeq;
+          prefs.pendingQuietSettings = null;
+          if (latest != null) {
+            unawaited(
+              _enqueueSettingsPersist(
+                latestSeq,
+                latest,
+                showSavedToast: toast,
+                notifyUi: notifyUi,
+              ),
+            );
+          }
+        },
+      );
       return;
     }
     prefs.pendingQuietSettings = null;
-    await _persistSettings(seq, next, quiet: false);
+    await _enqueueSettingsPersist(
+      seq,
+      next,
+      showSavedToast: toast,
+      notifyUi: notifyUi,
+    );
   }
 
-  Future<void> _persistSettings(
+  /// Applies [next] at once through the serialized settings patch pipeline (`A-045`).
+  Future<void> updateSettings(EngineSettings next, {bool quiet = false}) =>
+      applySettingsPatch((_) => next, quiet: quiet);
+
+  Future<void> _enqueueSettingsPersist(
     int seq,
     EngineSettings next, {
-    required bool quiet,
-    bool notify = true,
-  }) async {
-    try {
-      final saved = await gateway.saveSettings(next);
-      // An older save's response never overwrites a newer value.
-      if (seq != prefs.settingsSeq) return;
-      prefs.settings = saved;
-      if (!quiet) showToast(L10nKey.toastSettingsSaved);
-      if (notify) this.notify();
-    } catch (e) {
-      fail(e);
+    required bool showSavedToast,
+    required bool notifyUi,
+  }) {
+    final prev = prefs.settingsSaveChain;
+    Future<void> run() async {
+      if (session.disposed || seq != prefs.settingsSeq) return;
+      try {
+        final saved = await gateway.saveSettings(next);
+        // An older save's response never overwrites a newer value.
+        if (seq != prefs.settingsSeq) return;
+        prefs.settings = saved;
+        if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
+        if (notifyUi) notify();
+      } catch (e) {
+        fail(e);
+      }
     }
+
+    late final Future<void> op;
+    op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
+      if (identical(prefs.settingsSaveChain, op)) {
+        prefs.settingsSaveChain = null;
+      }
+    });
+    prefs.settingsSaveChain = op;
+    return op;
   }
 }

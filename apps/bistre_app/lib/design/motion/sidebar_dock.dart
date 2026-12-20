@@ -50,7 +50,20 @@ class _SidebarDockState extends State<SidebarDock>
   );
   late bool _sidebarDismissed = !widget.open;
   bool _inFlight = false;
+  bool _overlayMode = false;
   int _runToken = 0;
+  final DrawerOverlayTrap _overlayTrap = DrawerOverlayTrap(
+    'sidebar_dock_overlay',
+  );
+
+  void _onOverlayModeChanged(bool value) {
+    if (!mounted || _overlayMode == value) return;
+    setState(() => _overlayMode = value);
+    _overlayTrap.sync(
+      active: value && widget.open,
+      onDismiss: widget.onDismissOverlay,
+    );
+  }
 
   void _setInFlight(bool value) {
     _inFlight = value;
@@ -58,15 +71,24 @@ class _SidebarDockState extends State<SidebarDock>
     _phase.value++;
   }
 
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  void _setSettled(bool dismissed) {
+    setState(() {
+      _sidebarDismissed = dismissed;
+      _setInFlight(false);
+    });
+  }
+
   void _finishMove(int token, double target) {
     if (!mounted || token != _runToken) return;
     _progress.value = target;
     final nextDismissed = !widget.open && target == 0.0;
     if (nextDismissed != _sidebarDismissed || _inFlight) {
-      setState(() {
-        _sidebarDismissed = nextDismissed;
-        _setInFlight(false);
-      });
+      _setSettled(nextDismissed);
     } else {
       _setInFlight(false);
     }
@@ -75,25 +97,16 @@ class _SidebarDockState extends State<SidebarDock>
   void _moveDock() {
     final target = widget.open ? 1.0 : 0.0;
     final token = ++_runToken;
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
+    if (_reduced) {
       _progress.value = target;
-      setState(() {
-        _sidebarDismissed = !widget.open;
-        _setInFlight(false);
-      });
+      _setSettled(!widget.open);
       return;
     }
     final start = _progress.value;
     final remaining = (target - start).abs();
     if (remaining == 0.0) {
       if (_inFlight || _sidebarDismissed != !widget.open) {
-        setState(() {
-          _sidebarDismissed = !widget.open;
-          _setInFlight(false);
-        });
+        _setSettled(!widget.open);
       }
       return;
     }
@@ -117,25 +130,22 @@ class _SidebarDockState extends State<SidebarDock>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_progress.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _moveDock();
-    }
+    if (_progress.isAnimating && _reduced) _moveDock();
   }
 
   @override
   void didUpdateWidget(SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.open != widget.open) {
+      _overlayTrap.sync(
+        active: _overlayMode && widget.open,
+        onDismiss: widget.onDismissOverlay,
+      );
+    }
     if (oldWidget.open != widget.open ||
         (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
             _progress.isAnimating &&
-            BistreMotion.shouldReduceMotion(
-              context,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ))) {
+            _reduced)) {
       _moveDock();
     }
   }
@@ -143,6 +153,7 @@ class _SidebarDockState extends State<SidebarDock>
   @override
   void dispose() {
     _runToken++;
+    _overlayTrap.dispose();
     _progress.dispose();
     _phase.dispose();
     super.dispose();
@@ -160,7 +171,15 @@ class _SidebarDockState extends State<SidebarDock>
     final trailing = widget.trailing
         ? <DockChannel>[...?parent?.trailingChannels, _ownChannel]
         : (parent?.trailingChannels ?? const <DockChannel>[]);
+    final overlayOpen = _overlayMode && widget.open;
 
+    final sidebarBody = _overlayTrap.wrapPanel(
+      active: overlayOpen,
+      onDismiss: widget.onDismissOverlay,
+      child: RepaintBoundary(
+        child: widget.sidebar ?? widget.sidebarBuilder!(context),
+      ),
+    );
     final sidebarChild = _sidebarDismissed && widget.sidebarBuilder != null
         ? const SizedBox.shrink()
         : Offstage(
@@ -171,13 +190,17 @@ class _SidebarDockState extends State<SidebarDock>
                 excluding: !widget.open,
                 child: ExcludeSemantics(
                   excluding: !widget.open,
-                  child: RepaintBoundary(
-                    child: widget.sidebar ?? widget.sidebarBuilder!(context),
-                  ),
+                  child: sidebarBody,
                 ),
               ),
             ),
           );
+    final scrimChild = overlayOpen && widget.onDismissOverlay != null
+        ? DrawerOverlayTrap.buildScrim(
+            context,
+            onDismiss: widget.onDismissOverlay,
+          )
+        : const SizedBox.shrink();
 
     return SidebarDockMotion(
       leadingChannels: leading,
@@ -192,9 +215,17 @@ class _SidebarDockState extends State<SidebarDock>
           metrics: _metrics,
           onDismissOverlay: widget.onDismissOverlay,
           scrimColor: BistreTheme.of(context).scrim,
+          onOverlayModeChanged: _onOverlayModeChanged,
         ),
-        main: RepaintBoundary(child: widget.child),
+        main: ExcludeSemantics(
+          excluding: overlayOpen,
+          child: ExcludeFocus(
+            excluding: overlayOpen,
+            child: RepaintBoundary(child: widget.child),
+          ),
+        ),
         sidebar: sidebarChild,
+        scrim: scrimChild,
       ),
     );
   }
@@ -205,7 +236,8 @@ class _ZeroReflowDockWidget extends MultiChildRenderObjectWidget {
     required this.config,
     required Widget main,
     required Widget sidebar,
-  }) : super(children: <Widget>[sidebar, main]);
+    required Widget scrim,
+  }) : super(children: <Widget>[sidebar, main, scrim]);
 
   final DockRenderConfig config;
 
@@ -284,7 +316,49 @@ class _RenderZeroReflowDock extends RenderBox
 
   RenderBox? get _sidebar => firstChild;
   RenderBox? get _main => firstChild != null ? childAfter(firstChild!) : null;
+  RenderBox? get _scrim => _main != null ? childAfter(_main!) : null;
   bool get _settled => !_cfg.inFlight && _cfg.open && !_overlayMode;
+
+  void _syncOverlayMode(double effW) {
+    final prevOverlay = _overlayMode;
+    _overlayMode =
+        _cfg.minDockedContentWidth > 0 &&
+        effW > 0.0 &&
+        (size.width - effW) < _cfg.minDockedContentWidth;
+    if (_overlayMode != prevOverlay && _cfg.onOverlayModeChanged != null) {
+      final next = _overlayMode;
+      final cb = _cfg.onOverlayModeChanged!;
+      WidgetsBinding.instance.addPostFrameCallback((_) => cb(next));
+    }
+    if (_sidebarWidth > 0.0) _cfg.metrics.sidebarWidth = _sidebarWidth;
+    _cfg.metrics
+      ..overlayMode = _overlayMode
+      ..fromRight = _cfg.fromRight;
+  }
+
+  void _layoutScrimAndOffsets(RenderBox main, RenderBox sidebar) {
+    final scrim = _scrim;
+    if (scrim != null) {
+      final show = _overlayMode && _cfg.open;
+      scrim.layout(
+        BoxConstraints.tightFor(
+          width: show ? math.max(0.0, size.width - _sidebarWidth) : 0.0,
+          height: show ? size.height : 0.0,
+        ),
+      );
+      (scrim.parentData! as DockParentData).offset = _cfg.fromRight
+          ? Offset.zero
+          : Offset(_sidebarWidth, 0);
+    }
+    final md = main.parentData! as DockParentData;
+    final sd = sidebar.parentData! as DockParentData;
+    md.offset = _settled && !_cfg.fromRight
+        ? Offset(_sidebarWidth, 0)
+        : Offset.zero;
+    sd.offset = _settled && _cfg.fromRight
+        ? Offset(size.width - _sidebarWidth, 0)
+        : Offset.zero;
+  }
 
   @override
   void performLayout() {
@@ -301,18 +375,9 @@ class _RenderZeroReflowDock extends RenderBox
       parentUsesSize: true,
     );
     _sidebarWidth = sidebar.size.width;
-    final effW = _sidebarWidth > 0.0
-        ? _sidebarWidth
-        : _cfg.metrics.sidebarWidth;
-    _overlayMode =
-        _cfg.minDockedContentWidth > 0 &&
-        effW > 0.0 &&
-        (size.width - effW) < _cfg.minDockedContentWidth;
-    if (_sidebarWidth > 0.0) _cfg.metrics.sidebarWidth = _sidebarWidth;
-    _cfg.metrics
-      ..overlayMode = _overlayMode
-      ..fromRight = _cfg.fromRight;
-
+    _syncOverlayMode(
+      _sidebarWidth > 0.0 ? _sidebarWidth : _cfg.metrics.sidebarWidth,
+    );
     main.layout(
       BoxConstraints.tightFor(
         width: _settled
@@ -322,17 +387,7 @@ class _RenderZeroReflowDock extends RenderBox
       ),
       parentUsesSize: true,
     );
-    final md = main.parentData! as DockParentData;
-    final sd = sidebar.parentData! as DockParentData;
-    if (_settled) {
-      md.offset = _cfg.fromRight ? Offset.zero : Offset(_sidebarWidth, 0);
-      sd.offset = _cfg.fromRight
-          ? Offset(size.width - _sidebarWidth, 0)
-          : Offset.zero;
-    } else {
-      md.offset = Offset.zero;
-      sd.offset = Offset.zero;
-    }
+    _layoutScrimAndOffsets(main, sidebar);
   }
 
   double _sbDx() {
@@ -361,6 +416,13 @@ class _RenderZeroReflowDock extends RenderBox
                 alpha: _cfg.scrimColor.a * 0.45 * t,
               ),
           );
+          final scrim = _scrim;
+          if (scrim != null && _cfg.open) {
+            inner.paintChild(
+              scrim,
+              off + (scrim.parentData! as DockParentData).offset,
+            );
+          }
         }
         if (t <= 0.0 && !_cfg.open) {
           _sbTx.layer = null;

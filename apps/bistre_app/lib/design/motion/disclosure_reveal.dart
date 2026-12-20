@@ -1,11 +1,61 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+
+/// Analytical closed-form critically damped spring (`b^2 = 4mk`, zero overshoot).
+///
+/// Preserves C1 position & velocity continuity on mid-flight interruptions across arbitrary
+/// frame deltas via `x(t) = target + (y0 + (v0 + w * y0) * t) * exp(-w * t)`.
+class CriticallyDampedSpringSimulation extends Simulation {
+  CriticallyDampedSpringSimulation({
+    required double stiffness,
+    required double start,
+    required double end,
+    required double velocity,
+    double mass = 1.0,
+    super.tolerance = const Tolerance(distance: 1e-4),
+  }) : _end = end,
+       _omega = math.sqrt(stiffness / mass),
+       _y0 = start - end,
+       _b = velocity + math.sqrt(stiffness / mass) * (start - end);
+
+  final double _end;
+  final double _omega;
+  final double _y0;
+  final double _b;
+
+  @override
+  double x(double time) {
+    if (time <= 0.0) return _end + _y0;
+    final decay = math.exp(-_omega * time);
+    return _end + (_y0 + _b * time) * decay;
+  }
+
+  @override
+  double dx(double time) {
+    if (time <= 0.0) return _b - _omega * _y0;
+    final decay = math.exp(-_omega * time);
+    return (_b - _omega * (_y0 + _b * time)) * decay;
+  }
+
+  @override
+  bool isDone(double time) {
+    final dist = (x(time) - _end).abs();
+    final vel = dx(time).abs();
+    return dist <= tolerance.distance && vel <= tolerance.velocity;
+  }
+}
+
+/// Snaps a logical-pixel extent to the nearest physical pixel boundary for [dpr].
+double snapLogicalToPhysicalPixel(double logicalPx, double dpr) {
+  if (!logicalPx.isFinite || logicalPx <= 0.0) return 0.0;
+  final safeDpr = dpr > 0.0 && dpr.isFinite ? dpr : 1.0;
+  return (logicalPx * safeDpr).roundToDouble() / safeDpr;
+}
 
 /// Wraps a [Simulation] so a heavy first-mount frame stall (`> 45 ms`) never consumes the
 /// simulation's elapsed clock and pops the disclosure open in a single jump.
@@ -83,10 +133,8 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
   );
   int _runToken = 0;
 
-  bool _reduceMotion() => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: disclosureReduceMotionOverride,
-  );
+  bool _reduceMotion() =>
+      MediaQuery.disableAnimationsOf(context) || disclosureReduceMotionOverride;
 
   @override
   void didChangeDependencies() {
@@ -115,11 +163,13 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
       _progress.value = target;
       return;
     }
-    final spring = SpringSimulation(
-      BistreMotion.disclosureSpring,
-      _progress.value,
-      target,
-      _progress.velocity,
+    final desc = BistreMotion.disclosureSpring;
+    final spring = CriticallyDampedSpringSimulation(
+      stiffness: desc.stiffness,
+      mass: desc.mass,
+      start: _progress.value,
+      end: target,
+      velocity: _progress.velocity,
       tolerance: BistreMotion.springTolerance,
     );
     final sim = _ClampedStartSimulation(
@@ -164,26 +214,93 @@ class _DisclosureRevealState extends State<DisclosureReveal>
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final reduced = _reduceMotion();
     final isolatedChild = RepaintBoundary(child: widget.child);
     return AnimatedBuilder(
       animation: _progress,
       child: isolatedChild,
       builder: (context, child) {
-        final t = _progress.value.clamp(0.0, 1.0);
+        final t = reduced
+            ? (widget.open ? 1.0 : 0.0)
+            : _progress.value.clamp(0.0, 1.0);
         if (t == 0 && !widget.open) return const SizedBox.shrink();
-        final dy = -_glideOffsetPx * (1.0 - t);
+        final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
         return ClipRect(
           clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
-          child: Align(
-            alignment: AlignmentDirectional.topStart,
-            heightFactor: t,
-            child: t < 1
+          child: _PixelSnappedDisclosureBox(
+            factor: t,
+            dpr: dpr,
+            child: t < 1 && dy != 0.0
                 ? Transform.translate(offset: Offset(0, dy), child: child)
-                : child,
+                : child!,
           ),
         );
       },
     );
+  }
+}
+
+class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
+  const _PixelSnappedDisclosureBox({
+    required this.factor,
+    required this.dpr,
+    required super.child,
+  });
+
+  final double factor;
+  final double dpr;
+
+  @override
+  _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
+      _RenderPixelSnappedDisclosureBox(factor: factor, dpr: dpr);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPixelSnappedDisclosureBox renderObject,
+  ) {
+    renderObject
+      ..factor = factor
+      ..dpr = dpr;
+  }
+}
+
+class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox {
+  _RenderPixelSnappedDisclosureBox({
+    required double factor,
+    required double dpr,
+  }) : _factor = factor,
+       _dpr = dpr,
+       super(null);
+
+  double _factor;
+  set factor(double value) {
+    final next = value.clamp(0.0, 1.0);
+    if (_factor == next) return;
+    _factor = next;
+    markNeedsLayout();
+  }
+
+  double _dpr;
+  set dpr(double value) {
+    if (_dpr == value) return;
+    _dpr = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints.loosen(), parentUsesSize: true);
+    final rawH = child.size.height * _factor;
+    final snappedH = snapLogicalToPhysicalPixel(rawH, _dpr);
+    size = constraints.constrain(Size(child.size.width, snappedH));
+    (child.parentData! as BoxParentData).offset = Offset.zero;
   }
 }
 
@@ -227,41 +344,53 @@ class _SliverDisclosureRevealState extends State<SliverDisclosureReveal>
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final reduced = _reduceMotion();
     return AnimatedBuilder(
       animation: _progress,
       child: widget.sliver,
       builder: (context, sliverChild) {
-        final t = _progress.value.clamp(0.0, 1.0);
+        final t = reduced
+            ? (widget.open ? 1.0 : 0.0)
+            : _progress.value.clamp(0.0, 1.0);
         if (t == 0 && !widget.open) {
           return const SliverToBoxAdapter(child: SizedBox.shrink());
         }
-        return _SliverClipReveal(factor: t, sliver: sliverChild!);
+        return _SliverClipReveal(factor: t, dpr: dpr, sliver: sliverChild!);
       },
     );
   }
 }
 
 class _SliverClipReveal extends SingleChildRenderObjectWidget {
-  const _SliverClipReveal({required this.factor, required Widget sliver})
-    : super(child: sliver);
+  const _SliverClipReveal({
+    required this.factor,
+    required this.dpr,
+    required Widget sliver,
+  }) : super(child: sliver);
 
   final double factor;
+  final double dpr;
 
   @override
   _RenderSliverClipReveal createRenderObject(BuildContext context) =>
-      _RenderSliverClipReveal(factor: factor);
+      _RenderSliverClipReveal(factor: factor, dpr: dpr);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderSliverClipReveal renderObject,
   ) {
-    renderObject.factor = factor;
+    renderObject
+      ..factor = factor
+      ..dpr = dpr;
   }
 }
 
 class _RenderSliverClipReveal extends RenderProxySliver {
-  _RenderSliverClipReveal({required double factor}) : _factor = factor;
+  _RenderSliverClipReveal({required double factor, required double dpr})
+    : _factor = factor,
+      _dpr = dpr;
 
   static const double _glideOffsetPx = 8.0;
   final LayerHandle<ClipRectLayer> _clipHandle = LayerHandle<ClipRectLayer>();
@@ -271,6 +400,13 @@ class _RenderSliverClipReveal extends RenderProxySliver {
     final clamped = value.clamp(0.0, 1.0);
     if (_factor == clamped) return;
     _factor = clamped;
+    markNeedsLayout();
+  }
+
+  double _dpr;
+  set dpr(double value) {
+    if (_dpr == value) return;
+    _dpr = value;
     markNeedsLayout();
   }
 
@@ -291,16 +427,28 @@ class _RenderSliverClipReveal extends RenderProxySliver {
       geometry = SliverGeometry.zero;
       return;
     }
-    final scrollExtent = childGeo.scrollExtent * _factor;
-    final maxPaintExtent = childGeo.maxPaintExtent * _factor;
+    final scrollExtent = snapLogicalToPhysicalPixel(
+      childGeo.scrollExtent * _factor,
+      _dpr,
+    );
+    final maxPaintExtent = snapLogicalToPhysicalPixel(
+      childGeo.maxPaintExtent * _factor,
+      _dpr,
+    );
     final paintExtent = math.min(
-      (childGeo.paintExtent * _factor).clamp(
-        0.0,
-        constraints.remainingPaintExtent,
+      snapLogicalToPhysicalPixel(
+        (childGeo.paintExtent * _factor).clamp(
+          0.0,
+          constraints.remainingPaintExtent,
+        ),
+        _dpr,
       ),
       maxPaintExtent,
     );
-    final layoutExtent = math.min(childGeo.layoutExtent * _factor, paintExtent);
+    final layoutExtent = math.min(
+      snapLogicalToPhysicalPixel(childGeo.layoutExtent * _factor, _dpr),
+      paintExtent,
+    );
     final cacheExtent = math.min(
       childGeo.cacheExtent * _factor,
       constraints.remainingCacheExtent,

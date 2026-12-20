@@ -5,36 +5,40 @@ import '../controls/bistre_dropdown.dart';
 final RegExp _trailingZerosPattern = RegExp(r'0+$');
 
 /// Formats integer micro-USD (`1 USD = 1_000_000`) deterministically with zero floats.
-/// - Default: `$0.00` (2 decimals, truncated toward zero).
+/// - Default: `$0.00` (2 decimals, truncated toward zero); negative formats as `-$0.05`.
 /// - `showSubCent: true`: 4 decimals when `0 < |micros| < 10_000`.
 /// - `exact: true`: exact decimal representation with at least 2 and up to 6 decimals
 ///   (e.g. `75000 -> 0.075`, `1 -> 0.000001`), used for editable price inputs.
 /// - `includeSymbol: false`: omits the leading `$` sign.
+/// - `isolateLtr: true`: wraps in LRI (`\u2066...\u2069`) for safe embedding in RTL prose.
 String formatMicrosUsd(
   int micros, {
   bool showSubCent = false,
   bool exact = false,
   bool includeSymbol = true,
+  bool isolateLtr = false,
 }) {
   final sign = micros < 0 ? '-' : '';
   final symbol = includeSymbol ? r'$' : '';
-  final abs = micros.abs();
+  final abs = micros == -0x8000000000000000 ? 0x7fffffffffffffff : micros.abs();
   final dollars = abs ~/ 1000000;
   final rem = abs % 1000000;
+  final String formatted;
   if (exact) {
     final frac = rem
         .toString()
         .padLeft(6, '0')
         .replaceFirst(_trailingZerosPattern, '')
         .padRight(2, '0');
-    return '$sign$symbol$dollars.$frac';
-  }
-  if (showSubCent && abs > 0 && abs < 10000) {
+    formatted = '$sign$symbol$dollars.$frac';
+  } else if (showSubCent && abs > 0 && abs < 10000) {
     final frac4 = (abs ~/ 100).toString().padLeft(4, '0');
-    return '$sign$symbol$dollars.$frac4';
+    formatted = '$sign$symbol$dollars.$frac4';
+  } else {
+    final cents = (rem ~/ 10000).toString().padLeft(2, '0');
+    formatted = '$sign$symbol$dollars.$cents';
   }
-  final cents = (rem ~/ 10000).toString().padLeft(2, '0');
-  return '$sign$symbol$dollars.$cents';
+  return isolateLtr ? bidiIsolateLtr(formatted) : formatted;
 }
 
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.

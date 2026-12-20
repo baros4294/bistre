@@ -1,6 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
+import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -442,6 +444,118 @@ void main() {
         (false, 0),
       );
     });
+  });
+
+  testWidgets(
+    'streaming auto-follow interrupts immediately during active Jump-to-latest animateTo',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final chat = await seedConversation(
+        gw,
+        title: 'Scroll',
+        messages: 16,
+        body: (i) => 'turn $i\n\n${'Paragraph text for scrolling. ' * 32}',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        gw.emit(RunStartedEvent(threadId: chat.id, nodeId: 'live'));
+        await tester.pump(const Duration(milliseconds: 50));
+        final feed = find.byType(CustomScrollView).last;
+        final pos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: feed, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        pos.jumpTo(0);
+        await tester.pump();
+        expect(find.byType(JumpToLatestPill), findsOneWidget);
+
+        await tester.tap(find.byType(JumpToLatestPill));
+        await tester.pump(const Duration(milliseconds: 32));
+        final drag = await tester.startGesture(tester.getCenter(feed));
+        await drag.moveBy(const Offset(0, 80));
+        await drag.up();
+        gw.emit(
+          DeltaBatchEvent(
+            threadId: chat.id,
+            nodeId: 'live',
+            textDelta: 'More streaming tokens arriving mid-glide. ',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(pos.maxScrollExtent - pos.pixels, greaterThan(40));
+
+        gw.emit(
+          RunFinishedEvent(threadId: chat.id, nodeId: 'live', cancelled: false),
+        );
+        await tester.pumpAndSettle();
+      });
+    },
+  );
+
+  testWidgets('liveRegion announces phase transitions and approval flip', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    Finder liveWith(String needle) => find.byWidgetPredicate(
+      (w) =>
+          w is Semantics &&
+          w.properties.liveRegion == true &&
+          (w.properties.label ?? '').contains(needle),
+    );
+    try {
+      await withShell(tester, (app) async {
+        final tid = app.controller.activeThread!.id;
+        app.gateway
+          ..emit(RunStartedEvent(threadId: tid, nodeId: 'live-lr'))
+          ..emit(
+            ThinkingDeltaEvent(
+              threadId: tid,
+              nodeId: 'live-lr',
+              delta: 'Considering options',
+            ),
+          );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 450));
+        final thinkingAnn = app.t(L10nKey.chatStatusThinkingLive, const {
+          'meta': '',
+        });
+        expect(liveWith(thinkingAnn), findsWidgets);
+
+        app.gateway.emit(
+          ToolApprovalRequestedEvent(
+            threadId: tid,
+            runId: 'run-lr',
+            callId: 'call-lr',
+            toolName: 'shell',
+            argumentsJson: '{"command":"echo hi"}',
+            riskTier: 'tier2_external_side_effect',
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        final waitingLabel = app.t(L10nKey.studioRunStatusWaitingApproval);
+        expect(
+          find.descendant(
+            of: find.byType(UnifiedThinkingToolDrawer),
+            matching: liveWith(waitingLabel),
+          ),
+          findsOneWidget,
+        );
+
+        app.gateway.emit(
+          RunFinishedEvent(threadId: tid, nodeId: 'live-lr', cancelled: false),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          liveWith(app.t(L10nKey.studioRunStatusCompleted)),
+          findsOneWidget,
+        );
+      });
+    } finally {
+      semantics.dispose();
+    }
   });
 }
 

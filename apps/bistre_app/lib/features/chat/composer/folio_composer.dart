@@ -60,6 +60,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   /// Text that was sent while the IME was still composing; removed once it commits.
   String? _sentWhileComposing;
+  final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
   bool _focused = false;
@@ -67,11 +68,26 @@ class _FolioComposerState extends State<FolioComposer> {
   String _triggerQuery = '';
   int _triggerSelectedIndex = 0;
 
+  void _setComposerText(String text) {
+    _textController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
   /// an inserted skill), updates the saved draft. A restored draft is not saved back.
   void _onComposerTextChanged() {
+    final val = _textController.value;
+    final composing = isImeComposing(val);
+    _imeGuard.observeComposing(composing);
+    if (_imeGuard.consumeStaleClearedText(val.text)) {
+      _textController.value = TextEditingValue.empty;
+      _lastDraftText = '';
+      return;
+    }
     // Edits skipped during an IME composition run as soon as it ends.
-    if (!_textController.value.composing.isValid) {
+    if (!composing) {
       final sent = _sentWhileComposing;
       if (sent != null) {
         _sentWhileComposing = null;
@@ -121,11 +137,8 @@ class _FolioComposerState extends State<FolioComposer> {
       _triggerSelectedIndex = 0;
     });
     if (token == '@mount') {
-      final current = _textController.text;
-      final replaced = current.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), '');
-      _textController.value = TextEditingValue(
-        text: replaced,
-        selection: TextSelection.collapsed(offset: replaced.length),
+      _setComposerText(
+        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
       );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
@@ -141,11 +154,8 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    final current = _textController.text;
-    final replaced = current.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token);
-    _textController.value = TextEditingValue(
-      text: replaced,
-      selection: TextSelection.collapsed(offset: replaced.length),
+    _setComposerText(
+      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
     );
     widget.focusNode.requestFocus();
   }
@@ -161,6 +171,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   @override
   void dispose() {
+    _imeGuard.reset();
     widget.controller.removeListener(_syncDraftIfEpochChanged);
     widget.focusNode.removeListener(_onFocusChanged);
     _textController.removeListener(_onComposerTextChanged);
@@ -179,18 +190,13 @@ class _FolioComposerState extends State<FolioComposer> {
     _insertDraftIfNew();
     final epoch = widget.controller.draftEpoch;
     if (epoch == _syncedDraftEpoch) return;
-    if (_textController.value.composing.isValid) return;
+    if (isImeComposing(_textController.value)) return;
 
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
     final restored = widget.controller.restoredDraft;
     _lastDraftText = restored;
-    if (_textController.text != restored) {
-      _textController.value = TextEditingValue(
-        text: restored,
-        selection: TextSelection.collapsed(offset: restored.length),
-      );
-    }
+    if (_textController.text != restored) _setComposerText(restored);
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
@@ -198,33 +204,26 @@ class _FolioComposerState extends State<FolioComposer> {
   void _insertDraftIfNew() {
     final insert = widget.controller.draftInsert;
     if (insert == null || insert.epoch == _syncedInsertEpoch) return;
-    if (_textController.value.composing.isValid) return;
+    if (isImeComposing(_textController.value)) return;
     _syncedInsertEpoch = insert.epoch;
     final typed = _textController.text.trimRight();
-    final next = typed.isEmpty ? insert.text : '$typed\n\n${insert.text}';
-    _textController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
+    _setComposerText(typed.isEmpty ? insert.text : '$typed\n\n${insert.text}');
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
-  /// stays, and the field is never edited during IME composition.
-  void _clearSentText(String sent) {
+  /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
+  void _clearSentText(String sent, {bool armStaleGuard = false}) {
     final value = _textController.value;
-    if (value.composing.isValid) {
+    if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
       return;
     }
+    if (armStaleGuard) _imeGuard.armStaleClear(sent);
     final current = value.text;
     if (current == sent) {
-      _textController.clear();
+      _textController.value = TextEditingValue.empty;
     } else if (current.startsWith(sent)) {
-      final rest = current.substring(sent.length).trimLeft();
-      _textController.value = TextEditingValue(
-        text: rest,
-        selection: TextSelection.collapsed(offset: rest.length),
-      );
+      _setComposerText(current.substring(sent.length).trimLeft());
     }
   }
 
@@ -232,23 +231,18 @@ class _FolioComposerState extends State<FolioComposer> {
   Future<void> _dictate() async {
     final ctrl = widget.controller;
     final spoken = await ctrl.dictateVoiceOnce();
-    if (spoken == null || !mounted) return;
-    // Never mutate while IME composition is active.
-    if (_textController.value.composing.isValid) {
+    if (spoken == null || !mounted || isImeComposing(_textController.value)) {
       return;
     }
     final cur = _textController.text;
     final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
-    _textController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
+    _setComposerText(next);
     _handleTextChanged(next);
   }
 
   /// Sends the typed text into the reply in progress right away.
   Future<void> _steerNow() async {
-    if (_textController.value.composing.isValid) return;
+    final flushed = flushImeComposition(_textController);
     final ctrl = widget.controller;
     final raw = _textController.text;
     final text = raw.trim();
@@ -256,7 +250,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final ok = await ctrl.steerActiveRunNow(text);
     if (ok && mounted) {
       BistreHaptics.confirm();
-      _clearSentText(raw);
+      _clearSentText(raw, armStaleGuard: flushed);
     }
   }
 
@@ -282,12 +276,16 @@ class _FolioComposerState extends State<FolioComposer> {
     ctrl: ctrl,
   );
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool fromSendButton = false}) async {
+    final flushed = fromSendButton && flushImeComposition(_textController);
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
-    if (_triggerPrefix.isNotEmpty) {
-      // Never pick while the IME is composing (the Send button can still be tapped).
-      if (_textController.value.composing.isValid) return;
+    if (_triggerPrefix.isNotEmpty && !fromSendButton) {
+      // Never pick while the IME is composing or just confirmed a candidate.
+      if (isImeComposing(_textController.value) ||
+          _imeGuard.recentlyEndedComposing()) {
+        return;
+      }
       final items = _buildTriggerItems(
         BistreLocalizations.of(context),
         widget.controller,
@@ -304,7 +302,7 @@ class _FolioComposerState extends State<FolioComposer> {
       text: text,
       ctrl: widget.controller,
       textController: _textController,
-      clearSentText: _clearSentText,
+      clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
     )) {
       return;
@@ -312,7 +310,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final ok = await widget.controller.submitPassage(text);
     if (ok && mounted) {
       BistreHaptics.confirm();
-      _clearSentText(text);
+      _clearSentText(text, armStaleGuard: flushed);
     }
   }
 
@@ -361,21 +359,23 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     final info = ctrl.activeModelInfo;
+    final attachLabel = l10n.t(L10nKey.composerAttachFile);
+    Widget attachButton() => BistreIconButton(
+      icon: BistreUiIcon.paperclip,
+      size: 15,
+      dimension: 30,
+      semanticsLabel: attachLabel,
+      onPressed: () => unawaited(
+        ctrl.pickComposerAttachment(
+          title: attachLabel,
+          filterLabel: attachLabel,
+        ),
+      ),
+    );
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          BistreIconButton(
-            icon: BistreUiIcon.paperclip,
-            size: 15,
-            dimension: 30,
-            semanticsLabel: l10n.t(L10nKey.composerAttachFile),
-            onPressed: () => unawaited(
-              ctrl.pickComposerAttachment(
-                title: l10n.t(L10nKey.composerAttachFile),
-                filterLabel: l10n.t(L10nKey.composerAttachFile),
-              ),
-            ),
-          ),
+          attachButton(),
           ComposerFolderButton(controller: ctrl),
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
@@ -394,7 +394,7 @@ class _FolioComposerState extends State<FolioComposer> {
           canDictate: BistreDesktopHost.canDictate,
           canCaptureMic: BistreDesktopHost.canCaptureMic,
           liveVoiceActive: ctrl.liveVoiceActive,
-          onSend: () => unawaited(_submit()),
+          onSend: () => unawaited(_submit(fromSendButton: true)),
           onSteerNow: () => unawaited(_steerNow()),
           onStop: () => unawaited(ctrl.cancelStreaming()),
           onDictate: () => unawaited(_dictate()),
@@ -409,54 +409,47 @@ class _FolioComposerState extends State<FolioComposer> {
 
     final Widget composerField = Focus(
       onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent || isImeComposing(_textController.value)) {
+          return KeyEventResult.ignored;
+        }
         // Esc in the empty composer (not mid-IME, no menu open) stops
         // the reply; with text in it Esc does nothing to the reply.
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
+        if (event.logicalKey == LogicalKeyboardKey.escape &&
             _triggerPrefix.isEmpty &&
             ctrl.isStreaming &&
-            _textController.text.isEmpty &&
-            !_textController.value.composing.isValid) {
+            _textController.text.isEmpty) {
           unawaited(ctrl.cancelStreaming());
           return KeyEventResult.handled;
         }
-        // Arrows, Tab, and Enter belong to the IME while it composes.
-        if (_triggerPrefix.isEmpty ||
-            event is! KeyDownEvent ||
-            _textController.value.composing.isValid) {
-          return KeyEventResult.ignored;
-        }
+        if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;
         final items = _buildTriggerItems(l10n, ctrl);
         if (items.isEmpty) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
-          setState(() {
-            _triggerPrefix = '';
-            _triggerQuery = '';
-          });
-          return KeyEventResult.handled;
+        switch (event.logicalKey) {
+          case LogicalKeyboardKey.escape:
+            setState(() {
+              _triggerPrefix = '';
+              _triggerQuery = '';
+            });
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.arrowUp:
+            final d = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1;
+            setState(
+              () => _triggerSelectedIndex =
+                  (_triggerSelectedIndex + d + items.length) % items.length,
+            );
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.tab || LogicalKeyboardKey.enter:
+            if (event.logicalKey == LogicalKeyboardKey.enter &&
+                _imeGuard.recentlyEndedComposing()) {
+              return KeyEventResult.handled;
+            }
+            _applyTriggerOption(
+              items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
+            );
+            return KeyEventResult.handled;
+          default:
+            return KeyEventResult.ignored;
         }
-        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-          setState(
-            () => _triggerSelectedIndex =
-                (_triggerSelectedIndex + 1) % items.length,
-          );
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-          setState(
-            () => _triggerSelectedIndex =
-                (_triggerSelectedIndex - 1 + items.length) % items.length,
-          );
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.tab ||
-            event.logicalKey == LogicalKeyboardKey.enter) {
-          final chosen =
-              items[_triggerSelectedIndex.clamp(0, items.length - 1)];
-          _applyTriggerOption(chosen.token);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
       },
       // Ctrl+V and the touch toolbar's Paste: copied files, a picture, or long text join
       // the message as files.
@@ -513,31 +506,24 @@ class _FolioComposerState extends State<FolioComposer> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (ctrl.backoffRetryAt != null)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    bottom: BistreSpacing.s8,
-                  ),
-                  child: ComposerBackoffNotice(
+              for (final banner in <Widget>[
+                if (ctrl.backoffRetryAt != null)
+                  ComposerBackoffNotice(
                     retryAt: ctrl.backoffRetryAt!,
                     attempt: ctrl.backoffAttempt,
                     reasonDetail: ctrl.retryReasonDetail,
                     onRetryNow: () => unawaited(ctrl.retryNow()),
                   ),
-                ),
-              if (ComposerAsides.shows(ctrl))
+                if (ComposerAsides.shows(ctrl))
+                  ComposerAsides(controller: ctrl),
+                if (ComposerNotice.shows(ctrl))
+                  ComposerNotice(controller: ctrl),
+              ])
                 Padding(
                   padding: const EdgeInsetsDirectional.only(
                     bottom: BistreSpacing.s8,
                   ),
-                  child: ComposerAsides(controller: ctrl),
-                ),
-              if (ComposerNotice.shows(ctrl))
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    bottom: BistreSpacing.s8,
-                  ),
-                  child: ComposerNotice(controller: ctrl),
+                  child: banner,
                 ),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -852,8 +838,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                               dictating: ctrl.dictatingActive,
                                               canDictate:
                                                   BistreDesktopHost.canDictate,
-                                              onSend: () =>
-                                                  unawaited(_submit()),
+                                              onSend: () => unawaited(
+                                                _submit(fromSendButton: true),
+                                              ),
                                               onStop: () => unawaited(
                                                 ctrl.cancelStreaming(),
                                               ),
@@ -906,24 +893,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
-                                          BistreIconButton(
-                                            icon: BistreUiIcon.paperclip,
-                                            size: 15,
-                                            dimension: 30,
-                                            semanticsLabel: l10n.t(
-                                              L10nKey.composerAttachFile,
-                                            ),
-                                            onPressed: () => unawaited(
-                                              ctrl.pickComposerAttachment(
-                                                title: l10n.t(
-                                                  L10nKey.composerAttachFile,
-                                                ),
-                                                filterLabel: l10n.t(
-                                                  L10nKey.composerAttachFile,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
+                                          attachButton(),
                                           ComposerFolderButton(
                                             controller: ctrl,
                                           ),
