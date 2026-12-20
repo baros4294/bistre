@@ -76,11 +76,7 @@ pub(crate) fn bundle_requires_confirmation(
     loosens_app_safety(current, &bundle.settings)
         || ui_prefs_enables_high_risk(storage, bundle.ui_prefs.as_ref())
         || tool_permissions_changed_or_loosened(storage, bundle.agent.tool_permissions.as_ref())
-        || web_search_changed(
-            storage,
-            bundle.agent.web_search.as_deref(),
-            bundle.agent.web_tools_enabled.as_deref(),
-        )
+        || web_search_changed(storage, bundle.agent.web_search.as_deref())
         || assistants_changed(storage, current, &bundle.assistants)
         || projects_changed(storage, &bundle.projects)
         || memories_changed(storage, &bundle.memories)
@@ -153,28 +149,14 @@ fn tool_permissions_changed_or_loosened(
         .any(|(k, inc_rank)| *inc_rank > current_perms.get(k).copied().unwrap_or(1))
 }
 
-fn web_search_changed(
-    storage: &StorageHandle,
-    incoming_search: Option<&str>,
-    incoming_legacy: Option<&str>,
-) -> bool {
-    if let Some(ep) = incoming_search {
-        let Ok(cur) = storage.get_kv_meta("agent.web_search") else {
-            return true;
-        };
-        if cur.as_deref().map(str::trim) != Some(ep.trim()) {
-            return true;
-        }
-    }
-    if let Some(leg) = incoming_legacy {
-        let Ok(cur) = storage.get_kv_meta("agent.web_tools_enabled") else {
-            return true;
-        };
-        if cur.as_deref() != Some(leg) {
-            return true;
-        }
-    }
-    false
+fn web_search_changed(storage: &StorageHandle, incoming_search: Option<&str>) -> bool {
+    let Some(ep) = incoming_search else {
+        return false;
+    };
+    let Ok(cur) = storage.get_kv_meta("agent.web_search") else {
+        return true;
+    };
+    cur.as_deref().map(str::trim) != Some(ep.trim())
 }
 
 fn assistants_changed(

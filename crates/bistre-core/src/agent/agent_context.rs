@@ -76,15 +76,11 @@ pub(crate) fn resolve_root_and_path<'a>(
 /// Returns `None` when web search is explicitly turned off (`""`), or `Some(endpoint)`
 /// (`"auto"`, `"searxng:<url>"`, `"duckduckgo"`, or a custom `http(s)` URL).
 pub(crate) fn resolve_web_search_endpoint(storage: &StorageHandle) -> BistreResult<Option<String>> {
-    if let Some(raw) = storage.get_kv_meta("agent.web_search")? {
-        let clean = raw.trim();
-        return Ok((!clean.is_empty()).then(|| clean.to_owned()));
-    }
-    // Legacy key fallback when `agent.web_search` has never been saved.
-    let legacy = storage
-        .get_kv_meta("agent.web_tools_enabled")?
-        .is_some_and(|v| v == "true" || v == "1");
-    Ok(legacy.then(|| "auto".to_owned()))
+    let Some(raw) = storage.get_kv_meta("agent.web_search")? else {
+        return Ok(None);
+    };
+    let clean = raw.trim();
+    Ok((!clean.is_empty()).then(|| clean.to_owned()))
 }
 
 /// Builds the full search URL for `endpoint` (`"duckduckgo"` or custom `http(s)` URL) with

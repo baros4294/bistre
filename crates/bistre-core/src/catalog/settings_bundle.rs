@@ -70,7 +70,6 @@ pub(crate) struct ExportedAssistant {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,
-    pub(crate) web_tools_enabled: Option<String>,
     pub(crate) tool_permissions: Option<Value>,
     pub(crate) mcp_servers: Vec<McpServerConfig>,
 }
@@ -147,7 +146,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         .collect();
     let agent = ExportedAgentSettings {
         web_search: storage.get_kv_meta("agent.web_search")?,
-        web_tools_enabled: storage.get_kv_meta("agent.web_tools_enabled")?,
         tool_permissions: read_json_kv(storage, "agent.tool_permissions")?,
         mcp_servers,
     };
@@ -207,8 +205,11 @@ pub fn import_settings_json(
         return Err(invalid());
     };
     if obj.contains_key("version") {
-        // Older v2 bundles may carry removed worldbook/card keys; ignore them cleanly.
+        // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
         obj.remove("worldbook_and_cards");
+        if let Some(agent) = obj.get_mut("agent").and_then(Value::as_object_mut) {
+            agent.remove("web_tools_enabled");
+        }
         import_v2_bundle(storage, value, allow_loosening)
     } else {
         import_v1_flat(storage, value, allow_loosening)
@@ -386,9 +387,6 @@ fn collect_agent_kv(
 ) -> BistreResult<()> {
     if let Some(ep) = agent.web_search {
         kv_sets.push(("agent.web_search".to_owned(), ep.trim().to_owned()));
-    }
-    if let Some(legacy) = agent.web_tools_enabled {
-        kv_sets.push(("agent.web_tools_enabled".to_owned(), legacy));
     }
     push_optional_json_kv(
         kv_sets,
@@ -650,6 +648,74 @@ mod tests {
         let err_key = res.err().map(|e| e.key);
         assert_eq!(err_key, Some(DiagnosticKey::ImportLoosensSafety));
         assert!(import_settings_json(&storage, &raw, true).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn v2_export_omits_web_tools_enabled_and_import_strips_legacy_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let src_dir = tempfile::tempdir()?;
+        let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
+        src.set_kv_meta("agent.web_search".to_owned(), "duckduckgo".to_owned())?;
+        src.set_kv_meta("agent.web_tools_enabled".to_owned(), "true".to_owned())?;
+
+        let exported = export_settings_json(&src)?;
+        let mut parsed: Value = serde_json::from_str(&exported)?;
+        let agent_obj = parsed
+            .get_mut("agent")
+            .and_then(Value::as_object_mut)
+            .ok_or("missing agent object")?;
+        assert!(!agent_obj.contains_key("web_tools_enabled"));
+        assert_eq!(
+            agent_obj.get("web_search").and_then(Value::as_str),
+            Some("duckduckgo")
+        );
+
+        // Older v2 bundles carried `agent.web_tools_enabled` as either a string or null.
+        for legacy_val in [Value::String("true".to_owned()), Value::Null] {
+            let mut legacy_bundle = parsed.clone();
+            let legacy_agent = legacy_bundle
+                .get_mut("agent")
+                .and_then(Value::as_object_mut)
+                .ok_or("missing agent object")?;
+            legacy_agent.insert("web_tools_enabled".to_owned(), legacy_val);
+
+            let dst_dir = tempfile::tempdir()?;
+            let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+            import_settings_json(&dst, &legacy_bundle.to_string(), true)?;
+            assert_eq!(dst.get_kv_meta("agent.web_tools_enabled")?, None);
+            assert_eq!(
+                dst.get_kv_meta("agent.web_search")?.as_deref(),
+                Some("duckduckgo")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn v2_import_rejects_unknown_agent_field() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        let mut bundle = serde_json::to_value(SettingsBundleV2 {
+            version: BUNDLE_VERSION,
+            settings: storage.load_settings()?,
+            ..SettingsBundleV2::default()
+        })?;
+        let agent_obj = bundle
+            .get_mut("agent")
+            .and_then(Value::as_object_mut)
+            .ok_or("missing agent object")?;
+        agent_obj.insert(
+            "web_tools_enabled".to_owned(),
+            Value::String("true".to_owned()),
+        );
+        agent_obj.insert("unexpected_agent_flag".to_owned(), Value::Bool(true));
+
+        let err = import_settings_json(&storage, &bundle.to_string(), true)
+            .err()
+            .ok_or("expected unknown field error")?;
+        assert_eq!(err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
         Ok(())
     }
 }

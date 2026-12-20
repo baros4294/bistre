@@ -429,7 +429,6 @@ impl StorageHandle {
                 "settings.media_options",
                 "settings.prompt_presets",
                 "agent.web_search",
-                "agent.web_tools_enabled",
                 "agent.tool_permissions",
                 "agent.mcp_servers",
                 "agent.workspace_root",
