@@ -529,6 +529,33 @@ void main() {
             ),
           );
         }
+        // Static MarkdownFolioView reuses its cached subtree across parent rebuilds.
+        expect(InlineRichTextState.debugCacheMisses, 1);
+
+        // Direct InlineRichText rebuilds under changing MdDisplay closures still hit >= 80%.
+        InlineRichTextState.debugResetCacheStats();
+        for (var i = 0; i < 15; i++) {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: BistreTheme(
+                data: BistreThemeData.warmSepia,
+                child: BistreLocalizations(
+                  controller: l10n,
+                  child: MdDisplay(
+                    renderMath: true,
+                    onOpenLink: (u) => links.add('$i:$u'),
+                    refs: const <String, MdLinkDef>{},
+                    child: const InlineRichText(
+                      text: md,
+                      baseStyle: TextStyle(fontSize: 15),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         final hits = InlineRichTextState.debugCacheHits;
         final misses = InlineRichTextState.debugCacheMisses;
         expect(hits + misses, greaterThanOrEqualTo(15));

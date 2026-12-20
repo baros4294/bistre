@@ -16,9 +16,11 @@ struct CountingAlloc;
 
 static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
 static PEAK_BYTES: AtomicUsize = AtomicUsize::new(0);
+static ALLOC_CALLS: AtomicUsize = AtomicUsize::new(0);
 static ALLOC_LOCK: Mutex<()> = Mutex::new(());
 
 fn record_alloc(size: usize) {
+    ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
     let live = LIVE_BYTES
         .fetch_add(size, Ordering::Relaxed)
         .saturating_add(size);
@@ -74,12 +76,26 @@ fn measure_peak_delta<F, R>(f: F) -> (R, usize)
 where
     F: FnOnce() -> R,
 {
+    let (res, peak, _calls) = measure_allocs(f);
+    (res, peak)
+}
+
+fn measure_allocs<F, R>(f: F) -> (R, usize, usize)
+where
+    F: FnOnce() -> R,
+{
     let _guard = lock_or_recover(&ALLOC_LOCK, "alloc_harness_lock");
     let baseline = LIVE_BYTES.load(Ordering::SeqCst);
+    let calls_before = ALLOC_CALLS.load(Ordering::SeqCst);
     PEAK_BYTES.store(baseline, Ordering::SeqCst);
     let result = f();
     let peak = PEAK_BYTES.load(Ordering::SeqCst);
-    (result, peak.saturating_sub(baseline))
+    let calls_after = ALLOC_CALLS.load(Ordering::SeqCst);
+    (
+        result,
+        peak.saturating_sub(baseline),
+        calls_after.saturating_sub(calls_before),
+    )
 }
 
 fn build_xlsx_zip(
@@ -220,4 +236,76 @@ proptest::proptest! {
         }
         proptest::prop_assert!(peak_delta < PEAK_HEAP_CAP_BYTES);
     }
+}
+
+#[test]
+fn boot_snapshot_and_node_projection_stay_within_heap_alloc_and_wire_ceilings() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        bistre_core::InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let hidden_meta = serde_json::json!({
+        "model_id": "test-chat-model",
+        "input_tokens": 120,
+        "output_tokens": 45,
+        "interrupted": false,
+        "truncated": false,
+        "reasoning_blocks": [{"kind": "plain_reasoning", "text": "r".repeat(2048)}],
+        "server_state": {"response_id": "resp_12345"},
+        "grounding": {"v": 1, "sources": []},
+    })
+    .to_string();
+
+    let mut nodes = Vec::with_capacity(300);
+    let mut prev: Option<String> = None;
+    for i in 0..300_u32 {
+        let oid = format!("seed-n-{i:04}");
+        let role = if i % 2 == 0 {
+            bistre_protocol::NodeRole::User
+        } else {
+            bistre_protocol::NodeRole::Assistant
+        };
+        nodes.push(bistre_storage::ImportedNodeInput {
+            old_id: oid.clone(),
+            parent_old_id: prev,
+            role,
+            content: format!("Message #{i}: sepia archive body payload for snapshot ceiling."),
+            provider_meta_json: Some(hidden_meta.clone()),
+        });
+        prev = Some(oid);
+    }
+    engine
+        .storage()
+        .import_threads_atomic(vec![bistre_storage::ImportedThreadInput {
+            title: "Alloc Ceiling Folio".to_owned(),
+            mode: bistre_protocol::ThreadMode::Act,
+            topic: "general".to_owned(),
+            is_pinned: true,
+            active_head_old_id: prev,
+            nodes,
+        }])?;
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (snap_res, boot_peak, boot_allocs) =
+        measure_allocs(|| rt.block_on(engine.boot_snapshot(300)));
+    let snap = snap_res?;
+
+    // Strict laziness invariant: engine open + boot_snapshot never initializes `tiktoken` CORE_BPE.
+    assert!(!bistre_core::tokenizer_is_initialized());
+    assert_eq!(snap.active_nodes.len(), 300);
+    assert!(!snap.active_has_earlier_nodes);
+    assert!(boot_peak < 16 * 1024 * 1024, "boot_peak={boot_peak}");
+    assert!(boot_allocs < 60_000, "boot_allocs={boot_allocs}");
+
+    let wire_bytes = serde_json::to_vec(&snap)?.len();
+    assert!(wire_bytes < 2 * 1024 * 1024, "wire_bytes={wire_bytes}");
+
+    let (proj, proj_peak, proj_allocs) =
+        measure_allocs(|| bistre_protocol::project_node_meta_single_pass(Some(&hidden_meta)));
+    let slim = proj.slim_meta_json.ok_or("missing slim meta")?;
+    assert!(slim.len() * 2 < hidden_meta.len(), "slim={}", slim.len());
+    assert!(proj_peak < 64 * 1024, "proj_peak={proj_peak}");
+    assert!(proj_allocs < 256, "proj_allocs={proj_allocs}");
+    Ok(())
 }

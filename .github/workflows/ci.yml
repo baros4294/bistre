@@ -135,7 +135,7 @@ jobs:
       - name: Restore Rust AST linter cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-ast-lint-v1-ubuntu-24.04
+          shared-key: rust-ast-lint-v2-ubuntu-24.04
           cache-workspace-crates: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache-bin: false
@@ -206,12 +206,12 @@ jobs:
 
           run_gate "Policy Lock Verification" "just policy-verify" \
             "Verify .guard/policy.lock.json" \
-            bash tools/bistre_guard/scripts/run_aot.sh bistre_guard policy-verify
+            ./target/release/bistre-lint-ast --guard --policy-verify
 
           t0="$(date +%s)"
-          echo "::group::Repository guards (policy, AST, SLOC, i18n, format)"
+          echo "::group::Repository guards (native Rust engine: policy, AST, SLOC, i18n, format)"
           set +e
-          bash tools/bistre_guard/scripts/run_aot.sh bistre_guard --with-fmt --format jsonl > "$findings" 2>"$fail_log"
+          ./target/release/bistre-lint-ast --guard --with-fmt --format jsonl > "$findings" 2>"$fail_log"
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -236,23 +236,19 @@ jobs:
             fi
             run_gate "Assertion Delta Check" "just guard" \
               "Verify PR assertion-count delta" \
-              bash tools/bistre_guard/scripts/run_aot.sh bistre_guard assertion-delta \
+              dart run tools/bistre_guard/bin/bistre_guard.dart assertion-delta \
                 --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" "${allow_flag[@]}"
           else
             printf 'Assertion Delta Check\tskip\t0\tjust guard\tnon-PR event\n' >> "$gates_tsv"
           fi
 
-          run_gate "Dead-Code Audit (--strict)" "just dead-code --strict" \
-            "Run strict dead-code audit" \
-            bash tools/bistre_guard/scripts/run_aot.sh bistre_guard dead-code --strict
+          run_gate "Dead-Code Check (--strict)" "just dead-code --strict" \
+            "Run strict dead-code check" \
+            dart run tools/bistre_guard/bin/bistre_guard.dart dead-code --strict
 
-          run_gate "Flutter Static Analysis" "just lint-dart" \
-            "Analyze apps/bistre_app" \
-            flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
-
-          run_gate "Dart Tooling Analysis" "just lint-dart" \
-            "Analyze tools/bistre_*" \
-            dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+          run_gate "Dart & Flutter Static Analysis" "just lint-dart" \
+            "Analyze apps/bistre_app and tools/bistre_* in one workspace pass" \
+            dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
           run_gate "Tooling Unit Tests" "just test-tools" \
             "Run Dart tooling unit tests" \
@@ -350,14 +346,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install mold fast linker (Linux)
+      - name: Install mold fast linker and valgrind (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install mold via apt-get"
+          echo "::group::Install mold and valgrind via apt-get"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mold
+          sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
       - name: Ensure unzip shim (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip == 'true'
@@ -574,6 +570,111 @@ jobs:
           run_fuzz_suite bistre-storage storage_resilience_fuzz junit-storage-resilience-fuzz.xml
           # Harness #5B: seeded privacy, redaction, and fail-closed settings/export properties.
           run_fuzz_suite bistre-core privacy_fail_closed_proptest junit-privacy-proptest.xml
+      - name: Run Linux Callgrind Ir benchmark and bounded-memory cgroup stress check
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          cg_json="${ci_dir}/callgrind.json"
+
+          if [ -f "crates/bistre-core/tests/callgrind_harness.rs" ]; then
+            t0="$(date +%s)"
+            echo "::group::Build and run valgrind --tool=callgrind harness"
+            cg_bin="$(cargo test --locked --profile bench-callgrind -p bistre-core --test callgrind_harness --no-run --message-format=json \
+              | jq -r 'select(.executable != null) | .executable' | tail -n 1)"
+            if [ -z "$cg_bin" ] || [ ! -x "$cg_bin" ]; then
+              echo "ERROR: failed to resolve callgrind_harness test executable" >&2
+              exit 1
+            fi
+            cg_out="${ci_dir}/callgrind.out"
+            rm -f "$cg_out"
+            valgrind --tool=callgrind --cache-sim=no --branch-sim=no \
+              --callgrind-out-file="$cg_out" \
+              "$cg_bin" --test-threads=1 callgrind_
+            set +e
+            python3 - "$cg_out" "$cg_json" <<'PY'
+          import json, pathlib, re, sys
+
+          cg_text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          m = re.search(r"^summary:\s*(\d+)", cg_text, re.MULTILINE)
+          if not m:
+              print("ERROR: failed to parse Ir summary from callgrind output", file=sys.stderr)
+              sys.exit(1)
+          ir = int(m.group(1))
+          baseline_path = pathlib.Path(".guard/callgrind_baseline.json")
+          baseline_ir = None
+          delta_pct = None
+          cap_pct = 3.0
+          status = "ok"
+          if baseline_path.is_file():
+              data = json.loads(baseline_path.read_text(encoding="utf-8"))
+              raw_base = data.get("ir")
+              if isinstance(raw_base, int) and raw_base > 0:
+                  baseline_ir = raw_base
+                  delta_pct = ((ir - baseline_ir) * 100.0) / baseline_ir
+                  if delta_pct > cap_pct:
+                      status = "exceeded"
+          payload = {
+              "ir": ir,
+              "baseline_ir": baseline_ir,
+              "delta_pct": delta_pct,
+              "cap_pct": cap_pct,
+              "status": status,
+          }
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+          print(f"Callgrind Ir: {ir:,}" + (f" (delta {delta_pct:+.2f}% vs baseline {baseline_ir:,}, cap +{cap_pct:.1f}%)" if delta_pct is not None else " (no baseline yet)"))
+          if status == "exceeded":
+              sys.exit(1)
+          PY
+            rc=$?
+            set -e
+            echo "::endgroup::"
+            dur=$(($(date +%s) - t0))
+            if [ "$rc" -eq 0 ]; then
+              ir_val="$(jq -r '.ir' "$cg_json")"
+              printf 'Callgrind Ir Benchmark\tpass\t%s\tvalgrind --tool=callgrind callgrind_harness\t%s Ir\n' "$dur" "$ir_val" >> "$gates_tsv"
+            else
+              printf 'Callgrind Ir Benchmark\tfail\t%s\tvalgrind --tool=callgrind callgrind_harness\t>3%% Ir cap\n' "$dur" >> "$gates_tsv"
+              printf 'Callgrind Ir exceeded +3%% cap\n' > "$fail_log"
+              exit "$rc"
+            fi
+          else
+            printf 'Callgrind Ir Benchmark\tskip\t0\tcargo test --profile bench-callgrind -p bistre-core --test callgrind_harness\tharness absent\n' >> "$gates_tsv"
+          fi
+
+          # Bounded-memory stress check: prefer systemd-run cgroup v2 scope when bus is active,
+          # otherwise enforce hard virtual/data limits via prlimit so stress assertions always execute.
+          t0="$(date +%s)"
+          echo "::group::Bounded-memory stress check (cgroup v2 / prlimit)"
+          tmp_stress="${RUNNER_TEMP}/bistre-cgroup-stress"
+          rm -rf "$tmp_stress"
+          mkdir -p "$tmp_stress"
+          trap 'rm -rf "$tmp_stress"' EXIT
+          stress_mode="prlimit"
+          if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
+            stress_mode="systemd-run --user"
+            systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
+            BISTRE_STRESS_RUN=1 systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+              cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
+          elif command -v systemd-run >/dev/null 2>&1 && sudo -n systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
+            stress_mode="systemd-run --system"
+            sudo -n systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
+            sudo -n env BISTRE_STRESS_RUN=1 systemd-run --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
+              cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
+          else
+            prlimit --data=402653184 -- \
+              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
+            BISTRE_STRESS_RUN=1 cargo nextest run --locked --profile ci -p bistre-core --test stress_contention --test office_text_alloc
+          fi
+          echo "::endgroup::"
+          dur=$(($(date +%s) - t0))
+          printf 'Bounded-Memory Stress\tpass\t%s\tBISTRE_STRESS_RUN=1 cargo nextest run -p bistre-core --test stress_contention --test office_text_alloc\t%s\n' "$dur" "$stress_mode" >> "$gates_tsv"
       - name: Run live Rust FRB v2 Native Assets round-trip test
         if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
         working-directory: apps/bistre_app
@@ -632,6 +733,7 @@ jobs:
             --os "$MATRIX_OS" \
             --junit-dir "${ci_dir}/junit" \
             --gates "${ci_dir}/gates.tsv" \
+            --callgrind "${ci_dir}/callgrind.json" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
             --emit-annotations \
@@ -846,13 +948,14 @@ jobs:
       - name: Restore Rust desktop release cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: flutter-desktop-v4-${{ matrix.os }}
+          shared-key: flutter-desktop-v5-${{ matrix.os }}
           cache-workspace-crates: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           cache-bin: false
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
         env:
+          RUNNER_OS_NAME: ${{ runner.os }}
           RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=mold', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
         run: |
           set -euo pipefail
@@ -865,21 +968,31 @@ jobs:
 
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          echo "::group::cargo build --locked --release -p bistre-daemon -p bistre-ffi"
+          echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release)"
           set +e
-          cargo build --locked --release -p bistre-daemon -p bistre-ffi 2>&1 | tee "$log_tmp"
+          (
+            set -euo pipefail
+            cargo build --locked --profile release-daemon -p bistre-daemon
+            mkdir -p target/release
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
+            else
+              cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
+            fi
+            cargo build --locked --release -p bistre-ffi
+          ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -ne 0 ]; then
-            printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --release -p bistre-daemon -p bistre-ffi\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tfail\t%s\tjust build-desktop-rust --release\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             tail -n 60 "$log_tmp" > "$fail_log"
             rm -f "$log_tmp"
             exit "$rc"
           fi
-          printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --release -p bistre-daemon -p bistre-ffi\tok\n' "$dur" >> "$gates_tsv"
+          printf 'Build Release Daemon & FFI\tpass\t%s\tjust build-desktop-rust --release\tok\n' "$dur" >> "$gates_tsv"
           rm -f "$log_tmp"
 
           t0="$(date +%s)"

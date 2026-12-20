@@ -227,7 +227,7 @@ class _BistreSliderState extends State<BistreSlider>
 
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) {
+                  onTapUp: (d) {
                     final next = _updateFromLocalOffset(
                       d.localPosition.dx,
                       trackW,

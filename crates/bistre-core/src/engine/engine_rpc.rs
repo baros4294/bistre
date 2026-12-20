@@ -12,16 +12,23 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{
-    BistreError, DaemonRpcRequest, DiagnosticKey, IPC_PROTOCOL_VERSION, lock_or_recover,
+    BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
+    IPC_PROTOCOL_VERSION, PurposeUsage, ToolApprovalDecision, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::chat_files::ChatFile;
+use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::engine_grounding::NodeGrounding;
+use crate::goal::ThreadGoal;
 use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
 use crate::ipc_pool::{IpcMuxPool, MuxCallError};
 use crate::ipc_relaunch::{
     FailoverHook, FollowConfig, RelaunchCoordinator, follow_events, subscribe_events,
 };
+use crate::mcp_registry::McpRegistryPage;
+use crate::raw_exchange::RawExchange;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -73,6 +80,7 @@ macro_rules! with_engine_rpc_table {
     ($callback:ident) => {
         $callback! {
             Reply Idempotent fn health() -> AppHealthSnapshot;
+            Reply Idempotent fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
             Reply Idempotent fn list_projects() -> Vec<ProjectRecord>;
             Reply Mutating fn save_project(project: ProjectRecord) -> ProjectRecord;
             Reply Mutating fn delete_project(project_id: String) -> ();
@@ -167,12 +175,9 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord;
             Work Mutating fn ask_side_question(thread_id: String, question: String) -> String;
             Work Mutating fn summarize_into_new_chat(thread_id: String) -> ThreadSummary;
-            Reply Idempotent fn get_thread_goal(thread_id: String) -> Option<crate::goal::ThreadGoal>;
-            Reply Mutating fn set_thread_goal(
-                thread_id: String,
-                objective: String,
-            ) -> Option<crate::goal::ThreadGoal>;
-            Reply Idempotent fn raw_exchange(request_id: String) -> Option<crate::raw_exchange::RawExchange>;
+            Reply Idempotent fn get_thread_goal(thread_id: String) -> Option<ThreadGoal>;
+            Reply Mutating fn set_thread_goal(thread_id: String, objective: String) -> Option<ThreadGoal>;
+            Reply Idempotent fn raw_exchange(request_id: String) -> Option<RawExchange>;
             Reply Idempotent fn diagnostic_log() -> String;
             Reply Mutating fn clear_diagnostic_log() -> ();
             Work Mutating fn regenerate_reply_guided(
@@ -185,7 +190,7 @@ macro_rules! with_engine_rpc_table {
                 assistant_node_id: String,
             ) -> String;
             Work Mutating fn draft_next_message(thread_id: String, note: String) -> String;
-            Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<crate::chat_files::ChatFile>;
+            Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
             Reply Idempotent fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
             Work Mutating fn install_skill(source: String) -> skills::SkillIndexEntry;
             Work Mutating fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
@@ -199,12 +204,9 @@ macro_rules! with_engine_rpc_table {
             Work Mutating fn backup_database(dest_path: String) -> ();
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;
-            Work Idempotent fn search_mcp_registry(
-                query: String,
-                cursor: Option<String>,
-            ) -> crate::mcp_registry::McpRegistryPage;
+            Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent fn thread_spend_micros(thread_id: String) -> MoneyMicros;
-            Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<bistre_protocol::PurposeUsage>;
+            Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
             Work Idempotent fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating fn stage_update(expected_version: String) -> String;
             Work Mutating fn reinstall_update(expected_version: String) -> String;
@@ -224,14 +226,9 @@ macro_rules! with_engine_rpc_table {
                 only_active: bool,
                 limit: u32,
             ) -> Vec<AgentRunRecord>;
-            Reply Idempotent fn list_background_tasks(
-                thread_id: Option<String>,
-                limit: u32,
-            ) -> Vec<bistre_protocol::BackgroundTaskRecord>;
+            Reply Idempotent fn list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<BackgroundTaskRecord>;
             Reply Mutating fn kill_background_task(task_id: String) -> bool;
-            Reply Idempotent fn get_background_task_output(
-                task_id: String,
-            ) -> Option<bistre_protocol::BackgroundTaskRecord>;
+            Reply Idempotent fn get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord>;
             Reply Idempotent fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
             Reply Mutating fn enqueue_steering(thread_id: String, content: String) -> SteeringMessage;
             Reply Idempotent fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;
@@ -250,7 +247,7 @@ macro_rules! with_engine_rpc_table {
                 thread_id: String,
                 leaf_node_id: String,
                 draft: String,
-            ) -> crate::context_breakdown::ContextBreakdown;
+            ) -> ContextBreakdown;
             Work Mutating fn refresh_prices() -> ();
             Reply Mutating fn allow_unpriced_once(thread_id: String) -> ();
             Reply Mutating fn save_provider_overrides(
@@ -264,7 +261,7 @@ macro_rules! with_engine_rpc_table {
                 thread_id: String,
                 run_id: String,
                 call_id: String,
-                decision: bistre_protocol::ToolApprovalDecision,
+                decision: ToolApprovalDecision,
             ) -> bool;
             Reply Mutating fn respond_host_action(
                 request_id: String,
@@ -305,17 +302,14 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn delete_memory_entry(entry_id: String) -> ();
             Work Idempotent fn discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry>;
             Reply Idempotent fn load_skill_body(workspace_root: String, skill_path: String) -> String;
-            Reply Idempotent fn list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding>;
+            Reply Idempotent fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
             Reply Idempotent fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
             Reply Mutating fn approve_workspace_hooks(workspace_root: String, digest: String) -> ();
             Reply Idempotent fn list_cron_jobs() -> Vec<CronJobRecord>;
             Reply Mutating fn upsert_cron_job(job: CronJobRecord) -> CronJobRecord;
             Reply Mutating fn delete_cron_job(job_id: String) -> ();
             Work Mutating fn start_scheduled_run(job: CronJobRecord) -> String;
-            Work Idempotent fn inspect_next_request(
-                thread_id: String,
-                draft: String,
-            ) -> crate::context_breakdown::InspectedRequest;
+            Work Idempotent fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
             Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
             Work Mutating fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating fn translate_node(

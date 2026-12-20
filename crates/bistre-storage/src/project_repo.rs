@@ -1,6 +1,10 @@
 //! Project repository (`impl StorageHandle`): the `workspaces` rows other than the default one,
 //! and which project a chat belongs to.
 
+use std::path::Path;
+
+use bistre_protocol::{relativize_under_data_dir, resolve_under_data_dir};
+
 use super::{
     BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, OptionalExtension,
     ProjectRecord, StorageHandle, Uuid, map_sqlite_err, now_unix_ms, params,
@@ -16,12 +20,21 @@ fn read_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> {
     })
 }
 
+fn resolve_project_folder(mut project: ProjectRecord, data_dir: Option<&Path>) -> ProjectRecord {
+    if let Some(dir) = data_dir
+        && !project.folder_path.is_empty()
+    {
+        project.folder_path = resolve_under_data_dir(dir, &project.folder_path);
+    }
+    project
+}
+
 impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
                  WHERE id != ?1 ORDER BY created_at_ms ASC",
             )
@@ -29,7 +42,12 @@ impl StorageHandle {
         let rows = stmt
             .query_map(params![DEFAULT_WORKSPACE_ID], read_project)
             .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        let data_dir = self.data_dir();
+        rows.map(|row| {
+            row.map(|p| resolve_project_folder(p, data_dir))
+                .map_err(map_sqlite_err)
+        })
+        .collect()
     }
 
     /// The project `project_id`, or `None` for the default workspace or an unknown id.
@@ -38,6 +56,7 @@ impl StorageHandle {
             return Ok(None);
         }
         let conn = self.open_reader()?;
+        let data_dir = self.data_dir();
         conn.query_row(
             "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
             params![project_id],
@@ -45,6 +64,7 @@ impl StorageHandle {
         )
         .optional()
         .map_err(map_sqlite_err)
+        .map(|opt| opt.map(|p| resolve_project_folder(p, data_dir)))
     }
 
     /// Creates the project (empty id) or updates it; the caller has validated the fields.
@@ -59,12 +79,15 @@ impl StorageHandle {
             project.id = Uuid::now_v7().to_string();
             project.created_at_ms = now_unix_ms();
         }
+        let data_dir = self.data_dir().map(Path::to_path_buf);
+        let stored_folder = (!project.folder_path.trim().is_empty()).then(|| match &data_dir {
+            Some(dir) => relativize_under_data_dir(dir, &project.folder_path),
+            None => project.folder_path.clone(),
+        });
         self.write(move |conn| {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let folder =
-                (!project.folder_path.trim().is_empty()).then(|| project.folder_path.clone());
             tx.execute(
                 "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5)
@@ -73,7 +96,7 @@ impl StorageHandle {
                 params![
                     project.id,
                     project.name,
-                    folder,
+                    stored_folder,
                     project.instructions,
                     project.created_at_ms
                 ],
@@ -87,7 +110,7 @@ impl StorageHandle {
                 )
                 .map_err(map_sqlite_err)?;
             tx.commit().map_err(map_sqlite_err)?;
-            Ok(saved)
+            Ok(resolve_project_folder(saved, data_dir.as_deref()))
         })
     }
 

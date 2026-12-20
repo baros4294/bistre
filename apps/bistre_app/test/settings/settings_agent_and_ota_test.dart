@@ -72,7 +72,7 @@ void main() {
       expect(find.text('read_file', skipOffstage: false), findsNothing);
       final rRow = _k('tool_perm_row_read_file');
       await t.ensureVisible(rRow);
-      await t.pumpAndSettle();
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
       expect(
         _in(rRow, find.byType(BistreSegmentedControl<String>)),
         findsOneWidget,
@@ -112,7 +112,7 @@ void main() {
       await openSettingsTab(t, s.controller, SettingsTab.agent);
       final pRow = _k('tool_perm_row_web_search');
       await t.ensureVisible(pRow);
-      await t.pumpAndSettle();
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
       final dd = _k('tool_perm_dropdown_read_file');
       expect(_in(find.byType(AgentToolsSettingsView), dd), findsOneWidget);
       expect(isControlStacked(t, pRow), isFalse);
@@ -131,12 +131,10 @@ void main() {
         t.getRect(_in(ph, find.byType(BistreSwitch))).right,
         greaterThan(t.getRect(ph).left + t.getRect(ph).width * 0.7),
       );
-    });
-
-    for (final (lc, sc) in const [('en', 2.0), ('ar', 1.0)]) {
-      await withShell(t, layout: ShellLayout.phone, locale: lc, scale: sc, (
-        s,
-      ) async {
+      for (final (lc, sc) in const [('en', 2.0), ('ar', 1.0)]) {
+        t.platformDispatcher.textScaleFactorTestValue = sc;
+        s.l10n.setLocale(lc);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         Finder f(L10nKey k) => find.text(s.t(k));
         await withNavigatorModal(
           t,
@@ -162,8 +160,8 @@ void main() {
           },
         );
         expect(t.takeException(), isNull);
-      });
-    }
+      }
+    });
   });
 
   testWidgets(
@@ -269,7 +267,7 @@ void main() {
           );
           final w = t.getSize(sl).width;
           await t.drag(sl, Offset(lc == 'ar' ? w : -w, 0));
-          await t.pumpAndSettle();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
           expect(
             (
               c.settings.autoCompactAtPercent,
@@ -417,7 +415,7 @@ void main() {
         await scrollSettingsTo(t, nameIn);
         expect(find.byType(SettingsDirtyBar), findsNothing);
         await t.enterText(nameIn, 'OpenAI Draft');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
 
         await tapScrolled(t, find.text(s.t(L10nKey.settingsDiscardChanges)));
@@ -425,7 +423,7 @@ void main() {
         expect(t.widget<EditableText>(nameIn).controller.text, 'OpenAI');
 
         await t.enterText(nameIn, 'OpenAI Renamed');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
         await openSettingsTab(t, c, SettingsTab.assistants);
         expect(
@@ -439,7 +437,7 @@ void main() {
         await scrollSettingsTo(t, asstName);
         expect(find.byType(SettingsDirtyBar), findsNothing);
         await t.enterText(asstName, 'Default Renamed');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
         await openSettingsTab(t, c, SettingsTab.updates);
         expect(c.assistants.first.name, 'Default Renamed');

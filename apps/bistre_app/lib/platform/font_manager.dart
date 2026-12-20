@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 /// Descriptor for a locally installed or user-selected font file.
@@ -25,6 +26,9 @@ class BistreFontManager {
 
   static final Map<String, String> _loadedPathToFamily = <String, String>{};
   static List<LocalFontEntry>? _cachedSystemFonts;
+
+  @visibleForTesting
+  static List<LocalFontEntry>? debugSystemFontsOverride;
 
   /// Hard ceiling on font file reads so oversized or malicious fonts cannot OOM the UI isolate.
   static const int maxFontFileBytes = 16 * 1024 * 1024;
@@ -108,6 +112,7 @@ class BistreFontManager {
   /// Scans OS system font directories cleanly off the frame path, returning deduplicated
   /// readable `.ttf`/`.otf` entries sorted alphabetically.
   static Future<List<LocalFontEntry>> discoverSystemFonts() async {
+    if (debugSystemFontsOverride != null) return debugSystemFontsOverride!;
     if (_cachedSystemFonts != null) return _cachedSystemFonts!;
 
     final dirs = <Directory>[];

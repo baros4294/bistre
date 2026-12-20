@@ -15,16 +15,21 @@ import 'package:bistre_app/main.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fake_context.dart';
 import 'gallery_harness.dart';
 
 /// Window sizes the gallery renders (logical px at device pixel ratio 1).
 abstract final class GallerySize {
   static const Size desktop = Size(1320, 820);
+  static const Size desktop600 = Size(1320, 600);
   static const Size wide = Size(1680, 960);
 
-  /// A desktop window snapped to half of a 1536 px screen.
+  /// Narrow desktop and split-screen breakpoints.
   static const Size narrowSplit = Size(760, 820);
+  static const Size narrow640 = Size(640, 820);
+  static const Size compactDesktop = Size(600, 600);
   static const Size phone = Size(390, 844);
+  static const Size phoneLandscape = Size(844, 390);
 }
 
 /// What a scene's `prepare` step can drive: the live app, its controller, and its engine.
@@ -91,6 +96,7 @@ class GalleryShooter {
     String file, {
     Size size = GallerySize.desktop,
     double textScale = 1.0,
+    double viewInsetBottom = 0.0,
     String locale = 'en',
     String? theme,
     bool connected = true,
@@ -101,6 +107,9 @@ class GalleryShooter {
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
+    tester.view.viewInsets = viewInsetBottom > 0
+        ? FakeViewPadding(bottom: viewInsetBottom)
+        : FakeViewPadding.zero;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     // A fresh tree per scene: no widget keeps state from the previous capture.
     await tester.pumpWidget(const SizedBox.shrink());
@@ -176,16 +185,17 @@ class GalleryShooter {
   }
 }
 
-/// Resets the window, text scale, and device pixel ratio after a gallery file.
+/// Resets the window, text scale, view insets, and device pixel ratio after a gallery file.
 void resetGalleryView(WidgetTester tester) {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetViewInsets);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 }
 
 /// Reply metadata the way core writes it (model, provider, usage, thinking).
 String replyMeta({
-  String model = 'gpt-4.1',
+  String model = kTestChatModel,
   String provider = 'OpenAI',
   String icon = 'openai',
   int input = 412,
@@ -207,7 +217,7 @@ String replyMeta({
 /// Messy real-world content: very long unbroken model ids, titles, and URLs, Vietnamese
 /// diacritics, Arabic mixed with English, and several chats replying at once.
 const String kLongModelId =
-    'accounts/fireworks/models/llama-v3p1-405b-instruct-long-context-preview-2026-11-experimental-build-7f3a9c';
+    'accounts/fireworks/models/test-synthetic-405b-instruct-long-context-preview-experimental-build-7f3a9c';
 const String kLongTitle =
     'Quarterly_infrastructure_cost_reconciliation_for_eu-west-1_and_ap-southeast-2_clusters_final_v7_REVIEWED';
 const String kLongUrl =
@@ -346,7 +356,7 @@ void seedStressFixtures(GalleryGateway gw) {
             'بعد ذلك شغّل `wal_checkpoint(TRUNCATE)` كل 8 MiB.',
         createdAtMs: now - 280000,
         providerMetaJson: replyMeta(
-          model: 'gemini-2.5-pro',
+          model: kTestProModel,
           provider: 'Google Gemini',
           icon: 'gemini',
         ),

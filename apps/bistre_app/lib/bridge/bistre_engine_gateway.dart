@@ -8,6 +8,7 @@ import 'engine_records.dart';
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
 abstract interface class EngineSessionGateway {
   Future<EngineHealth> init(String dataDir);
+  Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
   Future<EngineHealth> getHealth();
   Stream<BistreEvent> subscribeEvents();
   Future<void> shutdown();

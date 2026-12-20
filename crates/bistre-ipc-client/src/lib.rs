@@ -10,6 +10,7 @@
 //! - Thin untyped JSON/binary client (`raw_client::IpcRawClient`) for desktop `bistre-ffi`
 
 pub mod client;
+pub mod framing;
 pub mod locks;
 pub mod pool;
 pub mod raw_client;

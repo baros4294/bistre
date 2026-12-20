@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -272,4 +273,45 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
       oldDelegate.secondaryAnchor != secondaryAnchor ||
       oldDelegate.topInset != topInset ||
       oldDelegate.bottomInset != bottomInset;
+}
+
+/// Pauses `EditableText`'s 2 Hz cursor blink after [idleDelay] of inactivity so a
+/// focused empty composer burns zero idle frames while preserving full keyboard focus.
+final class IdleCursorController {
+  IdleCursorController({
+    required this.onChanged,
+    this.idleDelay = const Duration(milliseconds: 900),
+  });
+
+  final VoidCallback onChanged;
+  final Duration idleDelay;
+  Timer? _timer;
+  bool _visible = false;
+
+  bool get visible => _visible;
+
+  void wake({required bool focused}) {
+    _timer?.cancel();
+    if (!focused) {
+      if (_visible) {
+        _visible = false;
+        onChanged();
+      }
+      return;
+    }
+    if (!_visible) {
+      _visible = true;
+      onChanged();
+    }
+    _timer = Timer(idleDelay, () {
+      if (!_visible) return;
+      _visible = false;
+      onChanged();
+    });
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+  }
 }

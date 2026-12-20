@@ -433,10 +433,12 @@ Set<String> _extractRenderedGalleryPngs(
   ).allMatches(galleryTestText)) {
     out.add('${m.group(1)!}.png');
   }
-  for (final m in RegExp(
-    r"'(sheet-[a-z0-9_-]+)(?:\.png)?'",
-  ).allMatches(helperText)) {
-    out.add('${m.group(1)!}.png');
+  for (final source in <String>[galleryTestText, helperText]) {
+    for (final m in RegExp(
+      r"'(sheet-[a-z0-9_-]+)(?:\.png)?'",
+    ).allMatches(source)) {
+      out.add('${m.group(1)!}.png');
+    }
   }
   return out;
 }

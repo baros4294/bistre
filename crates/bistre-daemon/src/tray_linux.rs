@@ -21,6 +21,7 @@ use crate::tray_config::{
 };
 
 struct BistreTray {
+    tray_id: String,
     labels: TrayLabels,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
@@ -30,6 +31,7 @@ struct BistreTray {
 
 impl BistreTray {
     fn new(
+        tray_id: String,
         labels: TrayLabels,
         engine: Arc<InProcessEngine>,
         apps: Arc<AttachedApps>,
@@ -37,6 +39,7 @@ impl BistreTray {
     ) -> Self {
         let (width, height, data) = fallback_argb32_icon_24();
         Self {
+            tray_id,
             labels,
             engine,
             apps,
@@ -73,7 +76,7 @@ impl BistreTray {
 
 impl ksni::Tray for BistreTray {
     fn id(&self) -> String {
-        "bistre".to_owned()
+        self.tray_id.clone()
     }
 
     fn category(&self) -> ksni::Category {
@@ -168,6 +171,7 @@ fn is_sandboxed() -> bool {
 }
 
 struct TrayRuntime {
+    tray_id: String,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
     shutdown: Arc<Notify>,
@@ -178,6 +182,7 @@ struct TrayRuntime {
 /// updates `settings.ui_prefs` or `settings.tray_labels` in `kv_meta`, and unregisters cleanly
 /// when `tray_stop` fires.
 pub(crate) fn spawn_linux_tray_task(
+    tray_id: String,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
     shutdown: Arc<Notify>,
@@ -185,6 +190,7 @@ pub(crate) fn spawn_linux_tray_task(
     tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {
     let runtime = TrayRuntime {
+        tray_id,
         engine,
         apps,
         shutdown,
@@ -250,6 +256,7 @@ async fn reconcile_tray(
     }
 
     let tray = BistreTray::new(
+        runtime.tray_id.clone(),
         labels,
         Arc::clone(&runtime.engine),
         Arc::clone(&runtime.apps),

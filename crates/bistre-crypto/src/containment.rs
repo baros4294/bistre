@@ -105,12 +105,24 @@ pub struct KillOnCloseJob {
 )]
 impl KillOnCloseJob {
     /// Creates a job configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and
-    /// `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION` (a crashing child dies instead of
-    /// showing the Windows fault dialog and hanging the run until its timeout).
+    /// `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION`.
     pub fn new() -> Option<Self> {
+        Self::create_with_limits(None)
+    }
+
+    /// Creates a job with kill-on-close plus a hard CPU cap (`cpu_percent`, 1..=100) and a hard
+    /// aggregate commit memory ceiling (`max_job_memory_bytes`) for stressed-host containment.
+    pub fn with_resource_limits(cpu_percent: u32, max_job_memory_bytes: usize) -> Option<Self> {
+        Self::create_with_limits(Some((cpu_percent.clamp(1, 100), max_job_memory_bytes)))
+    }
+
+    fn create_with_limits(limits: Option<(u32, usize)>) -> Option<Self> {
         use windows_sys::Win32::System::JobObjects::{
-            CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+            JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+            JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectCpuRateControlInformation,
             JobObjectExtendedLimitInformation, SetInformationJobObject,
         };
 
@@ -122,26 +134,57 @@ impl KillOnCloseJob {
         let job = Self {
             handle: raw as usize,
         };
-        // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is a valid "no limits" value
-        // (plain integers, sizes, and a null affinity); only `LimitFlags` is set below.
+        // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is a valid plain-data value.
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { core::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        if let Some((_, max_mem)) = limits
+            && max_mem > 0
+        {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+            info.JobMemoryLimit = max_mem;
+        }
         let Ok(len) = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()) else {
             return None;
         };
-        // SAFETY: `raw` is a live job handle and `info` is a correctly sized
-        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION for the `JobObjectExtendedLimitInformation` class.
-        let ok = unsafe {
+        // SAFETY: `raw` is a live job handle and `info` matches `JobObjectExtendedLimitInformation`.
+        if unsafe {
             SetInformationJobObject(
                 raw,
                 JobObjectExtendedLimitInformation,
                 (&raw const info).cast(),
                 len,
             )
-        };
-        // On failure `job` drops here and closes the handle.
-        (ok != 0).then_some(job)
+        } == 0
+        {
+            return None;
+        }
+        if let Some((cpu_pct, _)) = limits {
+            let cpu = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
+                ControlFlags: JOB_OBJECT_CPU_RATE_CONTROL_ENABLE
+                    | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+                Anonymous: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0 {
+                    CpuRate: cpu_pct.saturating_mul(100),
+                },
+            };
+            let Ok(cpu_len) = u32::try_from(size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>())
+            else {
+                return None;
+            };
+            // SAFETY: `raw` is a live job handle and `cpu` matches `JobObjectCpuRateControlInformation`.
+            if unsafe {
+                SetInformationJobObject(
+                    raw,
+                    JobObjectCpuRateControlInformation,
+                    (&raw const cpu).cast(),
+                    cpu_len,
+                )
+            } == 0
+            {
+                return None;
+            }
+        }
+        Some(job)
     }
 
     /// The job's limit flags, as the kernel reports them (tests only).
@@ -528,5 +571,19 @@ mod tests {
         assert!(a.is_some() && b.is_some());
         assert_ne!(a.as_ref().map(|j| j.handle), b.as_ref().map(|j| j.handle));
         assert!(a.is_some_and(|j| !j.assign(0) && j.terminate()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn job_object_applies_cpu_and_memory_resource_limits() {
+        use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_JOB_MEMORY;
+        let job = super::KillOnCloseJob::with_resource_limits(25, 384 * 1024 * 1024);
+        assert!(job.is_some());
+        let flags = job.as_ref().and_then(super::KillOnCloseJob::limit_flags);
+        assert_eq!(
+            flags.map(|f| f & JOB_OBJECT_LIMIT_JOB_MEMORY),
+            Some(JOB_OBJECT_LIMIT_JOB_MEMORY),
+            "{flags:?}"
+        );
     }
 }

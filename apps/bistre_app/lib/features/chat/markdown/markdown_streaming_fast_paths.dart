@@ -420,3 +420,53 @@ int _commonPrefixLen(String a, String b) {
   }
   return i;
 }
+
+int _backtickRunLength(String text, int start) {
+  var run = 0;
+  while (start + run < text.length && text.codeUnitAt(start + run) == 0x60) {
+    run++;
+  }
+  return run;
+}
+
+bool _isEscapedMathStart(String text, int index) {
+  if (index + 1 >= text.length) return false;
+  final next = text.codeUnitAt(index + 1);
+  return next == 0x28 || next == 0x5B;
+}
+
+/// Checks whether [text] contains math delimiters (`$`, `$$`, `\(`, `\[`) outside inline
+/// code spans (`` `...` ``), so shell/code literals never trigger math parsing.
+bool textContainsMathDelimiter(String text) {
+  var openTicks = 0;
+  var i = 0;
+  while (i < text.length) {
+    final cu = text.codeUnitAt(i);
+    if (cu == 0x60) {
+      final run = _backtickRunLength(text, i);
+      openTicks = openTicks == 0 ? run : (openTicks == run ? 0 : openTicks);
+      i += run;
+      continue;
+    }
+    if (openTicks == 0 &&
+        (cu == 0x24 || (cu == 0x5C && _isEscapedMathStart(text, i)))) {
+      return true;
+    }
+    i++;
+  }
+  return false;
+}
+
+/// True iff any non-code span from [startIndex] onward is a math block or carries math delimiters.
+bool spansContainMath(List<MdSpanBlock> spans, {int startIndex = 0}) {
+  for (var i = startIndex; i < spans.length; i++) {
+    final content = spans[i].content;
+    if (content.kind == MdSpanKind.fencedCode ||
+        content.kind == MdSpanKind.indentedCode) {
+      continue;
+    }
+    if (content.kind == MdSpanKind.mathBlock) return true;
+    if (textContainsMathDelimiter(content.raw)) return true;
+  }
+  return false;
+}

@@ -23,9 +23,10 @@ mod records;
 mod rpc_meta;
 mod settings;
 pub mod spend;
+mod text_utils;
 pub use queries::{
-    CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
-    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+    BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode,
+    UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
@@ -38,6 +39,10 @@ pub use records::{
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
+pub use text_utils::{
+    DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
+    resolve_under_data_dir, rewrite_relocatable_kv,
+};
 
 /// Exact fixed-point currency amount in micro-USD (`1 USD = 1_000_000` micros).
 ///

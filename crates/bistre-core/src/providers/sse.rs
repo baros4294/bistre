@@ -19,7 +19,7 @@ pub(crate) use crate::providers::idle_timeout::IDLE_AWAITING_DEFAULT as INITIAL_
 
 /// Incremental Server-Sent Events framer.
 #[derive(Debug, Default)]
-pub(crate) struct SseFramer {
+pub struct SseFramer {
     utf8_carry: Vec<u8>,
     pending: String,
     data_lines: Vec<String>,
@@ -39,7 +39,7 @@ fn is_complete_json(text: &str) -> bool {
 }
 
 impl SseFramer {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
@@ -52,7 +52,7 @@ impl SseFramer {
     }
 
     /// Feeds network bytes and returns every dispatchable `data` payload.
-    pub(crate) fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
+    pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
         self.utf8_carry.extend_from_slice(bytes);
         self.drain_valid_utf8();
         if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
@@ -73,7 +73,7 @@ impl SseFramer {
     }
 
     /// Flushes at EOF: a pending frame without its blank line, or the plain-JSON fallback body.
-    pub(crate) fn finish(&mut self) -> Vec<String> {
+    pub fn finish(&mut self) -> Vec<String> {
         if !self.utf8_carry.is_empty() {
             let lossy = String::from_utf8_lossy(&self.utf8_carry).into_owned();
             self.pending.push_str(&lossy);

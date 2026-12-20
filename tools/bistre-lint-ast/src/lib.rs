@@ -5,6 +5,7 @@
 
 mod attr_checks;
 mod checks;
+pub mod guard;
 mod visitor;
 pub mod workspace_scan;
 mod workspace_text_rules;
@@ -15,10 +16,10 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-/// One structured AST lint finding, serialized as JSONL for `bistre_guard`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// One structured AST or guard lint finding, serialized as JSONL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub file: String,
     pub line: usize,
@@ -247,6 +248,37 @@ fn normalize_rel_path(raw: &str) -> String {
     parts.join("/")
 }
 
-fn is_integration_test_path(rel: &str) -> bool {
+pub(crate) fn collect_file_mod_decls(parent_rel: &str, ast: &syn::File) -> Vec<(String, bool)> {
+    let mut cfg_test_targets = BTreeSet::new();
+    let mut non_test_targets = BTreeSet::new();
+    collect_external_mod_decls(
+        parent_rel,
+        &ast.items,
+        false,
+        &mut cfg_test_targets,
+        &mut non_test_targets,
+    );
+    let mut out = Vec::with_capacity(cfg_test_targets.len() + non_test_targets.len());
+    for target in cfg_test_targets {
+        out.push((target, true));
+    }
+    for target in non_test_targets {
+        out.push((target, false));
+    }
+    out
+}
+
+pub(crate) fn lint_parsed_file(
+    rel: &str,
+    src: &str,
+    ast: &syn::File,
+    is_test_file: bool,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    visitor::lint_file(rel, src, ast, is_test_file, &mut findings);
+    findings
+}
+
+pub(crate) fn is_integration_test_path(rel: &str) -> bool {
     rel.contains("/tests/") || rel.starts_with("tests/")
 }

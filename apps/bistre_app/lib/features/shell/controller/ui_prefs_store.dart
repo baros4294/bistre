@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
@@ -29,6 +30,7 @@ class UiPrefsStore extends ChangeNotifier {
   String loadedProseFontFamily = BistreTypography.fontProse;
   String loadedMonoFontFamily = BistreTypography.fontMono;
   List<LocalFontEntry> systemFonts = const <LocalFontEntry>[];
+  bool systemFontsLoaded = false;
   bool loadingSystemFonts = false;
 
   bool sidebarOpen = true;
@@ -84,6 +86,44 @@ class UiPrefsStore extends ChangeNotifier {
     if (_disposed) return;
     syncAppearance();
     notifyListeners();
+  }
+
+  void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, Object?>) {
+        uiPrefs = UiDisplayPrefs.fromJson(decoded);
+      }
+    } on FormatException catch (e) {
+      onError(e);
+    }
+  }
+
+  Future<void> hydrateCustomFonts() async {
+    if (settings.proseFontPath.isNotEmpty) {
+      final loaded = await BistreFontManager.loadFontFromFile(
+        settings.proseFontPath,
+        preferredFamily: settings.proseFontFamily,
+      );
+      loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
+    } else if (settings.proseFontFamily.isNotEmpty) {
+      loadedProseFontFamily = settings.proseFontFamily;
+    } else {
+      loadedProseFontFamily = BistreTypography.fontProse;
+    }
+
+    if (settings.monoFontPath.isNotEmpty) {
+      final loaded = await BistreFontManager.loadFontFromFile(
+        settings.monoFontPath,
+        preferredFamily: settings.monoFontFamily,
+      );
+      loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
+    } else if (settings.monoFontFamily.isNotEmpty) {
+      loadedMonoFontFamily = settings.monoFontFamily;
+    } else {
+      loadedMonoFontFamily = BistreTypography.fontMono;
+    }
   }
 
   @override

@@ -54,6 +54,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   /// Projects whose chats are hidden; for this sidebar's life only.
   final Set<String> _collapsedProjects = <String>{};
+  final SidebarChatEntriesCache _entriesCache = SidebarChatEntriesCache();
 
   @override
   void initState() {
@@ -362,6 +363,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
     ];
     return ListView.builder(
       padding: kSidebarListPadding,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: false,
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
@@ -493,17 +497,13 @@ class _FolioSidebarState extends State<FolioSidebar> {
     required String emptyText,
     bool withProjects = false,
   }) {
-    final projectEntries = withProjects
-        ? buildSidebarProjectEntries(ctrl, threads, _collapsedProjects)
-        : const <ChatListEntry>[];
-    final projectIds = <String>{
-      if (withProjects)
-        for (final p in ctrl.projects) p.id,
-    };
-    final loose = projectIds.isEmpty
-        ? threads
-        : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
-    if (loose.isEmpty && projectEntries.isEmpty) {
+    final entries = _entriesCache.resolve(
+      ctrl: ctrl,
+      threads: threads,
+      collapsedProjects: _collapsedProjects,
+      withProjects: withProjects,
+    );
+    if (entries.isEmpty) {
       return _buildEmptyListState(
         theme,
         icon: BistreUiIcon.chat,
@@ -511,34 +511,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
-    final now = ctrl.now();
-    final startToday = DateTime(now.year, now.month, now.day);
-    final startYesterday = startToday.subtract(const Duration(days: 1));
-    final startWeek = startToday.subtract(const Duration(days: 7));
-
-    L10nKey bucketFor(EngineThread t) {
-      if (t.updatedAtMs < 1000000000) return L10nKey.sidebarGroupToday;
-      final dt = DateTime.fromMillisecondsSinceEpoch(t.updatedAtMs);
-      if (!dt.isBefore(startToday)) return L10nKey.sidebarGroupToday;
-      if (!dt.isBefore(startYesterday)) return L10nKey.sidebarGroupYesterday;
-      if (!dt.isBefore(startWeek)) return L10nKey.sidebarGroupWeek;
-      return L10nKey.sidebarGroupOlder;
-    }
-
-    final entries = <ChatListEntry>[...projectEntries];
-    L10nKey? lastBucket;
-    final showDates = ctrl.uiPrefs.showChatListDates;
-    for (final t in loose) {
-      final bucket = bucketFor(t);
-      if (showDates && bucket != lastBucket) {
-        lastBucket = bucket;
-        entries.add(ChatListHeader(bucket, isFirst: entries.isEmpty));
-      }
-      entries.add(ChatListThread(t));
-    }
-
     return ListView.builder(
       padding: kSidebarListPadding,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: false,
       itemCount: entries.length,
       itemBuilder: (context, index) {
         final entry = entries[index];

@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use bistre_protocol::NodeRecord;
 
@@ -22,8 +22,13 @@ const CACHE_MAX_ENTRIES: usize = 8192;
 /// Bounded LRU capacity for full-node (content + replayed metadata) token counts.
 const NODE_CACHE_MAX_ENTRIES: usize = 4096;
 
-static CORE_BPE: LazyLock<Option<&'static tiktoken::CoreBpe>> =
-    LazyLock::new(|| tiktoken::get_encoding(ENCODING_NAME));
+static CORE_BPE: OnceLock<Option<&'static tiktoken::CoreBpe>> = OnceLock::new();
+
+/// Reports whether the offline `o200k_base` BPE vocabulary has been initialized yet (`0 ms` boot tax).
+#[must_use]
+pub fn is_initialized() -> bool {
+    CORE_BPE.get().is_some()
+}
 
 /// Intrusive index-based doubly-linked O(1) LRU cache (zero external dependencies, zero unsafe).
 struct LruEntry {
@@ -141,7 +146,7 @@ fn bpe_passes() -> u64 {
 
 /// Counts exact tokens in `text` using the universal `o200k_base` 200k multilingual BPE tokenizer.
 #[must_use]
-pub(crate) fn count_tokens(text: &str) -> u64 {
+pub fn count_tokens(text: &str) -> u64 {
     if text.is_empty() {
         return 0;
     }
@@ -152,9 +157,10 @@ pub(crate) fn count_tokens(text: &str) -> u64 {
         return hit;
     }
     BPE_PASSES.fetch_add(1, Ordering::Relaxed);
-    let count = CORE_BPE
+    let bpe = CORE_BPE.get_or_init(|| tiktoken::get_encoding(ENCODING_NAME));
+    let count = bpe
         .as_ref()
-        .map_or_else(|| text.chars().count().div_ceil(4), |bpe| bpe.count(text));
+        .map_or_else(|| text.chars().count().div_ceil(4), |b| b.count(text));
     let count = u64::try_from(count).unwrap_or(u64::MAX);
     if let Some(key) = key {
         bistre_protocol::lock_or_recover(&COUNT_CACHE, "token_cache").insert(key, count);
@@ -247,7 +253,12 @@ mod tests {
 
     #[test]
     fn universal_encoding_is_available_offline_for_any_model() {
-        assert!(CORE_BPE.is_some());
+        assert!(
+            CORE_BPE
+                .get_or_init(|| tiktoken::get_encoding(ENCODING_NAME))
+                .is_some()
+        );
+        assert!(is_initialized());
         let sample = "fn main() { println!(\"hello, world! 123456\"); }";
         let n = count_tokens(sample);
         assert!((8..=30).contains(&n), "o200k_base counted {n}");

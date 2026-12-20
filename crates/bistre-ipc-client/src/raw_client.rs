@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use bistre_protocol::{
-    BistreError, BistreResult, DaemonRpcRequest, DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
-    RpcMutabilityKind, RpcWaitKind, classify_rpc_method, ensure_private_dir,
+    AppHealthSnapshot, BistreError, BistreResult, DaemonRpcRequest, DiagnosticKey, EngineEvent,
+    IPC_PROTOCOL_VERSION, RpcMutabilityKind, RpcWaitKind, classify_rpc_method, ensure_private_dir,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -18,15 +18,16 @@ use tokio::sync::{broadcast, watch};
 use crate::DaemonRelauncher;
 use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
-    probe_daemon_alive,
 };
 use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, settle_daemon_version, wait_until,
+    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_and_settle_daemon,
+    wait_until_daemon_ready,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
 use crate::relaunch::{FollowConfig, RelaunchCoordinator, follow_events, subscribe_events};
 
 const EVENT_BUFFER: usize = 1024;
+const INITIAL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(2);
 
 /// Desktop IPC client that forwards raw JSON/binary RPCs to `bistre-daemon` over a persistent
 /// multiplexed Named Pipe / Unix Domain Socket with single-flight relaunch and clean shutdown.
@@ -38,6 +39,12 @@ pub struct IpcRawClient {
     pool: IpcMuxPool,
     next_request_id: AtomicU64,
     events_tx: broadcast::Sender<EngineEvent>,
+    /// Pre-attached receiver created before `follow_events` spawns so early events are never
+    /// dropped before the UI attaches (`A-085`).
+    initial_rx: Mutex<Option<broadcast::Receiver<EngineEvent>>>,
+    /// Fresh health snapshot captured during the single startup handshake so `init_runtime`
+    /// avoids a redundant mux `health` roundtrip.
+    initial_health: Mutex<Option<(AppHealthSnapshot, Instant)>>,
     shutdown_tx: watch::Sender<bool>,
     follower: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -68,17 +75,13 @@ impl IpcRawClient {
         let endpoint = daemon_ipc_endpoint(&dir);
         let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-        let mut alive = probe_daemon_alive(&endpoint).await;
-        if alive {
-            alive = settle_daemon_version(&endpoint).await?;
-        }
+        let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
         let relaunch = if let Some(exe) = daemon_exe {
-            if !alive {
+            if initial_health.is_none() {
                 match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {
                     Ok(()) => {
-                        alive =
-                            wait_until(DAEMON_START_WAIT, || probe_daemon_alive(&endpoint), true)
-                                .await;
+                        initial_health =
+                            wait_until_daemon_ready(&endpoint, DAEMON_START_WAIT).await;
                     }
                     Err(err) => {
                         tracing::warn!(error = %err, "daemon could not be started");
@@ -91,14 +94,14 @@ impl IpcRawClient {
         };
         drop(startup_lock);
 
-        if !alive {
+        let Some(health_snap) = initial_health else {
             return Err(BistreError::with_detail(
                 DiagnosticKey::DaemonUnavailable,
                 "daemon_not_running",
             ));
-        }
+        };
 
-        let (events_tx, _) = broadcast::channel(EVENT_BUFFER);
+        let (events_tx, initial_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let stream = subscribe_events(&endpoint, None).await?;
         let coordinator = Arc::new(RelaunchCoordinator::default());
@@ -110,6 +113,8 @@ impl IpcRawClient {
             pool: IpcMuxPool::new(endpoint.clone()),
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
+            initial_rx: Mutex::new(Some(initial_rx)),
+            initial_health: Mutex::new(Some((health_snap, Instant::now()))),
             shutdown_tx,
             follower: Mutex::new(None),
         });
@@ -226,9 +231,20 @@ impl IpcRawClient {
         Ok((files, png))
     }
 
-    /// Subscribes to live engine events forwarded from `bistre-daemon`.
+    /// Consumes the initial health snapshot captured during `open_desktop` if still fresh,
+    /// avoiding a redundant `health` RPC immediately after startup.
+    pub fn take_cached_health(&self) -> Option<AppHealthSnapshot> {
+        let (snap, captured_at) = self.initial_health.lock().take()?;
+        (captured_at.elapsed() <= INITIAL_HEALTH_CACHE_TTL).then_some(snap)
+    }
+
+    /// Subscribes to live engine events forwarded from `bistre-daemon`, draining the pre-attached
+    /// startup receiver on the first call so no early events are lost (`A-085`).
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
-        self.events_tx.subscribe()
+        self.initial_rx
+            .lock()
+            .take()
+            .unwrap_or_else(|| self.events_tx.subscribe())
     }
 
     /// Detaches cleanly from `bistre-daemon`, closing the multiplexed pool and joining the follower task.

@@ -105,7 +105,9 @@ class FolioController extends FolioControllerBase
       ? FolioLayoutMode.bubbles
       : FolioLayoutMode.openFolio;
   List<LocalFontEntry> get systemFonts => prefs.systemFonts;
-  bool get reduceMotionOverride => prefs.settings.reduceMotionOverride;
+  bool get safeMode => session.safeMode;
+  bool get reduceMotionOverride =>
+      session.safeMode || prefs.settings.reduceMotionOverride;
   bool get sendOnEnter => prefs.settings.sendOnEnter;
   bool get showTokenMetrics => prefs.settings.showTokenMetrics;
   EngineHealth? get health => session.health;

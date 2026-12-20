@@ -38,7 +38,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session = SessionStore(
       pendingCrashReport: pendingCrashReport,
       shouldPace: () =>
-          !session.lowMemoryMode && !prefs.settings.reduceMotionOverride,
+          !session.lowMemoryMode &&
+          !session.safeMode &&
+          !prefs.settings.reduceMotionOverride,
     );
     prefs = UiPrefsStore(computeAppearance: currentAppearance);
   }
@@ -94,8 +96,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  void wakeContextUsage() {
+    if (!session.contextUsageDeferred) return;
+    session.contextUsageDeferred = false;
+    syncContextUsage();
+  }
+
   void syncContextUsage() {
-    if (session.bootState != BootState.ready) return;
+    if (session.bootState != BootState.ready ||
+        session.postBootDeferred ||
+        session.contextUsageDeferred) {
+      return;
+    }
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
@@ -131,8 +143,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     accentPreset: prefs.settings.accentPreset,
     customAccentHex: prefs.settings.customAccentHex,
     typography: resolvedTypography,
-    reducedEffects: session.lowMemoryMode,
-    reduceMotion: prefs.settings.reduceMotionOverride,
+    reducedEffects: session.lowMemoryMode || session.safeMode,
+    reduceMotion: session.safeMode || prefs.settings.reduceMotionOverride,
     syntaxThemeId: isDark
         ? prefs.uiPrefs.codeSyntaxThemeDark
         : prefs.uiPrefs.codeSyntaxThemeLight,
@@ -335,7 +347,12 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> loadProjects();
   void syncChatFolder();
   void setLowMemoryMode(bool enabled);
-  Future<void> activateThread(EngineThread thread);
+  Future<void> activateThread(
+    EngineThread thread, {
+    bool deferExtras = false,
+    EngineBootSnapshot? snapshot,
+  });
+  void flushDeferredThreadExtras(String threadId, int generation);
   void handleEngineEvent(BistreEvent event);
   bool isStillOn(String threadId, int generation);
   Future<void> refreshRunsAndPower();

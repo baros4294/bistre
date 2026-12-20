@@ -31,6 +31,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       return;
     }
     threadStore.pendingDraft = (threadId: tid, text: text);
+    wakeContextUsage();
     threadStore.draftDebounce = Timer(
       const Duration(milliseconds: 220),
       () => unawaited(flushPendingDraft()),
@@ -63,6 +64,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final body = rawText.trim();
     final active = threadStore.activeThread;
     if (active == null) return false;
+    wakeContextUsage();
     final threadAttachments = media.attachmentsFor(active.id);
     if (body.isEmpty && threadAttachments.isEmpty) return false;
     // Never send while another chat is loading; the text stays in the composer.
@@ -883,6 +885,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   /// The context breakdown with [draft] counted as the next message (the ring's popover).
   /// Falls back to the last known usage without a draft when there is no visible branch.
   Future<EngineContextBreakdown> contextBreakdownWithDraft(String draft) async {
+    session.contextUsageDeferred = false;
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     if (thread == null || leaf == null) return contextBreakdown.value;

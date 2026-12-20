@@ -367,7 +367,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   ) {
     final size = MediaQuery.sizeOf(context);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final isWide = size.width >= kPhoneBreakpoint;
+    final isWide = size.width >= kPhoneBreakpoint && size.height >= 480;
     const halfBand = BistreBreakpoints.dockHysteresis / 2;
     final canDockInspector = _wasInspectorDocked
         ? size.width >= BistreBreakpoints.inspectorDock - halfBand
@@ -475,30 +475,28 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     final mainArea = BistreScaffold(
-      header: RepaintBoundary(
-        child: ListenableBuilder(
-          listenable: ctrl,
-          builder: (context, _) {
-            final hasCrash = ctrl.pendingCrashReport != null;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(theme, l10n, ctrl, isWide: isWide),
-                FolioTopBanner(
-                  visible: hasCrash,
-                  icon: BistreUiIcon.info,
-                  message: l10n.t(L10nKey.shellCrashBanner),
-                  actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                  onAction: () => unawaited(ctrl.copyCrashReport()),
-                  dismissLabel: l10n.t(L10nKey.shellDismiss),
-                  onDismiss: ctrl.dismissCrashReport,
-                ),
-                UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
-              ],
-            );
-          },
-        ),
+      header: ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) {
+          final hasCrash = ctrl.pendingCrashReport != null;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(theme, l10n, ctrl, isWide: isWide),
+              FolioTopBanner(
+                visible: hasCrash,
+                icon: BistreUiIcon.info,
+                message: l10n.t(L10nKey.shellCrashBanner),
+                actionLabel: l10n.t(L10nKey.shellCrashCopy),
+                onAction: () => unawaited(ctrl.copyCrashReport()),
+                dismissLabel: l10n.t(L10nKey.shellDismiss),
+                onDismiss: ctrl.dismissCrashReport,
+              ),
+              UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
+            ],
+          );
+        },
       ),
       body: panes,
       footer: const SizedBox.shrink(),

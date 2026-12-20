@@ -9,9 +9,9 @@ import 'desktop_host.dart';
 const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
 
 /// GPU resource cache cap tuned to host memory:
-/// 32 MiB on normal/8 GB hosts, 20 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.
-const int kGpuResourceCacheNormalBytes = 32 * 1024 * 1024;
-const int kGpuResourceCacheLowMemoryBytes = 20 * 1024 * 1024;
+/// 16 MiB on normal/8 GB hosts, 12 MiB on `< 4 GiB` hosts, preventing UMA RSS bloat.
+const int kGpuResourceCacheNormalBytes = 16 * 1024 * 1024;
+const int kGpuResourceCacheLowMemoryBytes = 12 * 1024 * 1024;
 
 /// Streaming redraw interval in low-memory mode (30 fps).
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);

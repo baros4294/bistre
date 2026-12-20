@@ -28,6 +28,10 @@ impl ActiveEngine {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
             Self::Ipc(client) => {
+                if let Some(cached) = client.take_cached_health() {
+                    return serde_json::to_string(&cached)
+                        .map_err(|_| BistreError::new(DiagnosticKey::InternalError));
+                }
                 let payload = client.call_raw("health", Value::Null).await?;
                 serde_json::to_string(&payload)
                     .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
@@ -141,6 +145,9 @@ struct EngineState {
     #[cfg(all(any(windows, target_os = "linux"), feature = "in-process-engine"))]
     writer_lock: Option<bistre_ipc_client::locks::WriterLock>,
     shutdown_tx: Option<watch::Sender<bool>>,
+    /// Pre-attached event receiver captured at `install_engine` to close the startup gap
+    /// before Flutter invokes `subscribe_events` (`A-085`).
+    initial_rx: Option<broadcast::Receiver<EngineEvent>>,
 }
 
 static ENGINE: LazyLock<RwLock<EngineState>> =
@@ -185,29 +192,36 @@ pub(crate) fn current_in_process_client() -> Option<Arc<dyn EngineClient>> {
 
 pub(crate) fn current_event_stream()
 -> Result<(broadcast::Receiver<EngineEvent>, watch::Receiver<bool>), String> {
-    let guard = ENGINE.read();
+    let mut guard = ENGINE.write();
     let engine = guard
         .engine
-        .as_ref()
+        .clone()
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
     let shutdown_rx = guard
         .shutdown_tx
         .as_ref()
         .map(watch::Sender::subscribe)
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
-    Ok((engine.subscribe_events(), shutdown_rx))
+    let rx = match guard.initial_rx.take() {
+        Some(buffered) => buffered,
+        None => engine.subscribe_events(),
+    };
+    Ok((rx, shutdown_rx))
 }
 
 pub(crate) fn install_engine(engine: ActiveEngine) {
     let (shutdown_tx, _) = watch::channel(false);
+    let initial_rx = engine.subscribe_events();
     let mut guard = ENGINE.write();
     guard.engine = Some(engine);
     guard.shutdown_tx = Some(shutdown_tx);
+    guard.initial_rx = Some(initial_rx);
 }
 
 pub(crate) async fn retire_engine() -> Result<(), String> {
     let (previous, shutdown_tx) = {
         let mut guard = ENGINE.write();
+        guard.initial_rx = None;
         let prev = guard.engine.take();
         let tx = guard.shutdown_tx.take();
         (prev, tx)

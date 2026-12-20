@@ -19,6 +19,11 @@ class ThreadStore extends ChangeNotifier {
   /// How many messages a chat opens with; longer chats load older pages on request.
   static const int kFeedPage = 60;
 
+  /// Node window requested in the pipelined `boot_snapshot` RPC.
+  static const int kInitialNodesPageSize = 80;
+
+  Future<void> overrideSaveChain = Future<void>.value();
+
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 
@@ -57,9 +62,73 @@ class ThreadStore extends ChangeNotifier {
       ValueNotifier<({String threadId, int rev})>((threadId: '', rev: 0));
   int _liveRevSeq = 0;
 
+  Future<void> runSerializedOverride(Future<void> Function() op) async {
+    final prev = overrideSaveChain;
+    final done = Completer<void>();
+    overrideSaveChain = done.future;
+    await prev;
+    if (_disposed) {
+      done.complete();
+      return;
+    }
+    try {
+      await op();
+    } finally {
+      if (!done.isCompleted) done.complete();
+    }
+  }
+
   void bumpThreadRevision(String threadId) {
     if (_disposed || threadId.isEmpty) return;
     threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
+  }
+
+  void ensureOpenTab(String threadId) {
+    if (openTabIds.contains(threadId)) return;
+    openTabIds.add(threadId);
+    if (openTabIds.length > kMaxOpenTabs) openTabIds.removeAt(0);
+  }
+
+  void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) =>
+      commitActiveThread(
+        thread: thread,
+        nodes: snap.activeNodes,
+        hasEarlierNodes: snap.activeHasEarlierNodes,
+        partialSpendMicros: snap.activeThreadSpendMicros,
+        pinnedContextNodeId: snap.activeContextStartPin,
+        checkpoints: snap.activeCheckpoints,
+        draft: snap.activeDraft,
+      );
+
+  /// Atomically commits active-thread nodes, draft, pins, and checkpoints from boot or switch.
+  void commitActiveThread({
+    required EngineThread thread,
+    required List<EngineNode> nodes,
+    required bool hasEarlierNodes,
+    required int? partialSpendMicros,
+    required String? pinnedContextNodeId,
+    required List<EngineCheckpoint> checkpoints,
+    required String? draft,
+  }) {
+    ensureOpenTab(thread.id);
+    activeThread = thread;
+    selectedChildIndex.clear();
+    branchSelectionVersion++;
+    branchGeneration++;
+    quotedExcerpt = null;
+    this.nodes = nodes;
+    this.hasEarlierNodes = hasEarlierNodes;
+    partialThreadSpendMicros = partialSpendMicros;
+    this.pinnedContextNodeId = pinnedContextNodeId;
+    pinnedNodesCache = const <EngineNode>[];
+    activeThreadSummary = null;
+    treeOutline = const <EngineTreeOutlineNode>[];
+    this.checkpoints = checkpoints;
+    inspectedRequest = null;
+    inspectedRequestError = null;
+    restoredDraft = draft ?? '';
+    draftEpoch++;
+    if (!_disposed) draftSavedState.value = restoredDraft.isNotEmpty;
   }
 
   String restoredDraft = '';

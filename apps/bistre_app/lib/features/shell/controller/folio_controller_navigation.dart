@@ -21,12 +21,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
   // --- Fonts, Pricing & Window Bounds ---
 
   Future<void> ensureSystemFontsLoaded() async {
-    if (prefs.systemFonts.isNotEmpty || prefs.loadingSystemFonts) return;
+    if (prefs.systemFontsLoaded || prefs.loadingSystemFonts) return;
     prefs.loadingSystemFonts = true;
-    notify();
-    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
+    final fonts = await BistreFontManager.discoverSystemFonts();
+    prefs.systemFonts = fonts;
+    prefs.systemFontsLoaded = true;
     prefs.loadingSystemFonts = false;
-    notify();
+    if (!session.disposed) notify();
   }
 
   /// Starts a public price-list refresh now (Settings -> Safety & Budget).

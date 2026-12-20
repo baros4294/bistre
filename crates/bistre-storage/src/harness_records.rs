@@ -63,17 +63,13 @@ impl StorageHandle {
         thread_id: &str,
     ) -> BistreResult<Vec<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 FROM workspace_checkpoints WHERE thread_id = ?1
-                 ORDER BY created_at_ms DESC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([thread_id], map_checkpoint_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
+             FROM workspace_checkpoints WHERE thread_id = ?1 ORDER BY created_at_ms DESC",
+            [thread_id],
+            map_checkpoint_row,
+        )
     }
 
     /// Fetches a single workspace checkpoint by ID.
@@ -153,17 +149,13 @@ impl StorageHandle {
     /// Lists attachments belonging to a thread.
     pub fn list_attachments(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-                 FROM attachments WHERE thread_id = ?1
-                 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([thread_id], map_attachment_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
+             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            [thread_id],
+            map_attachment_row,
+        )
     }
 
     /// Upserts a persistent cross-chat / workspace / assistant memory item.
@@ -226,29 +218,21 @@ impl StorageHandle {
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        if let Some(sc) = scope {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                     FROM memory_entries WHERE scope = ?1
-                     ORDER BY pinned DESC, updated_at_ms DESC",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt
-                .query_map([sc], map_memory_row)
-                .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        let sql = if scope.is_some() {
+            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+             FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC"
         } else {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                     FROM memory_entries
-                     ORDER BY pinned DESC, updated_at_ms DESC",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt.query_map([], map_memory_row).map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+             FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC"
+        };
+        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
+        let rows = if let Some(sc) = scope {
+            stmt.query_map([sc], map_memory_row)
+        } else {
+            stmt.query_map([], map_memory_row)
         }
+        .map_err(map_sqlite_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }
 
     /// Deletes a memory entry by ID.
@@ -326,17 +310,14 @@ impl StorageHandle {
     /// Lists all configured scheduled cron jobs.
     pub fn list_cron_jobs(&self) -> BistreResult<Vec<CronJobRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
-                        unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-                 FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], map_cron_job_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
+                    unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
+             FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
+            [],
+            map_cron_job_row,
+        )
     }
 
     /// Deletes a scheduled cron job by ID.

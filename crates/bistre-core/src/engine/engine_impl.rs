@@ -1,9 +1,15 @@
 //! `EngineClient` implementation for `InProcessEngine` (FFI-facing operations).
 
+use crate::chat_files::ChatFile;
+use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::engine_grounding::NodeGrounding;
 use crate::engine_runs::utc_day_start_unix_ms;
 use crate::events::emit;
+use crate::goal::ThreadGoal;
+use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
 use crate::providers::fetch_models_with_auth;
+use crate::raw_exchange::RawExchange;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
     BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -15,7 +21,9 @@ use crate::{
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
-use bistre_protocol::lock_or_recover;
+use bistre_protocol::{
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+};
 
 /// Longest direction a guided Regenerate sends, in characters.
 pub(crate) const MAX_REPLY_GUIDANCE_CHARS: usize = 2_000;
@@ -103,14 +111,7 @@ impl InProcessEngine {
 
             // Auto-select this provider if none is currently active, and trigger pricing
             // refresh now that a real provider is configured.
-            let mut settings = self.storage.load_settings()?;
-            if settings.pricing_auto_refresh {
-                self.pricing.ensure_fresh(&self.web);
-            }
-            if settings.active_provider_id.trim().is_empty() {
-                settings.active_provider_id = provider_id;
-                self.storage.save_settings(settings)?;
-            }
+            self.activate_provider_if_unset(&provider_id, "", true)?;
 
             Ok(self.hydrate_provider(updated))
         })
@@ -190,16 +191,29 @@ impl InProcessEngine {
                     )?;
                 }
             }
-            let mut settings = self.storage.load_settings()?;
-            if settings.active_provider_id.trim().is_empty() {
-                settings.active_provider_id.clone_from(&created.id);
-                if !created.default_model.is_empty() {
-                    settings.active_model_id.clone_from(&created.default_model);
-                }
-                self.storage.save_settings(settings)?;
-            }
+            self.activate_provider_if_unset(&created.id, &created.default_model, false)?;
             Ok(self.hydrate_provider(created))
         })
+    }
+
+    fn activate_provider_if_unset(
+        &self,
+        provider_id: &str,
+        default_model: &str,
+        refresh_pricing: bool,
+    ) -> BistreResult<()> {
+        let mut settings = self.storage.load_settings()?;
+        if refresh_pricing && settings.pricing_auto_refresh {
+            self.pricing.ensure_fresh(&self.web);
+        }
+        if settings.active_provider_id.trim().is_empty() {
+            provider_id.clone_into(&mut settings.active_provider_id);
+            if !default_model.is_empty() {
+                default_model.clone_into(&mut settings.active_model_id);
+            }
+            self.storage.save_settings(settings)?;
+        }
+        Ok(())
     }
 
     pub fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>> {
@@ -340,11 +354,7 @@ impl InProcessEngine {
         parent_id: Option<String>,
         user_content: String,
     ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            self.refresh_stale_mcp_tools();
-            self.stop_previous_run(&thread_id).await;
-            self.send_with_attachments_inner(thread_id, parent_id, &user_content, &[])
-        })
+        self.send_and_stream_reply_with_attachments(thread_id, parent_id, user_content, Vec::new())
     }
 
     pub fn send_and_stream_reply_with_attachments(
@@ -466,49 +476,22 @@ impl InProcessEngine {
                     "guidance_length",
                 ));
             }
-            let settings = self.storage.load_settings()?;
-            let thread = self
-                .storage
-                .get_thread(&thread_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let assistant = self
-                .storage
-                .list_assistants()?
-                .into_iter()
-                .find(|a| a.id == thread.assistant_id);
-            let (provider, api_key, model, gen_params) =
-                self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
-            self.enforce_wallet_shield(&settings, &provider)?;
-
+            let mut turn = self.prepare_thread_turn(&thread_id)?;
             let nodes = self.storage.list_nodes(&thread_id)?;
             if !nodes.iter().any(|n| n.id == user_node_id) {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let system_prompt = thread
-                .system_prompt_override
-                .clone()
-                .unwrap_or_else(|| assistant.map_or_default(|a| a.system_prompt));
-            let mut system_prompt = crate::engine_runs::with_user_name(
-                system_prompt,
-                &settings.user_display_name,
-                thread.mode,
-            );
             if !guidance.is_empty() {
-                system_prompt.push_str("\n\n[Direction for this reply]\n");
-                system_prompt.push_str(guidance);
+                turn.system_prompt
+                    .push_str("\n\n[Direction for this reply]\n");
+                turn.system_prompt.push_str(guidance);
             }
-
             self.stop_previous_run(&thread_id).await;
-            self.spawn_live_stream(
-                &thread,
+            self.spawn_prepared_stream(
+                turn,
                 user_node_id,
-                provider,
-                api_key,
-                model,
-                system_prompt,
-                gen_params,
-                settings.provider_stateless_default,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
+                None,
             )
         })
     }
@@ -521,45 +504,17 @@ impl InProcessEngine {
         assistant_node_id: String,
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
-            let settings = self.storage.load_settings()?;
-            let thread = self
-                .storage
-                .get_thread(&thread_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let assistant = self
-                .storage
-                .list_assistants()?
-                .into_iter()
-                .find(|a| a.id == thread.assistant_id);
-            let (provider, api_key, model, gen_params) =
-                self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
-            self.enforce_wallet_shield(&settings, &provider)?;
-
+            let turn = self.prepare_thread_turn(&thread_id)?;
             let nodes = self.storage.list_nodes(&thread_id)?;
             let target = nodes
                 .into_iter()
                 .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
-            let system_prompt = thread
-                .system_prompt_override
-                .clone()
-                .unwrap_or_else(|| assistant.map_or_default(|a| a.system_prompt));
-            let system_prompt = crate::engine_runs::with_user_name(
-                system_prompt,
-                &settings.user_display_name,
-                thread.mode,
-            );
             self.stop_previous_run(&thread_id).await;
-            self.spawn_live_stream_with_seed(
-                &thread,
+            self.spawn_prepared_stream(
+                turn,
                 parent_id,
-                provider,
-                api_key,
-                model,
-                system_prompt,
-                gen_params,
-                settings.provider_stateless_default,
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
                 Some(seed),
             )
@@ -681,7 +636,7 @@ impl InProcessEngine {
         &self,
         query: String,
         cursor: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<crate::mcp_registry::McpRegistryPage>> {
+    ) -> BoxFuture<'_, BistreResult<McpRegistryPage>> {
         Box::pin(async move {
             crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await
         })
@@ -697,7 +652,7 @@ impl InProcessEngine {
     pub fn wallet_usage_by_purpose(
         &self,
         since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::PurposeUsage>>> {
+    ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>> {
         Box::pin(async move { self.storage.wallet_usage_by_purpose(since_unix_ms) })
     }
 

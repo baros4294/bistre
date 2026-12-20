@@ -1,0 +1,371 @@
+//! Deterministic SQLite query-plan (`EXPLAIN QUERY PLAN`), VM counter (`StatementStatus`),
+//! `load_boot_snapshot` contract, and `data_dir` relocation tests.
+
+use bistre_protocol::{DATA_DIR_PATH_PREFIX, SpendPurpose};
+use rusqlite::{StatementStatus, params};
+use tempfile::tempdir;
+
+use crate::search::{
+    SEARCH_ALL_SQL, SEARCH_IN_THREAD_SQL, SEARCH_TRI_ALL_SQL, SEARCH_TRI_IN_THREAD_SQL,
+};
+use crate::*;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn explain_plan(
+    conn: &Connection,
+    sql: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> BistreResult<Vec<String>> {
+    let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .map_err(map_sqlite_err)?;
+    stmt.query_map(args, |row| row.get::<_, String>(3))
+        .map_err(map_sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sqlite_err)
+}
+
+fn has_full_table_scan(plan: &[String], table: &str) -> bool {
+    let exact = format!("SCAN {table}");
+    let prefix = format!("SCAN {table} ");
+    plan.iter().any(|line| {
+        if line.contains("USING COVERING INDEX")
+            || line.contains("USING INDEX")
+            || line.contains("VIRTUAL TABLE INDEX")
+        {
+            return false;
+        }
+        line == &exact || line.starts_with(&prefix)
+    })
+}
+
+fn seed_searchable_corpus(
+    storage: &StorageHandle,
+    threads: usize,
+    nodes_per_thread: usize,
+) -> TestResult {
+    let mut conn = Connection::open(storage.db_path())?;
+    conn.execute_batch("PRAGMA synchronous = OFF;")?;
+    let tx = conn.transaction()?;
+    {
+        let mut ins_t = tx.prepare(
+            "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, 'act', 'general', ?4, 0, NULL, ?5, ?5)",
+        )?;
+        let mut ins_n = tx.prepare(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+        )?;
+        for t in 0..threads {
+            let tid = format!("t-plan-{t:03}");
+            let base_ts = 1_700_000_000_000_i64 + i64::try_from(t).unwrap_or(0) * 10_000;
+            ins_t.execute(params![
+                &tid,
+                DEFAULT_WORKSPACE_ID,
+                format!("Thread {t}"),
+                DEFAULT_ASSISTANT_ID,
+                base_ts
+            ])?;
+            let mut parent: Option<String> = None;
+            for n in 0..nodes_per_thread {
+                let nid = format!("n-plan-{t:03}-{n:03}");
+                let role = if n % 2 == 0 { "user" } else { "assistant" };
+                let body = format!(
+                    "Entry {n} in thread {t}: alpha_signal_{t} sepia folio 日本語テスト substring_needle_{t}"
+                );
+                ins_n.execute(params![
+                    &nid,
+                    &tid,
+                    parent.as_deref(),
+                    role,
+                    &body,
+                    base_ts + i64::try_from(n).unwrap_or(0)
+                ])?;
+                parent = Some(nid);
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+#[test]
+fn hot_queries_use_indexes_with_zero_full_scans_and_bounded_vm_steps() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("plans.sqlite"))?;
+    seed_searchable_corpus(&storage, 12, 40)?;
+    let conn = storage.open_reader()?;
+
+    let list_threads_sql = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned,
+        active_head_node_id, provider_id_override, model_id_override, system_prompt_override,
+        temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms
+        FROM threads ORDER BY is_pinned DESC, updated_at_ms DESC";
+    let threads_plan = explain_plan(&conn, list_threads_sql, &[])?;
+    assert!(
+        !has_full_table_scan(&threads_plan, "threads"),
+        "list_threads scanned threads: {threads_plan:?}"
+    );
+    let mut threads_stmt = conn.prepare(list_threads_sql)?;
+    let count = threads_stmt.query_map([], map_thread_row)?.count();
+    assert_eq!(count, 12);
+    assert_eq!(threads_stmt.get_status(StatementStatus::Sort), 0);
+
+    let window_sql =
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+        FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3";
+    let win_plan = explain_plan(&conn, window_sql, params!["t-plan-000", i64::MAX, 20_i64])?;
+    assert!(
+        !has_full_table_scan(&win_plan, "nodes"),
+        "list_nodes_window scanned nodes: {win_plan:?}"
+    );
+    let mut win_stmt = conn.prepare(window_sql)?;
+    let win_count = win_stmt
+        .query_map(
+            params!["t-plan-000", i64::MAX, 20_i64],
+            thread_repo::map_node_row,
+        )?
+        .count();
+    assert_eq!(win_count, 20);
+    assert_eq!(win_stmt.get_status(StatementStatus::FullscanStep), 0);
+    assert_eq!(win_stmt.get_status(StatementStatus::Sort), 0);
+    assert!(
+        win_stmt.get_status(StatementStatus::VmStep) < 2_000,
+        "window vm_step={}",
+        win_stmt.get_status(StatementStatus::VmStep)
+    );
+    Ok(())
+}
+
+#[test]
+fn fts5_word_and_trigram_plans_push_limit_without_table_scans() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fts_plans.sqlite"))?;
+    seed_searchable_corpus(&storage, 10, 30)?;
+    let conn = storage.open_reader()?;
+
+    for (label, sql, has_tid, q) in [
+        ("word_all", SEARCH_ALL_SQL, false, "\"alpha_signal_0\"*"),
+        (
+            "word_thread",
+            SEARCH_IN_THREAD_SQL,
+            true,
+            "\"alpha_signal_0\"*",
+        ),
+        ("tri_all", SEARCH_TRI_ALL_SQL, false, "\"日本語テスト\""),
+        (
+            "tri_thread",
+            SEARCH_TRI_IN_THREAD_SQL,
+            true,
+            "\"日本語テスト\"",
+        ),
+    ] {
+        let plan = if has_tid {
+            explain_plan(&conn, sql, params![q, "t-plan-000", 10_i64])?
+        } else {
+            explain_plan(&conn, sql, params![q, 10_i64])?
+        };
+        assert!(
+            plan.iter().any(|s| s.contains("VIRTUAL TABLE INDEX")),
+            "{label} missed FTS virtual index: {plan:?}"
+        );
+        assert!(
+            !has_full_table_scan(&plan, "nodes") && !has_full_table_scan(&plan, "n"),
+            "{label} performed a full nodes scan: {plan:?}"
+        );
+    }
+
+    let word_hits = storage.search_nodes("alpha_signal_0", None, 10)?;
+    assert_eq!(word_hits.len(), 10);
+    assert!(word_hits.first().is_some_and(|h| h.snippet.contains('[')));
+    let tri_hits = storage.search_nodes("日本語テスト", Some("t-plan-000"), 10)?;
+    assert_eq!(tri_hits.len(), 10);
+    Ok(())
+}
+
+#[test]
+fn fork_and_delete_plans_avoid_full_scans_on_child_tables() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_del.sqlite"))?;
+    seed_searchable_corpus(&storage, 4, 25)?;
+    let conn = storage.open_reader()?;
+
+    let branch_sql = "WITH RECURSIVE branch(id, depth) AS (
+        SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
+        UNION ALL
+        SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
+        WHERE n.parent_id IS NOT NULL AND b.depth < ?3
+    )
+    SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
+    FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1";
+    let mut stmt = conn.prepare(branch_sql)?;
+    let rows = stmt
+        .query_map(
+            params!["t-plan-000", "n-plan-000-024", MAX_BRANCH_DEPTH],
+            thread_repo::map_node_row,
+        )?
+        .count();
+    assert_eq!(rows, 25);
+    assert_eq!(stmt.get_status(StatementStatus::Sort), 0);
+    assert_eq!(stmt.get_status(StatementStatus::FullscanStep), 0);
+
+    drop(stmt);
+    drop(conn);
+
+    // Explain write plans on a standard connection (`EXPLAIN QUERY PLAN` plans without mutating).
+    let plan_conn = Connection::open(storage.db_path())?;
+    for del_sql in [
+        "DELETE FROM engine_events_log WHERE thread_id = ?1",
+        "DELETE FROM agent_runs WHERE thread_id = ?1",
+        "DELETE FROM kv_meta WHERE key = ?1",
+    ] {
+        let plan = explain_plan(&plan_conn, del_sql, params!["t-plan-000"])?;
+        assert!(
+            !plan.iter().any(|s| s.starts_with("SCAN ")),
+            "{del_sql} scanned table: {plan:?}"
+        );
+    }
+    drop(plan_conn);
+
+    let forked = storage.fork_thread("t-plan-000", "n-plan-000-024", &[])?;
+    assert_eq!(storage.list_nodes(&forked.id)?.len(), 25);
+    storage.delete_thread(forked.id.clone())?;
+    assert!(storage.get_thread(&forked.id)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn load_boot_snapshot_returns_consistent_window_metadata_and_earlier_spend() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot.sqlite"))?;
+    let empty_snap = storage.load_boot_snapshot(10)?;
+    assert_eq!(empty_snap.active_thread_id, None);
+    assert_eq!(empty_snap.active_nodes.len(), 0);
+    assert!(!empty_snap.active_has_earlier_nodes);
+
+    let t = storage.create_thread(None, "Boot Folio", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..5 {
+        let n = storage.append_node(t.id.clone(), parent, NodeRole::User, format!("m{i}"), None)?;
+        parent = Some(n.id);
+    }
+    storage.set_kv_meta(
+        "settings.ui_prefs".to_owned(),
+        r#"{"dense":true}"#.to_owned(),
+    )?;
+    storage.set_kv_meta(
+        "settings.default_models".to_owned(),
+        r#"{"chat":"test-chat-model"}"#.to_owned(),
+    )?;
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), "pin-1".to_owned())?;
+    storage.save_draft(t.id.clone(), "unsent note".to_owned())?;
+    storage.enqueue_steering_message(t.id.clone(), None, "steer now", "[]".to_owned())?;
+    storage.save_workspace_checkpoint(
+        t.id.clone(),
+        None,
+        None,
+        "notes.md".to_owned(),
+        "b1".to_owned(),
+        "a1".to_owned(),
+        vec![1, 2, 3],
+    )?;
+    storage.record_wallet_entry_with_usage(
+        Some(t.id.clone()),
+        "openai".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(42_000),
+        10,
+        20,
+        "settled".to_owned(),
+        SpendPurpose::Chat,
+    )?;
+
+    let full = storage.load_boot_snapshot(10)?;
+    assert_eq!(full.active_thread_id.as_deref(), Some(t.id.as_str()));
+    assert_eq!(full.active_nodes.len(), 5);
+    assert!(!full.active_has_earlier_nodes);
+    assert_eq!(full.active_thread_spend_micros, None);
+    assert_eq!(full.ui_prefs_json.as_deref(), Some(r#"{"dense":true}"#));
+    assert_eq!(full.active_draft.as_deref(), Some("unsent note"));
+    assert_eq!(full.active_pending_steering.len(), 1);
+    assert_eq!(full.active_checkpoints.len(), 1);
+    assert_eq!(full.active_context_start_pin.as_deref(), Some("pin-1"));
+
+    let paged = storage.load_boot_snapshot(3)?;
+    let expected = storage.list_nodes_window(&t.id, None, 3)?;
+    assert!(paged.active_has_earlier_nodes);
+    assert_eq!(paged.active_nodes, expected);
+    assert_eq!(paged.active_thread_spend_micros, Some(42_000));
+    Ok(())
+}
+
+#[test]
+fn data_dir_relocation_preserves_internal_project_and_workspace_kv_paths() -> TestResult {
+    let dir_a = tempdir()?;
+    let dir_b = tempdir()?;
+    let external_dir = tempdir()?;
+    let db_a = dir_a.path().join("bistre.sqlite");
+    let internal_ws_a = dir_a.path().join("workspaces").join("folio");
+    let external_ws = external_dir.path().join("bistre_external_repo_marker");
+
+    let saved_id = {
+        let storage = StorageHandle::open(&db_a)?;
+        let proj = storage.save_project(ProjectRecord {
+            id: String::new(),
+            name: "Internal Folio".to_owned(),
+            folder_path: internal_ws_a.to_string_lossy().into_owned(),
+            instructions: String::new(),
+            created_at_ms: 0,
+        })?;
+        storage.set_kv_meta(
+            "agent.workspace_root".to_owned(),
+            internal_ws_a.to_string_lossy().into_owned(),
+        )?;
+        let folders_json = serde_json::to_string(&[
+            internal_ws_a.to_string_lossy().into_owned(),
+            external_ws.to_string_lossy().into_owned(),
+        ])?;
+        storage.set_kv_meta("agent.workspace_folders".to_owned(), folders_json)?;
+        storage.shutdown()?;
+        proj.id
+    };
+
+    // Inspect raw SQLite rows to verify `${DATA_DIR}/...` persistence on disk.
+    {
+        let raw_conn = Connection::open(&db_a)?;
+        let raw_root: String = raw_conn.query_row(
+            "SELECT value FROM kv_meta WHERE key = 'agent.workspace_root'",
+            [],
+            |r| r.get(0),
+        )?;
+        let raw_proj: String = raw_conn.query_row(
+            "SELECT root_path FROM workspaces WHERE id = ?1",
+            [&saved_id],
+            |r| r.get(0),
+        )?;
+        assert!(raw_root.starts_with(DATA_DIR_PATH_PREFIX), "{raw_root}");
+        assert!(raw_proj.starts_with(DATA_DIR_PATH_PREFIX), "{raw_proj}");
+    }
+
+    // Relocate the database into `dir_b` and verify every internal path resolves onto `dir_b`.
+    let db_b = dir_b.path().join("bistre.sqlite");
+    std::fs::copy(&db_a, &db_b)?;
+    let relocated = StorageHandle::open(&db_b)?;
+    let expected_ws_b = dir_b.path().join("workspaces").join("folio");
+    let proj_b = relocated
+        .get_project(&saved_id)?
+        .ok_or("missing relocated project")?;
+    assert_eq!(PathBuf::from(&proj_b.folder_path), expected_ws_b);
+    let root_b = relocated
+        .get_kv_meta("agent.workspace_root")?
+        .ok_or("missing root")?;
+    assert_eq!(PathBuf::from(&root_b), expected_ws_b);
+    let folders_b: Vec<String> = serde_json::from_str(
+        &relocated
+            .get_kv_meta("agent.workspace_folders")?
+            .ok_or("missing folders")?,
+    )?;
+    assert_eq!(folders_b.first().map(PathBuf::from), Some(expected_ws_b));
+    assert_eq!(folders_b.get(1).map(PathBuf::from), Some(external_ws));
+    Ok(())
+}

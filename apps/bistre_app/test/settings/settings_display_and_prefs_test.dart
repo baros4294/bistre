@@ -36,12 +36,14 @@ void main() {
     testWidgets('cards hide and header/footer shows model+provider ($lo)', (
       t,
     ) async {
-      ShellHarness? s;
-      Future<ShellHarness> p(UiDisplayPrefs d) async =>
-          s = await pumpRichPrefsChat(t, d, layout: lo, previous: s);
-      await p(const UiDisplayPrefs());
+      final s = await pumpRichPrefsChat(t, const UiDisplayPrefs(), layout: lo);
+      Future<void> apply(UiDisplayPrefs d) async {
+        await s.controller.saveUiPrefs(d, quiet: true);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+      }
+
       expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
-      await p(
+      await apply(
         const UiDisplayPrefs(
           showThinkingCards: false,
           showToolCards: false,
@@ -49,15 +51,15 @@ void main() {
         ),
       );
       expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
-      final wp = s!.t(L10nKey.shellModelOnProvider, {
-        'model': s!.l10n.isolate(kTestChatModel),
-        'provider': s!.l10n.isolate('OpenAI'),
+      final wp = s.t(L10nKey.shellModelOnProvider, {
+        'model': s.l10n.isolate(kTestChatModel),
+        'provider': s.l10n.isolate('OpenAI'),
       });
       final base = t.widgetList(_rich(wp)).length;
       final bare = t.widgetList(_rich(kTestChatModel)).length;
-      await p(const UiDisplayPrefs());
+      await apply(const UiDisplayPrefs());
       expect(t.widgetList(_rich(wp)).length, base + 1);
-      await p(const UiDisplayPrefs(showProviderAfterModel: false));
+      await apply(const UiDisplayPrefs(showProviderAfterModel: false));
       expect(
         (
           t.widgetList(_rich(wp)).length,
@@ -65,7 +67,7 @@ void main() {
         ),
         (base, bare + 1),
       );
-      final more = iconButtonByLabel(s!.t(L10nKey.chatActionMore)).last;
+      final more = iconButtonByLabel(s.t(L10nKey.chatActionMore)).last;
       if (lo == ShellLayout.desktop) {
         final hdr = find
             .ancestor(of: more, matching: find.byType(LabelControlLayout))
@@ -75,18 +77,21 @@ void main() {
         final lbl = find.byType(LabelControlLayout).last;
         expect(t.getTopLeft(more).dy, greaterThan(t.getBottomLeft(lbl).dy));
       }
-      await s!.dispose();
+      await s.dispose();
     });
   }
 
   testWidgets(
     'display prefs toggle markdown, math, collapse, dates, delete confirm, Arabic RTL, files',
     (t) async {
-      ShellHarness? s;
-      Future<ShellHarness> p(UiDisplayPrefs d, {String lc = 'en'}) async =>
-          s = await pumpRichPrefsChat(t, d, locale: lc, previous: s);
-      await p(const UiDisplayPrefs());
-      final today = s!.t(L10nKey.sidebarGroupToday);
+      final s = await pumpRichPrefsChat(t, const UiDisplayPrefs());
+      Future<void> apply(UiDisplayPrefs d, {String? lc}) async {
+        if (lc != null) s.l10n.setLocale(lc);
+        await s.controller.saveUiPrefs(d, quiet: true);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+      }
+
+      final today = s.t(L10nKey.sidebarGroupToday);
       for (final f in [
         _rich('**side**'),
         _rich(r'$x^2$'),
@@ -97,7 +102,7 @@ void main() {
       expect(_rich(kPrefsCode).hitTestable(), findsOneWidget);
       expect(find.text(today), findsOneWidget);
 
-      await p(
+      await apply(
         const UiDisplayPrefs(
           renderUserMarkdown: false,
           renderMathFormulas: false,
@@ -116,50 +121,59 @@ void main() {
       expect(_rich(kPrefsCode).hitTestable(), findsNothing);
       expect(find.text(today), findsNothing);
 
-      final mouse = await createHoverMouse(t);
-      await p(const UiDisplayPrefs(confirmBeforeDeletingChat: true));
-      await hoverAndClickThreadDelete(t, mouse, s!, 'Squares');
-      expect(find.text('Squares'), findsWidgets);
-      final cDel = iconButtonByLabel(s!.t(L10nKey.threadConfirmDelete));
-      expect(cDel, findsOneWidget);
-      await p(const UiDisplayPrefs());
-      await hoverAndClickThreadDelete(t, mouse, s!, 'Squares');
-      expect(cDel, findsNothing);
-
-      await p(const UiDisplayPrefs(), lc: 'ar');
-      final spk = s!.controller.activeAssistant!.name;
+      await apply(const UiDisplayPrefs(), lc: 'ar');
+      final spk = s.controller.activeAssistant!.name;
       TextBox box(String part) =>
           findRichHeaderBox(t, spk, kTestChatModel, part);
       expect(box(kTestChatModel).right, lessThan(box(spk).left));
       expect(box('OpenAI').right, lessThan(box(kTestChatModel).left));
-      await s!.dispose();
 
+      final mouse = await createHoverMouse(t);
+      await apply(
+        const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+        lc: 'en',
+      );
+      await hoverAndClickThreadDelete(t, mouse, s, 'Squares');
+      expect(find.text('Squares'), findsWidgets);
+      final cDel = iconButtonByLabel(s.t(L10nKey.threadConfirmDelete));
+      expect(cDel, findsOneWidget);
+      final s2 = await pumpRichPrefsChat(
+        t,
+        const UiDisplayPrefs(),
+        previous: s,
+      );
+      await hoverAndClickThreadDelete(t, mouse, s2, 'Squares');
+      expect(cDel, findsNothing);
+      await s2.dispose();
+
+      final f = await pumpFilesChat(
+        t,
+        const UiDisplayPrefs(),
+        layout: ShellLayout.desktop,
+        locale: 'en',
+      );
       for (final (lo, lc) in const [
         (ShellLayout.desktop, 'en'),
         (ShellLayout.phone, 'ar'),
       ]) {
-        var f = await pumpFilesChat(
-          t,
-          const UiDisplayPrefs(),
-          layout: lo,
-          locale: lc,
-        );
+        t.view.physicalSize = lo.size;
+        f.l10n.setLocale(lc);
+        await f.controller.saveUiPrefs(const UiDisplayPrefs(), quiet: true);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         final you = f.t(L10nKey.shellRoleUser);
         expect(_inFeed(_rich(you)), findsWidgets);
         expect(_inFeed(find.textContaining('notes.pdf')), findsOneWidget);
-        f = await pumpFilesChat(
-          t,
+        await f.controller.saveUiPrefs(
           const UiDisplayPrefs(showUserName: false, showSentFiles: false),
-          layout: lo,
-          locale: lc,
-          prev: f,
+          quiet: true,
         );
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(_inFeed(_rich(you)), findsNothing);
         expect(_inFeed(find.textContaining('notes.pdf')), findsNothing);
         expect(_inFeed(find.textContaining('summary.pdf')), findsOneWidget);
         expect(_inFeed(find.text('Sum this up')), findsOneWidget);
-        await f.dispose();
       }
+      await f.dispose();
     },
   );
 
@@ -169,6 +183,8 @@ void main() {
       if (!Platform.isWindows) return;
       var combos = mockQuickEntryHost(t);
       await withShell(t, (s) async {
+        s.controller.closeSettings();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         await openSettingsTab(t, s.controller, SettingsTab.appearance);
         expect(combos.first, kDefaultQuickEntryShortcut);
         await recordQuickEntry(t, s, const [], LogicalKeyboardKey.f5);
@@ -193,6 +209,8 @@ void main() {
 
       combos = mockQuickEntryHost(t, registers: false);
       await withShell(t, (s) async {
+        s.controller.closeSettings();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         await openSettingsTab(t, s.controller, SettingsTab.appearance);
         final ref = find.text(s.t(L10nKey.shortcutsQuickEntryRefused));
         await scrollSettingsTo(t, ref);
@@ -395,9 +413,9 @@ void main() {
         ),
         (20, '20'),
       );
-    });
 
-    await withShell(t, layout: ShellLayout.phone, (s) async {
+      s.controller.closeSettings();
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
       await openSettingsTab(t, s.controller, SettingsTab.appearance);
       await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
       final edges = <double>[];

@@ -310,7 +310,7 @@ class _RenderZeroReflowDock extends RenderBox
   bool get isRepaintBoundary => true;
 
   @override
-  bool get alwaysNeedsCompositing => _cfg.inFlight || _cfg.progress.value > 0.0;
+  bool get alwaysNeedsCompositing => _cfg.inFlight;
 
   void _onTick() => markNeedsPaint();
 

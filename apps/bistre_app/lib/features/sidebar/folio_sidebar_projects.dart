@@ -87,6 +87,116 @@ List<ChatListEntry> buildSidebarProjectEntries(
   return entries;
 }
 
+/// Memoizes grouped project + date-bucket sidebar entries across rebuilds so
+/// hover/focus/streaming ticks never re-bucket 300+ threads redundantly.
+final class SidebarChatEntriesCache {
+  List<EngineThread>? _threadsRef;
+  int _threadsLen = -1;
+  String _threadsHead = '';
+  List<EngineProject>? _projectsRef;
+  int _projectsLen = -1;
+  String _collapsedSig = '';
+  bool _showDates = false;
+  bool _withProjects = false;
+  String _filter = '';
+  int _dayKey = -1;
+  List<ChatListEntry> _entries = const <ChatListEntry>[];
+
+  List<ChatListEntry> resolve({
+    required FolioController ctrl,
+    required List<EngineThread> threads,
+    required Set<String> collapsedProjects,
+    required bool withProjects,
+  }) {
+    final now = ctrl.now();
+    final dayKey = now.year * 10000 + now.month * 100 + now.day;
+    final head = threads.isEmpty
+        ? ''
+        : '${threads.first.id}:${threads.first.updatedAtMs}:${threads.last.id}';
+    final collapsedSig = collapsedProjects.isEmpty
+        ? ''
+        : (List<String>.of(collapsedProjects)..sort()).join('|');
+    final showDates = ctrl.uiPrefs.showChatListDates;
+    final filter = ctrl.sidebarFilter;
+    if (identical(_threadsRef, threads) &&
+        _threadsLen == threads.length &&
+        _threadsHead == head &&
+        identical(_projectsRef, ctrl.projects) &&
+        _projectsLen == ctrl.projects.length &&
+        _collapsedSig == collapsedSig &&
+        _showDates == showDates &&
+        _withProjects == withProjects &&
+        _filter == filter &&
+        _dayKey == dayKey) {
+      return _entries;
+    }
+    _threadsRef = threads;
+    _threadsLen = threads.length;
+    _threadsHead = head;
+    _projectsRef = ctrl.projects;
+    _projectsLen = ctrl.projects.length;
+    _collapsedSig = collapsedSig;
+    _showDates = showDates;
+    _withProjects = withProjects;
+    _filter = filter;
+    _dayKey = dayKey;
+    return _entries = _buildEntries(
+      ctrl,
+      threads,
+      collapsedProjects,
+      withProjects: withProjects,
+      showDates: showDates,
+      now: now,
+    );
+  }
+
+  static List<ChatListEntry> _buildEntries(
+    FolioController ctrl,
+    List<EngineThread> threads,
+    Set<String> collapsedProjects, {
+    required bool withProjects,
+    required bool showDates,
+    required DateTime now,
+  }) {
+    final projectEntries = withProjects
+        ? buildSidebarProjectEntries(ctrl, threads, collapsedProjects)
+        : const <ChatListEntry>[];
+    final projectIds = <String>{
+      if (withProjects)
+        for (final p in ctrl.projects) p.id,
+    };
+    final loose = projectIds.isEmpty
+        ? threads
+        : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
+    if (loose.isEmpty && projectEntries.isEmpty) {
+      return const <ChatListEntry>[];
+    }
+    final startToday = DateTime(now.year, now.month, now.day);
+    final startYesterday = startToday.subtract(const Duration(days: 1));
+    final startWeek = startToday.subtract(const Duration(days: 7));
+    L10nKey bucketFor(EngineThread t) {
+      if (t.updatedAtMs < 1000000000) return L10nKey.sidebarGroupToday;
+      final dt = DateTime.fromMillisecondsSinceEpoch(t.updatedAtMs);
+      if (!dt.isBefore(startToday)) return L10nKey.sidebarGroupToday;
+      if (!dt.isBefore(startYesterday)) return L10nKey.sidebarGroupYesterday;
+      if (!dt.isBefore(startWeek)) return L10nKey.sidebarGroupWeek;
+      return L10nKey.sidebarGroupOlder;
+    }
+
+    final entries = <ChatListEntry>[...projectEntries];
+    L10nKey? lastBucket;
+    for (final t in loose) {
+      final bucket = bucketFor(t);
+      if (showDates && bucket != lastBucket) {
+        lastBucket = bucket;
+        entries.add(ChatListHeader(bucket, isFirst: entries.isEmpty));
+      }
+      entries.add(ChatListThread(t));
+    }
+    return entries;
+  }
+}
+
 /// A project's row: tapping it shows or hides its chats; its buttons start a chat in it and
 /// open its settings.
 class ProjectHeaderRow extends StatefulWidget {

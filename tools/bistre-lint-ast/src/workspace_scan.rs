@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
+use crate::Finding;
+use crate::guard::gates::code_gates::check_rust_unsafe_text;
 use crate::workspace_text_rules::{
     TextPatterns, check_credentials, check_external_mentions, check_models_and_brands_text,
     check_prose_text, contains_substr_ci, is_prose_file, is_word_byte,
 };
-use crate::{AUDITED_UNSAFE_FILES, Finding};
 
 pub(crate) const EXACT_GENERATED_FILES: &[&str] = &[
     "crates/bistre-ffi/src/frb_generated.rs",
@@ -31,8 +32,26 @@ pub(crate) const BINARY_ASSET_EXTS: &[&str] = &[
 const BANNED_SECRET_EXTS: &[&str] = &[".jks", ".keystore", ".p12", ".pfx", ".pem", ".key"];
 const CRLF_EXTS: &[&str] = &[".bat", ".cmd", ".iss", ".rc"];
 const LF_TEXT_EXTS: &[&str] = &[
-    ".rs", ".dart", ".md", ".yml", ".yaml", ".toml", ".json", ".txt", ".sh", ".kt", ".kts",
-    ".gradle", ".xml", ".cmake", ".cpp", ".cc", ".h", ".ps1", ".py",
+    ".rs",
+    ".dart",
+    ".md",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".json",
+    ".txt",
+    ".sh",
+    ".kt",
+    ".kts",
+    ".gradle",
+    ".xml",
+    ".properties",
+    ".cmake",
+    ".cpp",
+    ".cc",
+    ".h",
+    ".ps1",
+    ".py",
 ];
 const LF_EXACT_NAMES: &[&str] = &["justfile", ".gitignore", ".gitattributes", "LICENSE"];
 const EXTERNAL_MENTION_ALLOWLIST: &[&str] = &[
@@ -42,6 +61,7 @@ const EXTERNAL_MENTION_ALLOWLIST: &[&str] = &[
     "tools/bistre-lint-ast/src/workspace_scan.rs",
     "tools/bistre-lint-ast/src/workspace_text_rules.rs",
     "tools/bistre-lint-ast/src/tests.rs",
+    "tools/bistre-lint-ast/src/guard/guard_tests.rs",
 ];
 const EXTERNAL_MENTION_EXTS: &[&str] = &[
     ".rs", ".dart", ".kt", ".cpp", ".cc", ".h", ".sh", ".md", ".json", ".toml", ".yaml", ".yml",
@@ -77,6 +97,54 @@ const MAX_TRACKED_FILE_BYTES: usize = 1024 * 1024;
 const MAX_TOTAL_FONT_BYTES: usize = 2 * 1024 * 1024;
 const APPROVED_FONT_DIR: &str = "apps/bistre_app/assets/fonts/";
 
+/// Scans one workspace file's bytes for text/encoding/secrets/prose/hygiene rules, returning
+/// font bytes contributed to `apps/bistre_app/assets/fonts/` and appending any findings.
+pub(crate) fn scan_single_file_bytes(
+    rel: &str,
+    bytes: Option<&[u8]>,
+    byte_len: usize,
+    patterns: &TextPatterns,
+    findings: &mut Vec<Finding>,
+) -> usize {
+    let ext = ext_lower(rel);
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let mut font_bytes = 0;
+    check_secrets_and_artifacts(rel, name, &ext, byte_len, &mut font_bytes, findings);
+    let Some(raw) = bytes else {
+        return font_bytes;
+    };
+    check_encoding_and_eol(rel, name, &ext, raw, findings);
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return font_bytes;
+    };
+    let generated = EXACT_GENERATED_FILES.contains(&rel);
+    if !generated && ext != ".lock" && !rel.contains("/test/") {
+        check_credentials(rel, text, patterns, findings);
+    }
+    if is_prose_file(rel, &ext) {
+        check_prose_text(rel, text, findings);
+    }
+    if !generated
+        && !EXTERNAL_MENTION_ALLOWLIST.contains(&rel)
+        && EXTERNAL_MENTION_EXTS.contains(&ext.as_str())
+    {
+        check_external_mentions(rel, text, patterns, findings);
+    }
+    if !generated && (SLOP_CODE_EXTS.contains(&ext.as_str()) || rel == "justfile") {
+        check_code_hygiene_text(rel, &ext, text, patterns, findings);
+    }
+    if !generated {
+        check_models_and_brands_text(rel, &ext, text, findings);
+    }
+    font_bytes
+}
+
+/// Returns true if `rel` has a binary asset or compiled artifact extension.
+pub(crate) fn is_binary_rel(rel: &str) -> bool {
+    let ext = ext_lower(rel);
+    BANNED_ARTIFACT_EXTS.contains(&ext.as_str()) || BINARY_ASSET_EXTS.contains(&ext.as_str())
+}
+
 /// Runs all hot full-workspace static text/encoding/prose/hygiene scans in one native pass.
 pub fn scan_workspace_files(
     repo_root: &Path,
@@ -88,55 +156,31 @@ pub fn scan_workspace_files(
 
     for rel in rel_paths {
         let full = repo_root.join(rel);
-        let ext = ext_lower(rel);
-        let name = rel.rsplit('/').next().unwrap_or(rel.as_str());
-        let is_binary = BANNED_ARTIFACT_EXTS.contains(&ext.as_str())
-            || BINARY_ASSET_EXTS.contains(&ext.as_str());
-
-        if is_binary {
+        if is_binary_rel(rel) {
             let Ok(meta) = std::fs::metadata(&full) else {
                 continue;
             };
             let len = usize::try_from(meta.len()).unwrap_or(usize::MAX);
-            check_secrets_and_artifacts(rel, name, &ext, len, &mut total_font_bytes, &mut findings);
+            total_font_bytes = total_font_bytes.saturating_add(scan_single_file_bytes(
+                rel,
+                None,
+                len,
+                &patterns,
+                &mut findings,
+            ));
             continue;
         }
 
         let Ok(bytes) = std::fs::read(&full) else {
             continue;
         };
-        check_secrets_and_artifacts(
+        total_font_bytes = total_font_bytes.saturating_add(scan_single_file_bytes(
             rel,
-            name,
-            &ext,
+            Some(&bytes),
             bytes.len(),
-            &mut total_font_bytes,
+            &patterns,
             &mut findings,
-        );
-        check_encoding_and_eol(rel, name, &ext, &bytes, &mut findings);
-
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        let generated = EXACT_GENERATED_FILES.contains(&rel.as_str());
-        if !generated && ext != ".lock" && !rel.contains("/test/") {
-            check_credentials(rel, text, &patterns, &mut findings);
-        }
-        if is_prose_file(rel, &ext) {
-            check_prose_text(rel, text, &mut findings);
-        }
-        if !generated
-            && !EXTERNAL_MENTION_ALLOWLIST.contains(&rel.as_str())
-            && EXTERNAL_MENTION_EXTS.contains(&ext.as_str())
-        {
-            check_external_mentions(rel, text, &patterns, &mut findings);
-        }
-        if !generated && (SLOP_CODE_EXTS.contains(&ext.as_str()) || rel == "justfile") {
-            check_code_hygiene_text(rel, &ext, text, &patterns, &mut findings);
-        }
-        if !generated {
-            check_models_and_brands_text(rel, &ext, text, &mut findings);
-        }
+        ));
     }
 
     if total_font_bytes > MAX_TOTAL_FONT_BYTES {
@@ -284,6 +328,7 @@ fn check_code_hygiene_text(
         "tools/bistre_guard/lib/bistre_guard.dart"
             | "tools/bistre-lint-ast/src/workspace_scan.rs"
             | "tools/bistre-lint-ast/src/workspace_text_rules.rs"
+            | "tools/bistre-lint-ast/src/guard/guard_tests.rs"
     ) || rel.starts_with("tools/bistre_guard/test/");
 
     if !is_self && text.contains(patterns.forbidden_env.as_str()) {
@@ -298,27 +343,7 @@ fn check_code_hygiene_text(
             "Remove the forbidden gate bypass variable.",
         ));
     }
-    if !is_self
-        && patterns
-            .slop_markers
-            .iter()
-            .any(|m| text.contains(m.as_str()))
-    {
-        for (idx, line) in text.lines().enumerate() {
-            if has_slop_marker_comment(line, &patterns.slop_markers) {
-                findings.push(Finding::error(
-                    rel,
-                    idx + 1,
-                    "code-slop",
-                    format!(
-                        "[code-slop] {rel}:{} contains unresolved marker comment (resolve it before merging).",
-                        idx + 1
-                    ),
-                    "Resolve the marker comment before merging.",
-                ));
-            }
-        }
-    }
+    check_slop_and_external_refs(rel, ext, text, is_self, patterns, findings);
     if ext == ".dart"
         && (rel.starts_with("apps/bistre_app/") || rel.starts_with("tools/"))
         && !rel.starts_with("tools/bistre_guard/test/")
@@ -343,6 +368,37 @@ fn check_code_hygiene_text(
     {
         check_rust_unsafe_text(rel, text, findings);
     }
+}
+
+fn check_slop_and_external_refs(
+    rel: &str,
+    ext: &str,
+    text: &str,
+    is_self: bool,
+    patterns: &TextPatterns,
+    findings: &mut Vec<Finding>,
+) {
+    if !is_self
+        && patterns
+            .slop_markers
+            .iter()
+            .any(|m| text.contains(m.as_str()))
+    {
+        for (idx, line) in text.lines().enumerate() {
+            if has_slop_marker_comment(line, &patterns.slop_markers) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "code-slop",
+                    format!(
+                        "[code-slop] {rel}:{} contains unresolved marker comment (resolve it before merging).",
+                        idx + 1
+                    ),
+                    "Resolve the marker comment before merging.",
+                ));
+            }
+        }
+    }
     if (ext == ".rs" || ext == ".dart") && (rel.starts_with("crates/") || rel.starts_with("apps/"))
     {
         for tok in &patterns.icon_refs {
@@ -357,53 +413,6 @@ fn check_code_hygiene_text(
                     "Remove external icon catalog references from runtime code.",
                 ));
             }
-        }
-    }
-}
-
-fn check_rust_unsafe_text(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    let mut reported_allow = false;
-    let mut reported_expect = false;
-    let lines: Vec<&str> = text.lines().collect();
-    for (idx, line) in lines.iter().enumerate() {
-        let t = line.trim();
-        if !(t.starts_with("#[") || t.starts_with("#![")) {
-            continue;
-        }
-        if rel == "crates/bistre-ffi/src/lib.rs"
-            && lines
-                .get(idx + 1)
-                .is_some_and(|next| next.trim() == "pub mod frb_generated;")
-        {
-            continue;
-        }
-        if !reported_allow && t.contains("allow(") && t.contains("unsafe_code") {
-            reported_allow = true;
-            findings.push(Finding::error(
-                rel,
-                1,
-                "lint-bypass",
-                format!(
-                    "[lint-bypass] {rel} uses #[allow(unsafe_code)]; only audited shims may use #[expect(unsafe_code, reason = ...)]."
-                ),
-                "Use audited #[expect(unsafe_code, reason = ...)] in allowlisted shims only.",
-            ));
-        }
-        if !reported_expect
-            && !AUDITED_UNSAFE_FILES.contains(&rel)
-            && t.contains("expect(")
-            && t.contains("unsafe_code")
-        {
-            reported_expect = true;
-            findings.push(Finding::error(
-                rel,
-                1,
-                "lint-bypass",
-                format!(
-                    "[lint-bypass] {rel} uses #[expect(unsafe_code)] outside the audited unsafe shim allowlist."
-                ),
-                "Move audited unsafe FFI code into an allowlisted shim crate.",
-            ));
         }
     }
 }

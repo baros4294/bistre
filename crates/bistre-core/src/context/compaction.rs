@@ -17,7 +17,9 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
-pub(crate) use tool_compaction::{TurnToolCompactionPolicy, compact_tool_outputs_for_turn};
+pub use tool_compaction::{
+    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
+};
 #[cfg(test)]
 pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
 use tool_compaction::{evict_superseded_reads_for_summary, read_header_path};
@@ -143,7 +145,7 @@ fn parse_meta_json(raw: Option<&str>) -> Option<Value> {
 /// 1. Any user-pinned **Fixed Context Start** node (`pinned_start_node_id`), AND
 /// 2. The latest active `NodeRole::CompactionSummary` node (preserving any pinned start prefix
 ///    before `covered_span[0]` + `[CompactionSummary]` + kept suffix).
-pub(crate) fn project_effective_history(
+pub fn project_effective_history(
     branch: &[NodeRecord],
     pinned_start_node_id: Option<&str>,
 ) -> Vec<NodeRecord> {

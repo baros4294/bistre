@@ -32,7 +32,7 @@ fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResu
     ));
 
     // Edit verifies hash, saves pre-image checkpoint, writes atomically, produces unified diff.
-    let storage = StorageHandle::open(dir.path().join("tools.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("tools.sqlite"))?;
     let thread =
         storage.create_thread(None, "Tools", bistre_protocol::ThreadMode::Act, None, None)?;
 
@@ -113,7 +113,7 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
         )
         .is_ok()
     );
-    let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("t.sqlite"))?;
     let thread = storage.create_thread(
         None,
         "Harness",

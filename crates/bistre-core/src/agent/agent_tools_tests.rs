@@ -7,7 +7,7 @@ use tempfile::tempdir;
 #[test]
 fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("t.sqlite"))?;
     let srv = McpServerConfig {
         id: "srv1".to_owned(),
         name: "Demo".to_owned(),
@@ -164,7 +164,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
 fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("t.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("t.sqlite"))?;
     let id_a = "mcp_0195a1b2c3d470008000111111111111";
     let id_b = "mcp_0195a1b2c3d470008000222222222222";
     let servers = vec![

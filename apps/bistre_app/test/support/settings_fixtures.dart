@@ -200,7 +200,7 @@ Future<void> recordQuickEntry(
   final row = find.text(shell.t(L10nKey.shortcutsQuickEntry));
   await scrollSettingsTo(tester, row);
   await tester.tap(row);
-  await tester.pumpAndSettle();
+  await tester.pumpAndSettle(const Duration(milliseconds: 250));
   for (final m in mods) {
     await tester.sendKeyDownEvent(m);
   }
@@ -208,7 +208,7 @@ Future<void> recordQuickEntry(
   for (final m in mods.reversed) {
     await tester.sendKeyUpEvent(m);
   }
-  await tester.pumpAndSettle();
+  await tester.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
 EngineMcpRegistryEntry makeMcpEntry(String name) => EngineMcpRegistryEntry(
@@ -386,7 +386,7 @@ Future<void> sendKeyChord(
   for (final m in mods.reversed) {
     await t.sendKeyUpEvent(m);
   }
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
 /// Triggers the Windows desktop host `onQuickEntry` callback and settles.
@@ -398,7 +398,7 @@ Future<void> triggerQuickEntryHost(WidgetTester t) async {
     ),
     (_) {},
   );
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
 /// Computes the rightmost painted [DecoratedBox] x-coordinate inside [row].

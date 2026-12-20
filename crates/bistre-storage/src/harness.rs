@@ -9,12 +9,19 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
+
+const AGENT_RUN_SELECT: &str =
+    "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
+    unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
+    partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
+    created_at_ms, updated_at_ms FROM agent_runs";
+const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
 /// small JSON preview so lists never load large tool results.
@@ -321,11 +328,7 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             let existing = tx
                 .query_row(
-                    "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                            unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                            partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                            created_at_ms, updated_at_ms
-                     FROM agent_runs WHERE id = ?1",
+                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
                     [&run_id],
                     map_agent_run_row,
                 )
@@ -352,13 +355,7 @@ impl StorageHandle {
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                        created_at_ms, updated_at_ms
-                 FROM agent_runs WHERE id = ?1",
-            )
+            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
             .map_err(map_sqlite_err)?;
         let mut run = stmt
             .query_row([run_id], map_agent_run_row)
@@ -382,55 +379,29 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
         let sql = match (thread_id.is_some(), only_active) {
-            (true, true) => {
-                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                        created_at_ms, updated_at_ms
-                 FROM agent_runs
-                 WHERE thread_id = ?1
-                   AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-                 ORDER BY updated_at_ms DESC LIMIT ?2"
-            }
-            (true, false) => {
-                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                        created_at_ms, updated_at_ms
-                 FROM agent_runs
-                 WHERE thread_id = ?1
-                 ORDER BY updated_at_ms DESC LIMIT ?2"
-            }
-            (false, true) => {
-                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                        created_at_ms, updated_at_ms
-                 FROM agent_runs
-                 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-                 ORDER BY updated_at_ms DESC LIMIT ?1"
-            }
+            (true, true) => format!(
+                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?2"
+            ),
+            (true, false) => format!(
+                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2"
+            ),
+            (false, true) => format!(
+                "{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?1"
+            ),
             (false, false) => {
-                "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                        unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                        partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                        created_at_ms, updated_at_ms
-                 FROM agent_runs
-                 ORDER BY updated_at_ms DESC LIMIT ?1"
+                format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
             }
         };
-        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
+        let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_err)?;
         let mut runs = if let Some(tid) = thread_id {
-            let rows = stmt
-                .query_map(params![tid, capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>()
+            stmt.query_map(params![tid, capped], map_agent_run_row)
+                .map_err(map_sqlite_err)?
+                .collect::<Result<Vec<_>, _>>()
                 .map_err(map_sqlite_err)?
         } else {
-            let rows = stmt
-                .query_map(params![capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>()
+            stmt.query_map(params![capped], map_agent_run_row)
+                .map_err(map_sqlite_err)?
+                .collect::<Result<Vec<_>, _>>()
                 .map_err(map_sqlite_err)?
         };
         drop(stmt);
@@ -615,18 +586,7 @@ impl StorageHandle {
     /// Lists pending steering messages for a thread in FIFO order.
     pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms
-                 FROM steering_queue
-                 WHERE thread_id = ?1 AND status = 'pending'
-                 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([thread_id], map_steering_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        list_pending_steering_on(&conn, thread_id)
     }
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
@@ -635,20 +595,7 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let mut stmt = tx
-                .prepare_cached(
-                    "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms
-                     FROM steering_queue
-                     WHERE thread_id = ?1 AND status = 'pending'
-                     ORDER BY created_at_ms ASC",
-                )
-                .map_err(map_sqlite_err)?;
-            let mut items = stmt
-                .query_map([&thread_id], map_steering_row)
-                .map_err(map_sqlite_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(map_sqlite_err)?;
-            drop(stmt);
+            let mut items = list_pending_steering_on(&tx, &thread_id)?;
             if !items.is_empty() {
                 tx.execute(
                     "UPDATE steering_queue SET status = 'injected'
@@ -847,6 +794,19 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
     })
 }
 
+pub(crate) fn list_pending_steering_on(
+    conn: &Connection,
+    thread_id: &str,
+) -> BistreResult<Vec<SteeringMessage>> {
+    crate::query_all(
+        conn,
+        "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms
+         FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC",
+        [thread_id],
+        map_steering_row,
+    )
+}
+
 fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
     Ok(SteeringMessage {
         id: row.get(0)?,
@@ -923,7 +883,7 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
 }
 
 fn write_staged_chunks(
-    conn: &mut rusqlite::Connection,
+    conn: &mut Connection,
     batch: &[crate::wal_maintenance::StagedChunkWrite],
     now: i64,
 ) -> BistreResult<()> {
@@ -957,7 +917,7 @@ fn write_staged_chunks(
     tx.commit().map_err(map_sqlite_err)
 }
 
-fn hydrate_run_chunks(conn: &rusqlite::Connection, run: &mut AgentRunRecord) -> BistreResult<()> {
+fn hydrate_run_chunks(conn: &Connection, run: &mut AgentRunRecord) -> BistreResult<()> {
     let mut stmt = conn
         .prepare_cached(
             "SELECT kind, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY kind ASC, seq ASC",

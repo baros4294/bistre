@@ -9,11 +9,13 @@ use std::sync::Arc;
 pub use bistre_ipc_client::locks::{
     DAEMON_START_WAIT, StartupLock, WriterLock, bundled_daemon_exe,
 };
-use bistre_ipc_client::locks::{detached_daemon_relauncher, settle_daemon_version, wait_until};
+use bistre_ipc_client::locks::{
+    detached_daemon_relauncher, probe_and_settle_daemon, wait_until_daemon_ready,
+};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
 
 use crate::engine_rpc::LocalIpcEngine;
-use crate::ipc_client::{canonical_data_dir, daemon_ipc_endpoint, probe_daemon_alive};
+use crate::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use crate::{EngineClient, InProcessEngine};
 
 /// The engine the desktop app runs on.
@@ -61,23 +63,19 @@ pub async fn open_desktop_engine(
     // Serialize cold-start daemon launches across processes to prevent WriterLock races (`A-083`).
     let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-    let mut alive = probe_daemon_alive(&endpoint).await;
-    if alive {
-        alive = settle_daemon_version(&endpoint).await?;
-    }
+    let mut initial_health = probe_and_settle_daemon(&endpoint).await?;
     if let Some(exe) = daemon_exe {
-        if !alive {
+        if initial_health.is_none() {
             match bistre_crypto::containment::spawn_detached_daemon(&exe, &dir) {
                 Ok(()) => {
-                    alive =
-                        wait_until(DAEMON_START_WAIT, || probe_daemon_alive(&endpoint), true).await;
+                    initial_health = wait_until_daemon_ready(&endpoint, DAEMON_START_WAIT).await;
                 }
                 Err(err) => {
                     tracing::warn!(error = %err, "daemon could not be started");
                 }
             }
         }
-        if alive {
+        if initial_health.is_some() {
             drop(startup_lock);
             let relaunch = detached_daemon_relauncher(exe, dir.clone());
             return Ok(DesktopEngine::Daemon(
@@ -85,7 +83,7 @@ pub async fn open_desktop_engine(
             ));
         }
         tracing::warn!("daemon did not answer; running the engine in this process");
-    } else if alive {
+    } else if initial_health.is_some() {
         drop(startup_lock);
         return Ok(DesktopEngine::Daemon(
             LocalIpcEngine::connect_with_failover(endpoint, dir, None).await?,

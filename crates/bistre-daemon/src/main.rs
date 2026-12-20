@@ -123,29 +123,20 @@ fn parse_cli() -> Result<DaemonCli, ExitCode> {
 fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()> {
     let storage = engine.storage();
     for i in 0..count {
-        let thread = storage.create_thread(
-            None,
-            &format!("Synthetic chat {i:03}"),
-            ThreadMode::Act,
-            None,
-            None,
-        )?;
+        let title = format!("Synthetic chat {i:03}");
+        let thread = storage.create_thread(None, &title, ThreadMode::Act, None, None)?;
         let mut parent: Option<String> = None;
         for turn in 0..6_u32 {
             let (role, body) = if turn % 2 == 0 {
-                (
-                    NodeRole::User,
-                    format!("Question {turn} for chat {i}: how should we keep the WAL small?"),
-                )
+                let q = format!("Question {turn} for chat {i}: how should we keep the WAL small?");
+                (NodeRole::User, q)
             } else {
-                (
-                    NodeRole::Assistant,
-                    format!(
-                        "Answer {turn} for chat {i}.\n\n```rust\nfn checkpoint() -> u32 {{ {turn} }}\n```\n"
-                    ),
-                )
+                let a = format!(
+                    "Answer {turn} for chat {i}.\n\n```rust\nfn checkpoint() -> u32 {{ {turn} }}\n```\n"
+                );
+                (NodeRole::Assistant, a)
             };
-            let node = storage.append_node(thread.id.clone(), parent.clone(), role, body, None)?;
+            let node = storage.append_node(thread.id.clone(), parent, role, body, None)?;
             parent = Some(node.id);
         }
     }
@@ -265,6 +256,7 @@ async fn wait_for_os_shutdown_signal() {
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
+    bistre_core::install_redacted_panic_hook();
     let cli = match parse_cli() {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -282,21 +274,17 @@ async fn main() -> ExitCode {
     };
 
     if cli.seed_synthetic > 0 {
-        let eng = Arc::clone(&engine);
-        let count = cli.seed_synthetic;
-        let seeded =
-            match tokio::task::spawn_blocking(move || seed_synthetic_chats(&eng, count)).await {
-                Ok(res) => res,
-                Err(_) => Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "seed_task_join",
-                )),
-            };
+        let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
+        let seeded = tokio::task::spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_and_unlock(&engine, lock).await;
         return match seeded {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
+            Ok(Ok(())) => ExitCode::SUCCESS,
+            Ok(Err(err)) => {
                 tracing::error!(diagnostic = %err, "synthetic seed failed");
+                ExitCode::FAILURE
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "synthetic seed task failed");
                 ExitCode::FAILURE
             }
         };
@@ -309,19 +297,36 @@ async fn main() -> ExitCode {
     run_resident_daemon(cli, lock, engine).await
 }
 
-fn spawn_resident_tasks(
+async fn spawn_resident_tasks(
     cli: &DaemonCli,
     engine: &Arc<InProcessEngine>,
     endpoint: &str,
     shutdown_notify: &Arc<Notify>,
 ) -> ResidentTasks {
-    let power_task = spawn_power_event_task(Arc::clone(engine));
     let apps = Arc::new(AttachedApps::default());
+    // Bind local IPC FIRST so cold-starting apps connect immediately before background tasks run.
+    let (ipc_stop_tx, ipc_ready_rx, ipc_task) = spawn_ipc_server_task(
+        Arc::clone(engine),
+        endpoint.to_owned(),
+        Arc::clone(&apps),
+        Arc::clone(shutdown_notify),
+    );
+    if ipc_ready_rx.await.is_err() {
+        tracing::debug!("IPC listener exited before signaling readiness");
+    }
+    let eng_resume = Arc::clone(engine);
+    drop(tokio::task::spawn_blocking(move || {
+        if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
+            tracing::warn!(key = err.key.as_key(), "startup resume failed");
+        }
+    }));
+    let power_task = spawn_power_event_task(Arc::clone(engine));
     let tray_active = Arc::new(AtomicBool::new(false));
     #[cfg(target_os = "linux")]
     let tray_stop = Arc::new(Notify::new());
     #[cfg(target_os = "linux")]
     let tray_task = tray_linux::spawn_linux_tray_task(
+        bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
         Arc::clone(engine),
         Arc::clone(&apps),
         Arc::clone(shutdown_notify),
@@ -332,15 +337,9 @@ fn spawn_resident_tasks(
         Arc::clone(engine),
         cli.data_dir.clone(),
         Arc::clone(shutdown_notify),
-        Arc::clone(&apps),
-        cli.active_scoped,
-        Arc::clone(&tray_active),
-    );
-    let (ipc_stop_tx, ipc_task) = spawn_ipc_server_task(
-        Arc::clone(engine),
-        endpoint.to_owned(),
         apps,
-        Arc::clone(shutdown_notify),
+        cli.active_scoped,
+        tray_active,
     );
     #[cfg(target_os = "linux")]
     let sleep_task =
@@ -364,28 +363,14 @@ async fn run_resident_daemon(
     lock: WriterLock,
     engine: Arc<InProcessEngine>,
 ) -> ExitCode {
-    let eng = Arc::clone(&engine);
-    match tokio::task::spawn_blocking(move || {
-        eng.reconcile_power_event(SystemPowerEvent::DidResume)
-    })
-    .await
-    {
-        Ok(Ok(_reconciled)) => {}
-        Ok(Err(err)) => tracing::warn!(
-            key = err.key.as_key(),
-            "startup resume reconciliation failed"
-        ),
-        Err(err) => tracing::warn!(error = %err, "startup resume reconciliation task failed"),
-    }
     let shutdown_notify = Arc::new(Notify::new());
+    let endpoint = daemon_ipc_endpoint(&cli.data_dir);
+    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_notify).await;
     #[cfg(windows)]
     let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
     #[cfg(windows)]
     let _win32_session =
         power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_notify));
-
-    let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_notify);
 
     tracing::info!(
         data_dir = %cli.data_dir.display(),

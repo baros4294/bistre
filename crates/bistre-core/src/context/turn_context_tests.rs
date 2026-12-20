@@ -11,7 +11,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn any_spending_limit_counts_and_an_unreadable_one_counts_too() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("cap.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("cap.sqlite"))?;
     assert!(
         spending_capped(&storage, "t1"),
         "the default daily limit counts"
@@ -96,7 +96,7 @@ fn seed_twenty_tool_calls(
 #[test]
 fn tool_history_uncompacted_below_context_threshold() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("tool_hist.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_hist.sqlite"))?;
     let (thread_id, leaf) = seed_twenty_tool_calls(&storage)?;
 
     let under_half = project_turn_history_with_options(
@@ -173,7 +173,7 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
 #[test]
 fn context_prune_mask_in_turn_projection_preserves_tool_call_id() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("mask_proj.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mask_proj.sqlite"))?;
     let thread = storage.create_thread(None, "Mask", ThreadMode::Act, None, None)?;
     let u1 = storage.append_node(
         thread.id.clone(),
@@ -274,7 +274,7 @@ fn seed_branching_export_thread(
 #[test]
 fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("dag_io.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_io.sqlite"))?;
     let (thread_id, b1_id, leaf_id) = seed_branching_export_thread(&storage)?;
     let single_json = storage.export_thread(&thread_id, "json")?;
     assert!(!single_json.contains("drop_seg_sig") && !single_json.contains("drop_resp"));

@@ -585,4 +585,25 @@ Future<void> goodDescriptor(dynamic bytes) async {
 ''');
     expect(collector.undisposedResources, hasLength(2));
   });
+
+  test('exempts pure Unicode BiDi format control literals while rejecting mixed visible text', () {
+    final collector = _analyze(r'''
+Widget buildBidi(String url) {
+  return Column(
+    children: [
+      const TextSpan(text: '\u2066'),
+      const TextSpan(text: '\u2068'),
+      const TextSpan(text: '\u2069'),
+      const Text('\u200E'),
+      const Text('\u200F\u202A\u202E'),
+      Text('\u2066$url\u2069'),
+      const TextSpan(text: '\u2066Hardcoded\u2069'),
+      const Text('Visible\u200F'),
+      Text('\u2068Label $url\u2069'),
+    ],
+  );
+}
+''');
+    expect(collector.hardcodedStrings, hasLength(3));
+  });
 }

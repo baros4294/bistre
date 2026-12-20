@@ -1,6 +1,7 @@
 #include "my_application.h"
 
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 #include <flutter_linux/flutter_linux.h>
@@ -531,7 +532,29 @@ MyApplication* my_application_new() {
 #else
   const GApplicationFlags flags = G_APPLICATION_FLAGS_NONE;
 #endif
+  // Scope single-instance D-Bus ID per BISTRE_DATA_DIR when overridden (A-159).
+  g_autofree gchar* scoped_app_id = nullptr;
+  const gchar* data_dir = g_getenv("BISTRE_DATA_DIR");
+  if (data_dir != nullptr) {
+    while (*data_dir == ' ' || *data_dir == '\t') ++data_dir;
+    gsize len = strlen(data_dir);
+    while (len > 0 && (data_dir[len - 1] == ' ' || data_dir[len - 1] == '\t')) {
+      --len;
+    }
+    while (len > 1 && data_dir[len - 1] == '/') --len;
+    if (len > 0) {
+      uint64_t hash = 14695981039346656037ULL;
+      for (gsize i = 0; i < len; ++i) {
+        hash ^= static_cast<unsigned char>(data_dir[i]);
+        hash *= 1099511628211ULL;
+      }
+      scoped_app_id = g_strdup_printf("%s.d%016" G_GINT64_MODIFIER "x",
+                                      APPLICATION_ID,
+                                      static_cast<guint64>(hash));
+    }
+  }
+  const gchar* app_id = scoped_app_id != nullptr ? scoped_app_id : APPLICATION_ID;
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
+                                     "application-id", app_id, "flags",
                                      flags, nullptr));
 }

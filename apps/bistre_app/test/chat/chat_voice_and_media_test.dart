@@ -53,7 +53,7 @@ void main() {
           expect(spoken, ['Bold and code reply']);
         expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
         ctrl.openSettings();
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
         final sys = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
         final drop = find.byKey(
           const ValueKey<String>('default_models_speech_provider_dropdown'),
@@ -73,12 +73,12 @@ void main() {
           (ctrl.readAloudModel?.provider.id, ctrl.readAloudModel?.modelId),
           (p.id, 'speech-model'),
         );
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
         await tester.tap(drop);
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
         final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
         await tester.tap(find.descendant(of: menu, matching: find.text(sys)));
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
         expect(
           (ctrl.readAloudModel, ctrl.defaultModels.speechModelId),
           (null, ''),
@@ -144,16 +144,30 @@ void main() {
   testWidgets(
     'FloatingVoicePill capsule across layouts/RTL/200%, stack, and cycle',
     (t) async {
-      mockHostChannel(t, (c) => c.method == 'stopVoiceDictation' ? true : null);
-      for (final (lo, lc, sc) in const [
-        (ShellLayout.phone, 'en', 1.0),
-        (ShellLayout.desktop, 'en', 1.0),
-        (ShellLayout.phone, 'en', 2.0),
-        (ShellLayout.phone, 'ar', 1.0),
-      ]) {
-        await withShell(t, layout: lo, locale: lc, scale: sc, (s) async {
+      Completer<String?>? dictate;
+      mockHostChannel(t, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return (dictate = Completer<String?>()).future;
+        }
+        if (call.method == 'stopVoiceDictation') {
+          final pending = dictate;
+          if (pending != null && !pending.isCompleted) pending.complete(null);
+          return true;
+        }
+        return null;
+      });
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        for (final (lo, lc, sc) in const [
+          (ShellLayout.phone, 'en', 1.0),
+          (ShellLayout.desktop, 'en', 1.0),
+          (ShellLayout.phone, 'en', 2.0),
+          (ShellLayout.phone, 'ar', 1.0),
+        ]) {
+          t.view.physicalSize = lo.size;
+          t.platformDispatcher.textScaleFactorTestValue = sc;
+          s.l10n.setLocale(lc);
           await s.controller.pauseDictation();
-          await t.pumpAndSettle();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
           final pill = find.byType(FloatingVoicePill);
           expect(pill, findsOneWidget);
           expect(
@@ -172,13 +186,31 @@ void main() {
             findsOneWidget,
           );
           await t.tap(iconButtonByLabel(s.t(L10nKey.voicePillStop)));
-          await t.pumpAndSettle();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
           expect(pill, findsNothing);
           expect(t.takeException(), isNull);
-        });
-      }
+        }
 
-      await withShell(t, (s) async {
+        t.view.physicalSize = ShellLayout.phone.size;
+        t.platformDispatcher.textScaleFactorTestValue = 1.0;
+        s.l10n.setLocale('en');
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        if (Platform.isWindows || Platform.isAndroid) {
+          unawaited(s.controller.dictateVoiceOnce());
+          await pumpFrames(t, 4);
+          expect(
+            t.getRect(find.byType(FloatingVoicePill)).height,
+            lessThanOrEqualTo(54.0),
+          );
+          expect(find.text(s.t(L10nKey.voicePillListening)), findsOneWidget);
+          await t.tap(find.text(s.t(L10nKey.voicePillPauseMic)));
+          await pumpFrames(t, 4);
+          expect(find.text(s.t(L10nKey.voicePillPaused)), findsOneWidget);
+          await t.tap(iconButtonByLabel(s.t(L10nKey.voicePillStop)));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(FloatingVoicePill), findsNothing);
+        }
+
         await t.runAsync(s.controller.pauseDictation);
         final stack = Column(
           mainAxisSize: MainAxisSize.min,
@@ -208,33 +240,6 @@ void main() {
         expect(vr.height, lessThanOrEqualTo(54.0));
         expect(find.text('Resume Mic'), findsOneWidget);
       });
-
-      if (Platform.isWindows || Platform.isAndroid) {
-        final dictate = Completer<String?>();
-        mockHostChannel(t, (call) {
-          if (call.method == 'dictateVoiceOnce') return dictate.future;
-          if (call.method == 'stopVoiceDictation') {
-            if (!dictate.isCompleted) dictate.complete(null);
-            return true;
-          }
-          return null;
-        });
-        await withShell(t, layout: ShellLayout.phone, (s) async {
-          unawaited(s.controller.dictateVoiceOnce());
-          await pumpFrames(t, 4);
-          expect(
-            t.getRect(find.byType(FloatingVoicePill)).height,
-            lessThanOrEqualTo(54.0),
-          );
-          expect(find.text(s.t(L10nKey.voicePillListening)), findsOneWidget);
-          await t.tap(find.text(s.t(L10nKey.voicePillPauseMic)));
-          await pumpFrames(t, 4);
-          expect(find.text(s.t(L10nKey.voicePillPaused)), findsOneWidget);
-          await t.tap(iconButtonByLabel(s.t(L10nKey.voicePillStop)));
-          await t.pumpAndSettle();
-          expect(find.byType(FloatingVoicePill), findsNothing);
-        });
-      }
     },
   );
 

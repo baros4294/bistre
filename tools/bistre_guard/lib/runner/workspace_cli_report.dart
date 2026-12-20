@@ -274,6 +274,8 @@ Future<int> runPerfCli(Directory repoRoot, List<String> args) async {
       : androidApplicationId;
   final strict = args.contains('--strict');
   final rssHardFail = !args.contains('--rss-report-only');
+  final compareSkia = args.contains('--compare-skia');
+  final skipLiveStreamProbe = args.contains('--skip-stream-probe');
 
   final metrics = <PerfMetric>[];
   final notes = <String>[];
@@ -289,11 +291,20 @@ Future<int> runPerfCli(Directory repoRoot, List<String> args) async {
     await section(() => runStreamingProbe(repoRoot));
   }
   if (args.contains('--app-memory')) {
-    await section(() => runAppOwnedMemory(repoRoot));
+    await section(
+      () => runAppOwnedMemory(
+        repoRoot,
+        includeLiveStreamProbe: !skipLiveStreamProbe,
+      ),
+    );
   }
   if (!args.contains('--skip-desktop')) {
     await section(
-      () => runDesktopColdStart(repoRoot, rssHardFail: rssHardFail),
+      () => runDesktopColdStart(
+        repoRoot,
+        rssHardFail: rssHardFail,
+        compareSkia: compareSkia,
+      ),
     );
   }
   if (args.contains('--android')) {
@@ -320,7 +331,7 @@ Future<int> runPerfCli(Directory repoRoot, List<String> args) async {
     stdout.writeln(
       reporter.renderCheckRow(
         status,
-        m.name,
+        m.taggedName,
         detail: '$bar${m.value}${m.unit}$budgetDesc',
       ),
     );

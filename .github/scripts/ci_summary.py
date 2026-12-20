@@ -637,6 +637,30 @@ def _render_rust(args: argparse.Namespace) -> Tuple[str, List[str]]:
             lines.extend(render_triage_callout(gate_name, bullets, repro, log_tail))
 
     lines.extend(render_gate_table(gates))
+    cg_raw = read_text_safe(getattr(args, "callgrind", ""))
+    if cg_raw.strip():
+        try:
+            cg = json.loads(cg_raw)
+        except json.JSONDecodeError:
+            cg = None
+        if isinstance(cg, dict) and isinstance(cg.get("ir"), int):
+            ir_count = cg["ir"]
+            base_ir = cg.get("baseline_ir")
+            delta_pct = cg.get("delta_pct")
+            cap_pct = cg.get("cap_pct", 3.0)
+            cg_status = "fail" if cg.get("status") == "exceeded" else "pass"
+            delta_str = f"{delta_pct:+.2f}%" if isinstance(delta_pct, (int, float)) else EM_DASH
+            base_str = f"`{base_ir:,}`" if isinstance(base_ir, int) else EM_DASH
+            lines.extend(
+                [
+                    "",
+                    "### Callgrind Instruction Telemetry",
+                    "",
+                    "| Metric | Status | Measured Ir | Baseline Ir | Delta | Cap |",
+                    "| :--- | :--- | ---: | ---: | ---: | ---: |",
+                    f"| `callgrind_harness` | {status_badge(cg_status)} | `{ir_count:,}` | {base_str} | {delta_str} | `+{cap_pct:.1f}%` |",
+                ]
+            )
     if cases:
         slowest = sorted(cases, key=lambda c: c.duration_s, reverse=True)[:5]
         lines.extend(
@@ -1204,6 +1228,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p_rust)
     p_rust.add_argument("--os", default="ubuntu-24.04")
     p_rust.add_argument("--junit-dir", default="")
+    p_rust.add_argument("--callgrind", default="")
 
     p_flutter = subs.add_parser("flutter")
     _add_common(p_flutter)

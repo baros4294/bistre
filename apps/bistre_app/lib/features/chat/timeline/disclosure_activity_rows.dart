@@ -1,0 +1,206 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../markdown/markdown_folio_view.dart';
+import 'activity_timeline_rows.dart' show ToolTimelineRow;
+import 'inline_sources_drawer.dart' show ActivityRowTap;
+import 'tool_timeline_view.dart';
+
+/// Collapsed `Thought <duration>` disclosure row inside a tool turn (zero `#N` numbering).
+class CollapsibleThoughtRow extends StatefulWidget {
+  const CollapsibleThoughtRow({
+    super.key,
+    required this.text,
+    required this.durationMs,
+    this.initiallyOpen = false,
+    required this.renderMath,
+    required this.foldCodeBlocks,
+    required this.onCopyCode,
+    this.onQuote,
+    this.onOpenLink,
+  });
+
+  final String text;
+  final int durationMs;
+  final bool initiallyOpen;
+  final bool renderMath;
+  final bool foldCodeBlocks;
+  final ValueChanged<String> onCopyCode;
+  final ValueChanged<String>? onQuote;
+  final ValueChanged<String>? onOpenLink;
+
+  @override
+  State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
+}
+
+class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final label = widget.durationMs > 0
+        ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+            'duration': l10n.formatDuration(
+              widget.durationMs < 1000 ? 1000 : widget.durationMs,
+            ),
+          })
+        : l10n.t(L10nKey.chatThinkingLabel);
+
+    return _DisclosureActivityRow(
+      label: label,
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      color: theme.inkMuted,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MarkdownFolioView(
+            markdown: widget.text,
+            onCopyCode: widget.onCopyCode,
+            onOpenLink: widget.onOpenLink,
+            renderMath: widget.renderMath,
+            foldCodeBlocks: widget.foldCodeBlocks,
+            compact: true,
+          ),
+          if (widget.onQuote != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: BistreIconButton(
+                icon: BistreUiIcon.reply,
+                size: 12,
+                dimension: 24,
+                semanticsLabel: l10n.t(L10nKey.chatActionReply),
+                onPressed: () => widget.onQuote!(widget.text),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Borderless grouped row for consecutive completed reads or skill loads.
+class GroupedActionRow extends StatefulWidget {
+  const GroupedActionRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.entries,
+    this.onOpenLink,
+    this.onRewindCheckpoint,
+  });
+
+  final BistreUiIcon icon;
+  final String label;
+  final List<ToolActivityEntry> entries;
+  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onRewindCheckpoint;
+
+  @override
+  State<GroupedActionRow> createState() => GroupedActionRowState();
+}
+
+class GroupedActionRowState extends State<GroupedActionRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return _DisclosureActivityRow(
+      label: widget.label,
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      color: theme.inkSecondary,
+      leadingIcon: widget.icon,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < widget.entries.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
+            ToolTimelineRow(
+              key: ValueKey<String>(widget.entries[i].id),
+              entry: widget.entries[i],
+              onOpenLink: widget.onOpenLink,
+              onRewindCheckpoint: widget.onRewindCheckpoint,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DisclosureActivityRow extends StatelessWidget {
+  const _DisclosureActivityRow({
+    required this.label,
+    required this.open,
+    required this.onToggle,
+    required this.color,
+    required this.child,
+    this.leadingIcon,
+  });
+
+  final String label;
+  final bool open;
+  final VoidCallback onToggle;
+  final Color color;
+  final Widget child;
+  final BistreUiIcon? leadingIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final chevron = BistreIcon(
+      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+      size: 11,
+      color: theme.inkMuted,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ActivityRowTap(
+          semanticsLabel: label,
+          toggled: open,
+          onPressed: onToggle,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                if (leadingIcon case final icon?)
+                  BistreIcon(icon, size: 12, color: theme.inkMuted)
+                else
+                  chevron,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    color: color,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (leadingIcon != null) chevron,
+              ],
+            ),
+          ),
+        ),
+        DisclosureReveal(
+          open: open,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
+            child: child,
+          ),
+        ),
+      ],
+    );
+  }
+}

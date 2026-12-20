@@ -152,19 +152,7 @@ impl InProcessEngine {
                 "empty_prompt",
             ));
         }
-        let settings = self.storage.load_settings()?;
-        let thread = self
-            .storage
-            .get_thread(&thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let assistant = self
-            .storage
-            .list_assistants()?
-            .into_iter()
-            .find(|a| a.id == thread.assistant_id);
-        let (provider, api_key, model, gen_params) =
-            self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
-        self.enforce_wallet_shield(&settings, &provider)?;
+        let turn = self.prepare_thread_turn(&thread_id)?;
 
         let meta_json = if stored_attachments.is_empty() {
             Some(crate::goal::human_turn_meta())
@@ -177,16 +165,6 @@ impl InProcessEngine {
                 .to_string(),
             )
         };
-
-        let system_prompt = thread
-            .system_prompt_override
-            .clone()
-            .unwrap_or_else(|| assistant.map_or_default(|a| a.system_prompt));
-        let system_prompt = crate::engine_runs::with_user_name(
-            system_prompt,
-            &settings.user_display_name,
-            thread.mode,
-        );
 
         let effective_text = if trimmed.is_empty() {
             stored_attachments
@@ -215,17 +193,7 @@ impl InProcessEngine {
             "draft_clear",
             self.storage.save_draft(thread_id, String::new()),
         );
-        self.spawn_live_stream(
-            &thread,
-            user_node.id.clone(),
-            provider,
-            api_key,
-            model,
-            system_prompt,
-            gen_params,
-            settings.provider_stateless_default,
-            origin,
-        )?;
+        self.spawn_prepared_stream(turn, user_node.id.clone(), origin, None)?;
         Ok(user_node)
     }
 

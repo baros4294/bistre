@@ -1,6 +1,6 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
-use rusqlite::TransactionBehavior;
+use rusqlite::{Connection, TransactionBehavior};
 
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
@@ -9,35 +9,46 @@ use super::{
     map_sqlite_err, now_unix_ms, opt_i64_to_u32, params,
 };
 
+const PROVIDER_SELECT: &str = "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
+    use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms FROM providers";
+const ASSISTANT_SELECT: &str = "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code,
+    icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli,
+    is_builtin, created_at_ms FROM assistants";
+
+pub(crate) fn list_providers_on(conn: &Connection) -> BistreResult<Vec<ProviderProfile>> {
+    crate::query_all(
+        conn,
+        &format!("{PROVIDER_SELECT} ORDER BY created_at_ms ASC"),
+        [],
+        map_provider_row,
+    )
+}
+
+pub(crate) fn list_assistants_on(conn: &Connection) -> BistreResult<Vec<AssistantRecord>> {
+    crate::query_all(
+        conn,
+        &format!("{ASSISTANT_SELECT} ORDER BY is_builtin DESC, created_at_ms ASC"),
+        [],
+        map_assistant_row,
+    )
+}
+
 impl StorageHandle {
     /// Lists all configured provider profiles (fully user-manageable & deletable).
     pub fn list_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
-                        use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms
-                 FROM providers ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], map_provider_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        list_providers_on(&conn)
     }
 
     /// Fetches a single provider profile by ID.
     pub fn get_provider(&self, provider_id: &str) -> BistreResult<Option<ProviderProfile>> {
         let conn = self.open_reader()?;
-        conn.query_row(
-            "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
-                    use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms
-             FROM providers WHERE id = ?1",
-            [provider_id],
-            map_provider_row,
-        )
-        .optional()
-        .map_err(map_sqlite_err)
+        let mut stmt = conn
+            .prepare_cached(&format!("{PROVIDER_SELECT} WHERE id = ?1"))
+            .map_err(map_sqlite_err)?;
+        stmt.query_row([provider_id], map_provider_row)
+            .optional()
+            .map_err(map_sqlite_err)
     }
 
     /// Creates a provider profile of any supported dialect (`OpenAi`, `GoogleGemini`, `Anthropic`, `CustomOpenAi`).
@@ -119,9 +130,7 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             let existing = tx
                 .query_row(
-                    "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin,
-                            use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms
-                     FROM providers WHERE id = ?1",
+                    &format!("{PROVIDER_SELECT} WHERE id = ?1"),
                     [&provider_id],
                     map_provider_row,
                 )
@@ -170,19 +179,7 @@ impl StorageHandle {
     /// Lists all assistants ordered built-in default first then creation time.
     pub fn list_assistants(&self) -> BistreResult<Vec<AssistantRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                        icon_slug, default_provider_id, default_model_id,
-                        temperature_milli, max_output_tokens, top_p_milli,
-                        is_builtin, created_at_ms
-                 FROM assistants ORDER BY is_builtin DESC, created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], map_assistant_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        list_assistants_on(&conn)
     }
 
     /// Creates a new user-owned assistant persona persisted in SQLite.
@@ -257,11 +254,7 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             let existing = tx
                 .query_row(
-                    "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                            icon_slug, default_provider_id, default_model_id,
-                            temperature_milli, max_output_tokens, top_p_milli,
-                            is_builtin, created_at_ms
-                     FROM assistants WHERE id = ?1",
+                    &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
                     [&assistant_id],
                     map_assistant_row,
                 )

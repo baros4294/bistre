@@ -204,7 +204,7 @@ class _VectorPicturePainter extends CustomPainter {
   final double devicePixelRatio;
   final Color? color;
 
-  static const int _kMaxRasterEntries = 192;
+  static const int _kMaxRasterEntries = 96;
   static final Map<String, ui.Image> _rasterCache = <String, ui.Image>{};
 
   /// Releases all cached exact-DPR tinted icon textures safely after the current frame.

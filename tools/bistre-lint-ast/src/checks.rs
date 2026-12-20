@@ -7,6 +7,7 @@ use syn::Attribute;
 pub(crate) const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
     "clippy::all",
     "clippy::pedantic",
+    "clippy::complexity",
     "clippy::not_unsafe_ptr_arg_deref",
     "warnings",
     "clippy::unwrap_used",
@@ -29,7 +30,12 @@ pub(crate) const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
 
 /// Lint names forbidden under `#[allow(...)]` (must use audited `#[expect(..., reason = "...")]`
 /// where centralized wrappers exist).
-pub(crate) const FORBIDDEN_ALLOW_ONLY_LINTS: &[&str] = &["clippy::disallowed_methods"];
+pub(crate) const FORBIDDEN_ALLOW_ONLY_LINTS: &[&str] = &[
+    "clippy::disallowed_methods",
+    "clippy::too_many_lines",
+    "clippy::cognitive_complexity",
+    "clippy::too_many_arguments",
+];
 
 /// Returns true if an attribute slice contains `#[cfg(test)]` (or `#[cfg(all(..., test, ...))]`).
 pub(crate) fn has_cfg_test(attrs: &[Attribute]) -> bool {

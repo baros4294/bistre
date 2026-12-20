@@ -4,7 +4,32 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{MoneyMicros, NodeRole, StoredAttachment};
+use crate::{
+    AppHealthSnapshot, AppSettings, AssistantRecord, MoneyMicros, NodeRecord, NodeRole,
+    ProviderProfile, SteeringMessage, StoredAttachment, ThreadSummary,
+};
+
+/// Single-RPC boot payload combining health, settings, catalog, thread list, active thread
+/// window, metadata, and consistent event cursor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BootSnapshot {
+    pub health: AppHealthSnapshot,
+    pub settings: AppSettings,
+    pub providers: Vec<ProviderProfile>,
+    pub assistants: Vec<AssistantRecord>,
+    pub threads: Vec<ThreadSummary>,
+    pub ui_prefs_json: Option<String>,
+    pub default_models_json: Option<String>,
+    pub active_thread_id: Option<String>,
+    pub active_nodes: Vec<NodeRecord>,
+    pub active_has_earlier_nodes: bool,
+    pub active_thread_spend_micros: Option<i64>,
+    pub active_pending_steering: Vec<SteeringMessage>,
+    pub active_context_start_pin: Option<String>,
+    pub active_checkpoints: Vec<CheckpointMetadata>,
+    pub active_draft: Option<String>,
+    pub event_cursor: i64,
+}
 
 /// Metadata-only projection of a workspace checkpoint (omits `pre_image_blob`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

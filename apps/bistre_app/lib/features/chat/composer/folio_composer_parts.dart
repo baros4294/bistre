@@ -162,6 +162,7 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     _ticker?.cancel();
     final ms = widget.retryAt.difference(DateTime.now()).inMilliseconds;
     _seconds = ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+    if (_seconds <= 0) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _seconds = _seconds > 0 ? _seconds - 1 : 0);
@@ -179,7 +180,6 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final seconds = _seconds;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
@@ -205,12 +205,12 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
                   InkText(
                     widget.attempt == null
                         ? l10n.t(L10nKey.chatBackoffNotice, <String, Object?>{
-                            'duration': l10n.formatDuration(seconds * 1000),
+                            'duration': l10n.formatDuration(_seconds * 1000),
                           })
                         : l10n.t(
                             L10nKey.chatBackoffNoticeAttempt,
                             <String, Object?>{
-                              'duration': l10n.formatDuration(seconds * 1000),
+                              'duration': l10n.formatDuration(_seconds * 1000),
                               'attempt': widget.attempt,
                             },
                           ),

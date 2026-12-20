@@ -184,6 +184,8 @@ pub(crate) fn spawn_idle_and_cron_task(
         let mut events = engine.subscribe_events();
         let tray_changed = engine.tray_config_changed();
         let cron_wake = bistre_core::cron::cron_wake_notify();
+        // Defer first cron/worktree sweep briefly past IPC bind so cold boot never contends.
+        tokio::time::sleep(Duration::from_millis(500)).await;
         loop {
             let wake_epoch = bistre_core::cron::cron_wake_epoch();
             let now_ms = unix_now_ms();

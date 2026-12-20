@@ -1,6 +1,8 @@
 //! CLI entrypoint for `bistre-lint-ast`.
 //!
 //! Modes:
+//! - `bistre-lint-ast --guard [--with-fmt] [--timings] [--format jsonl] [--json] [--summary-file <path>]`
+//! - `bistre-lint-ast --guard --policy-verify | --i18n-check | --sloc <paths...>`
 //! - `bistre-lint-ast --root <dir> <rel1.rs> [rel2.rs ...]`
 //! - `bistre-lint-ast --root <dir> --paths-file <file>` (AST scan over newline-separated paths)
 //! - `bistre-lint-ast --workspace-scan --root <dir> --paths-file <file>` (single-pass text/encoding/prose/hygiene scan)
@@ -15,7 +17,9 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bistre_lint_ast::{lint_repo_files, lint_source_map, workspace_scan::scan_workspace_files};
+use bistre_lint_ast::{
+    guard::run_guard_cli, lint_repo_files, lint_source_map, workspace_scan::scan_workspace_files,
+};
 
 fn main() -> ExitCode {
     match run() {
@@ -36,6 +40,12 @@ fn run() -> Result<usize, String> {
         .skip(1)
         .map(|s| s.to_string_lossy().into_owned())
         .collect();
+
+    if args.first().is_some_and(|a| a == "guard" || a == "--guard")
+        || args.iter().any(|a| a == "--guard")
+    {
+        return run_guard_cli(&args);
+    }
 
     if args.iter().any(|a| a == "--blobs-json") {
         let mut raw = String::new();

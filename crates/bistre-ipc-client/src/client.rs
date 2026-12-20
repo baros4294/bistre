@@ -15,20 +15,17 @@ use bistre_protocol::{
     BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
     IPC_PROTOCOL_VERSION,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Hard upper bound for one local IPC frame (`64 MiB`, the same as one provider stream).
-pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
+pub use crate::framing::{
+    IPC_EVENT_IDLE_TIMEOUT, IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, IPC_REPLY_TIMEOUT,
+    IPC_WORK_REPLY_TIMEOUT, MAX_INLINE_IPC_FRAME_BYTES, MAX_IPC_FRAME_BYTES,
+    MAX_RETAINED_FRAME_BUF_BYTES, read_ipc_frame, read_ipc_frame_when_ready, read_ipc_frame_within,
+    write_ipc_frame,
+};
 /// Authenticated local IPC method requesting clean graceful daemon shutdown (`D5-5`).
 pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
 /// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
-/// Periodic heartbeat frame interval emitted by the daemon event stream (`A-080`).
-pub const IPC_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
-/// Maximum silence tolerated on an open daemon event stream before detecting a half-open socket (`A-080`).
-pub const IPC_EVENT_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[cfg(windows)]
 fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
@@ -108,12 +105,23 @@ fn canonical_hash_key(data_dir: &Path) -> String {
     s
 }
 
+fn short_data_dir_hash(data_dir: &Path) -> String {
+    let key = canonical_hash_key(data_dir);
+    let digest = sha256_hex(key.as_bytes());
+    digest.get(..16).unwrap_or(digest.as_str()).to_owned()
+}
+
+/// Deterministic per-`data_dir` instance identifier (`bistre-<16hex>`) shared by single-instance
+/// locks, tray identifiers, and IPC endpoints (`A-159`).
+#[must_use]
+pub fn data_dir_instance_key(data_dir: &Path) -> String {
+    format!("bistre-{}", short_data_dir_hash(data_dir))
+}
+
 /// Computes the deterministic per-`data_dir` local IPC endpoint path (Windows Named Pipe or Unix socket).
 #[must_use]
 pub fn daemon_ipc_endpoint(data_dir: &Path) -> String {
-    let key = canonical_hash_key(data_dir);
-    let digest = sha256_hex(key.as_bytes());
-    let short_hash = digest.get(..16).unwrap_or(digest.as_str());
+    let short_hash = short_data_dir_hash(data_dir);
 
     #[cfg(windows)]
     {
@@ -122,7 +130,7 @@ pub fn daemon_ipc_endpoint(data_dir: &Path) -> String {
 
     #[cfg(not(windows))]
     {
-        unix_socket_path(data_dir, short_hash)
+        unix_socket_path(data_dir, &short_hash)
     }
 }
 
@@ -213,127 +221,6 @@ pub fn remove_unix_socket_if_socket(path: &Path) -> BistreResult<()> {
     }
 }
 
-/// Writes a single big-endian `u32` length-prefixed JSON frame to an async stream.
-pub async fn write_ipc_frame<W, T>(writer: &mut W, value: &T) -> BistreResult<()>
-where
-    W: AsyncWrite + Unpin,
-    T: Serialize,
-{
-    let payload = serde_json::to_vec(value)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-    if payload.len() > MAX_IPC_FRAME_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "ipc_frame_too_large",
-        ));
-    }
-    let len = u32::try_from(payload.len())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
-    writer
-        .write_all(&len.to_be_bytes())
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    writer
-        .write_all(&payload)
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    writer
-        .flush()
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    Ok(())
-}
-
-/// Reads a single big-endian `u32` length-prefixed JSON frame from an async stream.
-pub async fn read_ipc_frame<R, T>(reader: &mut R) -> BistreResult<T>
-where
-    R: AsyncRead + Unpin,
-    T: DeserializeOwned,
-{
-    read_ipc_frame_within(reader, IPC_FRAME_TIMEOUT).await
-}
-
-/// How long one frame may take to arrive.
-pub const IPC_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the app waits for the daemon's reply on quick operations.
-pub const IPC_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
-/// How long the app waits for long daemon work (a run, download, picker, or tool call).
-pub const IPC_WORK_REPLY_TIMEOUT: Duration = Duration::from_hours(24);
-
-/// [`read_ipc_frame`] with an explicit time limit for the whole frame.
-pub async fn read_ipc_frame_within<R, T>(reader: &mut R, limit: Duration) -> BistreResult<T>
-where
-    R: AsyncRead + Unpin,
-    T: DeserializeOwned,
-{
-    tokio::time::timeout(limit, read_ipc_frame_untimed(reader))
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
-}
-
-async fn read_ipc_frame_untimed<R, T>(reader: &mut R) -> BistreResult<T>
-where
-    R: AsyncRead + Unpin,
-    T: DeserializeOwned,
-{
-    let len = read_frame_len(reader).await?;
-    read_frame_body(reader, len).await
-}
-
-/// Reads one frame of the daemon event stream with a bounded liveness timeout (`A-080`).
-pub async fn read_ipc_frame_when_ready<R, T>(reader: &mut R) -> BistreResult<T>
-where
-    R: AsyncRead + Unpin,
-    T: DeserializeOwned,
-{
-    let len = tokio::time::timeout(IPC_EVENT_IDLE_TIMEOUT, read_frame_len(reader))
-        .await
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_heartbeat_timeout")
-        })??;
-    tokio::time::timeout(IPC_FRAME_TIMEOUT, read_frame_body(reader, len))
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
-}
-
-async fn read_frame_len<R: AsyncRead + Unpin>(reader: &mut R) -> BistreResult<usize> {
-    let mut len_buf = [0_u8; 4];
-    reader
-        .read_exact(&mut len_buf)
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    let len = usize::try_from(u32::from_be_bytes(len_buf))
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_len_cast"))?;
-    if len == 0 || len > MAX_IPC_FRAME_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "ipc_invalid_frame_len",
-        ));
-    }
-    Ok(len)
-}
-
-async fn read_frame_body<R, T>(reader: &mut R, len: usize) -> BistreResult<T>
-where
-    R: AsyncRead + Unpin,
-    T: DeserializeOwned,
-{
-    let mut buf = Vec::with_capacity(len.min(64 * 1024));
-    let read = (&mut *reader)
-        .take(u64::try_from(len).unwrap_or(u64::MAX))
-        .read_to_end(&mut buf)
-        .await
-        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-    if read != len {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::DaemonUnavailable,
-            "ipc_short_frame",
-        ));
-    }
-    serde_json::from_slice::<T>(&buf)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))
-}
-
 /// A connection to the daemon: a named pipe on Windows, a Unix socket elsewhere.
 #[cfg(windows)]
 pub type DaemonStream = tokio::net::windows::named_pipe::NamedPipeClient;
@@ -345,57 +232,86 @@ pub type DaemonStream = tokio::net::UnixStream;
 pub async fn open_daemon_stream(endpoint: &str) -> BistreResult<DaemonStream> {
     #[cfg(windows)]
     {
-        use std::os::windows::io::AsHandle;
-        use tokio::net::windows::named_pipe::ClientOptions;
-        const ERROR_FILE_NOT_FOUND: i32 = 2;
-        const ERROR_PIPE_BUSY: i32 = 231;
-        const SECURITY_SQOS_PRESENT: u32 = 0x0010_0000;
-        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
-        let mut busy_waits = 0_u32;
-        let mut missing_waits = 0_u32;
-        let client = loop {
-            let mut opts = ClientOptions::new();
-            opts.security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION);
-            match opts.open(endpoint) {
-                Ok(client) => break client,
-                Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) && busy_waits < 40 => {
-                    busy_waits += 1;
-                    tokio::time::sleep(Duration::from_millis(25)).await;
-                }
-                Err(err)
-                    if err.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) && missing_waits < 4 =>
-                {
-                    missing_waits += 1;
-                    tokio::time::sleep(Duration::from_millis(25)).await;
-                }
-                Err(_) => return Err(BistreError::new(DiagnosticKey::DaemonUnavailable)),
-            }
-        };
-        if !bistre_crypto::pipe_identity::pipe_server_is_current_user(client.as_handle())? {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "ipc_server_foreign_user",
-            ));
-        }
-        Ok(client)
+        open_windows_pipe(endpoint, true).await
     }
-
     #[cfg(unix)]
     {
-        let stream = tokio::net::UnixStream::connect(endpoint)
-            .await
-            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        let peer = stream.peer_cred().map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_peer_cred")
-        })?;
-        if peer.uid() != bistre_crypto::pipe_identity::current_uid() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "ipc_server_foreign_user",
-            ));
-        }
-        Ok(stream)
+        open_unix_socket(endpoint).await
     }
+}
+
+/// Single-attempt probe open (no 100 ms missing-pipe sleep) for fast cold-start detection.
+pub(crate) async fn open_daemon_stream_probe(endpoint: &str) -> BistreResult<DaemonStream> {
+    #[cfg(windows)]
+    {
+        open_windows_pipe(endpoint, false).await
+    }
+    #[cfg(unix)]
+    {
+        open_unix_socket(endpoint).await
+    }
+}
+
+#[cfg(windows)]
+async fn open_windows_pipe(endpoint: &str, retry_missing: bool) -> BistreResult<DaemonStream> {
+    use std::os::windows::io::AsHandle;
+    use tokio::net::windows::named_pipe::ClientOptions;
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+    const ERROR_PIPE_BUSY: i32 = 231;
+    const SECURITY_SQOS_PRESENT: u32 = 0x0010_0000;
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+    let max_busy = if retry_missing { 40_u32 } else { 8_u32 };
+    let max_missing = if retry_missing { 4_u32 } else { 0_u32 };
+    let busy_pause = if retry_missing {
+        Duration::from_millis(25)
+    } else {
+        Duration::from_millis(5)
+    };
+    let mut busy_waits = 0_u32;
+    let mut missing_waits = 0_u32;
+    let client = loop {
+        let mut opts = ClientOptions::new();
+        opts.security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION);
+        match opts.open(endpoint) {
+            Ok(client) => break client,
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) && busy_waits < max_busy => {
+                busy_waits += 1;
+                tokio::time::sleep(busy_pause).await;
+            }
+            Err(err)
+                if err.raw_os_error() == Some(ERROR_FILE_NOT_FOUND)
+                    && missing_waits < max_missing =>
+            {
+                missing_waits += 1;
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            Err(_) => return Err(BistreError::new(DiagnosticKey::DaemonUnavailable)),
+        }
+    };
+    if !bistre_crypto::pipe_identity::pipe_server_is_current_user(client.as_handle())? {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::DaemonUnavailable,
+            "ipc_server_foreign_user",
+        ));
+    }
+    Ok(client)
+}
+
+#[cfg(unix)]
+async fn open_unix_socket(endpoint: &str) -> BistreResult<DaemonStream> {
+    let stream = tokio::net::UnixStream::connect(endpoint)
+        .await
+        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+    let peer = stream
+        .peer_cred()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_peer_cred"))?;
+    if peer.uid() != bistre_crypto::pipe_identity::current_uid() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::DaemonUnavailable,
+            "ipc_server_foreign_user",
+        ));
+    }
+    Ok(stream)
 }
 
 /// Executes a single RPC call against a running local `bistre-daemon` instance.
@@ -409,6 +325,17 @@ pub async fn send_daemon_rpc(
     read_ipc_frame_within(&mut stream, limit).await
 }
 
+/// Executes a single probe RPC without cold-start missing-pipe sleeps.
+pub(crate) async fn send_daemon_rpc_probe(
+    endpoint: &str,
+    request: DaemonRpcRequest,
+    limit: Duration,
+) -> BistreResult<DaemonRpcResponse> {
+    let mut stream = open_daemon_stream_probe(endpoint).await?;
+    write_ipc_frame(&mut stream, &request).await?;
+    read_ipc_frame_within(&mut stream, limit).await
+}
+
 /// Probes whether a live `bistre-daemon` is reachable on `endpoint`.
 pub async fn probe_daemon_alive(endpoint: &str) -> bool {
     let req = DaemonRpcRequest {
@@ -417,7 +344,7 @@ pub async fn probe_daemon_alive(endpoint: &str) -> bool {
         method: "health".to_owned(),
         params: serde_json::Value::Null,
     };
-    send_daemon_rpc(endpoint, req, IPC_FRAME_TIMEOUT)
+    send_daemon_rpc_probe(endpoint, req, IPC_FRAME_TIMEOUT)
         .await
         .is_ok_and(|resp| resp.error.is_none())
 }
@@ -478,30 +405,6 @@ mod pipe_tests {
         assert!(resp.error.is_none());
         assert_eq!(resp.request_id, 7);
         drop(serve.await);
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod frame_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_stalled_frame_times_out() -> Result<(), Box<dyn std::error::Error>> {
-        let (mut client, mut server) = tokio::io::duplex(1024);
-        let declared = u32::try_from(MAX_IPC_FRAME_BYTES)?;
-        client.write_all(&declared.to_be_bytes()).await?;
-        client.write_all(b"{\"partial").await?;
-        let started = std::time::Instant::now();
-        let res =
-            read_ipc_frame_within::<_, serde_json::Value>(&mut server, Duration::from_millis(200))
-                .await;
-        assert_eq!(
-            res.err().and_then(|e| e.detail_code).as_deref(),
-            Some("ipc_timeout")
-        );
-        assert!(started.elapsed() < Duration::from_secs(5));
-        drop(client);
         Ok(())
     }
 }

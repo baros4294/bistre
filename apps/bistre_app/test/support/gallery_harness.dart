@@ -5,12 +5,8 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
-import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
-import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
-import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -52,22 +48,36 @@ Future<void> loadBundledFonts() async {
   );
 
   var arabicLoaded = false;
-  final envArabicFont = Platform.environment['BISTRE_ARABIC_FONT']?.trim();
-  final arabicCandidates = <String>[
-    if (envArabicFont != null && envArabicFont.isNotEmpty) envArabicFont,
-    r'C:\Windows\Fonts\segoeui.ttf',
-    r'C:\Windows\Fonts\tahoma.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
-  ];
-  for (final candidate in arabicCandidates) {
-    final f = File(candidate);
-    if (f.existsSync()) {
-      final loader = FontLoader('BistreArabicFallback');
-      final bytes = f.readAsBytesSync();
+  final bundledArabic = File('${fontRoot.path}/noto-sans-arabic-regular.ttf');
+  if (bundledArabic.existsSync()) {
+    final bytes = bundledArabic.readAsBytesSync();
+    for (final family in const <String>[
+      'NotoSansArabic',
+      'BistreArabicFallback',
+    ]) {
+      final loader = FontLoader(family);
       loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
       await loader.load();
-      arabicLoaded = true;
-      break;
+    }
+    arabicLoaded = true;
+  } else {
+    final envArabicFont = Platform.environment['BISTRE_ARABIC_FONT']?.trim();
+    final arabicCandidates = <String>[
+      if (envArabicFont != null && envArabicFont.isNotEmpty) envArabicFont,
+      r'C:\Windows\Fonts\segoeui.ttf',
+      r'C:\Windows\Fonts\tahoma.ttf',
+      '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+    ];
+    for (final candidate in arabicCandidates) {
+      final f = File(candidate);
+      if (f.existsSync()) {
+        final loader = FontLoader('BistreArabicFallback');
+        final bytes = f.readAsBytesSync();
+        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+        await loader.load();
+        arabicLoaded = true;
+        break;
+      }
     }
   }
   if (_compareGoldens && !arabicLoaded) {
@@ -202,130 +212,69 @@ bootGalleryController() async {
   return (ctrl, gw, l10n);
 }
 
-/// Deferred Session 2I pairwise hooks (v2.5.0 / RTL / 200% captures).
-///
-/// Unscored until Session 2H finishes UI/RTL/Arabic-font fixes; Session 2I
-/// wires these into the active matrix and commits Linux baselines.
-const List<String> kPendingV250PairwiseHooks = <String>[
-  'v250-chat-rtl-arabic-font-desktop',
-  'v250-chat-rtl-arabic-font-phone-200',
-  'v250-composer-media-video-desktop',
-  'v250-composer-media-audio-phone-200',
-  'v250-composer-thinking-slider-rtl',
-  'v250-studio-workbench-wide',
-  'v250-studio-workbench-rtl-200',
-  'v250-turn-timeline-interleaved-desktop',
-  'v250-turn-timeline-approval-phone-200',
-  'v250-message-nav-rail-desktop',
-  'v250-tab-switcher-phone-ar-200',
-  'v250-model-picker-filters-desktop',
-  'v250-model-picker-filters-phone-200',
-  'v250-settings-providers-share-ar',
-  'v250-settings-appearance-high-contrast',
-  'v250-settings-appearance-dark-slate',
-  'v250-settings-shortcuts-phone-200',
-  'v250-settings-agent-tools-phone-200',
-  'v250-settings-updates-log-desktop',
-  'v250-voice-pill-stacked-phone-200',
-  'v250-usage-breakdown-popover-desktop',
-  'v250-compaction-summary-editor-rtl',
-];
-
-/// Captures the 2 focused standalone widget review sheets (`sheet-icons-dark`, `sheet-split-diff`).
-Future<List<String>> shootGalleryWidgetSheets(
+/// Renders one standalone composite widget sheet into `outDir/fileName`, collecting exceptions.
+Future<void> runGallerySheet(
   WidgetTester tester,
+  BistreLocalizationController l10n,
   Directory outDir,
-) async {
-  final l10n = loadDiskCatalogs();
-  Widget sheet(GlobalKey key, BistreThemeData theme, Widget child) =>
-      RepaintBoundary(
-        key: key,
-        child: BistreLocalizations(
-          controller: l10n,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: BistreTheme(
-              data: theme,
-              child: ColoredBox(
-                color: theme.bgCanvas,
-                child: Overlay(
-                  initialEntries: <OverlayEntry>[
-                    OverlayEntry(
-                      builder: (_) => Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: child,
-                      ),
+  List<String> written,
+  List<String> problems,
+  String fileName,
+  Size size,
+  BistreThemeData theme,
+  Widget child, {
+  Future<void> Function()? afterPump,
+  bool settle = true,
+}) async {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1.0
+    ..viewInsets = FakeViewPadding.zero;
+  tester.platformDispatcher.textScaleFactorTestValue = 1.0;
+  final key = GlobalKey();
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: key,
+      child: BistreLocalizations(
+        controller: l10n,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: theme,
+            child: ColoredBox(
+              color: theme.bgCanvas,
+              child: Overlay(
+                initialEntries: <OverlayEntry>[
+                  OverlayEntry(
+                    builder: (_) => Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: child,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      );
-
-  tester.view.physicalSize = const Size(900, 380);
-  tester.view.devicePixelRatio = 1.0;
-  tester.platformDispatcher.textScaleFactorTestValue = 1.0;
-  final iconKey = GlobalKey();
-  await tester.pumpWidget(
-    sheet(
-      iconKey,
-      BistreThemeData.warmDark,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final size in const <double>[22, 12])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final icon in BistreUiIcon.values)
-                    BistreIcon(
-                      icon,
-                      size: size,
-                      color: BistreThemeData.warmDark.inkPrimary,
-                    ),
-                ],
-              ),
-            ),
-        ],
       ),
     ),
   );
-  await capturePng(tester, iconKey, outDir, 'sheet-icons-dark.png');
-
-  tester.view.physicalSize = const Size(1160, 420);
-  final diffKey = GlobalKey();
-  await tester.pumpWidget(
-    sheet(
-      diffKey,
-      BistreThemeData.warmSepia,
-      UnifiedThinkingToolDrawer(
-        autoCollapse: false,
-        onCopyCode: (_) {},
-        steps: const <TurnTimelineStep>[
-          ToolTimelineStep(
-            entry: ToolActivityEntry(
-              id: 'gallery-edit',
-              toolName: 'edit',
-              summary: 'edit crates/bistre-core/src/process_util.rs',
-              status: 'completed',
-              diffText: '--- a/process_util.rs\n+++ b/process_util.rs\n@@ -12,6 +12,7 @@\n pub async fn run_bounded(mut cmd: Command, timeout: Duration) {\n-    let child = cmd.spawn()?;\n+    let (mut child, containment) = spawn_contained(&mut cmd)?;\n+    let stdout = child.stdout.take();\n     let pid = child.id();\n-    kill_process_tree(pid).await;\n+    kill_process_tree(pid).await;\n+    containment.kill_tree();\n }',
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-  await tester.tap(find.textContaining('process_util.rs').last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(l10n.t(L10nKey.toolDiffSplit)));
-  await capturePng(tester, diffKey, outDir, 'sheet-split-diff.png');
-  expect(tester.takeException(), isNull);
-  return const <String>['sheet-icons-dark.png', 'sheet-split-diff.png'];
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+  if (afterPump != null) await afterPump();
+  await capturePng(tester, key, outDir, fileName, settle: settle);
+  while (true) {
+    final e = tester.takeException();
+    if (e == null) break;
+    problems.add('$fileName: $e');
+  }
+  written.add(fileName);
+  await tester.pumpWidget(const SizedBox.shrink());
 }
 
 const String kWalPatternReply =

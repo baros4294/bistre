@@ -11,16 +11,16 @@
 use std::collections::{HashMap, HashSet};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole,
+    BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRecord, NodeRole, ThreadSummary,
 };
 pub use bistre_protocol::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
-use crate::thread_repo::map_node_row;
+use crate::thread_repo::{THREAD_SELECT, map_node_row};
+use crate::{MAX_BRANCH_DEPTH, StorageHandle, map_thread_row};
 
 const MAX_PINNED_NODES: usize = 512;
 const MAX_CHECKPOINT_LIST: u32 = 500;
@@ -43,33 +43,7 @@ impl StorageHandle {
         limit: u32,
     ) -> BistreResult<Vec<CheckpointMetadata>> {
         let conn = self.open_reader()?;
-        let capped = i64::from(limit.clamp(1, MAX_CHECKPOINT_LIST));
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3,
-                        COALESCE(length(pre_image_blob), 0), created_at_ms
-                 FROM workspace_checkpoints
-                 WHERE thread_id = ?1
-                 ORDER BY created_at_ms DESC
-                 LIMIT ?2",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![thread_id, capped], |row| {
-                Ok(CheckpointMetadata {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    run_id: row.get(2)?,
-                    node_id: row.get(3)?,
-                    file_path: row.get(4)?,
-                    before_blake3: row.get(5)?,
-                    after_blake3: row.get(6)?,
-                    pre_image_bytes: u64::try_from(row.get::<_, i64>(7)?).unwrap_or(0),
-                    created_at_ms: row.get(8)?,
-                })
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        list_checkpoints_metadata_on(&conn, thread_id, limit)
     }
 
     /// Loads only the raw pre-image bytes for one checkpoint when Rewind is invoked.
@@ -87,43 +61,35 @@ impl StorageHandle {
     /// exceeds `kv_meta['thread.last_viewed_rev:<thread_id>']` in one batched SQL query.
     pub fn list_unread_done_summary(&self) -> BistreResult<Vec<UnreadDoneEntry>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "WITH finished_threads AS (
-                     SELECT DISTINCT thread_id
-                     FROM agent_runs
-                     WHERE status NOT IN (
-                         'running', 'waiting_approval', 'backoff_wait',
-                         'sleep_paused', 'indeterminate_halt', 'cancelled'
-                     )
-                 ),
-                 thread_revs AS (
-                     SELECT n.thread_id AS thread_id, MAX(n.rowid) AS latest_rev
-                     FROM nodes n
-                     JOIN finished_threads ft ON ft.thread_id = n.thread_id
-                     GROUP BY n.thread_id
-                 )
-                 SELECT tr.thread_id,
-                        tr.latest_rev,
-                        COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev,
-                        kv.value IS NOT NULL AS has_viewed
-                 FROM thread_revs tr
-                 LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id
-                 WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0)
-                 ORDER BY tr.latest_rev DESC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| {
+        crate::query_all(
+            &conn,
+            "WITH finished_threads AS (
+                 SELECT DISTINCT thread_id FROM agent_runs
+                 WHERE status NOT IN ('running', 'waiting_approval', 'backoff_wait',
+                     'sleep_paused', 'indeterminate_halt', 'cancelled')
+             ),
+             thread_revs AS (
+                 SELECT n.thread_id AS thread_id, MAX(n.rowid) AS latest_rev
+                 FROM nodes n JOIN finished_threads ft ON ft.thread_id = n.thread_id
+                 GROUP BY n.thread_id
+             )
+             SELECT tr.thread_id, tr.latest_rev,
+                    COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev,
+                    kv.value IS NOT NULL AS has_viewed
+             FROM thread_revs tr
+             LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id
+             WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0)
+             ORDER BY tr.latest_rev DESC",
+            [],
+            |row| {
                 Ok(UnreadDoneEntry {
                     thread_id: row.get(0)?,
                     latest_rev: row.get(1)?,
                     last_viewed_rev: row.get(2)?,
                     has_viewed_rev: row.get::<_, i64>(3)? != 0,
                 })
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+            },
+        )
     }
 
     /// Returns aggregated counts, token totals, and settled spend for one thread (`A-076`).
@@ -220,14 +186,12 @@ impl StorageHandle {
     /// Lists lightweight tree outline entries (omitting full content and metadata) (`A-076`).
     pub fn list_tree_outline(&self, thread_id: &str) -> BistreResult<Vec<TreeOutlineNode>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms
-                 FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([thread_id], |row| {
+        crate::query_all(
+            &conn,
+            "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms
+             FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+            [thread_id],
+            |row| {
                 let role_raw: String = row.get(2)?;
                 Ok(TreeOutlineNode {
                     id: row.get(0)?,
@@ -236,9 +200,8 @@ impl StorageHandle {
                     preview: row.get(3)?,
                     created_at_ms: row.get(4)?,
                 })
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+            },
+        )
     }
 
     /// Loads a chronological window centered on `anchor_node_id` (`before` older + anchor + `after` newer) (`A-076`).
@@ -306,7 +269,122 @@ impl StorageHandle {
     }
 }
 
-fn load_pinned_ids(conn: &rusqlite::Connection, thread_id: &str) -> BistreResult<Vec<String>> {
+pub(crate) fn list_threads_on(
+    conn: &Connection,
+    workspace_id: Option<&str>,
+) -> BistreResult<Vec<ThreadSummary>> {
+    let sql = if workspace_id.is_some() {
+        format!(
+            "{THREAD_SELECT} WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC"
+        )
+    } else {
+        format!("{THREAD_SELECT} ORDER BY is_pinned DESC, updated_at_ms DESC")
+    };
+    let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_err)?;
+    let rows = if let Some(ws_id) = workspace_id {
+        stmt.query_map([ws_id], map_thread_row)
+    } else {
+        stmt.query_map([], map_thread_row)
+    }
+    .map_err(map_sqlite_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+}
+
+pub(crate) fn list_nodes_window_on(
+    conn: &Connection,
+    thread_id: &str,
+    before_node_id: Option<&str>,
+    limit: usize,
+) -> BistreResult<(Vec<NodeRecord>, bool)> {
+    let cap = limit.clamp(1, 500);
+    let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(501);
+    let before_rowid: i64 = match before_node_id {
+        Some(id) => conn
+            .prepare_cached("SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2")
+            .map_err(map_sqlite_err)?
+            .query_row(params![id, thread_id], |row| row.get(0))
+            .optional()
+            .map_err(map_sqlite_err)?
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor")
+            })?,
+        None => i64::MAX,
+    };
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+             FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
+        )
+        .map_err(map_sqlite_err)?;
+    let mut nodes = stmt
+        .query_map(params![thread_id, before_rowid, probe], map_node_row)
+        .map_err(map_sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sqlite_err)?;
+    let has_earlier = nodes.len() > cap;
+    if has_earlier {
+        nodes.truncate(cap);
+    }
+    nodes.reverse();
+    Ok((nodes, has_earlier))
+}
+
+pub(crate) fn list_branch_on(
+    conn: &Connection,
+    thread_id: &str,
+    leaf_id: &str,
+) -> BistreResult<Vec<NodeRecord>> {
+    // Recursive CTE yields leaf-to-root (depth 0, 1, ...); reversing in Rust avoids a temp B-tree sort.
+    let mut stmt = conn
+        .prepare_cached(
+            "WITH RECURSIVE branch(id, depth) AS (
+                 SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
+                 UNION ALL
+                 SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
+                 WHERE n.parent_id IS NOT NULL AND b.depth < ?3
+             )
+             SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
+             FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
+        )
+        .map_err(map_sqlite_err)?;
+    let mut nodes = stmt
+        .query_map(params![thread_id, leaf_id, MAX_BRANCH_DEPTH], map_node_row)
+        .map_err(map_sqlite_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(map_sqlite_err)?;
+    nodes.reverse();
+    Ok(nodes)
+}
+
+pub(crate) fn list_checkpoints_metadata_on(
+    conn: &Connection,
+    thread_id: &str,
+    limit: u32,
+) -> BistreResult<Vec<CheckpointMetadata>> {
+    let capped = i64::from(limit.clamp(1, MAX_CHECKPOINT_LIST));
+    crate::query_all(
+        conn,
+        "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3,
+                COALESCE(length(pre_image_blob), 0), created_at_ms
+         FROM workspace_checkpoints WHERE thread_id = ?1 ORDER BY created_at_ms DESC LIMIT ?2",
+        params![thread_id, capped],
+        |row| {
+            Ok(CheckpointMetadata {
+                id: row.get(0)?,
+                thread_id: row.get(1)?,
+                run_id: row.get(2)?,
+                node_id: row.get(3)?,
+                file_path: row.get(4)?,
+                before_blake3: row.get(5)?,
+                after_blake3: row.get(6)?,
+                pre_image_bytes: u64::try_from(row.get::<_, i64>(7)?).unwrap_or(0),
+                created_at_ms: row.get(8)?,
+            })
+        },
+    )
+}
+
+fn load_pinned_ids(conn: &Connection, thread_id: &str) -> BistreResult<Vec<String>> {
     let key = format!("thread_pinned_nodes:{thread_id}");
     let mut stmt = conn
         .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
@@ -338,64 +416,37 @@ fn load_pinned_ids(conn: &rusqlite::Connection, thread_id: &str) -> BistreResult
     Ok(out)
 }
 
-fn collect_live_refs_in_snapshot(
-    conn: &rusqlite::Connection,
-) -> BistreResult<LiveStorageRefSnapshot> {
-    let mut snap = LiveStorageRefSnapshot::default();
-    {
-        let mut stmt = conn
-            .prepare_cached("SELECT storage_rel_path FROM attachments WHERE storage_rel_path != ''")
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(map_sqlite_err)?;
-        for row in rows {
-            snap.attachment_rel_paths
-                .insert(row.map_err(map_sqlite_err)?);
-        }
-    }
-    {
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT provider_meta_json FROM nodes WHERE provider_meta_json IS NOT NULL",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(map_sqlite_err)?;
-        for row in rows {
-            snap.node_meta_jsons.push(row.map_err(map_sqlite_err)?);
-        }
-    }
-    {
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT attachments_json FROM steering_queue
-                 WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(map_sqlite_err)?;
-        for row in rows {
-            snap.steering_attachments_jsons
-                .push(row.map_err(map_sqlite_err)?);
-        }
-    }
-    {
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT output_overflow_path FROM background_tasks
-                 WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(map_sqlite_err)?;
-        for row in rows {
-            snap.background_overflow_paths
-                .insert(row.map_err(map_sqlite_err)?);
-        }
-    }
-    Ok(snap)
+fn collect_non_empty_strings(conn: &Connection, sql: &str) -> BistreResult<Vec<String>> {
+    crate::query_all(conn, sql, [], |row| row.get::<_, String>(0))
+}
+
+fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageRefSnapshot> {
+    let attachment_rel_paths = collect_non_empty_strings(
+        conn,
+        "SELECT storage_rel_path FROM attachments WHERE storage_rel_path != ''",
+    )?
+    .into_iter()
+    .collect();
+    let node_meta_jsons = collect_non_empty_strings(
+        conn,
+        "SELECT provider_meta_json FROM nodes WHERE provider_meta_json IS NOT NULL",
+    )?;
+    let steering_attachments_jsons = collect_non_empty_strings(
+        conn,
+        "SELECT attachments_json FROM steering_queue
+         WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
+    )?;
+    let background_overflow_paths = collect_non_empty_strings(
+        conn,
+        "SELECT output_overflow_path FROM background_tasks
+         WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
+    )?
+    .into_iter()
+    .collect();
+    Ok(LiveStorageRefSnapshot {
+        attachment_rel_paths,
+        node_meta_jsons,
+        steering_attachments_jsons,
+        background_overflow_paths,
+    })
 }

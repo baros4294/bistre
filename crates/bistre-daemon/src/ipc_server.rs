@@ -6,10 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
+use bistre_core::daemon_launch::WriterLock;
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 /// Concurrent IPC connections; further clients wait for a slot. A run's reply holds its
 /// connection for the whole run, and each app holds one for its event stream.
@@ -34,8 +35,14 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
     let mut pause = Duration::from_millis(25);
     while tokio::time::Instant::now() < deadline {
         if !probe_daemon_alive(&endpoint).await {
-            tracing::info!("daemon stopped cleanly");
-            return ExitCode::SUCCESS;
+            let dir = data_dir.to_path_buf();
+            if matches!(
+                tokio::task::spawn_blocking(move || WriterLock::try_acquire(&dir)).await,
+                Ok(Ok(Some(_)))
+            ) {
+                tracing::info!("daemon stopped cleanly");
+                return ExitCode::SUCCESS;
+            }
         }
         tokio::time::sleep(pause).await;
         pause = (pause * 2).min(Duration::from_millis(250));
@@ -55,6 +62,39 @@ pub(crate) fn remove_stale_socket(path: &Path) {
     }
 }
 
+fn signal_ready(tx: oneshot::Sender<()>) {
+    if tx.send(()).is_err() {
+        tracing::debug!("IPC readiness waiter dropped");
+    }
+}
+
+fn spawn_connection<S>(
+    engine: &Arc<InProcessEngine>,
+    stream: S,
+    apps: &Arc<AttachedApps>,
+    shutdown_notify: &Arc<Notify>,
+    stop_rx: &watch::Receiver<bool>,
+    slot: tokio::sync::OwnedSemaphorePermit,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let eng = Arc::clone(engine);
+    let apps = Arc::clone(apps);
+    let trig = Arc::clone(shutdown_notify);
+    let conn_stop = stop_rx.clone();
+    tokio::spawn(async move {
+        let _slot = slot;
+        serve_ipc_connection_with_shutdown(
+            eng.as_ref(),
+            stream,
+            &apps,
+            Some(&trig),
+            Some(conn_stop),
+        )
+        .await;
+    });
+}
+
 async fn drain_ipc_slots(slots: &tokio::sync::Semaphore) {
     let total = u32::try_from(MAX_IPC_CONNECTIONS).unwrap_or(64);
     if tokio::time::timeout(IPC_DRAIN_GRACE, slots.acquire_many(total))
@@ -65,48 +105,46 @@ async fn drain_ipc_slots(slots: &tokio::sync::Semaphore) {
     }
 }
 
-/// Spawns the local IPC server task and returns its stop-signal sender and task handle (`D5-5`).
+/// Spawns the local IPC server task, signaling `ready_rx` immediately after the listener binds.
 pub(crate) fn spawn_ipc_server_task(
     engine: Arc<InProcessEngine>,
     endpoint: String,
     apps: Arc<AttachedApps>,
     shutdown_notify: Arc<Notify>,
-) -> (watch::Sender<bool>, tokio::task::JoinHandle<()>) {
+) -> (
+    watch::Sender<bool>,
+    oneshot::Receiver<()>,
+    tokio::task::JoinHandle<()>,
+) {
     let (ipc_stop_tx, ipc_stop_rx) = watch::channel(false);
+    let (ready_tx, ready_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
-        if let Err(err) = serve_local_ipc(
+        #[cfg(windows)]
+        let outcome = serve_windows_named_pipe(
             engine,
             &endpoint,
             apps,
             Arc::clone(&shutdown_notify),
             ipc_stop_rx,
+            ready_tx,
         )
-        .await
-        {
+        .await;
+        #[cfg(unix)]
+        let outcome = serve_unix_domain_socket(
+            engine,
+            &endpoint,
+            apps,
+            Arc::clone(&shutdown_notify),
+            ipc_stop_rx,
+            ready_tx,
+        )
+        .await;
+        if let Err(err) = outcome {
             tracing::error!(diagnostic = %err, "local IPC server terminated");
             shutdown_notify.notify_waiters();
         }
     });
-    (ipc_stop_tx, task)
-}
-
-/// Serves local IPC until `stop_rx` transitions to `true`, then stops accepting new connections
-/// and drains in-flight RPCs up to [`IPC_DRAIN_GRACE`] (`D5-5`).
-async fn serve_local_ipc(
-    engine: Arc<InProcessEngine>,
-    endpoint: &str,
-    apps: Arc<AttachedApps>,
-    shutdown_notify: Arc<Notify>,
-    stop_rx: watch::Receiver<bool>,
-) -> BistreResult<()> {
-    #[cfg(windows)]
-    {
-        serve_windows_named_pipe(engine, endpoint, apps, shutdown_notify, stop_rx).await
-    }
-    #[cfg(unix)]
-    {
-        serve_unix_domain_socket(engine, endpoint, apps, shutdown_notify, stop_rx).await
-    }
+    (ipc_stop_tx, ready_rx, task)
 }
 
 #[cfg(windows)]
@@ -116,6 +154,7 @@ async fn serve_windows_named_pipe(
     apps: Arc<AttachedApps>,
     shutdown_notify: Arc<Notify>,
     mut stop_rx: watch::Receiver<bool>,
+    ready_tx: oneshot::Sender<()>,
 ) -> BistreResult<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
@@ -128,6 +167,7 @@ async fn serve_windows_named_pipe(
         .reject_remote_clients(true);
     let mut server = crate::power_win32::create_owner_only_pipe(&options, endpoint, &mut security)?;
     options.first_pipe_instance(false);
+    signal_ready(ready_tx);
     loop {
         if *stop_rx.borrow() {
             break;
@@ -159,21 +199,7 @@ async fn serve_windows_named_pipe(
         let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
             return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
         };
-        let eng = Arc::clone(&engine);
-        let apps = Arc::clone(&apps);
-        let trig = Arc::clone(&shutdown_notify);
-        let conn_stop = stop_rx.clone();
-        tokio::spawn(async move {
-            let _slot = slot;
-            serve_ipc_connection_with_shutdown(
-                eng.as_ref(),
-                connected,
-                &apps,
-                Some(&trig),
-                Some(conn_stop),
-            )
-            .await;
-        });
+        spawn_connection(&engine, connected, &apps, &shutdown_notify, &stop_rx, slot);
     }
     drop(server);
     drain_ipc_slots(&slots).await;
@@ -187,6 +213,7 @@ async fn serve_unix_domain_socket(
     apps: Arc<AttachedApps>,
     shutdown_notify: Arc<Notify>,
     mut stop_rx: watch::Receiver<bool>,
+    ready_tx: oneshot::Sender<()>,
 ) -> BistreResult<()> {
     use tokio::net::UnixListener;
 
@@ -195,6 +222,7 @@ async fn serve_unix_domain_socket(
         .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
     bistre_protocol::restrict_file_permissions(Path::new(endpoint))
         .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+    signal_ready(ready_tx);
     let expected_uid = bistre_crypto::pipe_identity::current_uid();
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));
     let mut backoff = AcceptBackoff::default();
@@ -229,21 +257,7 @@ async fn serve_unix_domain_socket(
         let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
             return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
         };
-        let eng = Arc::clone(&engine);
-        let apps = Arc::clone(&apps);
-        let trig = Arc::clone(&shutdown_notify);
-        let conn_stop = stop_rx.clone();
-        tokio::spawn(async move {
-            let _slot = slot;
-            serve_ipc_connection_with_shutdown(
-                eng.as_ref(),
-                stream,
-                &apps,
-                Some(&trig),
-                Some(conn_stop),
-            )
-            .await;
-        });
+        spawn_connection(&engine, stream, &apps, &shutdown_notify, &stop_rx, slot);
     }
     drop(listener);
     drain_ipc_slots(&slots).await;

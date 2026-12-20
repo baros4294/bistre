@@ -1,0 +1,338 @@
+//! Relocatable `data_dir` path helpers (`A-159`), O(len) single-pass ID reference rewriter,
+//! and Unicode case-fold-safe search snippet builder (`A-174`).
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+
+/// Sentinel prefix marking paths stored relative to the active `data_dir` so moving `data_dir`
+/// preserves workspace and project bindings (`A-159`).
+pub const DATA_DIR_PATH_PREFIX: &str = "${DATA_DIR}/";
+const DATA_DIR_SENTINEL: &str = "${DATA_DIR}";
+const KV_WORKSPACE_ROOT: &str = "agent.workspace_root";
+const KV_WORKSPACE_FOLDERS: &str = "agent.workspace_folders";
+
+fn normalize_path_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::Normal(seg) => out.push(seg),
+        }
+    }
+    out
+}
+
+fn strip_win_verbatim(path: PathBuf) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+fn normalize_for_relocation(path: &Path) -> PathBuf {
+    let lexical = normalize_path_lexical(path);
+    if let Ok(canon) = std::fs::canonicalize(&lexical) {
+        return strip_win_verbatim(canon);
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = lexical.as_path();
+    while let Some(parent) = cur.parent() {
+        if let Some(name) = cur.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            let mut base = strip_win_verbatim(canon_parent);
+            for seg in tail.into_iter().rev() {
+                base.push(seg);
+            }
+            return base;
+        }
+        cur = parent;
+    }
+    strip_win_verbatim(lexical)
+}
+
+/// Converts `raw` to `${DATA_DIR}/<rel>` when it points at or inside `data_dir`, leaving external
+/// workspace folders untouched so relocating `data_dir` keeps internal paths valid (`A-159`).
+#[must_use]
+pub fn relativize_under_data_dir(data_dir: &Path, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed == DATA_DIR_SENTINEL
+        || trimmed.starts_with(DATA_DIR_PATH_PREFIX)
+    {
+        return trimmed.to_owned();
+    }
+    let base = normalize_for_relocation(data_dir);
+    let candidate = normalize_for_relocation(Path::new(trimmed));
+    let Ok(rel) = candidate.strip_prefix(&base) else {
+        return trimmed.to_owned();
+    };
+    let mut parts = Vec::new();
+    for comp in rel.components() {
+        if let Component::Normal(seg) = comp
+            && let Some(s) = seg.to_str()
+            && !s.is_empty()
+        {
+            parts.push(s);
+        } else {
+            return trimmed.to_owned();
+        }
+    }
+    if parts.is_empty() {
+        DATA_DIR_SENTINEL.to_owned()
+    } else {
+        format!("{DATA_DIR_PATH_PREFIX}{}", parts.join("/"))
+    }
+}
+
+/// Expands a `${DATA_DIR}`-prefixed path back onto `data_dir`, rejecting traversal segments
+/// fail-closed; external absolute paths pass through unchanged (`A-159`).
+#[must_use]
+pub fn resolve_under_data_dir(data_dir: &Path, stored: &str) -> String {
+    let trimmed = stored.trim();
+    if trimmed == DATA_DIR_SENTINEL {
+        return data_dir.to_string_lossy().into_owned();
+    }
+    let Some(rest) = trimmed.strip_prefix(DATA_DIR_PATH_PREFIX) else {
+        return trimmed.to_owned();
+    };
+    let mut out = data_dir.to_path_buf();
+    for comp in Path::new(rest).components() {
+        match comp {
+            Component::Normal(seg) => out.push(seg),
+            Component::CurDir => {}
+            _ => return String::new(),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+/// Relativizes (`to_stored = true`) or resolves (`to_stored = false`) workspace path KV values
+/// under `data_dir` so relocating `data_dir` preserves internal workspace bindings (`A-159`).
+#[must_use]
+pub fn rewrite_relocatable_kv(
+    key: &str,
+    value: String,
+    data_dir: Option<&Path>,
+    to_stored: bool,
+) -> String {
+    let Some(dir) = data_dir else {
+        return value;
+    };
+    let transform = |raw: &str| -> String {
+        if to_stored {
+            relativize_under_data_dir(dir, raw)
+        } else {
+            resolve_under_data_dir(dir, raw)
+        }
+    };
+    if key == KV_WORKSPACE_ROOT {
+        return transform(&value);
+    }
+    if key == KV_WORKSPACE_FOLDERS
+        && let Ok(paths) = serde_json::from_str::<Vec<String>>(&value)
+    {
+        let mapped: Vec<String> = paths.iter().map(|p| transform(p)).collect();
+        if let Ok(encoded) = serde_json::to_string(&mapped) {
+            return encoded;
+        }
+    }
+    value
+}
+
+/// Reusable single-pass ID reference rewriter (`O(len)` for standard 36-byte UUID keys with
+/// zero allocations when no keys match, and a safe fallback for synthetic non-UUID keys).
+#[derive(Debug)]
+pub struct IdRefRewriter<'a> {
+    pairs: &'a [(String, String)],
+    lookup: HashMap<&'a str, &'a str>,
+    all_uuid: bool,
+}
+
+impl<'a> IdRefRewriter<'a> {
+    #[must_use]
+    pub fn new(pairs: &'a [(String, String)]) -> Self {
+        let all_uuid = pairs.iter().all(|(old, _)| {
+            let b = old.as_bytes();
+            b.len() == 36
+                && b.get(8) == Some(&b'-')
+                && b.get(13) == Some(&b'-')
+                && b.get(18) == Some(&b'-')
+                && b.get(23) == Some(&b'-')
+        });
+        let lookup = pairs
+            .iter()
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .collect();
+        Self {
+            pairs,
+            lookup,
+            all_uuid,
+        }
+    }
+
+    #[must_use]
+    pub fn rewrite(&self, mut text: String) -> String {
+        if text.is_empty() || self.pairs.is_empty() {
+            return text;
+        }
+        if !self.all_uuid {
+            for (old, new) in self.pairs {
+                if text.contains(old.as_str()) {
+                    text = text.replace(old.as_str(), new.as_str());
+                }
+            }
+            return text;
+        }
+        let bytes = text.as_bytes();
+        let Some(last_start) = bytes.len().checked_sub(36) else {
+            return text;
+        };
+        let mut out: Option<String> = None;
+        let (mut copied_until, mut i) = (0_usize, 0_usize);
+        while i <= last_start {
+            if bytes.get(i + 8) == Some(&b'-')
+                && bytes.get(i + 13) == Some(&b'-')
+                && bytes.get(i + 18) == Some(&b'-')
+                && bytes.get(i + 23) == Some(&b'-')
+                && let Some(cand) = text.get(i..i + 36)
+                && let Some(&repl) = self.lookup.get(cand)
+            {
+                let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
+                if let Some(prefix) = text.get(copied_until..i) {
+                    buf.push_str(prefix);
+                }
+                buf.push_str(repl);
+                i += 36;
+                copied_until = i;
+                continue;
+            }
+            i += 1;
+        }
+        match out {
+            Some(mut buf) => {
+                if let Some(tail) = text.get(copied_until..) {
+                    buf.push_str(tail);
+                }
+                buf
+            }
+            None => text,
+        }
+    }
+}
+
+/// Extracts ~80 characters around the first case-insensitive match of `needle_lower`, immune to
+/// Unicode case-fold expansions (`A-174`), optionally bracketing the match with `[...]`.
+#[must_use]
+pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bool) -> String {
+    if content.is_empty() {
+        return String::new();
+    }
+    let (match_start, match_end) = find_casefold_char_range(content, needle_lower);
+    let start_char = match_start.saturating_sub(40);
+    let end_char = match_end.saturating_add(40);
+    let mut out = String::with_capacity(96);
+    if bracket_match && start_char > 0 {
+        out.push_str("...");
+    }
+    let mut has_more = false;
+    for (idx, ch) in content.chars().enumerate() {
+        if idx < start_char {
+            continue;
+        }
+        if idx >= end_char {
+            has_more = true;
+            break;
+        }
+        if bracket_match && match_end > match_start && idx == match_start {
+            out.push('[');
+        }
+        out.push(ch);
+        if bracket_match && match_end > match_start && idx + 1 == match_end {
+            out.push(']');
+        }
+    }
+    if bracket_match && has_more {
+        out.push_str("...");
+    }
+    out
+}
+
+fn find_casefold_char_range(content: &str, needle_lower: &str) -> (usize, usize) {
+    if needle_lower.is_empty() {
+        return (0, 0);
+    }
+    if content.is_ascii() && needle_lower.is_ascii() {
+        return content
+            .to_ascii_lowercase()
+            .find(needle_lower)
+            .map_or((0, 0), |at| (at, at.saturating_add(needle_lower.len())));
+    }
+    let mut lowered = String::with_capacity(content.len());
+    let mut orig_char_for_lower_byte: Vec<usize> = Vec::with_capacity(content.len());
+    for (orig_char_idx, ch) in content.chars().enumerate() {
+        for low_ch in ch.to_lowercase() {
+            lowered.push(low_ch);
+            orig_char_for_lower_byte.resize(lowered.len(), orig_char_idx);
+        }
+    }
+    if let Some(at_byte) = lowered.find(needle_lower) {
+        let start = orig_char_for_lower_byte.get(at_byte).copied().unwrap_or(0);
+        let end_byte = at_byte.saturating_add(needle_lower.len());
+        let end = end_byte
+            .checked_sub(1)
+            .and_then(|last| orig_char_for_lower_byte.get(last).copied())
+            .map_or(start, |idx| idx.saturating_add(1));
+        (start, end)
+    } else {
+        (0, 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_dir_relocation_roundtrips_internal_paths_and_rejects_traversal() {
+        let base_a = Path::new("/tmp/bistre_reloc_a");
+        let base_b = Path::new("/tmp/bistre_reloc_b");
+        let internal = base_a.join("workspaces").join("notes");
+        let stored = relativize_under_data_dir(base_a, &internal.to_string_lossy());
+        assert_eq!(stored, "${DATA_DIR}/workspaces/notes");
+        let relocated = resolve_under_data_dir(base_b, &stored);
+        assert_eq!(
+            PathBuf::from(&relocated),
+            base_b.join("workspaces").join("notes")
+        );
+
+        let kv_stored = rewrite_relocatable_kv(
+            "agent.workspace_root",
+            internal.to_string_lossy().into_owned(),
+            Some(base_a),
+            true,
+        );
+        assert_eq!(kv_stored, "${DATA_DIR}/workspaces/notes");
+        let kv_reloc =
+            rewrite_relocatable_kv("agent.workspace_root", kv_stored, Some(base_b), false);
+        assert_eq!(
+            PathBuf::from(&kv_reloc),
+            base_b.join("workspaces").join("notes")
+        );
+
+        let external = "/var/opt/external_repo";
+        assert_eq!(relativize_under_data_dir(base_a, external), external);
+        assert_eq!(resolve_under_data_dir(base_b, external), external);
+        assert_eq!(resolve_under_data_dir(base_b, "${DATA_DIR}/../escape"), "");
+    }
+}

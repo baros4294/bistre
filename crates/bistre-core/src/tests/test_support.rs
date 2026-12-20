@@ -18,7 +18,7 @@ use crate::credentials::KeyRing;
 /// Upper bound for one recorded request (headers + body).
 const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 /// How long `finish` waits for scripted responses that were not requested yet.
-const FINISH_GRACE: Duration = Duration::from_secs(5);
+const FINISH_GRACE: Duration = Duration::from_millis(200);
 
 /// Timeless synthetic model fixture identifiers used across Rust tests (never dated commercial IDs).
 pub(crate) const TEST_CHAT_MODEL: &str = "test-chat-model";

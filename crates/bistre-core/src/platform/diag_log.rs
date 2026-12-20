@@ -4,6 +4,9 @@
 //! of API keys, bearer tokens, URL query strings, and control characters before storage.
 
 use std::collections::VecDeque;
+use std::io::Write;
+use std::panic::PanicHookInfo;
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
@@ -13,6 +16,17 @@ use regex::Regex;
 pub(crate) const MAX_DIAG_LOG_ENTRIES: usize = 256;
 /// Maximum UTF-8 bytes kept per single log entry message.
 pub(crate) const MAX_DIAG_ENTRY_BYTES: usize = 1024;
+/// Layer 4 runtime watchdog thresholds (cold start, SQLite query latency, sustained RSS growth).
+pub(crate) const SLOW_COLD_START_MS: u128 = 250;
+pub(crate) const SLOW_SQLITE_QUERY_MS: u128 = 10;
+pub(crate) const RSS_GROWTH_WARN_BYTES: u64 = 64 * 1024 * 1024;
+const WATCHDOG_MIN_INTERVAL_MS: i64 = 5_000;
+const RSS_SUSTAINED_SAMPLES: u32 = 3;
+
+static LAST_SLOW_QUERY_WARN_MS: AtomicI64 = AtomicI64::new(0);
+static LAST_RSS_WARN_MS: AtomicI64 = AtomicI64::new(0);
+static RSS_BASELINE_BYTES: AtomicU64 = AtomicU64::new(0);
+static RSS_GROWTH_STREAK: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DiagLogEntry {
@@ -33,7 +47,7 @@ struct RedactionRule {
 }
 
 static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
-    let specs: [(&str, &'static str); 16] = [
+    let specs: [(&str, &'static str); 17] = [
         (
             r"sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}",
             "[REDACTED]",
@@ -61,6 +75,10 @@ static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
         (
             r#"(?:C:\\Users\\[^\\\s"']+|/(?:Users|home)/[^/\s"']+)"#,
             "~",
+        ),
+        (
+            r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b",
+            "[REDACTED_EMAIL]",
         ),
     ];
     let mut compiled = Vec::with_capacity(specs.len());
@@ -187,6 +205,98 @@ pub(crate) fn clear() {
     LOG.clear();
 }
 
+/// Formats a panic payload and source location through [`redact_secrets`] (`A-159`).
+#[must_use]
+pub fn format_redacted_panic_text(location: Option<(&str, u32)>, payload: &str) -> String {
+    let loc = match location {
+        Some((file, line)) => format!("{}@{line}", redact_secrets(file)),
+        None => "unknown".to_owned(),
+    };
+    format!("panic at {loc}: {}", redact_secrets(payload))
+}
+
+fn format_redacted_panic(info: &PanicHookInfo<'_>) -> String {
+    let payload = info
+        .payload()
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-string panic payload");
+    let loc = info.location().map(|l| (l.file(), l.line()));
+    format_redacted_panic_text(loc, payload)
+}
+
+/// Installs a process-wide panic hook that scrubs credentials, emails, and home paths before
+/// recording to the in-memory diagnostic ring and stderr (`A-159`).
+pub fn install_redacted_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let scrubbed = format_redacted_panic(info);
+        record("error", "panic", &scrubbed);
+        let line = format!("bistre-panic: {scrubbed}\n");
+        if std::io::stderr().lock().write_all(line.as_bytes()).is_err() {
+            tracing::error!("stderr unavailable while writing redacted panic");
+        }
+    }));
+}
+
+fn emit_watchdog(last_ms: Option<&AtomicI64>, msg: &str) -> bool {
+    if let Some(gate) = last_ms {
+        let now_ms = crate::engine_runs::utc_now_unix_ms();
+        let prev = gate.load(Ordering::Acquire);
+        if now_ms.saturating_sub(prev) < WATCHDOG_MIN_INTERVAL_MS
+            || gate
+                .compare_exchange(prev, now_ms, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+        {
+            return false;
+        }
+    }
+    tracing::warn!("{msg}");
+    record("warn", "watchdog", msg);
+    true
+}
+
+/// Layer 4 watchdog: logs a typed warning when cold start exceeds [`SLOW_COLD_START_MS`].
+pub fn record_slow_cold_start(stage: &str, elapsed_ms: u128) {
+    if elapsed_ms > SLOW_COLD_START_MS {
+        emit_watchdog(
+            None,
+            &format!("watchdog.slow_cold_start stage={stage} elapsed_ms={elapsed_ms}"),
+        );
+    }
+}
+
+/// Layer 4 watchdog: rate-limited warning when a hot SQLite query exceeds [`SLOW_SQLITE_QUERY_MS`].
+pub fn record_slow_query(query_name: &str, elapsed_ms: u128) {
+    if elapsed_ms > SLOW_SQLITE_QUERY_MS {
+        emit_watchdog(
+            Some(&LAST_SLOW_QUERY_WARN_MS),
+            &format!("watchdog.slow_query op={query_name} elapsed_ms={elapsed_ms}"),
+        );
+    }
+}
+
+/// Layer 4 watchdog: tracks RSS baseline and warns on sustained growth (`>= 64 MiB` across 3 samples).
+pub fn record_rss_sample(rss_bytes: u64) -> bool {
+    let Err(baseline) =
+        RSS_BASELINE_BYTES.compare_exchange(0, rss_bytes, Ordering::AcqRel, Ordering::Acquire)
+    else {
+        return false;
+    };
+    if rss_bytes.saturating_sub(baseline) < RSS_GROWTH_WARN_BYTES {
+        RSS_GROWTH_STREAK.store(0, Ordering::Release);
+        return false;
+    }
+    if RSS_GROWTH_STREAK.fetch_add(1, Ordering::AcqRel) + 1 < RSS_SUSTAINED_SAMPLES {
+        return false;
+    }
+    let delta_mib = rss_bytes.saturating_sub(baseline) / (1024 * 1024);
+    emit_watchdog(
+        Some(&LAST_RSS_WARN_MS),
+        &format!("watchdog.rss_growth delta_mib={delta_mib} rss_bytes={rss_bytes}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +351,40 @@ mod tests {
         let clipped = log.format_text();
         assert!(clipped.ends_with("..."));
         assert!(clipped.len() < MAX_DIAG_ENTRY_BYTES + 64);
+    }
+
+    #[test]
+    fn panic_redaction_scrubs_emails_keys_and_home_paths() {
+        let msg = format_redacted_panic_text(
+            Some((r"C:\Users\alice\repo\src\main.rs", 42)),
+            "failed for alice.smith@example.com with Bearer secret_token_98765 and sk-test-abcdefghijklmnop",
+        );
+        assert!(!msg.contains("alice.smith@example.com"), "{msg}");
+        assert!(!msg.contains("secret_token_98765"), "{msg}");
+        assert!(!msg.contains("sk-test-"), "{msg}");
+        assert!(!msg.contains(r"C:\Users\alice"), "{msg}");
+        assert!(msg.contains("[REDACTED_EMAIL]"), "{msg}");
+        assert!(msg.contains('~'), "{msg}");
+    }
+
+    #[test]
+    fn watchdog_records_slow_cold_start_slow_query_and_sustained_rss() {
+        clear();
+        LAST_SLOW_QUERY_WARN_MS.store(0, Ordering::Release);
+        LAST_RSS_WARN_MS.store(0, Ordering::Release);
+        RSS_BASELINE_BYTES.store(0, Ordering::Release);
+        RSS_GROWTH_STREAK.store(0, Ordering::Release);
+
+        record_slow_cold_start("boot", SLOW_COLD_START_MS + 50);
+        record_slow_query("boot_snapshot", SLOW_SQLITE_QUERY_MS + 5);
+        assert!(!record_rss_sample(64 * 1024 * 1024));
+        assert!(!record_rss_sample(140 * 1024 * 1024));
+        assert!(!record_rss_sample(140 * 1024 * 1024));
+        assert!(record_rss_sample(140 * 1024 * 1024));
+
+        let snap = snapshot_text();
+        assert!(snap.contains("watchdog.slow_cold_start"), "{snap}");
+        assert!(snap.contains("watchdog.slow_query"), "{snap}");
+        assert!(snap.contains("watchdog.rss_growth"), "{snap}");
     }
 }

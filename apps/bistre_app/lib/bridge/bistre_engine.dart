@@ -90,11 +90,7 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     bool clear,
     Object? value,
   ) {
-    if (clear) {
-      m[key] = null;
-    } else if (value != null) {
-      m[key] = value;
-    }
+    if (clear || value != null) m[key] = clear ? null : value;
   }
 
   static String _approvalDecision(String raw) =>
@@ -120,6 +116,9 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     }
   }
 
+  @override
+  Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
+      _optObj('boot_snapshot', [nodeWindowLimit], EngineBootSnapshot.fromJson);
   @override
   Future<EngineHealth> getHealth() =>
       _obj('health', const [], EngineHealth.fromJson);

@@ -4,6 +4,8 @@ import 'api.dart' as frb;
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
 
+export 'engine_records.dart' show DeltaChunk;
+
 /// Exhaustive Dart 3 sealed event hierarchy decoded from FRB event frames.
 sealed class BistreEvent {
   const BistreEvent({this.eventSeq, this.daemonEpoch});
@@ -196,14 +198,13 @@ sealed class BistreEvent {
     int? seq,
     int? epoch,
   }) {
-    final chunks = m['chunks'];
-    final first = chunks is List<Object?> && chunks.isNotEmpty
-        ? chunks.first as Map<String, Object?>?
-        : null;
+    final chunks = DeltaChunk.coalesceFromJson(m['chunks']);
+    final first = chunks.isEmpty ? null : chunks.first;
     return DeltaBatchEvent(
       threadId: m['thread_id'] as String? ?? '',
-      nodeId: first?['node_id'] as String? ?? '',
-      textDelta: first?['text_delta'] as String? ?? '',
+      nodeId: first?.nodeId ?? '',
+      textDelta: first?.textDelta ?? '',
+      chunks: chunks,
       eventSeq: seq,
       daemonEpoch: epoch,
     );
@@ -240,10 +241,17 @@ final class DeltaBatchEvent extends BistreEvent {
     required this.threadId,
     required this.nodeId,
     required this.textDelta,
+    this.chunks = const <DeltaChunk>[],
     super.eventSeq,
     super.daemonEpoch,
   });
   final String threadId, nodeId, textDelta;
+  final List<DeltaChunk> chunks;
+  List<DeltaChunk> get effectiveChunks => chunks.isNotEmpty
+      ? chunks
+      : (textDelta.isEmpty && nodeId.isEmpty
+            ? const <DeltaChunk>[]
+            : <DeltaChunk>[DeltaChunk(nodeId: nodeId, textDelta: textDelta)]);
 }
 
 final class ThinkingDeltaEvent extends BistreEvent {
@@ -417,8 +425,7 @@ final class DiagnosticRaisedEvent extends BistreEvent {
     super.daemonEpoch,
   });
   final String key;
-  final String? detailCode;
-  final String? threadId;
+  final String? detailCode, threadId;
 }
 
 final class WindowActionRequestedEvent extends BistreEvent {

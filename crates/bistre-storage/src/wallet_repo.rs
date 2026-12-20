@@ -233,13 +233,12 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let spent: i64 = tx
-                .query_row(
-                    "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
-                    [since_unix_ms],
-                    |row| row.get(0),
-                )
-                .map_err(map_sqlite_err)?;
+            let spent = query_micros(
+                &tx,
+                "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
+                [since_unix_ms],
+            )?
+            .as_micros();
             if let Some(c) = ceiling
                 && !fits_under(spent, estimate, c)
             {
@@ -252,13 +251,12 @@ impl StorageHandle {
                         "thread_spend_limit",
                     ));
                 };
-                let chat_spent: i64 = tx
-                    .query_row(
-                        "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
-                        [tid],
-                        |row| row.get(0),
-                    )
-                    .map_err(map_sqlite_err)?;
+                let chat_spent = query_micros(
+                    &tx,
+                    "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
+                    [tid],
+                )?
+                .as_micros();
                 if !fits_under(chat_spent, estimate, cap) {
                     return Err(BistreError::with_detail(
                         DiagnosticKey::WalletCeilingExceeded,
@@ -379,42 +377,27 @@ impl StorageHandle {
     /// Returns total recorded spend across all time in exact `MoneyMicros`.
     pub fn sum_wallet_spend_micros(&self) -> BistreResult<MoneyMicros> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger")
-            .map_err(map_sqlite_err)?;
-        let total: i64 = stmt
-            .query_row([], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        Ok(MoneyMicros::from_micros(total))
+        query_micros(
+            &conn,
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger",
+            [],
+        )
     }
 
     /// Returns recorded spend since `since_unix_ms` (e.g., start of current day) in exact `MoneyMicros`.
     pub fn sum_wallet_spend_since_micros(&self, since_unix_ms: i64) -> BistreResult<MoneyMicros> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        let total: i64 = stmt
-            .query_row([since_unix_ms], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        Ok(MoneyMicros::from_micros(total))
+        query_micros(
+            &conn,
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
+            [since_unix_ms],
+        )
     }
 
     /// Settled spend of one chat, every purpose and all time (open reservations left out).
     pub fn thread_spend_micros(&self, thread_id: &str) -> BistreResult<MoneyMicros> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger
-                 WHERE thread_id = ?1 AND status != 'reserved'",
-            )
-            .map_err(map_sqlite_err)?;
-        let total: i64 = stmt
-            .query_row([thread_id], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        Ok(MoneyMicros::from_micros(total))
+        thread_spend_micros_on(&conn, thread_id)
     }
 
     /// Settled spend since `since_unix_ms`, one entry per purpose that has any rows, in
@@ -458,4 +441,28 @@ impl StorageHandle {
         usage.sort_by_key(|u| SpendPurpose::ALL.iter().position(|p| *p == u.purpose));
         Ok(usage)
     }
+}
+
+fn query_micros<P: rusqlite::Params>(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    p: P,
+) -> BistreResult<MoneyMicros> {
+    let total: i64 = conn
+        .prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, |row| row.get(0))
+        .map_err(map_sqlite_err)?;
+    Ok(MoneyMicros::from_micros(total))
+}
+
+pub(crate) fn thread_spend_micros_on(
+    conn: &rusqlite::Connection,
+    thread_id: &str,
+) -> BistreResult<MoneyMicros> {
+    query_micros(
+        conn,
+        "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
+        [thread_id],
+    )
 }

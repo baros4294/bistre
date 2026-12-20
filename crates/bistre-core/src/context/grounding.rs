@@ -240,7 +240,7 @@ pub(crate) fn extract_sources_from_tool_call(
 
 /// Extracts markdown `[label](https://...)` links from a reply using the linear-time
 /// `CommonMark` link scanner (zero regexes, fenced/inline code aware).
-pub(crate) fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
+pub fn extract_markdown_link_sources(reply_text: &str) -> Vec<GroundingSource> {
     let mut out = Vec::new();
     crate::context::markdown_links::for_each_markdown_link(reply_text, |label, url| {
         if out.len() < MAX_SOURCES_PER_TURN

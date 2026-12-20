@@ -120,7 +120,7 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
           _collectStringViolations(el.expression, violations);
         } else if (el is InterpolationString &&
             !isVersionPrefix &&
-            !_isPunctuationOrWhitespace(el.value)) {
+            !_isExemptText(el.value)) {
           hasBadText = true;
         }
       }
@@ -153,16 +153,25 @@ class ForbidHardcodedUiStringsRule extends AnalysisRule {
     }
   }
 
-  static bool _isPunctuationOrWhitespace(String value) {
+  static final RegExp _punctuationOnlyRe = RegExp(
+    r'^[\s·•\u2014–\-:/|()\[\],]+$',
+  );
+  static final RegExp _bidiControlsOnlyRe = RegExp(
+    r'^[\u200E\u200F\u202A-\u202E\u2066-\u2069]+$',
+  );
+
+  static bool _isExemptText(String value) {
+    if (_bidiControlsOnlyRe.hasMatch(value)) return true;
     final trimmed = value.trim();
     return trimmed.isEmpty ||
-        RegExp(r'^[\s·•\u2014–\-:/|()\[\],]+$').hasMatch(trimmed);
+        _bidiControlsOnlyRe.hasMatch(trimmed) ||
+        _punctuationOnlyRe.hasMatch(trimmed);
   }
 
   static bool _isExemptLiteral(StringLiteral literal) {
     final val = literal.stringValue;
     if (val == null) return false;
-    return _isPunctuationOrWhitespace(val);
+    return _isExemptText(val);
   }
 }
 

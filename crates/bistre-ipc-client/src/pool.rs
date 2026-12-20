@@ -24,27 +24,48 @@ use crate::client::{
     DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_OPEN, MAX_IPC_FRAME_BYTES, open_daemon_stream,
     read_ipc_frame_within, write_ipc_frame,
 };
+use crate::framing::{MAX_IPC_CHUNKS, MAX_RETAINED_FRAME_BUF_BYTES, decode_frame_header};
 use crate::relaunch::RelaunchCoordinator;
 
 const MUX_WRITE_QUEUE_CAP: usize = 64;
 
 /// Cancel-safe length-prefixed JSON frame reader safe for direct use inside `tokio::select!`.
+/// Supports inline frames (`<= 4 MiB`) and bounded chunked payloads (`<= 64 MiB`), releasing
+/// oversized buffers back to the allocator after each frame (`A-085`).
 #[derive(Debug, Default)]
 pub struct PersistentFrameReader {
     len_buf: [u8; 4],
     len_read: usize,
-    expected_len: usize,
+    chunk_target: usize,
+    chunk_is_final: bool,
+    chunks_seen: usize,
     body: Vec<u8>,
+    scratch: Vec<u8>,
 }
 
 impl PersistentFrameReader {
-    /// Reads the next complete frame without losing buffered bytes if cancelled mid-poll.
-    /// Returns `Ok(None)` on clean EOF between frames.
-    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
-    where
-        R: AsyncRead + Unpin,
-        T: DeserializeOwned,
-    {
+    fn reset_after_frame(&mut self) {
+        self.len_read = 0;
+        self.chunk_target = 0;
+        self.chunk_is_final = false;
+        self.chunks_seen = 0;
+        if self.body.capacity() > MAX_RETAINED_FRAME_BUF_BYTES {
+            self.body = Vec::new();
+        } else {
+            self.body.clear();
+        }
+    }
+
+    /// Exposes retained body capacity for buffer-shrinking tests.
+    #[cfg(test)]
+    pub(crate) fn retained_capacity(&self) -> usize {
+        self.body.capacity()
+    }
+
+    async fn read_next_header<R: AsyncRead + Unpin>(
+        &mut self,
+        reader: &mut R,
+    ) -> BistreResult<bool> {
         let unavail = || BistreError::new(DiagnosticKey::DaemonUnavailable);
         while self.len_read < 4 {
             let n = reader
@@ -52,47 +73,69 @@ impl PersistentFrameReader {
                 .await
                 .map_err(|_| unavail())?;
             if n == 0 {
-                return if self.len_read == 0 {
-                    Ok(None)
+                return if self.len_read == 0 && self.body.is_empty() {
+                    Ok(false)
                 } else {
                     Err(unavail())
                 };
             }
             self.len_read += n;
         }
-        if self.expected_len == 0 {
-            let len = usize::try_from(u32::from_be_bytes(self.len_buf)).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "ipc_len_cast")
-            })?;
-            if len == 0 || len > MAX_IPC_FRAME_BYTES {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "ipc_invalid_frame_len",
-                ));
-            }
-            self.expected_len = len;
-            self.body.clear();
+        let header = decode_frame_header(u32::from_be_bytes(self.len_buf))?;
+        self.chunks_seen = self.chunks_seen.saturating_add(1);
+        let next_target = self.body.len().saturating_add(header.len);
+        if self.chunks_seen > MAX_IPC_CHUNKS || next_target > MAX_IPC_FRAME_BYTES {
+            self.reset_after_frame();
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "ipc_frame_too_large",
+            ));
         }
-        let mut scratch = [0_u8; 8 * 1024];
-        while self.body.len() < self.expected_len {
-            let want = (self.expected_len - self.body.len()).min(scratch.len());
-            let n = reader
-                .read(scratch.get_mut(..want).unwrap_or(&mut []))
-                .await
-                .map_err(|_| unavail())?;
-            if n == 0 {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::DaemonUnavailable,
-                    "ipc_short_frame",
-                ));
+        self.chunk_target = next_target;
+        self.chunk_is_final = header.is_final;
+        self.len_read = 0;
+        Ok(true)
+    }
+
+    /// Reads the next complete frame (inline or chunked) without losing buffered bytes if
+    /// cancelled mid-poll. Returns `Ok(None)` on clean EOF between frames.
+    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
+    where
+        R: AsyncRead + Unpin,
+        T: DeserializeOwned,
+    {
+        let unavail = || BistreError::new(DiagnosticKey::DaemonUnavailable);
+        loop {
+            if self.chunk_target == 0 && !self.read_next_header(reader).await? {
+                return Ok(None);
             }
-            self.body.extend_from_slice(scratch.get(..n).unwrap_or(&[]));
+            if self.scratch.is_empty() {
+                self.scratch.resize(8 * 1024, 0);
+            }
+            while self.body.len() < self.chunk_target {
+                let want = (self.chunk_target - self.body.len()).min(self.scratch.len());
+                let n = reader
+                    .read(self.scratch.get_mut(..want).unwrap_or(&mut []))
+                    .await
+                    .map_err(|_| unavail())?;
+                if n == 0 {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::DaemonUnavailable,
+                        "ipc_short_frame",
+                    ));
+                }
+                self.body
+                    .extend_from_slice(self.scratch.get(..n).unwrap_or(&[]));
+            }
+            self.chunk_target = 0;
+            if self.chunk_is_final {
+                let decoded = serde_json::from_slice::<T>(&self.body).map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
+                });
+                self.reset_after_frame();
+                return decoded.map(Some);
+            }
         }
-        let decoded = serde_json::from_slice::<T>(&self.body)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode"))?;
-        (self.len_read, self.expected_len) = (0, 0);
-        self.body.clear();
-        Ok(Some(decoded))
     }
 }
 

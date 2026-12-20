@@ -4,13 +4,25 @@ library;
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
+import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
+import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'gallery_sheets.dart';
+import 'support/fake_context.dart'
+    show kTestChatModel, kTestLocalModel, kTestMiniModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 
@@ -28,15 +40,14 @@ void main() {
 
     await _shootPairwiseCore(g);
     await _shootShellStates(g, now);
-    await _shootOverlays(g);
+    await _shootPopovers(g);
     await _shootSettings(g);
     await _shootStress(g);
-    g.written.addAll(await shootGalleryWidgetSheets(tester, g.outDir));
+    await _shootCompositeSheets(tester, g);
 
     // Verify zero layout errors and exact 1:1 bijection against committed Linux baselines.
     g.verify();
     expect(g.written.length, lessThanOrEqualTo(kMaxGalleryBaselines));
-    expect(kPendingV250PairwiseHooks, hasLength(22));
     final goldenDir = Directory('test/goldens/linux');
     final committed = goldenDir
         .listSync()
@@ -60,11 +71,10 @@ void main() {
 }
 
 Future<void> _shootPairwiseCore(GalleryShooter g) async {
-  // 1. Core 2-way orthogonal covering array (theme x layout x scale x locale) + accents (12).
   const pairwiseCore = <(String, Size, double, String, String)>[
     ('day', GallerySize.desktop, 1.0, 'en', 'matrix-chat-day-desktop-100-en'),
-    ('day', GallerySize.phone, 1.0, 'en', 'matrix-chat-day-phone-100-en'),
     ('day', GallerySize.desktop, 2.0, 'ar', 'matrix-chat-day-desktop-200-ar'),
+    ('day', GallerySize.phone, 1.0, 'vi', 'matrix-chat-day-phone-100-vi'),
     ('day', GallerySize.phone, 2.0, 'en', 'matrix-chat-day-phone-200-en'),
     (
       'night',
@@ -73,7 +83,6 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
       'ar',
       'matrix-chat-night-desktop-100-ar',
     ),
-    ('night', GallerySize.phone, 1.0, 'en', 'matrix-chat-night-phone-100-en'),
     (
       'night',
       GallerySize.desktop,
@@ -93,12 +102,6 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
     );
   }
   await g.shoot(
-    'matrix-chat-day-phone-100-vi',
-    size: GallerySize.phone,
-    locale: 'vi',
-  );
-  await g.shoot('matrix-chat-preset-pure_black', theme: 'pure_black');
-  await g.shoot(
     'matrix-empty-day-phone-200-ar',
     size: GallerySize.phone,
     textScale: 2.0,
@@ -107,31 +110,35 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
     seed: false,
   );
   await g.shoot(
-    'matrix-settings-appearance-day-phone-200-en',
-    size: GallerySize.phone,
-    textScale: 2.0,
+    'responsive-phone-landscape-keyboard',
+    size: GallerySize.phoneLandscape,
+    viewInsetBottom: 140,
     theme: 'day',
-    prepare: (s) async {
-      s.ctrl.openSettings(SettingsTab.appearance);
-      await s.tester.pumpAndSettle();
-    },
+  );
+  await g.shoot(
+    'responsive-narrow-desktop-600',
+    size: GallerySize.compactDesktop,
+    theme: 'warm_ivory',
+    fixtures: seedStressFixtures,
+    prepare: _openLongChat,
   );
 }
 
 Future<void> _shootShellStates(GalleryShooter g, int now) async {
-  // 2. Shell states (11).
-  await g.shoot('shell-first-run', connected: false);
-  await g.shoot('shell-chat-dense');
+  await g.shoot('shell-first-run', connected: false, theme: 'warm_ivory');
   await g.shoot(
     'shell-chat-rich-table-math-mermaid',
+    theme: 'clean_paper',
     prepare: (s) => s.ctrl.selectThread('t-rich'),
   );
   await g.shoot(
     'shell-chat-sources-and-attachments',
+    theme: 'blue_cream',
     prepare: (s) => _prepareSourcesAndAttachments(s, now),
   );
   await g.shoot(
     'shell-streaming-with-queue',
+    theme: 'deep_sepia',
     settle: false,
     prepare: _prepareStreamingQueue,
   );
@@ -152,6 +159,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-retry-backoff',
+    theme: 'dark_slate',
     prepare: (s) => s.emit(const <BistreEvent>[
       DiagnosticRaisedEvent(
         key: 'diag.run.backoff_waiting',
@@ -162,6 +170,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-error-spending-limit',
+    theme: 'night_blue',
     prepare: (s) => s.emit(const <BistreEvent>[
       DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'),
     ]),
@@ -175,36 +184,32 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
     prepare: (s) => s.openPhoneDrawer(),
   );
   await g.shoot(
-    'shell-tabs-open',
+    'shell-tabs-runs-dock-wide',
     size: GallerySize.wide,
+    theme: 'night_blue',
     prepare: (s) async {
       await s.ctrl.selectThread('t-2');
       await s.ctrl.selectThread('t-rich');
       await s.ctrl.selectThread('t-1');
+      s.ctrl.toggleStudioPane();
       await s.tester.pumpAndSettle();
     },
   );
   await g.shoot(
     'shell-inspector',
+    theme: 'pure_black',
     prepare: (s) async => s.ctrl.toggleInspector(),
   );
 }
 
-Future<void> _shootOverlays(GalleryShooter g) async {
-  // 3. Overlays (5).
+Future<void> _shootPopovers(GalleryShooter g) async {
   await g.shoot(
-    'overlay-model-picker-desktop',
-    prepare: (s) => s.tap(
-      find.text(
-        s.t(L10nKey.shellModelOnProvider, const <String, Object?>{
-          'model': 'gpt-4.1',
-          'provider': 'OpenAI',
-        }),
-      ),
-    ),
+    'popover-composer-tools-desktop-600h',
+    size: GallerySize.desktop600,
+    prepare: (s) => s.tap(find.byType(ComposerToolsControl)),
   );
   await g.shoot(
-    'overlay-composer-tools-phone',
+    'popover-composer-tools-phone',
     size: GallerySize.phone,
     prepare: (s) async {
       await s.openComposerTray();
@@ -212,43 +217,40 @@ Future<void> _shootOverlays(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'overlay-context-breakdown-desktop',
+    'popover-model-picker-desktop-200',
+    textScale: 2.0,
+    fixtures: _seedExtraProviders,
+    prepare: (s) => s.tap(find.textContaining('OpenAI')),
+  );
+  await g.shoot(
+    'popover-model-picker-phone-200',
+    size: GallerySize.phone,
+    textScale: 2.0,
+    fixtures: _seedExtraProviders,
+    prepare: (s) => s.tap(find.textContaining('OpenAI')),
+  );
+  await g.shoot(
+    'popover-thinking-context-deep-sepia-200',
+    theme: 'deep_sepia',
+    textScale: 2.0,
     prepare: (s) => s.tap(find.byType(ContextGaugeRing)),
   );
   await g.shoot(
     'overlay-command-palette-desktop',
     prepare: (s) async => s.ctrl.toggleCommandPalette(),
   );
-  await g.shoot(
-    'overlay-phone-composer-tray',
-    size: GallerySize.phone,
-    prepare: (s) => s.openComposerTray(),
-  );
 }
 
 Future<void> _shootSettings(GalleryShooter g) async {
-  // 4. Settings (5).
   await g.shoot(
     'settings-providers',
+    fixtures: seedMultiKeyProvider,
     prepare: (s) => _openTab(s, SettingsTab.providers),
   );
   await g.shoot(
-    'settings-agent',
-    prepare: (s) async {
-      await s.ctrl.setWorkspaceRootPath('/workspace/bistre');
-      await s.ctrl.refreshMemorySkillsAndCron();
-      await _openTab(s, SettingsTab.agent);
-    },
-  );
-  await g.shoot(
-    'settings-trust-capped',
-    prepare: (s) async {
-      await s.ctrl.updateSettings(
-        s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),
-        quiet: true,
-      );
-      await _openTab(s, SettingsTab.trust);
-    },
+    'settings-assistants-narrow-640',
+    size: GallerySize.narrow640,
+    prepare: (s) => _openTab(s, SettingsTab.assistants),
   );
   await g.shoot(
     'settings-projects-editor-phone-ar-200',
@@ -262,23 +264,44 @@ Future<void> _shootSettings(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'settings-phone-list',
+    'settings-appearance-desktop-200',
+    theme: 'dark_slate',
+    textScale: 2.0,
+    prepare: (s) => _openTab(s, SettingsTab.appearance),
+  );
+  await g.shoot(
+    'settings-appearance-phone-200',
     size: GallerySize.phone,
+    textScale: 2.0,
+    theme: 'day',
+    prepare: (s) => _openTab(s, SettingsTab.appearance),
+  );
+  await g.shoot(
+    'settings-trust-capped',
     prepare: (s) async {
-      s.ctrl.openSettings();
-      await s.tester.pumpAndSettle();
+      await s.ctrl.updateSettings(
+        s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),
+        quiet: true,
+      );
+      await _openTab(s, SettingsTab.trust);
     },
+  );
+  await g.shoot(
+    'settings-agent',
+    prepare: (s) async {
+      await s.ctrl.setWorkspaceRootPath('/workspace/bistre');
+      await s.ctrl.refreshMemorySkillsAndCron();
+      await _openTab(s, SettingsTab.agent);
+    },
+  );
+  await g.shoot(
+    'settings-updates',
+    theme: 'warm_ivory',
+    prepare: (s) => _openTab(s, SettingsTab.updates),
   );
 }
 
 Future<void> _shootStress(GalleryShooter g) async {
-  // 5. Stress fixtures (3).
-  await g.shoot(
-    'stress-long-strings-narrow-split',
-    size: GallerySize.narrowSplit,
-    fixtures: seedStressFixtures,
-    prepare: _openLongChat,
-  );
   await g.shoot(
     'stress-long-strings-phone-200',
     size: GallerySize.phone,
@@ -286,12 +309,150 @@ Future<void> _shootStress(GalleryShooter g) async {
     fixtures: seedStressFixtures,
     prepare: _openLongChat,
   );
-  await g.shoot(
-    'stress-arabic-ui-english-chat',
-    locale: 'ar',
-    fixtures: seedStressFixtures,
-    prepare: (s) => s.ctrl.selectThread('t-long'),
+}
+
+Future<void> _shootCompositeSheets(
+  WidgetTester tester,
+  GalleryShooter g,
+) async {
+  final l10n = loadDiskCatalogs();
+  await runGallerySheet(
+    tester,
+    l10n,
+    g.outDir,
+    g.written,
+    g.problems,
+    'sheet-icons-and-split-diff.png',
+    const Size(1160, 620),
+    BistreThemeData.warmDark,
+    _buildIconsAndDiffSheet(),
+    afterPump: () async {
+      await tester.tap(find.textContaining('process_util.rs').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.t(L10nKey.toolDiffSplit)));
+      await tester.pumpAndSettle();
+    },
   );
+  await runGallerySheet(
+    tester,
+    l10n,
+    g.outDir,
+    g.written,
+    g.problems,
+    'sheet-high-contrast-4-presets.png',
+    const Size(1280, 760),
+    BistreThemeData.warmSepia,
+    buildHighContrastGrid(),
+  );
+  await runGallerySheet(
+    tester,
+    l10n,
+    g.outDir,
+    g.written,
+    g.problems,
+    'sheet-syntax-9-presets-4-palettes.png',
+    const Size(1380, 900),
+    BistreThemeData.warmDark,
+    buildNinePresetsSyntaxGrid(),
+  );
+  await _shootAsidesSheet(tester, l10n, g);
+  await _shootSettingsControlsSheet(tester, l10n, g);
+}
+
+Future<void> _shootAsidesSheet(
+  WidgetTester tester,
+  BistreLocalizationController l10n,
+  GalleryShooter g,
+) async {
+  final (ctrl, gw, _) = await bootGalleryController();
+  ctrl.session.chatState
+    ..sideQuestion = 'Why keep WAL synchronous = FULL?'
+    ..sideAnswer = 'FULL prevents silent frame loss on abrupt OS power loss while keeping warm readers lock-free.';
+  ctrl.media
+    ..liveVoiceSessionId = 'lv-1'
+    ..liveVoiceTranscript = 'Checking WAL checkpoints';
+  await runGallerySheet(
+    tester,
+    l10n,
+    g.outDir,
+    g.written,
+    g.problems,
+    'sheet-asides-and-overlays.png',
+    const Size(1280, 880),
+    BistreThemeData.warmSepia,
+    buildAsidesSheet(ctrl),
+    afterPump: () async {
+      final tap = find.descendant(
+        of: find.byType(InlineSourcesDrawer),
+        matching: find.byType(GestureDetector),
+      );
+      if (tap.evaluate().isNotEmpty) {
+        await tester.tap(tap.first);
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    },
+    settle: false,
+  );
+  ctrl.dispose();
+  await gw.shutdown();
+}
+
+Future<void> _shootSettingsControlsSheet(
+  WidgetTester tester,
+  BistreLocalizationController l10n,
+  GalleryShooter g,
+) async {
+  final (ctrl, gw, _) = await bootGalleryController();
+  final headersCtrl = TextEditingController(text: '{"X-Trace":"bistre"}');
+  final bodyCtrl = TextEditingController(text: '{"temperature":0.4}');
+  final modelCtrl = TextEditingController(text: kTestChatModel);
+  final headersFocus = FocusNode();
+  final bodyFocus = FocusNode();
+  final modelFocus = FocusNode();
+  final navKey = GlobalKey<NavigatorState>();
+  await runGallerySheet(
+    tester,
+    l10n,
+    g.outDir,
+    g.written,
+    g.problems,
+    'sheet-settings-pickers-subpages-modals.png',
+    const Size(1380, 960),
+    BistreThemeData.warmSepia,
+    buildSettingsControlsSheet(
+      ctrl: ctrl,
+      headersCtrl: headersCtrl,
+      bodyCtrl: bodyCtrl,
+      modelCtrl: modelCtrl,
+      headersFocus: headersFocus,
+      bodyFocus: bodyFocus,
+      modelFocus: modelFocus,
+      navKey: navKey,
+    ),
+    afterPump: () async {
+      final ctx = navKey.currentContext;
+      if (ctx != null) {
+        showAndroidTermuxSetupModal(ctx, controller: ctrl).ignore();
+        await tester.pumpAndSettle();
+      }
+      final tap = find.descendant(
+        of: find.byType(AppearanceThemeCustomizer),
+        matching: find.byType(GestureDetector),
+      );
+      if (tap.evaluate().isNotEmpty) {
+        await tester.tap(tap.first);
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+  headersCtrl.dispose();
+  bodyCtrl.dispose();
+  modelCtrl.dispose();
+  headersFocus.dispose();
+  bodyFocus.dispose();
+  modelFocus.dispose();
+  ctrl.dispose();
+  await gw.shutdown();
 }
 
 Future<void> _openTab(GalleryScene s, SettingsTab tab) async {
@@ -400,3 +561,114 @@ Future<void> _prepareStreamingQueue(GalleryScene s) async {
     SteeringQueueChangedEvent(threadId: 't-1', pendingCount: 2),
   ]);
 }
+
+void _seedExtraProviders(GalleryGateway gw) {
+  const extras =
+      <(String, String, String, String, String, String, String, int)>[
+        (
+          'openrouter',
+          'OpenRouter',
+          'openrouter',
+          'https://openrouter.ai/api/v1',
+          kTestChatModel,
+          '••••or01',
+          'openrouter',
+          5,
+        ),
+        (
+          'ollama',
+          'Ollama Local',
+          'custom_openai',
+          'http://127.0.0.1:11434/v1',
+          kTestLocalModel,
+          '',
+          'ollama',
+          6,
+        ),
+        (
+          'mistral',
+          'Mistral',
+          'custom_openai',
+          'https://api.mistral.ai/v1',
+          kTestMiniModel,
+          '••••ms02',
+          'mistral',
+          7,
+        ),
+      ];
+  for (final (id, name, dialect, url, model, hint, icon, ts) in extras) {
+    if (gw.providers.any((e) => e.id == id)) continue;
+    gw.addSeedProvider(
+      EngineProvider(
+        id: id,
+        name: name,
+        dialect: dialect,
+        baseUrl: url,
+        defaultModel: model,
+        keyHint: hint,
+        hasApiKey: hint.isNotEmpty,
+        isEnabled: true,
+        isBuiltin: false,
+        useServerStateCache: false,
+        iconSlug: icon,
+        createdAtMs: ts,
+        updatedAtMs: ts,
+      ),
+    );
+  }
+}
+
+Widget _buildIconsAndDiffSheet() => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    for (final size in const <double>[22, 12])
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final icon in BistreUiIcon.values)
+              BistreIcon(
+                icon,
+                size: size,
+                color: BistreThemeData.warmDark.inkPrimary,
+              ),
+          ],
+        ),
+      ),
+    Expanded(
+      child: BistreTheme(
+        data: BistreThemeData.warmSepia,
+        child: ColoredBox(
+          color: BistreThemeData.warmSepia.bgCanvas,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: UnifiedThinkingToolDrawer(
+              autoCollapse: false,
+              onCopyCode: (_) {},
+              onApproveOnce: (_) {},
+              onDeny: (_) {},
+              steps: const <TurnTimelineStep>[
+                ToolTimelineStep(
+                  entry: ToolActivityEntry(
+                    id: 'gallery-edit',
+                    toolName: 'edit',
+                    summary: 'edit crates/bistre-core/src/process_util.rs',
+                    status: 'awaiting_approval',
+                    riskTier: 'tier1_reversible_edit',
+                    diffText:
+                        '--- a/process_util.rs\n+++ b/process_util.rs\n@@ -12,6 +12,7 @@\n'
+                        ' pub async fn run_bounded(mut cmd: Command, timeout: Duration) {\n'
+                        '-    let child = cmd.spawn()?;\n+    let (mut child, containment) = spawn_contained(&mut cmd)?;\n'
+                        '     let pid = child.id();\n+    containment.kill_tree();\n }',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  ],
+);

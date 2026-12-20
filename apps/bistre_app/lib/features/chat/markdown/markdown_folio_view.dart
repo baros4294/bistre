@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -11,11 +10,12 @@ import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/content_direction.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_block_parser.dart';
 import 'markdown_cards.dart';
 import 'markdown_code_card.dart';
+import 'markdown_stream_cache.dart';
 import 'markdown_streaming.dart';
-import 'markdown_streaming_fast_paths.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
 
@@ -24,7 +24,7 @@ export 'markdown_code_card.dart' show kCodeChunkLines;
 
 /// Pure `package:flutter/widgets.dart` CommonMark + GFM editorial Markdown, Table, TeX Math,
 /// Mermaid Vector Diagram, and framed code renderer.
-class MarkdownFolioView extends StatelessWidget {
+class MarkdownFolioView extends StatefulWidget {
   const MarkdownFolioView({
     super.key,
     required this.markdown,
@@ -35,6 +35,9 @@ class MarkdownFolioView extends StatelessWidget {
     this.foldCodeBlocks = false,
     this.compact = false,
     this.isStreaming = false,
+    this.streamRope,
+    this.streamId,
+    this.streamVersion = 0,
   });
 
   final String markdown;
@@ -58,28 +61,121 @@ class MarkdownFolioView extends StatelessWidget {
   /// Stabilizes dangling inline syntax (`**`, `*`, `` ` ``, `[label](partial`) while streaming.
   final bool isStreaming;
 
+  /// Optional chunked rope from `LiveTurnNotifier` for `O(1)` incremental streaming without
+  /// flattening the prefix into a single `String` on every VSync frame.
+  final LiveTextRope? streamRope;
+  final Object? streamId;
+  final int streamVersion;
+
+  static const int parseCacheMaxChars = MarkdownStreamCache.parseCacheMaxChars;
+  static void clearParseCache() => MarkdownStreamCache.clear();
+
+  @visibleForTesting
+  static ParsedMarkdownDoc debugParse(String source) =>
+      MarkdownStreamCache.parseStreaming(source);
+  @visibleForTesting
+  static int get debugParseCacheEntries =>
+      MarkdownStreamCache.debugCacheEntries;
+  @visibleForTesting
+  static int get debugParseCacheChars => MarkdownStreamCache.debugCacheChars;
+  @visibleForTesting
+  static void debugClearParseCache() => MarkdownStreamCache.clear();
+  @visibleForTesting
+  static int debugStreamBlockBuildCount = 0;
+
+  @override
+  State<MarkdownFolioView> createState() => _MarkdownFolioViewState();
+}
+
+class _MarkdownFolioViewState extends State<MarkdownFolioView> {
+  Object? _frozenCacheKey;
+  final List<MdBlock> _frozenBlocks = <MdBlock>[];
+  final List<Widget> _frozenWidgets = <Widget>[];
+  Object? _staticBodyKey;
+  Widget? _cachedStaticBody;
+
+  void _clearFrozenPrefix() {
+    _frozenBlocks.clear();
+    _frozenWidgets.clear();
+  }
+
+  void _handleCopyCode(String code) => widget.onCopyCode(code);
+
+  void _handleSaveCode(String code, String language) {
+    widget.onSaveCode?.call(code, language);
+  }
+
+  void _handleOpenLink(String url) {
+    widget.onOpenLink?.call(url);
+  }
+
+  @override
+  void didUpdateWidget(covariant MarkdownFolioView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.isStreaming && _frozenWidgets.isNotEmpty) {
+      _clearFrozenPrefix();
+      _frozenCacheKey = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final parsed = _parseBlocksStreaming(markdown);
-    final effectiveBlocks = isStreaming
+    final theme = BistreTheme.of(context);
+    final ambientDir = Directionality.of(context);
+    if (!widget.isStreaming && widget.streamRope == null) {
+      final staticKey = (
+        widget.markdown,
+        theme,
+        ambientDir,
+        widget.renderMath,
+        widget.foldCodeBlocks,
+        widget.compact,
+        widget.onSaveCode != null,
+        widget.onOpenLink != null,
+        MathFontGate.ready.value,
+      );
+      if (_cachedStaticBody != null && _staticBodyKey == staticKey) {
+        return _cachedStaticBody!;
+      }
+      final built = _buildDocument(context);
+      _staticBodyKey = staticKey;
+      _cachedStaticBody = built;
+      return built;
+    }
+    _cachedStaticBody = null;
+    _staticBodyKey = null;
+    return _buildDocument(context);
+  }
+
+  Widget _buildDocument(BuildContext context) {
+    final rope = widget.streamRope;
+    final parsed = (rope != null && widget.streamId != null)
+        ? MarkdownStreamCache.parseRopeStreaming(
+            streamId: widget.streamId!,
+            version: widget.streamVersion,
+            rope: rope,
+          )
+        : MarkdownStreamCache.parseStreaming(widget.markdown);
+    final effectiveBlocks = widget.isStreaming
         ? stabilizeTrailingBlocks(parsed.blocks)
         : parsed.blocks;
     // A message reads in its own direction, not the app's (see [contentDirection]).
     final direction = parsed.direction;
     Widget blocks(BuildContext context) => MdDisplay(
-      renderMath: renderMath,
-      onOpenLink: onOpenLink,
+      renderMath: widget.renderMath,
+      onOpenLink: widget.onOpenLink == null ? null : _handleOpenLink,
       refs: parsed.refs,
       child: direction == null
-          ? _buildBlocks(context, effectiveBlocks)
+          ? _buildBlocks(context, effectiveBlocks, parsed.refs)
           : Directionality(
               textDirection: direction,
               child: Builder(
-                builder: (ctx) => _buildBlocks(ctx, effectiveBlocks),
+                builder: (ctx) =>
+                    _buildBlocks(ctx, effectiveBlocks, parsed.refs),
               ),
             ),
     );
-    if (!parsed.hasMath || !renderMath) return blocks(context);
+    if (!parsed.hasMath || !widget.renderMath) return blocks(context);
     // Inline math: load the math face on demand and repaint once it is registered.
     unawaited(MathFontGate.ensureLoaded());
     return ValueListenableBuilder<bool>(
@@ -88,7 +184,11 @@ class MarkdownFolioView extends StatelessWidget {
     );
   }
 
-  Widget _buildBlocks(BuildContext context, List<MdBlock> blocks) {
+  Widget _buildBlocks(
+    BuildContext context,
+    List<MdBlock> blocks,
+    Map<String, Object?> refs,
+  ) {
     final theme = BistreTheme.of(context);
     return LineSelection(
       child: _buildBlockColumn(
@@ -97,6 +197,8 @@ class MarkdownFolioView extends StatelessWidget {
         blocks,
         inQuote: false,
         listDepth: 0,
+        cacheFrozenPrefix: widget.isStreaming,
+        refsIdentity: refs,
       ),
     );
   }
@@ -108,11 +210,74 @@ class MarkdownFolioView extends StatelessWidget {
     required bool inQuote,
     required int listDepth,
     bool tight = false,
+    bool cacheFrozenPrefix = false,
+    Object? refsIdentity,
   }) {
-    final codeGap = compact ? BistreSpacing.s8 : BistreSpacing.s12;
+    final codeGap = widget.compact ? BistreSpacing.s8 : BistreSpacing.s12;
     final bodyGap = tight
         ? BistreSpacing.s4
-        : (compact ? BistreSpacing.s4 : BistreSpacing.s8);
+        : (widget.compact ? BistreSpacing.s4 : BistreSpacing.s8);
+
+    if (cacheFrozenPrefix) {
+      final hasSaveCode = widget.onSaveCode != null;
+      final refsKey = refsIdentity is Map && refsIdentity.isEmpty
+          ? null
+          : refsIdentity;
+      final cacheKey = (
+        theme,
+        Directionality.of(context),
+        widget.renderMath,
+        widget.foldCodeBlocks,
+        widget.compact,
+        hasSaveCode,
+        refsKey,
+      );
+      if (cacheKey != _frozenCacheKey) {
+        _frozenCacheKey = cacheKey;
+        _clearFrozenPrefix();
+      }
+      final frozenLimit = blocks.length > 1 ? blocks.length - 1 : 0;
+      if (_frozenBlocks.length > frozenLimit) {
+        _frozenBlocks.removeRange(frozenLimit, _frozenBlocks.length);
+        _frozenWidgets.removeRange(frozenLimit, _frozenWidgets.length);
+      }
+    }
+
+    Widget resolveBlock(int i) {
+      final block = blocks[i];
+      if (!cacheFrozenPrefix || i >= blocks.length - 1) {
+        if (cacheFrozenPrefix) MarkdownFolioView.debugStreamBlockBuildCount++;
+        return _buildBlock(
+          context,
+          theme,
+          block,
+          inQuote: inQuote,
+          listDepth: listDepth,
+        );
+      }
+      if (i < _frozenBlocks.length && identical(_frozenBlocks[i], block)) {
+        return _frozenWidgets[i];
+      }
+      MarkdownFolioView.debugStreamBlockBuildCount++;
+      final built = KeyedSubtree(
+        key: ValueKey<int>(i),
+        child: _buildBlock(
+          context,
+          theme,
+          block,
+          inQuote: inQuote,
+          listDepth: listDepth,
+        ),
+      );
+      if (i < _frozenBlocks.length) {
+        _frozenBlocks[i] = block;
+        _frozenWidgets[i] = built;
+      } else {
+        _frozenBlocks.add(block);
+        _frozenWidgets.add(built);
+      }
+      return built;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -122,13 +287,7 @@ class MarkdownFolioView extends StatelessWidget {
             SizedBox(
               height: _gapBetween(blocks[i - 1], blocks[i], codeGap, bodyGap),
             ),
-          _buildBlock(
-            context,
-            theme,
-            blocks[i],
-            inQuote: inQuote,
-            listDepth: listDepth,
-          ),
+          resolveBlock(i),
         ],
       ],
     );
@@ -141,7 +300,7 @@ class MarkdownFolioView extends StatelessWidget {
     double bodyGap,
   ) {
     if (next is MdHeading) {
-      return compact ? BistreSpacing.s8 : BistreSpacing.s12;
+      return widget.compact ? BistreSpacing.s8 : BistreSpacing.s12;
     }
     if (prev is MdHeading) {
       return BistreSpacing.s4;
@@ -165,7 +324,7 @@ class MarkdownFolioView extends StatelessWidget {
     required int listDepth,
   }) {
     final typo = theme.typography;
-    final proseStyle = compact || inQuote
+    final proseStyle = widget.compact || inQuote
         ? BistreTypography.bodyCompact(theme.inkSecondary, config: typo)
         : BistreTypography.bodyProse(theme.inkPrimary, config: typo);
     return switch (block) {
@@ -174,7 +333,7 @@ class MarkdownFolioView extends StatelessWidget {
         block.text,
         Padding(
           padding: EdgeInsetsDirectional.only(
-            top: compact
+            top: widget.compact
                 ? BistreSpacing.s4
                 : (block.level <= 2 ? BistreSpacing.s4 : 2),
           ),
@@ -198,32 +357,40 @@ class MarkdownFolioView extends StatelessWidget {
       ),
       MdCodeBlock() =>
         block.language.toLowerCase() == 'mermaid'
-            ? MermaidCanvasView(source: block.code, onCopySource: onCopyCode)
+            ? MermaidCanvasView(
+                source: block.code,
+                onCopySource: _handleCopyCode,
+              )
             : FencedCodeCard(
                 language: block.language,
-                code: block.sourceBuffer == null ? block.code : '',
+                code: (block.sourceBuffer == null && block.sourceRope == null)
+                    ? block.code
+                    : '',
                 sourceBuffer: block.sourceBuffer,
+                sourceRope: block.sourceRope,
                 codeStart: block.codeStart,
                 codeEnd: block.codeEnd,
-                onCopyCode: onCopyCode,
-                onSave: onSaveCode,
-                startFolded: foldCodeBlocks,
+                onCopyCode: _handleCopyCode,
+                onSave: widget.onSaveCode == null ? null : _handleSaveCode,
+                startFolded: widget.foldCodeBlocks,
                 isOpen: block.open,
               ),
       MdMathBlock() =>
-        renderMath && (!block.open || !isStreaming)
-            ? MathFolioView(latex: block.latex, onCopyLatex: onCopyCode)
+        widget.renderMath && (!block.open || !widget.isStreaming)
+            ? MathFolioView(latex: block.latex, onCopyLatex: _handleCopyCode)
             : InkText(
                 typedMath(block.latex),
-                role: compact ? InkTextRole.bodyCompact : InkTextRole.bodyProse,
-                color: compact ? theme.inkSecondary : theme.inkPrimary,
+                role: widget.compact
+                    ? InkTextRole.bodyCompact
+                    : InkTextRole.bodyProse,
+                color: widget.compact ? theme.inkSecondary : theme.inkPrimary,
               ),
       MdTable() => GfmTableCard(
         headers: block.headers,
         alignments: block.alignments,
         rows: block.rows,
         rawMarkdown: block.rawMarkdown,
-        onCopy: onCopyCode,
+        onCopy: _handleCopyCode,
       ),
       MdDetails() => MdDetailsCard(
         summary: block.summary,
@@ -249,8 +416,10 @@ class MarkdownFolioView extends StatelessWidget {
     required bool inQuote,
   }) {
     final typo = theme.typography;
-    final color = compact || inQuote ? theme.inkSecondary : theme.inkPrimary;
-    if (compact || inQuote) {
+    final color = widget.compact || inQuote
+        ? theme.inkSecondary
+        : theme.inkPrimary;
+    if (widget.compact || inQuote) {
       return BistreTypography.labelStrong(color, config: typo);
     }
     return switch (level) {
@@ -358,7 +527,9 @@ class MarkdownFolioView extends StatelessWidget {
     required bool inQuote,
     required int listDepth,
   }) {
-    final itemGap = list.tight ? (compact ? 3.0 : 5.0) : (compact ? 6.0 : 10.0);
+    final itemGap = list.tight
+        ? (widget.compact ? 3.0 : 5.0)
+        : (widget.compact ? 6.0 : 10.0);
     final bulletGlyph = switch (listDepth % 3) {
       0 => '•',
       1 => '◦',
@@ -407,7 +578,7 @@ class MarkdownFolioView extends StatelessWidget {
     final markerWidget = item.checked != null
         ? TaskCheckbox(checked: item.checked!)
         : ConstrainedBox(
-            constraints: BoxConstraints(minWidth: compact ? 16 : 20),
+            constraints: BoxConstraints(minWidth: widget.compact ? 16 : 20),
             child: Padding(
               padding: const EdgeInsetsDirectional.only(end: 6),
               child: Text(
@@ -441,203 +612,4 @@ class MarkdownFolioView extends StatelessWidget {
     if (own == null || own == Directionality.of(context)) return child;
     return Directionality(textDirection: own, child: child);
   }
-
-  /// Up to four replies streaming inside an unterminated code fence. While a reply only grows
-  /// and no closing fence marker or `\r` arrives, the fence's code is simply the rest of the
-  /// message, so the block list is extended without re-splitting the whole message on every delta.
-  static final List<_OpenFenceMemo> _openFenceMemos = <_OpenFenceMemo>[];
-
-  /// Up to four replies streaming prose/lists/headings/tables. Completed blocks before the
-  /// last blank-line boundary stay immutable, so each delta only parses the trailing block.
-  static final List<ProseStreamMemo> _proseStreamMemos = <ProseStreamMemo>[];
-
-  /// Parsed blocks of recent messages, keyed by their exact text (LRU, bounded). Committed
-  /// messages are parsed once, not on every rebuild, hover, or scroll back into view.
-  static final Map<String, ParsedMarkdownDoc> _parsedBlocks =
-      <String, ParsedMarkdownDoc>{};
-  static const int _kParsedCacheEntries = 256;
-
-  /// The cache is also bounded by the text it holds (a streaming reply used to leave
-  /// one near-copy per frame, up to 256 of them).
-  static const int parseCacheMaxChars = 4 * 1024 * 1024;
-  static int _parsedChars = 0;
-
-  /// Releases cached parsed Markdown ASTs (called on OS memory pressure).
-  static void clearParseCache() {
-    for (final memo in _proseStreamMemos) {
-      memo.parser.reset();
-    }
-    _parsedBlocks.clear();
-    _openFenceMemos.clear();
-    _proseStreamMemos.clear();
-    _parsedChars = 0;
-  }
-
-  /// Test hooks: parse [source] as the view does, and inspect the cache.
-  @visibleForTesting
-  static ParsedMarkdownDoc debugParse(String source) =>
-      _parseBlocksStreaming(source);
-  @visibleForTesting
-  static int get debugParseCacheEntries => _parsedBlocks.length;
-  @visibleForTesting
-  static int get debugParseCacheChars => _parsedChars;
-  @visibleForTesting
-  static void debugClearParseCache() => clearParseCache();
-
-  static void _evictParsed(String key) {
-    if (_parsedBlocks.remove(key) != null) _parsedChars -= key.length;
-  }
-
-  static bool _containsMathDelimiter(String source, [int start = 0]) =>
-      source.contains(r'$', start) ||
-      source.contains(r'\(', start) ||
-      source.contains(r'\[', start);
-
-  static ParsedMarkdownDoc _parseBlocksStreaming(String source) {
-    for (var i = 0; i < _openFenceMemos.length; i++) {
-      final memo = _openFenceMemos[i];
-      if (identical(memo.source, source) || memo.source == source) {
-        return memo.doc;
-      }
-      if (source.length <= memo.source.length ||
-          !matchesMarkdownPrefixFast(source, memo.source)) {
-        continue;
-      }
-      final open = memo.doc.blocks.last as MdCodeBlock;
-      final marker = open.fenceChar * open.fenceLen;
-      final rescanFrom = math.max(
-        memo.codeStart,
-        memo.source.length - (open.fenceLen - 1),
-      );
-      if (source.contains(marker, rescanFrom) ||
-          source.contains('\r', memo.source.length)) {
-        _openFenceMemos.removeAt(i);
-        break;
-      }
-      final codeEnd =
-          source.length > memo.codeStart &&
-              source.codeUnitAt(source.length - 1) == 0x0A
-          ? source.length - 1
-          : source.length;
-      final blocks = <MdBlock>[
-        ...memo.doc.blocks.sublist(0, memo.doc.blocks.length - 1),
-        MdCodeBlock(
-          language: open.language,
-          info: open.info,
-          open: true,
-          fenceChar: open.fenceChar,
-          fenceLen: open.fenceLen,
-          sourceBuffer: source,
-          codeStart: memo.codeStart,
-          codeEnd: codeEnd,
-        ),
-      ];
-      final hasMath =
-          memo.doc.hasMath ||
-          _containsMathDelimiter(source, math.max(0, memo.source.length - 2));
-      final doc = ParsedMarkdownDoc(
-        blocks,
-        memo.doc.refs,
-        memo.doc.direction,
-        hasMath,
-      );
-      _openFenceMemos[i] = _OpenFenceMemo(source, doc, memo.codeStart);
-      return doc;
-    }
-    for (var i = 0; i < _proseStreamMemos.length; i++) {
-      final memo = _proseStreamMemos[i];
-      if (identical(memo.source, source) || memo.source == source) {
-        return memo.doc;
-      }
-      if (source.length <= memo.source.length ||
-          !matchesMarkdownPrefixFast(source, memo.source)) {
-        continue;
-      }
-      final nextVersion = memo.version + 1;
-      final spans = memo.parser.updateStream(
-        streamId: memo.streamId,
-        version: nextVersion,
-        text: source,
-      );
-      final rawBlocks = <MdBlock>[
-        for (final s in spans)
-          if (s.content.block != null) s.content.block!,
-      ];
-      final blocks = reconcileMarkdownBlocks(memo.doc.blocks, rawBlocks);
-      final hasMath =
-          memo.doc.hasMath ||
-          _containsMathDelimiter(source, math.max(0, memo.source.length - 2));
-      final direction = memo.doc.direction ?? contentDirection(source);
-      final doc = ParsedMarkdownDoc(
-        blocks,
-        memo.parser.refs,
-        direction,
-        hasMath,
-      );
-      final codeStart = openFenceCodeStartOffset(source, blocks);
-      if (codeStart >= 0) {
-        _proseStreamMemos.removeAt(i).parser.reset();
-        if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
-        _openFenceMemos.add(_OpenFenceMemo(source, doc, codeStart));
-        return doc;
-      }
-      _proseStreamMemos[i] = ProseStreamMemo(
-        source,
-        doc,
-        memo.parser,
-        memo.streamId,
-        nextVersion,
-      );
-      return doc;
-    }
-    final cached = _parsedBlocks.remove(source);
-    if (cached != null) {
-      _parsedBlocks[source] = cached;
-      return cached;
-    }
-    final parsedFull = parseMarkdownBlocksWithBoundary(source);
-    final blocks = parsedFull.blocks;
-    final doc = ParsedMarkdownDoc(
-      blocks,
-      parsedFull.refs,
-      contentDirection(source),
-      _containsMathDelimiter(source),
-    );
-    if (_parsedBlocks.isNotEmpty) {
-      final newest = _parsedBlocks.keys.last;
-      if (newest.length < source.length &&
-          matchesMarkdownPrefixFast(source, newest)) {
-        _evictParsed(newest);
-      }
-    }
-    _parsedBlocks[source] = doc;
-    _parsedChars += source.length;
-    while (_parsedBlocks.length > 1 &&
-        (_parsedBlocks.length > _kParsedCacheEntries ||
-            _parsedChars > parseCacheMaxChars)) {
-      _evictParsed(_parsedBlocks.keys.first);
-    }
-    final codeStart = openFenceCodeStartOffset(source, blocks);
-    if (codeStart >= 0) {
-      if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
-      _openFenceMemos.add(_OpenFenceMemo(source, doc, codeStart));
-    } else {
-      final parser = IncrementalMarkdownParser();
-      final streamId = Object();
-      parser.updateStream(streamId: streamId, version: 1, text: source);
-      if (_proseStreamMemos.length >= 4) {
-        _proseStreamMemos.removeAt(0).parser.reset();
-      }
-      _proseStreamMemos.add(ProseStreamMemo(source, doc, parser, streamId, 1));
-    }
-    return doc;
-  }
-}
-
-/// One reply streaming inside an unterminated code fence (see `_parseBlocksStreaming`).
-final class _OpenFenceMemo {
-  const _OpenFenceMemo(this.source, this.doc, this.codeStart);
-  final String source;
-  final ParsedMarkdownDoc doc;
-  final int codeStart;
 }

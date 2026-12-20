@@ -15,6 +15,7 @@ Future<T> _val<T>(RecordingStubGateway gw, String m, T v) =>
 
 final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
+  'loadBootSnapshot': (g, m) => _val<EngineBootSnapshot?>(g, m, null),
   'listAgentRuns': _empty<EngineAgentRun>,
   'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,

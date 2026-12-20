@@ -48,10 +48,16 @@ check-fast:
 check-all:
   @just _guard check-all
 
-# Run unified repository guards (policy lock, syn AST, i18n, ratchets, shard coverage, docs, CI, formatting)
+# Run unified repository guards (native Rust engine: policy lock, syn AST, i18n, ratchets, shard coverage, docs, CI, formatting)
 [group('verify')]
-guard *flags:
-  @just _guard --with-fmt {{flags}}
+[unix]
+guard *flags: _ensure-ast
+  @target/release/bistre-lint-ast --guard --with-fmt {{flags}}
+
+[group('verify')]
+[windows]
+guard *flags: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --guard --with-fmt {{flags}}
 
 # Scan for unused public Rust items, Dart files/classes, and L10nKey entries (`--strict` fails on any hit)
 [group('verify')]
@@ -138,11 +144,10 @@ lint-rust:
   @just _guard ffi-isolation
   @just _guard step --title cargo-deny --repro-recipe lint-rust --cmd cargo deny --locked check
 
-# Run strict Dart and Flutter static analysis (--fatal-infos --fatal-warnings + all bistre_lints rules)
+# Run strict Dart and Flutter static analysis in one workspace pass (--fatal-infos --fatal-warnings + all bistre_lints rules)
 [group('lint')]
 lint-dart:
-  @just _guard step --title flutter-analyze --repro-recipe lint-dart --cmd flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
-  @just _guard step --title dart-analyze --repro-recipe lint-dart --cmd dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+  @just _guard step --title dart-analyze --repro-recipe lint-dart --cmd dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
 # Format all Rust and Dart source files in place
 [group('lint')]
@@ -186,18 +191,52 @@ check-cross-targets:
 
 # Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated Dart/JSON assets
 [group('i18n')]
-i18n-check *flags:
-  @just _i18n check {{flags}}
+[unix]
+i18n-check *flags: _ensure-ast
+  @target/release/bistre-lint-ast --guard --i18n-check {{flags}}
+
+[group('i18n')]
+[windows]
+i18n-check *flags: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --guard --i18n-check {{flags}}
 
 # Regenerate typed Dart L10nKey enum and bundled locale assets from l10n/catalog/
 [group('i18n')]
 i18n-gen:
   @just _i18n gen
 
-# Build desktop Rust daemon and IPC-only FFI library in one unified Cargo invocation
+# Build desktop Rust daemon (`--profile release-daemon` on `--release`) and IPC-only FFI library
 [group('build')]
+[unix]
 build-desktop-rust *flags:
-  @cargo build --locked -p bistre-daemon -p bistre-ffi {{flags}}
+  @args=({{flags}}); is_rel=0; extra=(); \
+  for a in "${args[@]}"; do \
+    if [ "$a" = "--release" ]; then is_rel=1; else extra+=("$a"); fi; \
+  done; \
+  if [ "$is_rel" -eq 1 ]; then \
+    cargo build --locked --profile release-daemon -p bistre-daemon "${extra[@]}"; \
+    mkdir -p target/release; \
+    cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon; \
+    cargo build --locked --release -p bistre-ffi "${extra[@]}"; \
+  else \
+    cargo build --locked -p bistre-daemon -p bistre-ffi "${args[@]}"; \
+  fi
+
+[group('build')]
+[windows]
+build-desktop-rust *flags:
+  @$raw = "{{flags}}"; \
+  $tokens = if ([string]::IsNullOrWhiteSpace($raw)) { @() } else { $raw -split '\s+' }; \
+  $isRel = $tokens -contains '--release'; \
+  if ($isRel) { \
+    $extra = @($tokens | Where-Object { $_ -ne '--release' }); \
+    cargo build --locked --profile release-daemon -p bistre-daemon @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    New-Item -ItemType Directory -Force -Path target/release | Out-Null; \
+    Copy-Item -Force target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe; \
+    cargo build --locked --release -p bistre-ffi @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+  } else { \
+    cargo build --locked -p bistre-daemon -p bistre-ffi @tokens; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+  }
 
 # Regenerate flutter_rust_bridge v2 bindings
 [group('build')]
@@ -250,8 +289,14 @@ install-hooks:
 
 # Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
 [group('policy')]
-policy-verify *flags:
-  @just _guard policy-verify {{flags}}
+[unix]
+policy-verify *flags: _ensure-ast
+  @target/release/bistre-lint-ast --guard --policy-verify {{flags}}
+
+[group('policy')]
+[windows]
+policy-verify *flags: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --guard --policy-verify {{flags}}
 
 # Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
 [group('policy')]

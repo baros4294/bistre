@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 
+import 'fake_context.dart';
 import 'gallery_harness.dart' show kRichReply, kWalPatternReply, kWriteReply;
 import 'recording_stub_gateway.dart';
 
@@ -25,7 +26,7 @@ class GalleryGateway extends RecordingStubGateway {
         ? const EngineSettings(
             theme: 'day',
             activeProviderId: 'openai',
-            activeModelId: 'gpt-4.1',
+            activeModelId: kTestChatModel,
             otaFeedUrl: 'https://releases.bistre.dev/stable/manifest.json',
           )
         : const EngineSettings(theme: 'day');
@@ -100,9 +101,18 @@ class GalleryGateway extends RecordingStubGateway {
     on<List<EngineProviderModel>>(
       'fetchProviderModels',
       (_) => const [
-        EngineProviderModel(id: 'gpt-4.1', displayName: 'GPT-4.1'),
-        EngineProviderModel(id: 'gpt-4.1-mini', displayName: 'GPT-4.1 mini'),
-        EngineProviderModel(id: 'o4-mini', displayName: 'o4-mini'),
+        EngineProviderModel(
+          id: kTestChatModel,
+          displayName: kTestChatModelName,
+        ),
+        EngineProviderModel(
+          id: kTestMiniModel,
+          displayName: kTestMiniModelName,
+        ),
+        EngineProviderModel(
+          id: kTestReasoningModel,
+          displayName: 'Test Reasoning Model',
+        ),
       ],
     );
     on<List<String>>('getProviderApiKeys', (_) => const []);
@@ -194,7 +204,14 @@ class GalleryGateway extends RecordingStubGateway {
         role: 'assistant',
         content: 'Keep one dedicated writer thread behind a bounded channel and open short-lived read connections.',
         createdAtMs: nowMs - 400000,
-        providerMetaJson: _meta('gpt-4.1', 'OpenAI', 'openai', 312, 96, 1420),
+        providerMetaJson: _meta(
+          kTestChatModel,
+          'OpenAI',
+          'openai',
+          312,
+          96,
+          1420,
+        ),
       ),
       EngineNode(
         id: 'n-2b',
@@ -204,7 +221,7 @@ class GalleryGateway extends RecordingStubGateway {
         content: kWalPatternReply,
         createdAtMs: nowMs - 300000,
         providerMetaJson: _meta(
-          'gemini-2.5-pro',
+          kTestProModel,
           'Google Gemini',
           'gemini',
           418,
@@ -228,7 +245,14 @@ class GalleryGateway extends RecordingStubGateway {
         role: 'assistant',
         content: kRichReply,
         createdAtMs: nowMs - 430000000,
-        providerMetaJson: _meta('gpt-4.1', 'OpenAI', 'openai', 510, 312, 2480),
+        providerMetaJson: _meta(
+          kTestChatModel,
+          'OpenAI',
+          'openai',
+          510,
+          312,
+          2480,
+        ),
       ),
       EngineNode(
         id: 'n-write-1',
@@ -245,7 +269,7 @@ class GalleryGateway extends RecordingStubGateway {
         content: kWriteReply,
         createdAtMs: nowMs - 480000000,
         providerMetaJson: _meta(
-          'claude-sonnet-4',
+          kTestChatModel,
           'Anthropic',
           'claude',
           690,
@@ -283,7 +307,7 @@ List<EngineProvider> _seedProviders(bool c) => <EngineProvider>[
     name: 'OpenAI',
     dialect: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: c ? 'gpt-4.1' : '',
+    defaultModel: c ? kTestChatModel : '',
     keyHint: c ? '••••8a4f' : '',
     hasApiKey: c,
     isEnabled: true,
@@ -298,7 +322,7 @@ List<EngineProvider> _seedProviders(bool c) => <EngineProvider>[
     name: 'Google Gemini',
     dialect: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: c ? 'gemini-2.5-pro' : '',
+    defaultModel: c ? kTestProModel : '',
     keyHint: c ? '••••9c2d' : '',
     hasApiKey: c,
     isEnabled: true,
@@ -313,7 +337,7 @@ List<EngineProvider> _seedProviders(bool c) => <EngineProvider>[
     name: 'Anthropic',
     dialect: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-sonnet-4-5',
+    defaultModel: kTestChatModel,
     keyHint: '',
     hasApiKey: false,
     isEnabled: true,
@@ -329,7 +353,7 @@ List<EngineProvider> _seedProviders(bool c) => <EngineProvider>[
       name: 'DeepSeek',
       dialect: 'custom_openai',
       baseUrl: 'https://api.deepseek.com/v1',
-      defaultModel: 'deepseek-reasoner',
+      defaultModel: kTestReasoningModel,
       keyHint: '••••ds01',
       hasApiKey: true,
       isEnabled: true,
@@ -362,7 +386,7 @@ List<EngineAssistant> _seedAssistants(bool c) => <EngineAssistant>[
       badgeCode: 'RA',
       iconSlug: 'claude',
       defaultProviderId: 'openai',
-      defaultModelId: 'gpt-4.1',
+      defaultModelId: kTestChatModel,
       temperatureMilli: 300,
       maxOutputTokens: 4096,
       isBuiltin: false,

@@ -412,3 +412,21 @@ MdBlock? _stabilizeBlock(MdBlock block) {
   }
   return block;
 }
+
+bool _blockContainsMath(MdBlock block) => switch (block) {
+  MdCodeBlock() || MdRule() => false,
+  MdMathBlock() => true,
+  MdParagraph(:final text) ||
+  MdHeading(:final text) => textContainsMathDelimiter(text),
+  MdQuote(:final blocks) => blocksContainMath(blocks),
+  MdDetails(:final summary, :final blocks) =>
+    textContainsMathDelimiter(summary) || blocksContainMath(blocks),
+  MdList(:final items) => items.any((item) => blocksContainMath(item.blocks)),
+  MdTable(:final headers, :final rows) =>
+    headers.any(textContainsMathDelimiter) ||
+        rows.any((row) => row.any(textContainsMathDelimiter)),
+};
+
+/// Walks a parsed AST to detect math while ignoring fenced/indented [MdCodeBlock]s so
+/// `$$` or `$var` inside code never triggers math layout or math font loading.
+bool blocksContainMath(List<MdBlock> blocks) => blocks.any(_blockContainsMath);

@@ -11,6 +11,7 @@ const PROSE_SELF_FILES: &[&str] = &[
     "tools/bistre-lint-ast/src/workspace_scan.rs",
     "tools/bistre-lint-ast/src/workspace_text_rules.rs",
     "tools/bistre-lint-ast/src/tests.rs",
+    "tools/bistre-lint-ast/src/guard/guard_tests.rs",
 ];
 
 const SIMPLE_SLOP_WORDS: &[&str] = &[

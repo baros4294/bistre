@@ -12,7 +12,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'code_syntax_highlighter.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import 'code_chunk_controller.dart';
 import 'code_wrap_scope.dart';
 
 export 'code_wrap_scope.dart' show kCodeChunkLines;
@@ -23,6 +24,7 @@ class FencedCodeCard extends StatefulWidget {
     required this.language,
     required this.code,
     this.sourceBuffer,
+    this.sourceRope,
     this.codeStart = 0,
     this.codeEnd = 0,
     this.onCopy,
@@ -35,6 +37,7 @@ class FencedCodeCard extends StatefulWidget {
   final String language;
   final String code;
   final String? sourceBuffer;
+  final LiveTextRope? sourceRope;
   final int codeStart;
   final int codeEnd;
   final VoidCallback? onCopy;
@@ -54,20 +57,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   Timer? _copiedTimer;
   final ScrollController _hScrollCtrl = ScrollController();
 
-  /// Completed chunks each behind their own `RepaintBoundary` so finished chunks keep
-  /// identical widget and RenderObject identity while only the growing tail updates.
-  final List<String> _completedTexts = <String>[];
-  final List<Widget> _completedChunks = <Widget>[];
-  Object? _chunkStyleKey;
-  int _completeOffset = 0;
-  String _completeHead = '';
-  String _completeTail = '';
-  int _lineCount = 1;
+  final CodeChunkController _chunks = CodeChunkController();
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
-  int _completedVersion = 0;
-  int _tailVersion = 0;
-  String _tailText = '';
-  Widget? _tailWidget;
   Object? _shellKey;
   Widget? _cachedShell;
 
@@ -87,138 +78,11 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     super.dispose();
   }
 
-  String get _resolvedCode => widget.sourceBuffer != null
-      ? widget.sourceBuffer!.substring(widget.codeStart, widget.codeEnd)
-      : widget.code;
-
-  bool _canResumeCompletePrefix(String buf, int base, int len) =>
-      _completedChunks.isNotEmpty &&
-      len >= _completeOffset &&
-      (_completeHead.isEmpty || buf.startsWith(_completeHead, base)) &&
-      (_completeTail.isEmpty ||
-          buf.startsWith(
-            _completeTail,
-            base + _completeOffset - _completeTail.length,
-          ));
-
-  void _resetChunks() {
-    _completedTexts.clear();
-    _completedChunks.clear();
-    _completeOffset = 0;
-    _completeHead = '';
-    _completeTail = '';
-    _tailText = '';
-    _tailWidget = null;
-    _completedVersion++;
-    _tailVersion++;
-  }
-
-  void _syncCodeChunks(
-    String buf,
-    int base,
-    int end,
-    BistreThemeData theme,
-    bool wrap,
-  ) {
-    final len = end - base;
-    final styleKey = (theme, wrap, widget.language);
-    if (styleKey != _chunkStyleKey) {
-      _chunkStyleKey = styleKey;
-      _resetChunks();
-    }
-    var keep = 0;
-    var offset = 0;
-    if (_canResumeCompletePrefix(buf, base, len)) {
-      keep = _completedChunks.length;
-      offset = _completeOffset;
-    } else {
-      while (keep < _completedTexts.length) {
-        final chunk = _completedTexts[keep];
-        if (offset + chunk.length > len ||
-            !buf.startsWith(chunk, base + offset)) {
-          break;
-        }
-        offset += chunk.length;
-        keep++;
-      }
-    }
-    var completedChanged = false;
-    if (keep < _completedTexts.length) {
-      _completedTexts.removeRange(keep, _completedTexts.length);
-      _completedChunks.removeRange(keep, _completedChunks.length);
-      completedChanged = true;
-    }
-    var start = offset;
-    var lines = 0;
-    var totalLines = keep * kCodeChunkLines;
-    for (var i = base + offset; i < end; i++) {
-      if (buf.codeUnitAt(i) != 0x0A) continue;
-      if (++lines == kCodeChunkLines) {
-        final chunkText = buf.substring(base + start, i + 1);
-        _completedTexts.add(chunkText);
-        _completedChunks.add(
-          RepaintBoundary(
-            child: _buildChunkRichText(chunkText, theme, wrap, completed: true),
-          ),
-        );
-        completedChanged = true;
-        start = i + 1 - base;
-        totalLines += kCodeChunkLines;
-        lines = 0;
-      }
-    }
-    if (completedChanged) _completedVersion++;
-    _completeOffset = start;
-    if (start > 0) {
-      final sample = math.min(32, start);
-      _completeHead = buf.substring(base, base + sample);
-      _completeTail = buf.substring(base + start - sample, base + start);
-    } else {
-      _completeHead = '';
-      _completeTail = '';
-    }
-    if (start < len) {
-      final tail = buf.substring(base + start, end);
-      if (tail != _tailText || _tailWidget == null) {
-        _tailText = tail;
-        _tailWidget = RepaintBoundary(
-          child: _buildChunkRichText(
-            tail,
-            theme,
-            wrap,
-            completed: !widget.isOpen,
-          ),
-        );
-        _tailVersion++;
-      }
-      totalLines += countCodeTailLines(tail);
-    } else if (_tailWidget != null) {
-      _tailText = '';
-      _tailWidget = null;
-      _tailVersion++;
-    }
-    _lineCount = totalLines > 0 ? totalLines : 1;
-  }
-
-  Widget _buildChunkRichText(
-    String text,
-    BistreThemeData theme,
-    bool wrap, {
-    required bool completed,
-  }) {
-    final painted = text.endsWith('\n')
-        ? text.substring(0, text.length - 1)
-        : text;
-    return CodeChunkRichText(
-      span: highlightCodeSpans(
-        painted,
-        theme,
-        language: widget.language,
-        cacheResult: completed,
-      ),
-      softWrap: wrap,
-    );
-  }
+  String get _resolvedCode => widget.sourceRope != null
+      ? widget.sourceRope!.sliceRange(widget.codeStart, widget.codeEnd)
+      : (widget.sourceBuffer != null
+            ? widget.sourceBuffer!.substring(widget.codeStart, widget.codeEnd)
+            : widget.code);
 
   void _handleCopy() {
     if (widget.onCopyCode != null) {
@@ -237,20 +101,49 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final buf = widget.sourceBuffer ?? widget.code;
-    final base = widget.sourceBuffer != null ? widget.codeStart : 0;
-    final end = widget.sourceBuffer != null ? widget.codeEnd : buf.length;
-    final head = end - base > 64
-        ? buf.substring(base, base + 64)
-        : buf.substring(base, end);
-    final fenceKey = Object.hash(widget.language, head);
-    final wrap = CodeWrapScope.wrapFor(context, fenceKey);
+    final rope = widget.sourceRope;
+    final String head;
+    final int fenceKey;
+    final bool wrap;
     final overrides = CodeWrapScope.maybeOf(context)?.notifier;
-    _syncCodeChunks(buf, base, end, theme, wrap);
+    if (rope != null) {
+      final base = widget.codeStart;
+      final end = widget.codeEnd;
+      head = rope.sliceRange(base, math.min(end, base + 64));
+      fenceKey = Object.hash(widget.language, head);
+      wrap = CodeWrapScope.wrapFor(context, fenceKey);
+      _chunks.syncFromRope(
+        rope,
+        base,
+        end,
+        theme,
+        wrap,
+        language: widget.language,
+        isOpen: widget.isOpen,
+      );
+    } else {
+      final buf = widget.sourceBuffer ?? widget.code;
+      final base = widget.sourceBuffer != null ? widget.codeStart : 0;
+      final end = widget.sourceBuffer != null ? widget.codeEnd : buf.length;
+      head = end - base > 64
+          ? buf.substring(base, base + 64)
+          : buf.substring(base, end);
+      fenceKey = Object.hash(widget.language, head);
+      wrap = CodeWrapScope.wrapFor(context, fenceKey);
+      _chunks.syncFromString(
+        buf,
+        base,
+        end,
+        theme,
+        wrap,
+        language: widget.language,
+        isOpen: widget.isOpen,
+      );
+    }
     final langLabel = _langLabelCache.resolve(
       l10n,
       language: widget.language,
-      lineCount: _lineCount,
+      lineCount: _chunks.lineCount,
       isOpen: widget.isOpen,
       isRtl: Directionality.of(context) == TextDirection.rtl,
     );
@@ -461,10 +354,10 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
 
     return CodeBodyScope(
       langLabel: langLabel,
-      completedVersion: _completedVersion,
-      completedChunks: _completedChunks,
-      tailVersion: _tailVersion,
-      tailWidget: _tailWidget,
+      completedVersion: _chunks.completedVersion,
+      completedChunks: _chunks.completedChunks,
+      tailVersion: _chunks.tailVersion,
+      tailWidget: _chunks.tailWidget,
       svgCode: isSvg && _previewSvg ? _resolvedCode : '',
       child: _cachedShell!,
     );

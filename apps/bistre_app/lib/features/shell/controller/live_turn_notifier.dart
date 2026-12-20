@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../../chat/feed/plain_preview.dart';
 import '../../chat/feed/streaming_frame_scheduler.dart';
+
+export '../../chat/feed/streaming_frame_scheduler.dart' show LiveTextRope;
 
 bool _isWhitespaceUnit(int unit) =>
     unit == 0x20 ||
@@ -37,18 +38,33 @@ class LiveTurn {
   const LiveTurn({
     required this.threadId,
     required this.nodeId,
-    this.text = '',
-    this.thinking = '',
+    String text = '',
+    String thinking = '',
     this.textWordCount,
     this.thinkingWordCount,
     this.thinkingStartedAtMs,
     this.runStartedAtMs,
-  });
+    this.textVersion = 0,
+    this.textRope,
+    this.thinkingRope,
+  }) : _text = text,
+       _thinking = thinking;
 
   final String threadId;
   final String nodeId;
-  final String text;
-  final String thinking;
+  final String _text;
+  final String _thinking;
+  final int textVersion;
+  final LiveTextRope? textRope;
+  final LiveTextRope? thinkingRope;
+
+  String get text => textRope?.text ?? _text;
+  String get thinking => thinkingRope?.text ?? _thinking;
+  bool get hasText => (textRope?.isNotEmpty ?? false) || _text.isNotEmpty;
+  bool get hasThinking =>
+      (thinkingRope?.isNotEmpty ?? false) || _thinking.isNotEmpty;
+  int get textLength => textRope?.length ?? _text.length;
+  int get thinkingLength => thinkingRope?.length ?? _thinking.length;
 
   /// Precomputed whitespace-delimited word counts maintained incrementally by [LiveTurnNotifier]
   /// so streaming UI status bars never rescan the full buffer every 16 ms frame.
@@ -67,6 +83,9 @@ class LiveTurn {
   LiveTurn copyWith({
     String? text,
     String? thinking,
+    LiveTextRope? textRope,
+    LiveTextRope? thinkingRope,
+    int? textVersion,
     int? textWordCount,
     int? thinkingWordCount,
     int? thinkingStartedAtMs,
@@ -74,11 +93,19 @@ class LiveTurn {
   }) => LiveTurn(
     threadId: threadId,
     nodeId: nodeId,
-    text: text ?? this.text,
-    thinking: thinking ?? this.thinking,
-    textWordCount: textWordCount ?? (text == null ? this.textWordCount : null),
+    text: text ?? (textRope != null ? '' : _text),
+    thinking: thinking ?? (thinkingRope != null ? '' : _thinking),
+    textRope: text != null ? null : (textRope ?? this.textRope),
+    thinkingRope: thinking != null ? null : (thinkingRope ?? this.thinkingRope),
+    textVersion: textVersion ?? this.textVersion,
+    textWordCount:
+        textWordCount ??
+        (text == null && textRope == null ? this.textWordCount : null),
     thinkingWordCount:
-        thinkingWordCount ?? (thinking == null ? this.thinkingWordCount : null),
+        thinkingWordCount ??
+        (thinking == null && thinkingRope == null
+            ? this.thinkingWordCount
+            : null),
     thinkingStartedAtMs: thinkingStartedAtMs ?? this.thinkingStartedAtMs,
     runStartedAtMs: runStartedAtMs ?? this.runStartedAtMs,
   );
@@ -131,10 +158,11 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   /// 80 ms, so a fast stream trails by a fraction of a second, never more.
   static const double catchUpSeconds = 0.08;
 
-  final StringBuffer _pendingTextBuf = StringBuffer();
-  final StringBuffer _pendingThinkingBuf = StringBuffer();
-  final StringBuffer _publishedTextBuf = StringBuffer();
-  final StringBuffer _publishedThinkingBuf = StringBuffer();
+  final ChunkedPendingQueue _pendingTextBuf = ChunkedPendingQueue();
+  final ChunkedPendingQueue _pendingThinkingBuf = ChunkedPendingQueue();
+  final ChunkedTextAccumulator _publishedText = ChunkedTextAccumulator();
+  final ChunkedTextAccumulator _publishedThinking = ChunkedTextAccumulator();
+  int _textVersion = 0;
   int _textWordCount = 0;
   bool _textInWord = false;
   int _thinkingWordCount = 0;
@@ -148,8 +176,9 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   static bool _never() => false;
 
   void _resetPublished() {
-    _publishedTextBuf.clear();
-    _publishedThinkingBuf.clear();
+    _publishedText.reset();
+    _publishedThinking.reset();
+    _textVersion = 0;
     _textWordCount = 0;
     _textInWord = false;
     _thinkingWordCount = 0;
@@ -157,7 +186,9 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   }
 
   void _publishTextSegment(String segment) {
-    _publishedTextBuf.write(segment);
+    if (segment.isEmpty) return;
+    _publishedText.append(segment);
+    _textVersion++;
     final (words, inWord) = _advanceWordCount(
       _textWordCount,
       _textInWord,
@@ -168,7 +199,8 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   }
 
   void _publishThinkingSegment(String segment) {
-    _publishedThinkingBuf.write(segment);
+    if (segment.isEmpty) return;
+    _publishedThinking.append(segment);
     final (words, inWord) = _advanceWordCount(
       _thinkingWordCount,
       _thinkingInWord,
@@ -204,8 +236,9 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _publishTextSegment(text);
     _publishThinkingSegment(thinking);
     value = turn.copyWith(
-      text: text,
-      thinking: thinking,
+      textRope: _publishedText.snapshot(),
+      thinkingRope: _publishedThinking.snapshot(),
+      textVersion: _textVersion,
       textWordCount: _textWordCount,
       thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
@@ -256,18 +289,16 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   }
 
   void _flushPendingBuffers(LiveTurn turn) {
+    final hadText = _pendingTextBuf.isNotEmpty;
     final hadThinking = _pendingThinkingBuf.isNotEmpty;
-    if (_pendingTextBuf.isNotEmpty) {
-      _publishTextSegment(_pendingTextBuf.toString());
-      _pendingTextBuf.clear();
-    }
-    if (hadThinking) {
-      _publishThinkingSegment(_pendingThinkingBuf.toString());
-      _pendingThinkingBuf.clear();
-    }
+    if (hadText) _publishTextSegment(_pendingTextBuf.takeAll());
+    if (hadThinking) _publishThinkingSegment(_pendingThinkingBuf.takeAll());
     value = turn.copyWith(
-      text: _publishedTextBuf.toString(),
-      thinking: _publishedThinkingBuf.toString(),
+      textRope: hadText ? _publishedText.snapshot() : turn.textRope,
+      thinkingRope: hadThinking
+          ? _publishedThinking.snapshot()
+          : turn.thinkingRope,
+      textVersion: _textVersion,
       textWordCount: _textWordCount,
       thinkingWordCount: _thinkingWordCount,
       thinkingStartedAtMs:
@@ -313,49 +344,51 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _flushPendingBuffers(turn);
   }
 
+  void _commitRevealed(
+    Duration timestamp,
+    LiveTurn turn,
+    String textSeg,
+    String thinkSeg,
+  ) {
+    _lastPublishFrame = timestamp;
+    if (textSeg.isNotEmpty) _publishTextSegment(textSeg);
+    if (thinkSeg.isNotEmpty) _publishThinkingSegment(thinkSeg);
+    value = turn.copyWith(
+      textRope: textSeg.isNotEmpty ? _publishedText.snapshot() : turn.textRope,
+      thinkingRope: thinkSeg.isNotEmpty
+          ? _publishedThinking.snapshot()
+          : turn.thinkingRope,
+      textVersion: _textVersion,
+      textWordCount: _textWordCount,
+      thinkingWordCount: _thinkingWordCount,
+      thinkingStartedAtMs:
+          turn.thinkingStartedAtMs ??
+          (thinkSeg.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
+    );
+  }
+
   void _revealFrame(Duration timestamp, LiveTurn turn) {
     final last = _lastFrame;
     final seconds = last == null
         ? 1 / 60
         : ((timestamp - last).inMicroseconds / 1e6).clamp(0.0, 0.1);
     _lastFrame = timestamp;
-    final pendingText = _pendingTextBuf.toString();
-    final pendingThinking = _pendingThinkingBuf.toString();
-    final (paced, textCarry) = _paced(pendingText, _carryText, seconds);
-    final (pacedThinking, thinkCarry) = _paced(
-      pendingThinking,
+    final (paced, textCarry) = _pacedLen(
+      _pendingTextBuf.length,
+      _carryText,
+      seconds,
+    );
+    final (pacedThinking, thinkCarry) = _pacedLen(
+      _pendingThinkingBuf.length,
       _carryThinking,
       seconds,
     );
-    final textCount = wholeUnits(pendingText, paced);
-    final thinkCount = wholeUnits(pendingThinking, pacedThinking);
     _carryText = textCarry;
     _carryThinking = thinkCarry;
-    if (textCount > 0 || thinkCount > 0) {
-      _lastPublishFrame = timestamp;
-      if (textCount > 0) {
-        _publishTextSegment(pendingText.substring(0, textCount));
-        _pendingTextBuf.clear();
-        if (textCount < pendingText.length) {
-          _pendingTextBuf.write(pendingText.substring(textCount));
-        }
-      }
-      if (thinkCount > 0) {
-        _publishThinkingSegment(pendingThinking.substring(0, thinkCount));
-        _pendingThinkingBuf.clear();
-        if (thinkCount < pendingThinking.length) {
-          _pendingThinkingBuf.write(pendingThinking.substring(thinkCount));
-        }
-      }
-      value = turn.copyWith(
-        text: _publishedTextBuf.toString(),
-        thinking: _publishedThinkingBuf.toString(),
-        textWordCount: _textWordCount,
-        thinkingWordCount: _thinkingWordCount,
-        thinkingStartedAtMs:
-            turn.thinkingStartedAtMs ??
-            (thinkCount > 0 ? DateTime.now().millisecondsSinceEpoch : null),
-      );
+    final textSeg = _takeSafe(_pendingTextBuf, paced);
+    final thinkSeg = _takeSafe(_pendingThinkingBuf, pacedThinking);
+    if (textSeg.isNotEmpty || thinkSeg.isNotEmpty) {
+      _commitRevealed(timestamp, turn, textSeg, thinkSeg);
     }
     if (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty) {
       _lastFrame = null;
@@ -366,22 +399,24 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     );
   }
 
+  static String _takeSafe(ChunkedPendingQueue q, int paced) => q.takeExact(
+    StreamingFrameScheduler.safeUtf16Length(paced, q.length, q.codeUnitAt),
+  );
+
   /// How many waiting UTF-16 units to reveal this frame, and the fractional carry: a steady
   /// [paceCharsPerSecond], plus an elastic share of anything beyond [elasticThreshold].
-  static (int, double) _paced(String pending, double carry, double seconds) {
-    if (pending.isEmpty) return (0, 0);
-    final excess = pending.length > elasticThreshold
-        ? pending.length - elasticThreshold
+  static (int, double) _pacedLen(int pendingLen, double carry, double seconds) {
+    if (pendingLen == 0) return (0, 0);
+    final excess = pendingLen > elasticThreshold
+        ? pendingLen - elasticThreshold
         : 0;
     final exact =
         carry +
         paceCharsPerSecond * seconds +
         excess * (seconds / catchUpSeconds).clamp(0.0, 1.0);
-    final count = StreamingFrameScheduler.safeUtf16SliceEnd(
-      pending,
-      exact.floor(),
-    );
-    return (count, count >= pending.length ? 0 : exact - exact.floor());
+    final whole = exact.floor();
+    if (whole >= pendingLen) return (pendingLen, 0);
+    return (whole, exact - whole);
   }
 
   void _stopFrameCallback() {

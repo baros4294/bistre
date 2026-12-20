@@ -5,67 +5,33 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'session_store.dart';
-import 'thread_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
 /// [FolioController].
 mixin FolioSessionMixin on FolioControllerBase {
-  EngineProvider? _findProvider(String? rawId, {bool requireEnabled = true}) {
-    final id = rawId?.trim() ?? '';
-    if (id.isEmpty) return null;
-    for (final p in catalog.providers) {
-      if (p.id == id && (!requireEnabled || p.isEnabled)) return p;
-    }
-    return null;
-  }
-
-  /// Active provider resolved with the same precedence as Rust core (`lib.rs`):
-  /// thread override -> assistant default -> Settings > Default Models -> last pick -> ready.
-  EngineProvider? get activeProvider =>
-      _findProvider(
-        threadStore.activeThread?.providerIdOverride,
-        requireEnabled: false,
-      ) ??
-      _findProvider(activeAssistant?.defaultProviderId) ??
-      _findProvider(catalog.defaultModels.globalProviderId) ??
-      _findProvider(prefs.settings.activeProviderId) ??
-      catalog.providers.where((p) => p.isReady).firstOrNull;
+  /// Active provider resolved with the same precedence as Rust core (`lib.rs`).
+  EngineProvider? get activeProvider => catalog.resolveActiveProvider(
+    activeThread: threadStore.activeThread,
+    activeAssistant: activeAssistant,
+    settings: prefs.settings,
+  );
 
   /// Active model resolved with the same precedence as Rust core (`lib.rs`).
-  String get activeModelId {
-    final overrideModel =
-        threadStore.activeThread?.modelIdOverride?.trim() ?? '';
-    if (overrideModel.isNotEmpty) return overrideModel;
-    final asstModel = activeAssistant?.defaultModelId.trim() ?? '';
-    if (asstModel.isNotEmpty) return asstModel;
-    final selected = activeProvider;
-    final globalModel = catalog.defaultModels.globalModelId.trim();
-    final globalPid = catalog.defaultModels.globalProviderId.trim();
-    if (globalModel.isNotEmpty &&
-        (globalPid.isEmpty || selected == null || globalPid == selected.id)) {
-      return globalModel;
-    }
-    final settingsModel = prefs.settings.activeModelId.trim();
-    final settingsPid = prefs.settings.activeProviderId.trim();
-    if (settingsModel.isNotEmpty &&
-        (settingsPid.isEmpty ||
-            selected == null ||
-            settingsPid == selected.id)) {
-      return settingsModel;
-    }
-    return selected?.defaultModel ?? '';
-  }
+  String get activeModelId => catalog.resolveActiveModelId(
+    activeThread: threadStore.activeThread,
+    activeAssistant: activeAssistant,
+    selectedProvider: activeProvider,
+    settings: prefs.settings,
+  );
 
   /// Compact display string for the active provider + model (empty if unconfigured).
   String get activeProviderModelDisplay {
     final p = activeProvider;
     if (p == null || !p.isReady) return '';
     final m = activeModelId;
-    if (m.isEmpty) return p.name;
-    return m;
+    return m.isEmpty ? p.name : m;
   }
 
   // --- Engine Event Bus ---
@@ -85,7 +51,9 @@ mixin FolioSessionMixin on FolioControllerBase {
           session.clearBackoffFor(event.threadId);
           if (event.threadId == threadStore.activeThread?.id) notify();
         }
-        onTextDelta(event.threadId, event.textDelta, event.nodeId);
+        for (final chunk in event.effectiveChunks) {
+          onTextDelta(event.threadId, chunk.textDelta, chunk.nodeId);
+        }
       case ThinkingDeltaEvent():
         onThinkingDelta(event.threadId, event.delta, event.nodeId);
       case RunStateChangedEvent():
@@ -186,48 +154,21 @@ mixin FolioSessionMixin on FolioControllerBase {
         )) {
           return;
         }
-        // Recorded for its own chat, open or not; it waits there until answered.
         recordToolActivity(
-          ToolActivityEntry(
-            id: event.callId,
-            toolName: event.toolName,
-            // The tool and what it acts on, like every other tool row; the full
-            // arguments stay in the expanded detail.
-            summary: approvalSummary(event.toolName, event.argumentsJson),
-            status: 'awaiting_approval',
-            argumentsJson: event.argumentsJson,
-            riskTier: event.riskTier,
-            outputText: event.argumentsJson,
-            threadId: event.threadId,
-            runId: event.runId,
+          SessionStore.entryFromApproval(
+            event,
+            approvalSummary(event.toolName, event.argumentsJson),
           ),
         );
       case ToolExecutionUpdatedEvent():
-        {
-          if (event.status != 'awaiting_approval') {
-            session.markApprovalResolved(event.runId, event.callId);
-          }
-          recordToolActivity(
-            ToolActivityEntry(
-              id: event.callId,
-              toolName: event.toolName,
-              summary: event.summary,
-              status: event.status,
-              argumentsJson: event.argumentsJson,
-              riskTier: event.riskTier,
-              outputText: event.outputText,
-              diffText: event.diffText,
-              checkpointId: event.checkpointId,
-              durationMs: event.durationMs,
-              threadId: event.threadId,
-              runId: event.runId,
-            ),
-          );
-          if (event.threadId == threadStore.activeThread?.id &&
-              event.checkpointId != null &&
-              event.checkpointId!.isNotEmpty) {
-            unawaited(refreshCheckpoints());
-          }
+        if (event.status != 'awaiting_approval') {
+          session.markApprovalResolved(event.runId, event.callId);
+        }
+        recordToolActivity(SessionStore.entryFromExecution(event));
+        if (event.threadId == threadStore.activeThread?.id &&
+            event.checkpointId != null &&
+            event.checkpointId!.isNotEmpty) {
+          unawaited(refreshCheckpoints());
         }
       case UpdateDownloadProgressEvent():
         // Leaf-only update: zero shell rebuilds while downloading chunks.
@@ -235,36 +176,18 @@ mixin FolioSessionMixin on FolioControllerBase {
       case BackgroundTaskUpdatedEvent():
         if (threadStore.activeThread == null ||
             event.task.threadId == threadStore.activeThread!.id) {
-          final next = <EngineBackgroundTask>[
-            event.task,
-            for (final t in session.chatState.backgroundTasks)
-              if (t.id != event.task.id) t,
-          ];
-          session.chatState.backgroundTasks = next;
+          session.upsertBackgroundTask(event.task);
           unawaited(syncAndroidService());
           notify();
         }
       case GoalUpdatedEvent():
         if (threadStore.activeThread?.id == event.threadId) {
-          session.chatState.goal = event.objective.trim().isEmpty
-              ? null
-              : EngineThreadGoal(
-                  objective: event.objective,
-                  completed: event.completed,
-                  summary: event.summary,
-                  verification: event.verification,
-                  status: event.status,
-                  checkCount: event.checkCount,
-                  maxChecks: event.maxChecks,
-                );
+          session.applyGoalUpdate(event);
           notify();
         }
       case EventsLaggedEvent():
         recordUiLog('warn', 'event_bus', 'events_lagged');
-        final threadId = threadStore.activeThread?.id;
-        if (threadId != null) unawaited(_refreshAfterRun(threadId));
-        unawaited(reconcileLiveRuns());
-        unawaited(restorePendingApprovals());
+        unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
         if (event.action == 'open') {
           unawaited(
@@ -278,6 +201,30 @@ mixin FolioSessionMixin on FolioControllerBase {
       case UnknownEngineEvent():
         debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }
+  }
+
+  Future<void> _reconcileEventsLagged() async {
+    final tid = threadStore.activeThread?.id;
+    await Future.wait<void>(<Future<void>>[
+      if (tid != null)
+        _refreshAfterRun(tid)
+      else
+        gateway.listThreads().then((list) {
+          if (!session.disposed) {
+            threadStore.threads = withoutPendingDeletes(list);
+          }
+        }),
+      reconcileLiveRuns(),
+      restorePendingApprovals(),
+      refreshBackgroundTasks(),
+      if (tid != null) ...<Future<void>>[
+        refreshChatActionState(),
+        refreshThreadGrounding(),
+        refreshCheckpoints(),
+        refreshChatFiles(),
+      ],
+    ]);
+    if (!session.disposed) notify();
   }
 
   Future<void> _refreshAfterRun(String threadId) async {
@@ -409,25 +356,84 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   /// Opens [thread]. Its messages, draft, pins and checkpoints load first and are committed
   /// together with the active chat, so nothing can act on a half-switched state.
-  Future<void> activateThread(EngineThread thread) async {
-    await flushPendingDraft();
-    final generation = ++threadStore.threadGeneration;
-    if (!threadStore.openTabIds.contains(thread.id)) {
-      threadStore.openTabIds.add(thread.id);
-      if (threadStore.openTabIds.length > ThreadStore.kMaxOpenTabs)
-        threadStore.openTabIds.removeAt(0);
+  @override
+  Future<void> activateThread(
+    EngineThread thread, {
+    bool deferExtras = false,
+    EngineBootSnapshot? snapshot,
+  }) async {
+    if (snapshot == null) {
+      if (!deferExtras) session.contextUsageDeferred = false;
+      await flushPendingDraft();
     }
+    final generation = ++threadStore.threadGeneration;
+    threadStore.ensureOpenTab(thread.id);
     threadStore.switchingToThreadId = thread.id;
     try {
-      await _loadAndCommitThread(thread, generation);
+      if (snapshot != null) {
+        _finalizeThreadCommit(
+          thread,
+          generation,
+          steering: snapshot.activePendingSteering,
+          deferExtras: deferExtras,
+          commitStore: () => threadStore.commitSnapshot(thread, snapshot),
+        );
+      } else {
+        await _loadAndCommitThread(
+          thread,
+          generation,
+          deferExtras: deferExtras,
+        );
+      }
       if (generation == threadStore.threadGeneration) syncChatFolder();
     } finally {
-      if (generation == threadStore.threadGeneration)
+      if (generation == threadStore.threadGeneration) {
         threadStore.switchingToThreadId = null;
+      }
     }
   }
 
-  Future<void> _loadAndCommitThread(EngineThread thread, int generation) async {
+  void _finalizeThreadCommit(
+    EngineThread thread,
+    int generation, {
+    required List<EngineSteeringMessage> steering,
+    required bool deferExtras,
+    required VoidCallback commitStore,
+  }) {
+    swapLiveTurnFor(threadStore.activeThread?.id, thread.id);
+    session.unreadDone.remove(thread.id);
+    session.activeThreadId = thread.id;
+    catalog.activeAssistantId = thread.assistantId;
+    commitStore();
+    session.setPendingSteeringFor(thread.id, steering);
+    session.chatState
+      ..excluded = const <String>{}
+      ..goal = null
+      ..sideQuestion = ''
+      ..sideAnswer = null;
+    if (!deferExtras) flushDeferredThreadExtras(thread.id, generation);
+  }
+
+  @override
+  void flushDeferredThreadExtras(String threadId, int generation) {
+    if (!isStillOn(threadId, generation)) return;
+    unawaited(markThreadViewed(threadId));
+    unawaited(loadThreadKvExtras(threadId, generation));
+    if (prefs.inspectorOpen || prefs.studioPaneOpen) {
+      unawaited(refreshThreadSummary());
+    }
+    if (prefs.sessionTreeOpen) unawaited(refreshTreeOutline());
+    unawaited(refreshThreadGrounding());
+    unawaited(refreshChatActionState());
+    unawaited(refreshChatFiles());
+    unawaited(refreshBackgroundTasks());
+  }
+
+  Future<void> _loadAndCommitThread(
+    EngineThread thread,
+    int generation, {
+    bool deferExtras = false,
+  }) async {
     final query = search.query;
     final (page, steering, pin, checkpoints, draft, hits) = await (
       loadNodes(thread.id),
@@ -443,47 +449,22 @@ mixin FolioSessionMixin on FolioControllerBase {
         ? await gateway.getThreadSpendMicros(thread.id)
         : null;
     if (generation != threadStore.threadGeneration || session.disposed) return;
-    swapLiveTurnFor(threadStore.activeThread?.id, thread.id);
-    session.unreadDone.remove(thread.id);
-    unawaited(markThreadViewed(thread.id));
-    threadStore.activeThread = thread;
-    session.activeThreadId = thread.id;
-    catalog.activeAssistantId = thread.assistantId;
-    threadStore.selectedChildIndex.clear();
-    threadStore.branchSelectionVersion++;
-    threadStore.branchGeneration++;
-    threadStore.quotedExcerpt = null;
-    threadStore.nodes = page.nodes;
-    threadStore.hasEarlierNodes = page.earlier;
-    threadStore.partialThreadSpendMicros = spend;
-    session.setPendingSteeringFor(thread.id, steering);
-    threadStore.pinnedContextNodeId = pin;
-    threadStore.pinnedNodesCache = const <EngineNode>[];
-    threadStore.activeThreadSummary = null;
-    threadStore.treeOutline = const <EngineTreeOutlineNode>[];
-    threadStore.checkpoints = checkpoints;
-    threadStore.inspectedRequest = null;
-    threadStore.inspectedRequestError = null;
-    threadStore.restoredDraft = draft ?? '';
-    threadStore.draftEpoch++;
-    draftSavedState.value = threadStore.restoredDraft.isNotEmpty;
+    _finalizeThreadCommit(
+      thread,
+      generation,
+      steering: steering,
+      deferExtras: deferExtras,
+      commitStore: () => threadStore.commitActiveThread(
+        thread: thread,
+        nodes: page.nodes,
+        hasEarlierNodes: page.earlier,
+        partialSpendMicros: spend,
+        pinnedContextNodeId: pin,
+        checkpoints: checkpoints,
+        draft: draft,
+      ),
+    );
     if (hits != null && search.query == query) search.update(hits: hits);
-    session.chatState
-      ..excluded = const <String>{}
-      ..goal = null
-      ..sideQuestion = ''
-      ..sideAnswer = null;
-    unawaited(loadThreadKvExtras(thread.id, generation));
-    if (prefs.inspectorOpen || prefs.studioPaneOpen) {
-      unawaited(refreshThreadSummary());
-    }
-    if (prefs.sessionTreeOpen) {
-      unawaited(refreshTreeOutline());
-    }
-    unawaited(refreshThreadGrounding());
-    unawaited(refreshChatActionState());
-    unawaited(refreshChatFiles());
-    unawaited(refreshBackgroundTasks());
   }
 
   Future<void> selectThread(String threadId) async {
@@ -551,6 +532,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   }
 
   Future<void> updateActiveThreadOverrides({
+    String? threadId,
     String? providerIdOverride,
     bool clearProviderOverride = false,
     String? modelIdOverride,
@@ -564,30 +546,36 @@ mixin FolioSessionMixin on FolioControllerBase {
     int? topPMilli,
     bool clearTopP = false,
   }) async {
-    final active = threadStore.activeThread;
-    if (active == null) return;
-    try {
-      final updated = await gateway.updateThread(
-        threadId: active.id,
-        providerIdOverride: providerIdOverride,
-        clearProviderOverride: clearProviderOverride,
-        modelIdOverride: modelIdOverride,
-        clearModelOverride: clearModelOverride,
-        systemPromptOverride: systemPromptOverride,
-        clearSystemPromptOverride: clearSystemPromptOverride,
-        temperatureMilli: temperatureMilli,
-        clearTemperature: clearTemperature,
-        maxOutputTokens: maxOutputTokens,
-        clearMaxOutputTokens: clearMaxOutputTokens,
-        topPMilli: topPMilli,
-        clearTopP: clearTopP,
-      );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == updated.id)
-        threadStore.activeThread = updated;
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+    final targetId = threadId ?? threadStore.activeThread?.id;
+    if (targetId == null) return;
+    await threadStore.runSerializedOverride(() async {
+      if (session.disposed) return;
+      try {
+        final updated = await gateway.updateThread(
+          threadId: targetId,
+          providerIdOverride: providerIdOverride,
+          clearProviderOverride: clearProviderOverride,
+          modelIdOverride: modelIdOverride,
+          clearModelOverride: clearModelOverride,
+          systemPromptOverride: systemPromptOverride,
+          clearSystemPromptOverride: clearSystemPromptOverride,
+          temperatureMilli: temperatureMilli,
+          clearTemperature: clearTemperature,
+          maxOutputTokens: maxOutputTokens,
+          clearMaxOutputTokens: clearMaxOutputTokens,
+          topPMilli: topPMilli,
+          clearTopP: clearTopP,
+        );
+        threadStore.threads = withoutPendingDeletes(
+          await gateway.listThreads(),
+        );
+        if (threadStore.activeThread?.id == updated.id) {
+          threadStore.activeThread = updated;
+        }
+        notify();
+      } catch (e) {
+        fail(e);
+      }
+    });
   }
 }

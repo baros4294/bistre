@@ -2,6 +2,7 @@ import 'dart:ui' show TextAlign;
 
 import 'package:flutter/widgets.dart' show visibleForTesting;
 
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_container_parsers.dart';
 import 'markdown_inline_parser.dart';
 import 'markdown_streaming_fast_paths.dart';
@@ -67,6 +68,7 @@ final class MdCodeBlock extends MdBlock {
     this.fenceChar = '`',
     this.fenceLen = 3,
     this.sourceBuffer,
+    this.sourceRope,
     this.codeStart = 0,
     this.codeEnd = 0,
   }) : _code = code;
@@ -75,15 +77,18 @@ final class MdCodeBlock extends MdBlock {
   final String info;
   final String _code;
   final String? sourceBuffer;
+  final LiveTextRope? sourceRope;
   final int codeStart;
   final int codeEnd;
   final bool open;
   final String fenceChar;
   final int fenceLen;
 
-  String get code => sourceBuffer != null
-      ? sourceBuffer!.substring(codeStart, codeEnd)
-      : _code;
+  String get code => sourceRope != null
+      ? sourceRope!.sliceRange(codeStart, codeEnd)
+      : (sourceBuffer != null
+            ? sourceBuffer!.substring(codeStart, codeEnd)
+            : _code);
 }
 
 final class MdMathBlock extends MdBlock {
@@ -803,19 +808,5 @@ bool _startsOtherBlockScanned(
         }
     }
   }
-  if (line.text.contains('|') &&
-      i + 1 < lines.length &&
-      lines[i + 1].text.contains('-')) {
-    final aligns = caches.parseTableDelimiter(
-      lines[i + 1].text,
-      splitGfmTableRow,
-    );
-    if (aligns != null &&
-        aligns.isNotEmpty &&
-        aligns.length <= kMaxGfmTableColumns) {
-      final headers = caches.splitTableRow(line.text, splitGfmTableRow);
-      if (headers.length == aligns.length) return true;
-    }
-  }
-  return false;
+  return startsGfmTableAt(lines, i, caches);
 }

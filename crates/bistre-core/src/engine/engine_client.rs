@@ -1,5 +1,17 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
+use bistre_protocol::{BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision};
+
+use crate::chat_files::ChatFile;
+use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::engine_grounding::NodeGrounding;
+use crate::goal::ThreadGoal;
+use crate::hooks::WorkspaceHooksStatus;
+use crate::mcp::{McpDiscoveryReport, McpServerConfig};
+use crate::mcp_registry::McpRegistryPage;
+use crate::ota_install::StagedInstall;
+use crate::raw_exchange::RawExchange;
+use crate::skills::SkillIndexEntry;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -7,7 +19,7 @@ use crate::{
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
     SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install, skills,
+    UnreadDoneEntry, UpdateCheckResult, broadcast,
 };
 
 /// Unified engine boundary implemented by:
@@ -15,6 +27,7 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 pub trait EngineClient: Send + Sync {
     fn health(&self) -> BoxFuture<'_, BistreResult<AppHealthSnapshot>>;
+    fn boot_snapshot(&self, node_window_limit: usize) -> BoxFuture<'_, BistreResult<BootSnapshot>>;
     fn list_projects(&self) -> BoxFuture<'_, BistreResult<Vec<ProjectRecord>>>;
     /// Creates (empty id) or updates a project.
     fn save_project(&self, project: ProjectRecord) -> BoxFuture<'_, BistreResult<ProjectRecord>>;
@@ -212,21 +225,16 @@ pub trait EngineClient: Send + Sync {
         &self,
         thread_id: String,
     ) -> BoxFuture<'_, BistreResult<ThreadSummary>>;
-    fn get_thread_goal(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<crate::goal::ThreadGoal>>>;
+    fn get_thread_goal(&self, thread_id: String)
+    -> BoxFuture<'_, BistreResult<Option<ThreadGoal>>>;
     /// Sets a new open goal for the chat; blank text clears it.
     fn set_thread_goal(
         &self,
         thread_id: String,
         objective: String,
-    ) -> BoxFuture<'_, BistreResult<Option<crate::goal::ThreadGoal>>>;
+    ) -> BoxFuture<'_, BistreResult<Option<ThreadGoal>>>;
     /// The raw request and response of a recent reply (`request_id` metadata).
-    fn raw_exchange(
-        &self,
-        request_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<crate::raw_exchange::RawExchange>>>;
+    fn raw_exchange(&self, request_id: String) -> BoxFuture<'_, BistreResult<Option<RawExchange>>>;
     /// Formatted, secret-redacted in-memory diagnostic log lines from core.
     fn diagnostic_log(&self) -> BoxFuture<'_, BistreResult<String>>;
     /// Clears the in-memory diagnostic log buffer.
@@ -251,21 +259,17 @@ pub trait EngineClient: Send + Sync {
         note: String,
     ) -> BoxFuture<'_, BistreResult<String>>;
     /// Every file of the chat, newest first.
-    fn list_chat_files(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::chat_files::ChatFile>>>;
+    fn list_chat_files(&self, thread_id: String) -> BoxFuture<'_, BistreResult<Vec<ChatFile>>>;
     /// Bistre's own skills (`<data dir>/skills`).
-    fn list_app_skills(&self) -> BoxFuture<'_, BistreResult<Vec<skills::SkillIndexEntry>>>;
+    fn list_app_skills(&self) -> BoxFuture<'_, BistreResult<Vec<SkillIndexEntry>>>;
     /// Installs a skill from a GitHub link or a folder, `SKILL.md`, or zip path.
-    fn install_skill(&self, source: String)
-    -> BoxFuture<'_, BistreResult<skills::SkillIndexEntry>>;
+    fn install_skill(&self, source: String) -> BoxFuture<'_, BistreResult<SkillIndexEntry>>;
     /// Saves a reply as a new skill named by its chat.
     fn save_reply_as_skill(
         &self,
         thread_id: String,
         node_id: String,
-    ) -> BoxFuture<'_, BistreResult<skills::SkillIndexEntry>>;
+    ) -> BoxFuture<'_, BistreResult<SkillIndexEntry>>;
     fn remove_app_skill(&self, skill_path: String) -> BoxFuture<'_, BistreResult<()>>;
     /// Writes every chat with its files to a zip; returns the files written.
     fn export_chats_zip(&self, dest_path: String) -> BoxFuture<'_, BistreResult<u32>>;
@@ -289,14 +293,14 @@ pub trait EngineClient: Send + Sync {
         &self,
         query: String,
         cursor: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<crate::mcp_registry::McpRegistryPage>>;
+    ) -> BoxFuture<'_, BistreResult<McpRegistryPage>>;
     /// Settled spend of one chat, all purposes, all time.
     fn thread_spend_micros(&self, thread_id: String) -> BoxFuture<'_, BistreResult<MoneyMicros>>;
     /// Settled spend since `since_unix_ms`, one entry per purpose with any use.
     fn wallet_usage_by_purpose(
         &self,
         since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::PurposeUsage>>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>>;
     fn check_for_updates(
         &self,
         feed_url_override: Option<String>,
@@ -306,7 +310,7 @@ pub trait EngineClient: Send + Sync {
     /// The staged update a restart would install, if any.
     fn pending_update_version(&self) -> BoxFuture<'_, BistreResult<Option<String>>>;
     /// Hands the staged update to the platform installer; desktop apps quit after it.
-    fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<ota_install::StagedInstall>>;
+    fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<StagedInstall>>;
     fn cancel_active_run(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>>;
     /// Ends a backoff wait immediately (`Retry now`). Returns `false` when no run is waiting.
     fn retry_run_now(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>>;
@@ -375,7 +379,7 @@ pub trait EngineClient: Send + Sync {
         thread_id: String,
         leaf_node_id: String,
         draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::ContextBreakdown>>;
+    ) -> BoxFuture<'_, BistreResult<ContextBreakdown>>;
     /// Starts a public price-list refresh now (the user's "Update prices now").
     fn refresh_prices(&self) -> BoxFuture<'_, BistreResult<()>>;
     /// Lets the chat's next run send requests whose price is unknown while a spending cap is
@@ -401,7 +405,7 @@ pub trait EngineClient: Send + Sync {
         thread_id: String,
         run_id: String,
         call_id: String,
-        decision: bistre_protocol::ToolApprovalDecision,
+        decision: ToolApprovalDecision,
     ) -> BoxFuture<'_, BistreResult<bool>>;
     /// Delivers the native host-bridge result for a `HostActionRequested` event (`computer_use`).
     fn respond_host_action(
@@ -457,8 +461,8 @@ pub trait EngineClient: Send + Sync {
     ) -> BoxFuture<'_, BistreResult<Option<String>>>;
     fn discover_mcp_server(
         &self,
-        server: mcp::McpServerConfig,
-    ) -> BoxFuture<'_, BistreResult<mcp::McpDiscoveryReport>>;
+        server: McpServerConfig,
+    ) -> BoxFuture<'_, BistreResult<McpDiscoveryReport>>;
     /// Saves the server's Bearer token in the vault; a blank token removes it.
     fn set_mcp_token(&self, server_id: String, token: String) -> BoxFuture<'_, BistreResult<()>>;
     /// Whether the server has a token saved.
@@ -482,7 +486,7 @@ pub trait EngineClient: Send + Sync {
     fn discover_workspace_skills(
         &self,
         workspace_root: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<skills::SkillIndexEntry>>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<SkillIndexEntry>>>;
     fn load_skill_body(
         &self,
         workspace_root: String,
@@ -492,13 +496,13 @@ pub trait EngineClient: Send + Sync {
     fn list_thread_grounding(
         &self,
         thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<crate::engine_grounding::NodeGrounding>>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<NodeGrounding>>>;
     /// The workspace's `.bistre/hooks.json` hooks, their digest, and whether the user approved
     /// exactly this file. `None` when the workspace has no hooks file.
     fn workspace_hooks_status(
         &self,
         workspace_root: String,
-    ) -> BoxFuture<'_, BistreResult<Option<hooks::WorkspaceHooksStatus>>>;
+    ) -> BoxFuture<'_, BistreResult<Option<WorkspaceHooksStatus>>>;
     /// Approves the hooks file whose digest the user reviewed; a file changed since then is
     /// refused (`hooks_changed`) so the user approves only what they saw.
     fn approve_workspace_hooks(
@@ -516,7 +520,7 @@ pub trait EngineClient: Send + Sync {
         &self,
         thread_id: String,
         draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::InspectedRequest>>;
+    ) -> BoxFuture<'_, BistreResult<InspectedRequest>>;
     /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>)
     -> BoxFuture<'_, BistreResult<String>>;
@@ -570,12 +574,12 @@ pub trait EngineClient: Send + Sync {
         &self,
         thread_id: Option<String>,
         limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::BackgroundTaskRecord>>>;
+    ) -> BoxFuture<'_, BistreResult<Vec<BackgroundTaskRecord>>>;
     fn kill_background_task(&self, task_id: String) -> BoxFuture<'_, BistreResult<bool>>;
     fn get_background_task_output(
         &self,
         task_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<bistre_protocol::BackgroundTaskRecord>>>;
+    ) -> BoxFuture<'_, BistreResult<Option<BackgroundTaskRecord>>>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> BoxFuture<'_, BistreResult<()>>;
 }

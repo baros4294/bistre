@@ -515,9 +515,15 @@ class _QuillInputState extends State<QuillInput>
     delegate: this,
     focusNode: () => widget.focusNode,
   );
-  bool _focused = false;
-  bool _wasEmpty = true;
+  bool _focused = false, _wasEmpty = true;
+  late final IdleCursorController _idleCursor = IdleCursorController(
+    onChanged: _refreshIfMounted,
+  );
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
+
+  void _refreshIfMounted() {
+    if (mounted) setState(() {});
+  }
 
   @override
   GlobalKey<EditableTextState> get editableTextKey => _editableTextKey;
@@ -531,10 +537,12 @@ class _QuillInputState extends State<QuillInput>
   @override
   void initState() {
     super.initState();
+    _focused = widget.focusNode.hasFocus;
     _wasEmpty = widget.controller.text.isEmpty;
     _imeGuard.observeComposing(isImeComposing(widget.controller.value));
     widget.focusNode.addListener(_onFocusChange);
     widget.controller.addListener(_onControllerChange);
+    _idleCursor.wake(focused: _focused);
   }
 
   @override
@@ -543,6 +551,7 @@ class _QuillInputState extends State<QuillInput>
     if (oldWidget.focusNode != widget.focusNode) {
       oldWidget.focusNode.removeListener(_onFocusChange);
       widget.focusNode.addListener(_onFocusChange);
+      _onFocusChange();
     }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChange);
@@ -556,6 +565,7 @@ class _QuillInputState extends State<QuillInput>
 
   @override
   void dispose() {
+    _idleCursor.dispose();
     _imeGuard.reset();
     widget.focusNode.removeListener(_onFocusChange);
     widget.controller.removeListener(_onControllerChange);
@@ -563,22 +573,23 @@ class _QuillInputState extends State<QuillInput>
   }
 
   void _onFocusChange() {
-    if (_focused != widget.focusNode.hasFocus) {
-      setState(() => _focused = widget.focusNode.hasFocus);
-    }
+    if (_focused == widget.focusNode.hasFocus) return;
+    _focused = widget.focusNode.hasFocus;
+    _idleCursor.wake(focused: _focused);
+    _refreshIfMounted();
   }
 
   void _onControllerChange() {
     _imeGuard.observeComposing(isImeComposing(widget.controller.value));
+    _idleCursor.wake(focused: _focused);
     // Only the placeholder visibility depends on empty/non-empty; skip rebuilds on ordinary typing.
     final isEmpty = widget.controller.text.isEmpty;
-    if (isEmpty != _wasEmpty) {
-      setState(() => _wasEmpty = isEmpty);
-    }
+    if (isEmpty != _wasEmpty) setState(() => _wasEmpty = isEmpty);
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    _idleCursor.wake(focused: _focused);
     if (event.logicalKey != LogicalKeyboardKey.enter) {
       return KeyEventResult.ignored;
     }
@@ -642,6 +653,7 @@ class _QuillInputState extends State<QuillInput>
             ),
             cursorColor: theme.accentWax,
             backgroundCursorColor: theme.bgSurface,
+            showCursor: _idleCursor.visible,
             selectionColor: theme.selectionFill,
             selectionControls: _selectionControls,
             contextMenuBuilder: buildBistreEditableContextMenu,
@@ -677,11 +689,14 @@ class _QuillInputState extends State<QuillInput>
       ],
     );
 
-    Widget wrapEditor(Widget child) => MouseRegion(
-      cursor: SystemMouseCursors.text,
-      child: _selectionGestureDetectorBuilder.buildGestureDetector(
-        behavior: HitTestBehavior.opaque,
-        child: child,
+    Widget wrapEditor(Widget child) => Listener(
+      onPointerDown: (_) => _idleCursor.wake(focused: _focused),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.text,
+        child: _selectionGestureDetectorBuilder.buildGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          child: child,
+        ),
       ),
     );
 

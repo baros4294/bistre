@@ -58,12 +58,12 @@ final class MdSpanBlock {
 
 /// Bounded per-session memoization tables for incremental Markdown parsing (evicted on cap/reset).
 final class MdParserCaches {
-  static const int maxContentEntries = 512;
-  static const int maxBlockEntries = 512;
-  static const int maxInlineFlagEntries = 512;
-  static const int maxTableRowEntries = 256;
-  static const int maxTableDelimiterEntries = 128;
-  static const int maxChildBlockEntries = 128;
+  static const int maxContentEntries = 256;
+  static const int maxBlockEntries = 256;
+  static const int maxInlineFlagEntries = 256;
+  static const int maxTableRowEntries = 128;
+  static const int maxTableDelimiterEntries = 64;
+  static const int maxChildBlockEntries = 64;
 
   final Map<(MdSpanKind, String, Object?), MdBlockContent> _content =
       <(MdSpanKind, String, Object?), MdBlockContent>{};

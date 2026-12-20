@@ -1,5 +1,7 @@
 //! Thread and message-tree repository (`impl StorageHandle`): threads, nodes, branches, and compaction summaries.
 
+use std::sync::atomic::Ordering;
+
 use super::{
     BistreError, BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID,
     DiagnosticKey, MAX_BRANCH_DEPTH, NodeRecord, NodeRole, OptionalExtension, StorageHandle,
@@ -7,6 +9,15 @@ use super::{
     normalize_topic, now_unix_ms, params, schema,
 };
 use rusqlite::TransactionBehavior;
+
+pub(crate) const THREAD_COLUMNS: &str =
+    "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
+    provider_id_override, model_id_override, system_prompt_override,
+    temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
+pub(crate) const THREAD_SELECT: &str =
+    "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
+    provider_id_override, model_id_override, system_prompt_override,
+    temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
 const THREAD_KV_PREFIXES: [&str; 10] = [
@@ -154,13 +165,7 @@ impl StorageHandle {
     pub fn get_thread(&self, thread_id: &str) -> BistreResult<Option<ThreadSummary>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-                        provider_id_override, model_id_override, system_prompt_override,
-                        temperature_milli, max_output_tokens, top_p_milli,
-                        created_at_ms, updated_at_ms
-                 FROM threads WHERE id = ?1",
-            )
+            .prepare_cached(&format!("{THREAD_SELECT} WHERE id = ?1"))
             .map_err(map_sqlite_err)?;
         stmt.query_row([thread_id], map_thread_row)
             .optional()
@@ -180,11 +185,7 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
             let existing = tx
                 .query_row(
-                    "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-                            provider_id_override, model_id_override, system_prompt_override,
-                            temperature_milli, max_output_tokens, top_p_milli,
-                            created_at_ms, updated_at_ms
-                     FROM threads WHERE id = ?1",
+                    &format!("{THREAD_SELECT} WHERE id = ?1"),
                     [&thread_id],
                     map_thread_row,
                 )
@@ -232,6 +233,7 @@ impl StorageHandle {
         T: Send + 'static,
         F: FnMut(&mut Connection) -> BistreResult<T> + Send + 'static,
     {
+        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
         self.write(move |conn| match op(conn) {
             Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                 tracing::error!(
@@ -249,46 +251,48 @@ impl StorageHandle {
                 )
                 .map_err(map_sqlite_err)?;
                 tx.commit().map_err(map_sqlite_err)?;
+                fts_stale.store(true, Ordering::Release);
                 op(conn)
             }
             other => other,
         })
     }
-    /// Deletes a chat and everything derived from it: nodes (cascade), its event-log rows, and
-    /// its run journal with steps, in one transaction, then forensically scrubs FTS5 shadow
+    /// Deletes a chat and everything derived from it in one transaction, scrubs FTS5 shadow
     /// tables, verifies `wal_checkpoint(TRUNCATE)` completes with `busy == 0` (`D4-05`), and
     /// prunes `.pre-v*.bak` snapshots (`A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
         let db_path = self.db_path.clone();
         let purge_id = thread_id.clone();
+        let fts_secure_delete = self.fts_secure_delete;
+        // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
+        // completes immediately in the same writer hop without a second channel roundtrip.
+        let _quiesce = self.quiesce_read_pool();
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            tx.execute(
-                "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute(
-                "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute("DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])
+            let has_runs: bool = tx
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
+                .map_err(map_sqlite_err)?
+                .query_row([&thread_id], |r| r.get(0))
                 .map_err(map_sqlite_err)?;
-            tx.execute(
-                "DELETE FROM engine_events_log WHERE thread_id = ?1",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
-            let deleted = tx
-                .execute("DELETE FROM threads WHERE id = ?1", [&thread_id])
-                .map_err(map_sqlite_err)?;
-            if deleted == 0 {
+            if has_runs {
+                exec_cached(
+                    &tx,
+                    "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
+                    &thread_id,
+                )?;
+                exec_cached(
+                    &tx,
+                    "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
+                    &thread_id,
+                )?;
+                exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", &thread_id)?;
+            }
+            exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", &thread_id)?;
+            if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", &thread_id)? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            // Indexed PK lookups for per-thread `kv_meta` entries (zero full-table SCAN).
             let mut del_kv = tx
                 .prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
                 .map_err(map_sqlite_err)?;
@@ -298,47 +302,18 @@ impl StorageHandle {
                     .map_err(map_sqlite_err)?;
             }
             drop(del_kv);
-            crate::durability::scrub_fts5_after_delete(&tx)?;
-            tx.commit().map_err(map_sqlite_err)
+            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            crate::durability::finalize_forensic_delete(conn, &db_path)
         })?;
         self.event_ring.purge_thread(&purge_id);
-        // Quiesce pooled readers so `wal_checkpoint(TRUNCATE)` never stalls with `busy = 1`.
-        let _quiesce = self.quiesce_read_pool();
-        self.write(move |conn| crate::durability::finalize_forensic_delete(conn, &db_path))
+        Ok(())
     }
 
     /// Lists threads ordered pinned first, then newest-updated first.
     pub fn list_threads(&self, workspace_id: Option<&str>) -> BistreResult<Vec<ThreadSummary>> {
         let conn = self.open_reader()?;
-        if let Some(ws_id) = workspace_id {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-                            provider_id_override, model_id_override, system_prompt_override,
-                            temperature_milli, max_output_tokens, top_p_milli,
-                            created_at_ms, updated_at_ms
-                     FROM threads WHERE workspace_id = ?1
-                     ORDER BY is_pinned DESC, updated_at_ms DESC",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt
-                .query_map([ws_id], map_thread_row)
-                .map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
-        } else {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-                            provider_id_override, model_id_override, system_prompt_override,
-                            temperature_milli, max_output_tokens, top_p_milli,
-                            created_at_ms, updated_at_ms
-                     FROM threads
-                     ORDER BY is_pinned DESC, updated_at_ms DESC",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt.query_map([], map_thread_row).map_err(map_sqlite_err)?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
-        }
+        crate::thread_queries::list_threads_on(&conn, workspace_id)
     }
 
     /// Appends a new canonical DAG node to `thread_id`, updating `active_head_node_id` and `updated_at_ms` atomically.
@@ -408,16 +383,13 @@ impl StorageHandle {
     /// Lists all DAG nodes belonging to `thread_id` ordered chronologically by insertion (`rowid ASC`).
     pub fn list_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([thread_id], map_node_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+             FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+            [thread_id],
+            map_node_row,
+        )
     }
 
     /// The newest `limit` (1..=500) of `thread_id`'s messages that carry files, newest first,
@@ -463,48 +435,18 @@ impl StorageHandle {
         before_node_id: Option<&str>,
         limit: usize,
     ) -> BistreResult<Vec<NodeRecord>> {
-        let cap = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let conn = self.open_reader()?;
-        let before_rowid: i64 = match before_node_id {
-            Some(id) => {
-                let mut anchor_stmt = conn
-                    .prepare_cached("SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2")
-                    .map_err(map_sqlite_err)?;
-                anchor_stmt
-                    .query_row(params![id, thread_id], |row| row.get(0))
-                    .optional()
-                    .map_err(map_sqlite_err)?
-                    .ok_or_else(|| {
-                        BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor")
-                    })?
-            }
-            None => i64::MAX,
-        };
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 AND rowid < ?2
-                 ORDER BY rowid DESC LIMIT ?3",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![thread_id, before_rowid, cap], map_node_row)
-            .map_err(map_sqlite_err)?;
-        let mut nodes = rows
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?;
-        nodes.reverse();
-        Ok(nodes)
+        crate::thread_queries::list_nodes_window_on(&conn, thread_id, before_node_id, limit)
+            .map(|(nodes, _)| nodes)
     }
 
     /// Returns a monotonic history revision (`MAX(rowid)`, or `0` when empty) for `thread_id`,
     /// enabling lag-free unread badges (`last_viewed_rev` vs `history_rev`) without reloading nodes.
     pub fn thread_history_rev(&self, thread_id: &str) -> BistreResult<i64> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1")
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([thread_id], |row| row.get(0))
+        conn.prepare_cached("SELECT COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1")
+            .map_err(map_sqlite_err)?
+            .query_row([thread_id], |row| row.get(0))
             .map_err(map_sqlite_err)
     }
 
@@ -513,33 +455,13 @@ impl StorageHandle {
     /// Bounded by [`MAX_BRANCH_DEPTH`]; a cycle stops at the depth cap.
     pub fn list_branch(&self, thread_id: &str, leaf_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "WITH RECURSIVE branch(id, depth) AS (
-                     SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
-                     UNION ALL
-                     SELECT n.parent_id, b.depth + 1
-                     FROM branch b JOIN nodes n ON n.id = b.id
-                     WHERE n.parent_id IS NOT NULL AND b.depth < ?3
-                 )
-                 SELECT n.id, n.thread_id, n.parent_id, n.role, n.content,
-                        n.provider_meta_json, n.created_at_ms
-                 FROM branch b JOIN nodes n ON n.id = b.id AND n.thread_id = ?1
-                 ORDER BY b.depth DESC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(
-                rusqlite::params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
-                map_node_row,
-            )
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::thread_queries::list_branch_on(&conn, thread_id, leaf_id)
     }
 
     /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
+        let fts_secure_delete = self.fts_secure_delete;
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -564,23 +486,24 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .flatten();
 
-            tx.execute(
+            tx.prepare_cached(
                 "UPDATE nodes SET parent_id = ?1 WHERE parent_id = ?2 AND thread_id = ?3",
-                params![&parent_id, &node_id, &thread_id],
             )
+            .map_err(map_sqlite_err)?
+            .execute(params![&parent_id, &node_id, &thread_id])
             .map_err(map_sqlite_err)?;
-
-            tx.execute(
+            exec_cached_2(
+                &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id = ?2",
-                params![&thread_id, &node_id],
-            )
-            .map_err(map_sqlite_err)?;
-
-            tx.execute(
+                &thread_id,
+                &node_id,
+            )?;
+            exec_cached_2(
+                &tx,
                 "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                params![&node_id, &thread_id],
-            )
-            .map_err(map_sqlite_err)?;
+                &node_id,
+                &thread_id,
+            )?;
 
             // Preserve the user's current branch whenever another branch was NOT deleted.
             // Only move `active_head_node_id` if the deleted node itself was the active head.
@@ -605,7 +528,7 @@ impl StorageHandle {
                 params![next_head, now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(&tx)?;
+            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)
         })
     }
@@ -665,44 +588,32 @@ impl StorageHandle {
         leaf_id: &str,
         carried_kv: &[&str],
     ) -> BistreResult<ThreadSummary> {
-        let branch = self.list_branch(thread_id, leaf_id)?;
-        let Some(head) = branch.last() else {
-            return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+        // Single pooled reader checkout loads branch, attachments, and carried kv outside the write tx.
+        let plan = {
+            let conn = self.open_reader()?;
+            let branch = crate::thread_queries::list_branch_on(&conn, thread_id, leaf_id)?;
+            if branch.last().map(|n| n.id.as_str()) != Some(leaf_id) {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            }
+            crate::fork_plan::prepare_fork_plan_on(&conn, thread_id, branch, carried_kv)?
         };
-        if head.id != leaf_id {
-            return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-        }
-        // Precompute new IDs, rewritten metadata, attachment bindings, and carried kv outside
-        // `BEGIN IMMEDIATE` so the write transaction only executes batched inserts (`A-123`).
-        let plan = crate::fork_plan::prepare_fork_plan(self, thread_id, &branch, carried_kv)?;
         let source_id = thread_id.to_owned();
-        let thread_out = plan.new_thread_id.clone();
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let copied = tx
-                .execute(
-                    "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned,
-                         active_head_node_id, provider_id_override, model_id_override,
-                         system_prompt_override, temperature_milli, max_output_tokens, top_p_milli,
-                         created_at_ms, updated_at_ms)
-                     SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-                         provider_id_override, model_id_override, system_prompt_override,
-                         temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-                     FROM threads WHERE id = ?4",
-                    params![&plan.new_thread_id, &plan.head_id, now, &source_id],
-                )
-                .map_err(map_sqlite_err)?;
-            if copied == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
+            let summary = copy_thread_row_returning(
+                &tx,
+                &plan.new_thread_id,
+                plan.head_id.as_deref(),
+                now,
+                &source_id,
+            )?;
             crate::fork_plan::insert_fork_plan_rows(&tx, &plan)?;
-            tx.commit().map_err(map_sqlite_err)
-        })?;
-        self.get_thread(&thread_out)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(summary)
+        })
     }
 
     /// Opens a new chat with `thread_id`'s title and settings whose history is one summary
@@ -720,50 +631,35 @@ impl StorageHandle {
                 "empty_summary",
             ));
         }
-        let (source_id, new_thread_id, node_id) = (
+        let (source_id, new_thread_id, node_id, meta) = (
             thread_id.to_owned(),
             Uuid::now_v7().to_string(),
             Uuid::now_v7().to_string(),
+            meta.to_owned(),
         );
-        let (thread_out, meta) = (new_thread_id.clone(), meta.to_owned());
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let copied = tx
-                .execute(
-                    "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned,
-                         active_head_node_id, provider_id_override, model_id_override,
-                         system_prompt_override, temperature_milli, max_output_tokens, top_p_milli,
-                         created_at_ms, updated_at_ms)
-                     SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-                         provider_id_override, model_id_override, system_prompt_override,
-                         temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-                     FROM threads WHERE id = ?4",
-                    params![&new_thread_id, &node_id, now, &source_id],
-                )
-                .map_err(map_sqlite_err)?;
-            if copied == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            tx.execute(
+            let summary = copy_thread_row_returning(&tx, &new_thread_id, Some(&node_id), now, &source_id)?;
+            tx.prepare_cached(
                 "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
                  VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6)",
-                params![
-                    &node_id,
-                    &new_thread_id,
-                    NodeRole::CompactionSummary.as_str(),
-                    &text,
-                    &meta,
-                    now
-                ],
             )
+            .map_err(map_sqlite_err)?
+            .execute(params![
+                &node_id,
+                &new_thread_id,
+                NodeRole::CompactionSummary.as_str(),
+                &text,
+                &meta,
+                now
+            ])
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)
-        })?;
-        self.get_thread(&thread_out)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(summary)
+        })
     }
 
     /// Deletes `node_id` with every message after it (all its replies and their branches) and
@@ -771,6 +667,7 @@ impl StorageHandle {
     /// node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
+        let fts_secure_delete = self.fts_secure_delete;
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -805,16 +702,16 @@ impl StorageHandle {
                     |row| row.get(0),
                 )
                 .map_err(map_sqlite_err)?;
-            tx.execute(
+            exec_cached(
+                &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute(
+                &thread_id,
+            )?;
+            exec_cached(
+                &tx,
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
+                &thread_id,
+            )?;
             tx.execute("DELETE FROM doomed_nodes", [])
                 .map_err(map_sqlite_err)?;
             if head_gone {
@@ -829,7 +726,7 @@ impl StorageHandle {
                 params![now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(&tx)?;
+            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)
         })
     }
@@ -839,6 +736,8 @@ impl StorageHandle {
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         let db_path = self.db_path.clone();
+        let fts_secure_delete = self.fts_secure_delete;
+        let _quiesce = self.quiesce_read_pool();
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -852,19 +751,56 @@ impl StorageHandle {
             if updated == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            tx.execute(
+            exec_cached(
+                &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
-                [&thread_id],
-            )
-            .map_err(map_sqlite_err)?;
-            tx.execute("DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])
-                .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(&tx)?;
-            tx.commit().map_err(map_sqlite_err)
-        })?;
-        let _quiesce = self.quiesce_read_pool();
-        self.write(move |conn| crate::durability::finalize_forensic_delete(conn, &db_path))
+                &thread_id,
+            )?;
+            exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", &thread_id)?;
+            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            crate::durability::finalize_forensic_delete(conn, &db_path)
+        })
     }
+}
+
+fn exec_cached(conn: &Connection, sql: &str, arg: &str) -> BistreResult<usize> {
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .execute([arg])
+        .map_err(map_sqlite_err)
+}
+
+fn exec_cached_2(conn: &Connection, sql: &str, a: &str, b: &str) -> BistreResult<usize> {
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .execute(params![a, b])
+        .map_err(map_sqlite_err)
+}
+
+fn copy_thread_row_returning(
+    tx: &rusqlite::Transaction<'_>,
+    new_thread_id: &str,
+    head_id: Option<&str>,
+    now: i64,
+    source_id: &str,
+) -> BistreResult<ThreadSummary> {
+    tx.prepare_cached(&format!(
+        "INSERT INTO threads ({THREAD_COLUMNS})
+         SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
+             provider_id_override, model_id_override, system_prompt_override,
+             temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
+         FROM threads WHERE id = ?4
+         RETURNING {THREAD_COLUMNS}"
+    ))
+    .map_err(map_sqlite_err)?
+    .query_row(
+        params![new_thread_id, head_id, now, source_id],
+        map_thread_row,
+    )
+    .optional()
+    .map_err(map_sqlite_err)?
+    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {

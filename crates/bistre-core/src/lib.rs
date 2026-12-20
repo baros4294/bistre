@@ -89,7 +89,18 @@ pub(crate) use tools::{
 };
 
 pub use bistre_crypto::VaultKey;
+pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
+#[doc(hidden)]
+pub use context::compaction::{
+    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
+    project_effective_history,
+};
+#[doc(hidden)]
+pub use context::grounding::extract_markdown_link_sources;
+#[doc(hidden)]
+pub use context::tokenizer::count_tokens as bench_count_tokens;
+pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
@@ -98,6 +109,12 @@ pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
 use engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms};
+pub use platform::diag_log::{
+    format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
+    record_slow_cold_start, record_slow_query,
+};
+#[doc(hidden)]
+pub use providers::sse::SseFramer;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -217,7 +234,7 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(data_dir, power_backend, vault_key, None)
+        Self::open_with_http(data_dir, power_backend, vault_key, None, false)
     }
 
     /// Opens the engine over a test provider client (`http_clients::provider_client_resolving`).
@@ -231,6 +248,7 @@ impl InProcessEngine {
             Arc::new(NoopPowerGuardBackend),
             Some(VaultKey::generate()?),
             Some(http),
+            true,
         )?;
         // Tests are hermetic: never fetch live price lists from the internet.
         let mut settings = engine.storage.load_settings()?;
@@ -244,10 +262,17 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
         preseeded_http: Option<reqwest::Client>,
+        fast_test_sync: bool,
     ) -> BistreResult<Arc<Self>> {
+        let started = std::time::Instant::now();
         let dir = data_dir.as_ref().to_path_buf();
         data_wipe::run_pending(&dir)?;
-        let storage = StorageHandle::open(dir.join("bistre.sqlite"))?;
+        let db_path = dir.join("bistre.sqlite");
+        let storage = if fast_test_sync {
+            StorageHandle::open_test_ephemeral(&db_path)?
+        } else {
+            StorageHandle::open(&db_path)?
+        };
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
         let web = ssrf::PublicWebTransport::new();
@@ -270,6 +295,7 @@ impl InProcessEngine {
         let ota_pool =
             http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
         let mcp_http = mcp::McpHttpTransport::with_public(web.clone());
+        record_slow_cold_start("engine_open", started.elapsed().as_millis());
         Ok(Arc::new(Self {
             data_dir: dir,
             storage,
@@ -438,6 +464,10 @@ impl InProcessEngine {
         thread: &ThreadSummary,
         assistant: Option<&AssistantRecord>,
     ) -> BistreResult<(ProviderProfile, KeyRing, String, GenerationParams)> {
+        fn non_empty(s: &str) -> Option<&str> {
+            let t = s.trim();
+            (!t.is_empty()).then_some(t)
+        }
         let profiles: Vec<ProviderProfile> = self
             .storage
             .list_providers()?
@@ -451,13 +481,8 @@ impl InProcessEngine {
         let pinned_provider_id = thread
             .provider_id_override
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                assistant
-                    .map(|a| a.default_provider_id.trim())
-                    .filter(|s| !s.is_empty())
-            });
+            .and_then(non_empty)
+            .or_else(|| assistant.and_then(|a| non_empty(&a.default_provider_id)));
         if let Some(pid) = pinned_provider_id {
             let usable = profiles
                 .iter()
@@ -470,14 +495,8 @@ impl InProcessEngine {
         // names no provider or model itself; the picker's last pick only fills in when it is
         // unset (the picker sets the open chat's own model).
         let requested_provider_id = pinned_provider_id
-            .or_else(|| {
-                let id = default_models.global_provider_id.trim();
-                if id.is_empty() { None } else { Some(id) }
-            })
-            .or_else(|| {
-                let id = settings.active_provider_id.trim();
-                if id.is_empty() { None } else { Some(id) }
-            });
+            .or_else(|| non_empty(&default_models.global_provider_id))
+            .or_else(|| non_empty(&settings.active_provider_id));
 
         let preferred = requested_provider_id.and_then(|pid| {
             profiles
@@ -500,37 +519,21 @@ impl InProcessEngine {
             return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
         }
 
+        let matches_selected = |prov: &str| prov.is_empty() || prov == selected.id;
         let model = thread
             .model_id_override
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .and_then(non_empty)
+            .or_else(|| assistant.and_then(|a| non_empty(&a.default_model_id)))
             .or_else(|| {
-                assistant
-                    .map(|a| a.default_model_id.trim())
-                    .filter(|s| !s.is_empty())
+                matches_selected(&default_models.global_provider_id)
+                    .then(|| non_empty(&default_models.global_model_id))
+                    .flatten()
             })
             .or_else(|| {
-                let gm = default_models.global_model_id.trim();
-                if !gm.is_empty()
-                    && (default_models.global_provider_id.is_empty()
-                        || default_models.global_provider_id == selected.id)
-                {
-                    Some(gm)
-                } else {
-                    None
-                }
-            })
-            .or_else(|| {
-                let active_m = settings.active_model_id.trim();
-                if !active_m.is_empty()
-                    && (settings.active_provider_id.is_empty()
-                        || settings.active_provider_id == selected.id)
-                {
-                    Some(active_m)
-                } else {
-                    None
-                }
+                matches_selected(&settings.active_provider_id)
+                    .then(|| non_empty(&settings.active_model_id))
+                    .flatten()
             })
             .unwrap_or(selected.default_model.trim())
             .to_owned();
@@ -638,53 +641,76 @@ impl InProcessEngine {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit immutable launch context passed into spawned Tokio streaming task."
-    )]
-    fn spawn_live_stream(
+    fn register_run_handles(
         &self,
-        thread: &ThreadSummary,
+        thread_id: &str,
+        title: &str,
+        durable_run: AgentRunRecord,
+        stream_node_id: &str,
+    ) -> (
+        tokio::sync::watch::Sender<bool>,
+        Arc<AtomicBool>,
+        Arc<Notify>,
+        power::PowerRunLease,
+    ) {
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
+        lock_or_recover(&self.run_done, "run_done").insert(thread_id.to_owned(), done_rx);
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        if let Some(prev) = lock_or_recover(&self.cancellations, "cancellations")
+            .insert(thread_id.to_owned(), Arc::clone(&cancel_flag))
+        {
+            providers::trigger_cancel(&prev);
+        }
+        let wake = Arc::new(Notify::new());
+        if let Some(prev_wake) =
+            lock_or_recover(&self.wakers, "wakers").insert(thread_id.to_owned(), Arc::clone(&wake))
+        {
+            prev_wake.notify_one();
+        }
+        self.active_runs.fetch_add(1, Ordering::SeqCst);
+        let power_lease = self.power.acquire_run_lease(format!("Bistre run {title}"));
+        let started_ev = EngineEvent::RunStarted {
+            thread_id: thread_id.to_owned(),
+            node_id: stream_node_id.to_owned(),
+        };
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            started_ev,
+        );
+        let run_ev = EngineEvent::RunStateChanged { run: durable_run };
+        emit_logged(
+            &self.storage,
+            &self.events_tx,
+            Some(thread_id.to_owned()),
+            run_ev,
+        );
+        emit(
+            &self.events_tx,
+            EngineEvent::PowerStatusChanged {
+                status: self.power.status(),
+            },
+        );
+        (done_tx, cancel_flag, wake, power_lease)
+    }
+
+    fn spawn_prepared_stream(
+        &self,
+        turn: engine::engine_queries::PreparedTurn,
         parent_user_node_id: String,
-        provider: ProviderProfile,
-        api_key: KeyRing,
-        model: String,
-        system_prompt: String,
-        gen_params: GenerationParams,
-        stateless_default: bool,
         origin: agent::RunApprovalPolicy,
+        continuation_seed: Option<continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
-        self.spawn_live_stream_with_seed(
+        let engine::engine_queries::PreparedTurn {
             thread,
-            parent_user_node_id,
             provider,
             api_key,
             model,
             system_prompt,
             gen_params,
             stateless_default,
-            origin,
-            None,
-        )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit immutable launch context passed into spawned Tokio streaming task."
-    )]
-    fn spawn_live_stream_with_seed(
-        &self,
-        thread: &ThreadSummary,
-        parent_user_node_id: String,
-        provider: ProviderProfile,
-        api_key: KeyRing,
-        model: String,
-        system_prompt: String,
-        gen_params: GenerationParams,
-        stateless_default: bool,
-        origin: agent::RunApprovalPolicy,
-        continuation_seed: Option<continuation::ContinuationSeed>,
-    ) -> BistreResult<String> {
+        } = turn;
         let durable_run = self.storage.create_agent_run(CreateAgentRunParams {
             thread_id: thread.id.clone(),
             parent_run_id: None,
@@ -694,50 +720,24 @@ impl InProcessEngine {
             unattended_policy: origin.policy,
             worktree_path: origin.sandbox.map(|p| p.display().to_string()),
         })?;
-
         let pending_id = Uuid::now_v7().to_string();
-        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
-        lock_or_recover(&self.run_done, "run_done").insert(thread.id.clone(), done_rx);
-        let cancel_flag = Arc::new(AtomicBool::new(false));
-        let mut guard = lock_or_recover(&self.cancellations, "cancellations");
-        if let Some(prev) = guard.insert(thread.id.clone(), Arc::clone(&cancel_flag)) {
-            providers::trigger_cancel(&prev);
-        }
-
-        let wake = Arc::new(Notify::new());
-        {
-            let mut guard = lock_or_recover(&self.wakers, "wakers");
-            if let Some(prev_wake) = guard.insert(thread.id.clone(), Arc::clone(&wake)) {
-                prev_wake.notify_one();
-            }
-        }
-        let wakers = Arc::clone(&self.wakers);
-        let services = self.stream_services(&wake)?;
-        let storage = Arc::clone(&self.storage);
-        let power = Arc::clone(&self.power);
-        let events_tx = self.events_tx.clone();
-        let active_runs = Arc::clone(&self.active_runs);
-        let cancellations = Arc::clone(&self.cancellations);
-        let thread_id = thread.id.clone();
-        let stream_node_id = pending_id.clone();
         let run_id = durable_run.id.clone();
         let max_steps = durable_run.max_steps;
+        let (done_tx, cancel_flag, wake, power_lease) =
+            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
 
-        active_runs.fetch_add(1, Ordering::SeqCst);
-        let power_lease = power.acquire_run_lease(format!("Bistre run {}", thread.title));
-        let started_ev = EngineEvent::RunStarted {
-            thread_id: thread_id.clone(),
-            node_id: stream_node_id.clone(),
-        };
-        emit_logged(&storage, &events_tx, Some(thread_id.clone()), started_ev);
-        let run_ev = EngineEvent::RunStateChanged { run: durable_run };
-        emit_logged(&storage, &events_tx, Some(thread_id.clone()), run_ev);
-        emit(
-            &events_tx,
-            EngineEvent::PowerStatusChanged {
-                status: power.status(),
-            },
+        let services = self.stream_services(&wake)?;
+        let (storage, power, wakers) = (
+            Arc::clone(&self.storage),
+            Arc::clone(&self.power),
+            Arc::clone(&self.wakers),
         );
+        let (events_tx, active_runs, cancellations) = (
+            self.events_tx.clone(),
+            Arc::clone(&self.active_runs),
+            Arc::clone(&self.cancellations),
+        );
+        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
 
         let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
         // Reap finished runs so the set stays bounded by the number of live runs.
@@ -766,26 +766,8 @@ impl InProcessEngine {
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
             lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
             services.host_actions.clear_run(&run_id);
-
-            // Only remove our own cancel/wake handles (never clobber a newer overlapping run).
-            {
-                let mut guard = lock_or_recover(&cancellations, "cancellations");
-                if guard
-                    .get(&thread_id)
-                    .is_some_and(|cur| Arc::ptr_eq(cur, &cancel_flag))
-                {
-                    guard.remove(&thread_id);
-                }
-            }
-            {
-                let mut guard = lock_or_recover(&wakers, "wakers");
-                if guard
-                    .get(&thread_id)
-                    .is_some_and(|cur| Arc::ptr_eq(cur, &wake))
-                {
-                    guard.remove(&thread_id);
-                }
-            }
+            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
+            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
             active_runs.fetch_sub(1, Ordering::SeqCst);
             drop(lease_guard);
             emit(
@@ -846,5 +828,17 @@ impl InProcessEngine {
             )
             .await
         })
+    }
+}
+
+fn remove_if_same_arc<T>(
+    map: &Mutex<HashMap<String, Arc<T>>>,
+    label: &'static str,
+    key: &str,
+    expected: &Arc<T>,
+) {
+    let mut guard = lock_or_recover(map, label);
+    if guard.get(key).is_some_and(|cur| Arc::ptr_eq(cur, expected)) {
+        guard.remove(key);
     }
 }

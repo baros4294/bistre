@@ -2,7 +2,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <cstdint>
+#include <cwctype>
 #include <string>
+#include <vector>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -75,6 +78,43 @@ std::wstring ReadEnvVar(const wchar_t* name) {
   return std::wstring(buf, len);
 }
 
+// Per-data_dir single-instance mutex name (A-159) so isolated BISTRE_DATA_DIR runs never collide.
+std::wstring ResolveSingleInstanceMutexName() {
+  const DWORD needed = ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", nullptr, 0);
+  if (needed <= 1) {
+    return kSingleInstanceMutexName;
+  }
+  std::vector<wchar_t> raw(needed, L'\0');
+  const DWORD written = ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", raw.data(), needed);
+  if (written == 0 || written >= needed) {
+    return kSingleInstanceMutexName;
+  }
+  std::wstring norm(raw.data(), written);
+  while (!norm.empty() && std::iswspace(norm.back())) norm.pop_back();
+  size_t start = 0;
+  while (start < norm.size() && std::iswspace(norm[start])) ++start;
+  norm.erase(0, start);
+  if (norm.empty()) {
+    return kSingleInstanceMutexName;
+  }
+  for (wchar_t& ch : norm) {
+    ch = (ch == L'/') ? L'\\' : static_cast<wchar_t>(std::towlower(ch));
+  }
+  while (norm.size() > 3 && norm.back() == L'\\') norm.pop_back();
+  uint64_t hash = 14695981039346656037ULL;
+  for (wchar_t ch : norm) {
+    hash ^= static_cast<uint64_t>(ch);
+    hash *= 1099511628211ULL;
+  }
+  constexpr wchar_t kHex[] = L"0123456789abcdef";
+  std::wstring suffix(16, L'0');
+  for (int i = 15; i >= 0; --i) {
+    suffix[static_cast<size_t>(i)] = kHex[hash & 0xFU];
+    hash >>= 4U;
+  }
+  return std::wstring(kSingleInstanceMutexName) + L"_" + suffix;
+}
+
 void ConfigureWindowsRenderer(flutter::DartProject& project) {
   // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Impeller on
   // Flutter 3.47+): A/B profile runs on Flutter 3.50.1 measured 4-6x lower raster p50/p99
@@ -120,9 +160,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Restrict runtime DLL searches to the application directory and System32 (A-105).
   ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 
-  // Enforce one GUI instance per user session before spinning up a Flutter engine.
+  // Enforce one GUI instance per data_dir before spinning up a Flutter engine (A-159).
+  const std::wstring mutex_name = ResolveSingleInstanceMutexName();
   HANDLE raw_mutex =
-      ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);
+      ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());
   const DWORD mutex_error = ::GetLastError();
   ScopedWinHandle instance_mutex(raw_mutex);
   if ((raw_mutex != nullptr && mutex_error == ERROR_ALREADY_EXISTS) ||

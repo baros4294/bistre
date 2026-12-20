@@ -1,20 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
-import '../../../platform/font_manager.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'session_store.dart';
-import 'ui_display_prefs.dart';
+import 'thread_store.dart';
 
 /// First load, engine-event subscription, and font hydration of [FolioController].
 mixin FolioBootMixin on FolioControllerBase {
@@ -67,77 +64,60 @@ mixin FolioBootMixin on FolioControllerBase {
     );
   }
 
-  Future<void> bootstrap(String dataDir) async {
+  Future<void> _probeLowMemoryHost() async {
+    final low = await detectLowMemoryHost();
+    if (!low || session.disposed) return;
+    setLowMemoryMode(true);
+    PaintingBinding.instance.imageCache
+      ..maximumSize = 16
+      ..maximumSizeBytes = 4 << 20;
+    unawaited(configureGpuResourceCacheCap(lowMemory: true));
+  }
+
+  /// Exits crash-loop safe mode and clears persisted startup crash timestamps.
+  void exitSafeMode() {
+    final dir = session.bootDataDir;
+    if (dir != null) CrashRecorder.clearStartupCrashes(dir);
+    if (!session.safeMode) return;
+    session.safeMode = false;
+    unawaited(prefs.hydrateCustomFonts());
+    notifyListeners();
+  }
+
+  Future<void> bootstrap(String dataDir, {bool deferPostBoot = false}) async {
     session.bootDataDir = dataDir;
+    session.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
+      final sw = Stopwatch()..start();
       session.health = await gateway.init(dataDir);
+      session.engineInitMs = sw.elapsedMilliseconds;
       _subscribeEvents();
-      // Fire-and-forget: platform probes must never block startup.
-      unawaited(
-        detectLowMemoryHost().then((low) {
-          if (low && !session.disposed) {
-            setLowMemoryMode(true);
-            PaintingBinding.instance.imageCache
-              ..maximumSize = 24
-              ..maximumSizeBytes = 6 << 20;
-            unawaited(configureGpuResourceCacheCap(lowMemory: true));
-          }
-        }),
+      sw.reset();
+      final snap = await SessionStore.loadBootPayload(
+        gateway: gateway,
+        initialHealth: session.health!,
+        nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
+        onSnapshotFallback: (e) => noteNonFatal('boot_snapshot_fallback', e),
       );
-      // Parallel WAL reads cut 300-chat startup latency ~4-5x vs sequential FFI roundtrips.
-      final (
-        loadedSettings,
-        loadedProviders,
-        loadedAssistants,
-        loadedThreads,
-        rawUiPrefs,
-        rawDefaultModels,
-      ) = await (
-        gateway.loadSettings(),
-        gateway.listProviders(),
-        gateway.listAssistants(),
-        gateway.listThreads(),
-        gateway.getKvMeta(kUiPrefsKvKey),
-        gateway.getKvMeta('settings.default_models'),
-      ).wait;
-      // Read before the first chat opens: it decides which chat and default model show on Frame 1.
-      try {
-        final uiPrefs = rawUiPrefs == null ? null : jsonDecode(rawUiPrefs);
-        if (uiPrefs is Map<String, Object?>) {
-          prefs.uiPrefs = UiDisplayPrefs.fromJson(uiPrefs);
-        }
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_at_launch', e);
-      }
-      try {
-        final dm = rawDefaultModels == null
-            ? null
-            : jsonDecode(rawDefaultModels);
-        if (dm is Map<String, Object?>) {
-          catalog.defaultModels = DefaultModelsConfig.fromJson(dm);
-        }
-      } on FormatException catch (e) {
-        noteNonFatal('default_models_at_launch', e);
-      }
+      session.bootSnapshotMs = sw.elapsedMilliseconds;
       if (session.disposed) return;
-      prefs.settings = loadedSettings;
+      session.health = snap.health;
+      session.bootEventCursor = snap.eventCursor;
+      prefs.applyUiPrefsJson(
+        snap.uiPrefsJson,
+        (e) => noteNonFatal('ui_prefs_at_launch', e),
+      );
+      catalog.applyDefaultModelsJson(
+        snap.defaultModelsJson,
+        (e) => noteNonFatal('default_models_at_launch', e),
+      );
+      prefs.settings = snap.settings;
       prefs.sidebarOpen = prefs.settings.sidebarOpen;
       sidebarOpenNotifier.value = prefs.sidebarOpen;
       await onLocaleSynced?.call(prefs.settings.locale);
-      catalog.providers = loadedProviders;
-      catalog.assistants = loadedAssistants;
-      threadStore.threads = withoutPendingDeletes(loadedThreads);
-
-      if (Platform.isWindows || Platform.isLinux) {
-        final savedBounds = DesktopWindowBounds.tryParseJson(
-          prefs.settings.windowBoundsJson,
-        );
-        if (savedBounds != null) {
-          unawaited(BistreDesktopHost.restoreWindowBounds(savedBounds));
-        }
-      }
-
-      // An empty last chat is reused rather than adding another empty one.
+      catalog.providers = snap.providers;
+      catalog.assistants = snap.assistants;
+      threadStore.threads = withoutPendingDeletes(snap.threads);
       final freshAtLaunch =
           prefs.uiPrefs.newChatOnLaunch &&
           threadStore.threads.firstOrNull?.activeHeadNodeId != null;
@@ -152,24 +132,64 @@ mixin FolioBootMixin on FolioControllerBase {
         );
         threadStore.threads = <EngineThread>[created, ...threadStore.threads];
       }
-      await activateThread(threadStore.threads.first);
-
-      // Clear any transient pre-boot diagnostic before painting ready state.
+      session.postBootDeferred = deferPostBoot;
+      session.contextUsageDeferred = deferPostBoot;
+      sw.reset();
+      final firstThread = threadStore.threads.first;
+      await activateThread(
+        firstThread,
+        deferExtras: deferPostBoot,
+        snapshot: snap.activeThreadId == firstThread.id ? snap : null,
+      );
+      session.threadActivateMs = sw.elapsedMilliseconds;
       session.lastDiagnosticKey = null;
       session.lastDiagnosticReason = null;
       session.bootState = BootState.ready;
+      if (!session.safeMode) CrashRecorder.clearStartupCrashes(dataDir);
       notifyListeners();
-
-      unawaited(_hydratePostBootMetadata());
+      _schedulePostFirstPaint(
+        firstThread.id,
+        threadStore.threadGeneration,
+        deferPostBoot,
+      );
     } catch (e, stack) {
       debugPrint('[bistre] bootstrap failed: $e\n$stack');
       if (dataDir.isNotEmpty && dataDir != 'memory') {
         CrashRecorder.recordSync(dataDir, e, stack);
+        CrashRecorder.recordStartupCrashSync(dataDir);
       }
+      session.postBootDeferred = false;
       session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
       session.bootState = BootState.failed;
       notifyListeners();
     }
+  }
+
+  void _schedulePostFirstPaint(String threadId, int generation, bool defer) {
+    void run() {
+      if (session.disposed) return;
+      session.postBootDeferred = false;
+      syncContextUsage();
+      if (defer) flushDeferredThreadExtras(threadId, generation);
+      unawaited(_probeLowMemoryHost());
+      if (Platform.isWindows || Platform.isLinux) {
+        final bounds = DesktopWindowBounds.tryParseJson(
+          prefs.settings.windowBoundsJson,
+        );
+        if (bounds != null) {
+          unawaited(BistreDesktopHost.restoreWindowBounds(bounds));
+        }
+      }
+      unawaited(_hydratePostBootMetadata());
+    }
+
+    if (!defer) {
+      run();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!session.disposed) Timer(Duration.zero, run);
+    });
   }
 
   /// Hydrates minimal post-boot metadata (wallet totals, storage stats, active runs, power
@@ -220,12 +240,14 @@ mixin FolioBootMixin on FolioControllerBase {
         loadAgentWorkspaceConfig(),
         loadExtendedKvPrefs(),
         loadAllAssistantTools(),
-        _hydrateCustomFontsFromSettings(),
+        if (!session.safeMode) prefs.hydrateCustomFonts(),
       ]);
       if (session.disposed) return;
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
-      if (prefs.settings.otaAutoCheck && !session.disposed) {
+      if (prefs.settings.otaAutoCheck &&
+          !session.safeMode &&
+          !session.disposed) {
         unawaited(checkForUpdates(background: true));
       }
       if (BistrePowerGuardHost.isAndroid) {
@@ -244,32 +266,6 @@ mixin FolioBootMixin on FolioControllerBase {
       }
     } catch (e) {
       debugPrint('Bistre: post-boot metadata hydration skipped: $e');
-    }
-  }
-
-  Future<void> _hydrateCustomFontsFromSettings() async {
-    if (prefs.settings.proseFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        prefs.settings.proseFontPath,
-        preferredFamily: prefs.settings.proseFontFamily,
-      );
-      prefs.loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
-    } else if (prefs.settings.proseFontFamily.isNotEmpty) {
-      prefs.loadedProseFontFamily = prefs.settings.proseFontFamily;
-    } else {
-      prefs.loadedProseFontFamily = BistreTypography.fontProse;
-    }
-
-    if (prefs.settings.monoFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        prefs.settings.monoFontPath,
-        preferredFamily: prefs.settings.monoFontFamily,
-      );
-      prefs.loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
-    } else if (prefs.settings.monoFontFamily.isNotEmpty) {
-      prefs.loadedMonoFontFamily = prefs.settings.monoFontFamily;
-    } else {
-      prefs.loadedMonoFontFamily = BistreTypography.fontMono;
     }
   }
 

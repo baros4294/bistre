@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -15,6 +14,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/thinking_control.dart';
 import '../settings/providers/model_picker_field.dart';
 import '../shell/controller/folio_controller.dart';
+import 'chat_inspector_parts.dart';
 
 /// Collapsible right-side `312px` Chat Parameters & Export Inspector.
 /// Closed by default so the main reading canvas stays completely distraction-free.
@@ -41,6 +41,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   /// replaces them with an older stored value; an entry goes once the chat stores it.
   final Map<String, String> _unsavedPrompt = <String, String>{};
   final Map<String, String> _unsavedModel = <String, String>{};
+  static const Duration _kPromptSaveDebounce = Duration(milliseconds: 300);
+  Timer? _promptDebounce;
+  String? _pendingPromptTid, _pendingPromptText;
+  int? _previewTempMilli, _previewMaxTok, _previewTopPMilli;
 
   @override
   void initState() {
@@ -51,6 +55,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
 
   @override
   void dispose() {
+    _flushPendingPrompt();
     widget.controller.removeListener(_syncFromThread);
     _promptCtrl.dispose();
     _promptFocus.dispose();
@@ -59,17 +64,37 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     super.dispose();
   }
 
+  void _flushPendingPrompt() {
+    _promptDebounce?.cancel();
+    _promptDebounce = null;
+    final tid = _pendingPromptTid;
+    final raw = _pendingPromptText;
+    _pendingPromptTid = _pendingPromptText = null;
+    if (tid == null || raw == null) return;
+    final trimmed = raw.trim();
+    unawaited(
+      widget.controller.updateActiveThreadOverrides(
+        threadId: tid,
+        systemPromptOverride: trimmed.isEmpty ? null : trimmed,
+        clearSystemPromptOverride: trimmed.isEmpty,
+      ),
+    );
+  }
+
   void _syncFromThread() {
     final t = widget.controller.activeThread;
     if (t == null) return;
     final storedPrompt = t.systemPromptOverride ?? '';
     final storedModel = t.modelIdOverride ?? '';
-    if (_unsavedPrompt[t.id]?.trim() == storedPrompt)
+    if (_unsavedPrompt[t.id]?.trim() == storedPrompt) {
       _unsavedPrompt.remove(t.id);
+    }
     if (_unsavedModel[t.id]?.trim() == storedModel) _unsavedModel.remove(t.id);
     if (t.id == _syncedThreadId) return;
+    _flushPendingPrompt();
     _syncedThreadId = t.id;
     _confirmClear = false;
+    _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
     _promptCtrl.text = _unsavedPrompt[t.id] ?? storedPrompt;
     _modelOverrideCtrl.text = _unsavedModel[t.id] ?? storedModel;
   }
@@ -86,9 +111,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     final ctrl = widget.controller;
     final thread = ctrl.activeThread;
 
-    final tempMilli = thread?.temperatureMilli;
-    final maxTok = thread?.maxOutputTokens;
-    final topPMilli = thread?.topPMilli;
+    final tempMilli = _previewTempMilli ?? thread?.temperatureMilli;
+    final maxTok = _previewMaxTok ?? thread?.maxOutputTokens;
+    final topPMilli = _previewTopPMilli ?? thread?.topPMilli;
 
     // Prefer lightweight SQLite thread summary (`A-076`) when loaded for full-thread accuracy
     // even on windowed chats; fall back to summing loaded visible branch nodes.
@@ -199,7 +224,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                             color: theme.inkMuted,
                           ),
                           const SizedBox(height: 6),
-                          _OverrideChoiceList<EngineProject>(
+                          InspectorOverrideChoiceList<EngineProject>(
                             items: ctrl.projects,
                             idOf: (p) => p.id,
                             labelOf: (p) => p.name,
@@ -224,7 +249,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           color: theme.inkMuted,
                         ),
                         const SizedBox(height: 6),
-                        _OverrideChoiceList<EngineProvider>(
+                        InspectorOverrideChoiceList<EngineProvider>(
                           items: ctrl.providers,
                           idOf: (p) => p.id,
                           labelOf: (p) => p.name,
@@ -306,20 +331,18 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           onSubmitted: () {},
                           onChanged: (v) {
                             _noteUnsaved(_unsavedPrompt, v);
-                            final trimmed = v.trim();
-                            unawaited(
-                              ctrl.updateActiveThreadOverrides(
-                                systemPromptOverride: trimmed.isEmpty
-                                    ? null
-                                    : trimmed,
-                                clearSystemPromptOverride: trimmed.isEmpty,
-                              ),
+                            _pendingPromptTid = _syncedThreadId;
+                            _pendingPromptText = v;
+                            _promptDebounce?.cancel();
+                            _promptDebounce = Timer(
+                              _kPromptSaveDebounce,
+                              _flushPendingPrompt,
                             );
                           },
                         ),
                         const SizedBox(height: 18),
 
-                        _InspectorSliderRow(
+                        InspectorSliderRow(
                           label: l10n.t(L10nKey.settingsAssistantsTemperature),
                           displayValue: tempMilli != null
                               ? (tempMilli / 1000.0).toStringAsFixed(2)
@@ -332,14 +355,20 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           unsetLabel: l10n.t(
                             L10nKey.settingsAssistantsParamsDefault,
                           ),
-                          onChanged: (v) => unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              temperatureMilli: (v * 1000).round(),
-                            ),
+                          onChanged: (v) => setState(
+                            () => _previewTempMilli = (v * 1000).round(),
                           ),
+                          onChangeEnd: (v) {
+                            _previewTempMilli = null;
+                            unawaited(
+                              ctrl.updateActiveThreadOverrides(
+                                temperatureMilli: (v * 1000).round(),
+                              ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 10),
-                        _InspectorSliderRow(
+                        InspectorSliderRow(
                           label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
                           displayValue: maxTok != null
                               ? maxTok.toString()
@@ -352,14 +381,19 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           unsetLabel: l10n.t(
                             L10nKey.settingsAssistantsParamsDefault,
                           ),
-                          onChanged: (v) => unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              maxOutputTokens: v.round(),
-                            ),
-                          ),
+                          onChanged: (v) =>
+                              setState(() => _previewMaxTok = v.round()),
+                          onChangeEnd: (v) {
+                            _previewMaxTok = null;
+                            unawaited(
+                              ctrl.updateActiveThreadOverrides(
+                                maxOutputTokens: v.round(),
+                              ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 10),
-                        _InspectorSliderRow(
+                        InspectorSliderRow(
                           label: l10n.t(L10nKey.settingsAssistantsTopP),
                           displayValue: topPMilli != null
                               ? (topPMilli / 1000.0).toStringAsFixed(2)
@@ -372,11 +406,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           unsetLabel: l10n.t(
                             L10nKey.settingsAssistantsParamsDefault,
                           ),
-                          onChanged: (v) => unawaited(
-                            ctrl.updateActiveThreadOverrides(
-                              topPMilli: (v * 1000).round(),
-                            ),
+                          onChanged: (v) => setState(
+                            () => _previewTopPMilli = (v * 1000).round(),
                           ),
+                          onChangeEnd: (v) {
+                            _previewTopPMilli = null;
+                            unawaited(
+                              ctrl.updateActiveThreadOverrides(
+                                topPMilli: (v * 1000).round(),
+                              ),
+                            );
+                          },
                         ),
 
                         if (thread?.hasAnyOverride == true) ...[
@@ -385,6 +425,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                             label: l10n.t(L10nKey.chatInspectorResetParams),
                             compact: true,
                             onPressed: () {
+                              _promptDebounce?.cancel();
+                              _pendingPromptTid = _pendingPromptText = null;
+                              _previewTempMilli = _previewMaxTok =
+                                  _previewTopPMilli = null;
                               _promptCtrl.clear();
                               _modelOverrideCtrl.clear();
                               _noteUnsaved(_unsavedPrompt, '');
@@ -602,181 +646,4 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       ctrl.exportActiveThreadToFileOrClipboard(format, saveTitle: l10n.t(key)),
     ),
   );
-}
-
-class _InspectorSliderRow extends StatelessWidget {
-  const _InspectorSliderRow({
-    required this.label,
-    required this.displayValue,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.unset,
-    required this.unsetLabel,
-    required this.onChanged,
-  });
-
-  final String label;
-  final String displayValue;
-  final double value;
-  final double min;
-  final double max;
-  final double step;
-  final bool unset;
-  final String unsetLabel;
-  final ValueChanged<double> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: InkText(
-                label,
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-              ),
-            ),
-            InkText(
-              displayValue,
-              role: InkTextRole.captionMeta,
-              color: theme.accentBrass,
-            ),
-          ],
-        ),
-        BistreSlider(
-          value: value,
-          min: min,
-          max: max,
-          step: step,
-          semanticsLabel: label,
-          unset: unset,
-          valueLabel: unset ? unsetLabel : null,
-          onChanged: onChanged,
-        ),
-      ],
-    );
-  }
-}
-
-class _OverrideChoiceList<T> extends StatelessWidget {
-  const _OverrideChoiceList({
-    required this.items,
-    required this.idOf,
-    required this.labelOf,
-    required this.selectedId,
-    required this.noneLabel,
-    required this.noneIcon,
-    required this.leadingOf,
-    required this.onSelect,
-  });
-
-  final List<T> items;
-  final String Function(T) idOf;
-  final String Function(T) labelOf;
-  final String? selectedId;
-  final String noneLabel;
-  final BistreUiIcon noneIcon;
-  final Widget Function(T item, bool selected) leadingOf;
-  final ValueChanged<String?> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _OverrideTile(
-            label: noneLabel,
-            selected: selectedId == null,
-            leading: BistreIcon(
-              noneIcon,
-              size: 14,
-              color: selectedId == null ? theme.accentBrass : theme.inkMuted,
-            ),
-            onTap: () => onSelect(null),
-          ),
-          for (final item in items)
-            _OverrideTile(
-              label: labelOf(item),
-              selected: selectedId == idOf(item),
-              leading: leadingOf(item, selectedId == idOf(item)),
-              onTap: () => onSelect(idOf(item)),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OverrideTile extends StatelessWidget {
-  const _OverrideTile({
-    required this.label,
-    required this.selected,
-    required this.leading,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Widget leading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      semanticsLabel: label,
-      selected: selected,
-      onTap: onTap,
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgSurface
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 8,
-            vertical: 6,
-          ),
-          child: Row(
-            children: [
-              leading,
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkText(
-                  label,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.captionMeta,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (selected)
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

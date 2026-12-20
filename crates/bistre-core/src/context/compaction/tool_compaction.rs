@@ -17,13 +17,13 @@ pub(crate) const TOOL_COMPACTION_TRIGGER_PERCENT: u64 = 60;
 
 /// Gate parameters for threshold-controlled turn-level tool-output compaction (`PM-P1-11`, `D4-2`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TurnToolCompactionPolicy {
-    pub(crate) max_tool_chars: usize,
-    pub(crate) ctx_window: Option<u64>,
-    pub(crate) base_tokens: u64,
-    pub(crate) cache_ratio_permille: u64,
-    pub(crate) is_continuing: bool,
-    pub(crate) history_open_available: bool,
+pub struct TurnToolCompactionPolicy {
+    pub max_tool_chars: usize,
+    pub ctx_window: Option<u64>,
+    pub base_tokens: u64,
+    pub cache_ratio_permille: u64,
+    pub is_continuing: bool,
+    pub history_open_available: bool,
 }
 
 /// Closed-form prefix-cache break-even test (`arXiv:2611.22238`):
@@ -49,7 +49,7 @@ pub(crate) fn cache_break_even_allows(
 /// Compacts tool outputs ONLY when `!is_continuing`, context fill reaches `>= 60%` of
 /// `ctx_window`, and [`cache_break_even_allows`] holds (`force_chunk = false`).
 #[must_use]
-pub(crate) fn compact_tool_outputs_for_turn(
+pub fn compact_tool_outputs_for_turn(
     history: &[NodeRecord],
     policy: &TurnToolCompactionPolicy,
 ) -> Vec<NodeRecord> {
@@ -84,7 +84,7 @@ pub(crate) fn compact_tool_outputs_quantized(
 }
 
 /// Tier-1 deterministic chunked deduplication + salience masking with explicit recall-hint gating.
-pub(crate) fn compact_tool_outputs_with_policy(
+pub fn compact_tool_outputs_with_policy(
     history: &[NodeRecord],
     max_tool_chars: usize,
     cache_ratio_permille: u64,

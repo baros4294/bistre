@@ -239,3 +239,22 @@ List<String> _normalizeTableRow(List<String> row, int cols) {
   if (row.length > cols) return row.sublist(0, cols);
   return row;
 }
+
+/// Returns true when lines `[i]` and `[i + 1]` form a valid GFM pipe-table header + delimiter pair.
+bool startsGfmTableAt(List<MdScannedLine> lines, int i, MdParserCaches caches) {
+  final line = lines[i];
+  if (!line.text.contains('|') ||
+      i + 1 >= lines.length ||
+      !lines[i + 1].text.contains('-')) {
+    return false;
+  }
+  final aligns = caches.parseTableDelimiter(
+    lines[i + 1].text,
+    splitGfmTableRow,
+  );
+  if (aligns == null || aligns.isEmpty || aligns.length > kMaxGfmTableColumns) {
+    return false;
+  }
+  return caches.splitTableRow(line.text, splitGfmTableRow).length ==
+      aligns.length;
+}

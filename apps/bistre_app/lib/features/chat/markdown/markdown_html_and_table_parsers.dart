@@ -10,6 +10,7 @@ export 'markdown_table_parser.dart'
         kMaxGfmTableColumns,
         kMaxGfmTableRows,
         splitGfmTableRow,
+        startsGfmTableAt,
         tryParseTableSpan;
 
 /// Per-document unclosed-HTML memoization preventing O(L^2) rescans to EOF.

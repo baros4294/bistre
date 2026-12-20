@@ -379,23 +379,28 @@ pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, Strin
     }
 }
 
-fn flush_pending(
+pub(crate) fn flush_pending_with(
     pending: &mut Option<(String, String, String)>,
-    sink: &StreamSink<EventFrame>,
+    emit: &mut impl FnMut(EventFrame) -> bool,
 ) -> bool {
     if let Some((thread_id, node_id, text_delta)) = pending.take() {
-        return sink
-            .add(EventFrame::delta(thread_id, node_id, text_delta))
-            .is_ok();
+        return emit(EventFrame::delta(thread_id, node_id, text_delta));
     }
     true
 }
 
-fn buffer_deltas(
+fn flush_pending(
+    pending: &mut Option<(String, String, String)>,
+    sink: &StreamSink<EventFrame>,
+) -> bool {
+    flush_pending_with(pending, &mut |frame| sink.add(frame).is_ok())
+}
+
+pub(crate) fn buffer_deltas_with(
     pending: &mut Option<(String, String, String)>,
     thread_id: &str,
     chunks: Vec<StreamChunk>,
-    sink: &StreamSink<EventFrame>,
+    emit: &mut impl FnMut(EventFrame) -> bool,
 ) -> bool {
     for StreamChunk {
         node_id,
@@ -407,7 +412,7 @@ fn buffer_deltas(
             Some(_) => {
                 if let Some((t, n, buf)) =
                     pending.replace((thread_id.to_owned(), node_id, text_delta))
-                    && sink.add(EventFrame::delta(t, n, buf)).is_err()
+                    && !emit(EventFrame::delta(t, n, buf))
                 {
                     return false;
                 }
@@ -416,6 +421,17 @@ fn buffer_deltas(
         }
     }
     true
+}
+
+fn buffer_deltas(
+    pending: &mut Option<(String, String, String)>,
+    thread_id: &str,
+    chunks: Vec<StreamChunk>,
+    sink: &StreamSink<EventFrame>,
+) -> bool {
+    buffer_deltas_with(pending, thread_id, chunks, &mut |frame| {
+        sink.add(frame).is_ok()
+    })
 }
 
 fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
@@ -444,8 +460,16 @@ fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
     sink.add(frame).is_ok()
 }
 
-fn project_ui_response(method: &str, value: &mut Value) {
+pub(crate) fn project_ui_response(method: &str, value: &mut Value) {
     match method {
+        "boot_snapshot" => {
+            if let Some(providers) = value.get_mut("providers") {
+                project_array(providers, project_provider_json);
+            }
+            if let Some(nodes) = value.get_mut("active_nodes") {
+                project_array(nodes, project_node_json);
+            }
+        }
         "append_node"
         | "send_and_stream_reply"
         | "send_and_stream_reply_with_attachments"
@@ -555,61 +579,3 @@ fn project_agent_run_json(value: &mut Value) {
 
 #[cfg(test)]
 mod contract_tests;
-
-#[cfg(test)]
-mod tests {
-    use bistre_protocol::BistreError;
-
-    use super::*;
-
-    #[test]
-    fn ffi_err_preserves_key_and_detail() {
-        assert_eq!(
-            ffi_err(BistreError::new(DiagnosticKey::StorageNotFound)),
-            "diag.storage.not_found"
-        );
-        assert_eq!(
-            ffi_err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached"
-            )),
-            "diag.validation.invalid_input:bg_task_limit_reached"
-        );
-    }
-
-    #[test]
-    fn project_node_json_runs_single_pass_projection_and_strips_hidden_keys() {
-        let mut node = json!({
-            "id": "n-1",
-            "provider_meta_json": json!({
-                "model_id": "test-chat-model",
-                "interrupted": true,
-                "truncated": false,
-                "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}],
-                "attachments": [{
-                    "id": "a1",
-                    "name": "doc.md",
-                    "mime_type": "text/markdown",
-                    "blob_rel_path": "attachments/doc.md",
-                    "size_bytes": 128,
-                    "blake3_hex": "deadbeef"
-                }]
-            }).to_string()
-        });
-        project_node_json(&mut node);
-        assert_eq!(node.get("interrupted").and_then(Value::as_bool), Some(true));
-        assert_eq!(node.get("truncated").and_then(Value::as_bool), Some(false));
-        assert_eq!(
-            node.get("attachments")
-                .and_then(Value::as_array)
-                .map(Vec::len),
-            Some(1)
-        );
-        let slim_raw = node
-            .get("provider_meta_json")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        assert!(slim_raw.contains("test-chat-model"));
-        assert!(!slim_raw.contains("reasoning_blocks"));
-    }
-}

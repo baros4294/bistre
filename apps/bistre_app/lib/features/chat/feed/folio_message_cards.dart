@@ -317,9 +317,10 @@ class StreamingPassageCard extends StatelessWidget {
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
-        final buffer = turn?.text ?? '';
-        final liveThinking = prefs.showThinkingCards
-            ? (turn?.thinking ?? '')
+        final hasText = turn?.hasText ?? false;
+        final liveThinking =
+            prefs.showThinkingCards && (turn?.hasThinking ?? false)
+            ? turn!.thinking
             : '';
         final hasActivity = combinedSteps.isNotEmpty || liveThinking.isNotEmpty;
         final startedAt = hasActivity
@@ -366,10 +367,13 @@ class StreamingPassageCard extends StatelessWidget {
               onOpenAttachment: controller.openSentAttachment,
               attachmentPathResolver: controller.sentAttachmentPath,
             ),
-          if (buffer.isNotEmpty) ...[
+          if (hasText) ...[
             if (hasActivity) const SizedBox(height: 8),
             MarkdownFolioView(
-              markdown: buffer,
+              markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
+              streamRope: turn?.textRope,
+              streamId: turn?.nodeId,
+              streamVersion: turn?.textVersion ?? 0,
               onCopyCode: onCopyCode,
               onOpenLink: onOpenLink ?? controller.openLink,
               renderMath: prefs.renderMathFormulas,

@@ -10,6 +10,7 @@
 mod backup;
 mod batch_import;
 mod bg_tasks;
+mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
 mod fork_plan;
@@ -33,6 +34,7 @@ mod wallet_repo;
 
 use backup::{cleanup_orphaned_logs, vacuum_into_atomic};
 use bistre_protocol::lock_or_recover;
+use boot_snapshot::{get_kv_meta_on, health_on, load_draft_on, load_settings_on};
 use catalog_repo::normalize_topic;
 use durability::{
     StorageErrorKind, append_os_suffix, classify_storage_error, enable_fts5_secure_delete,
@@ -55,6 +57,7 @@ use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProjectRecord, ProviderDialect, ProviderPatch,
     ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, ensure_private_dir,
+    rewrite_relocatable_kv,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
@@ -130,6 +133,10 @@ pub struct StorageHandle {
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Tracks whether the one-time bootstrap integrity check succeeded on this handle (`D3-02`).
     integrity_verified: AtomicBool,
+    /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
+    fts_stale: Arc<AtomicBool>,
+    /// Whether `fts5(..., 'secure-delete', 1)` succeeded at open (skips O(DB) FTS5 `optimize` on delete).
+    fts_secure_delete: bool,
 }
 
 impl StorageHandle {
@@ -137,7 +144,18 @@ impl StorageHandle {
     /// applies role-aware WAL PRAGMAs, executes Expand-Contract migrations, and runs a
     /// one-time bootstrap integrity check.
     pub fn open(db_path: impl AsRef<Path>) -> BistreResult<Arc<Self>> {
-        let db_path = db_path.as_ref().to_path_buf();
+        Self::open_with_sync(db_path.as_ref(), false)
+    }
+
+    /// Ephemeral test-only handle using `PRAGMA synchronous = OFF` to skip per-commit `fsync`
+    /// on non-durability tests while preserving WAL, schema migrations, FTS5, and FK checks.
+    #[doc(hidden)]
+    pub fn open_test_ephemeral(db_path: impl AsRef<Path>) -> BistreResult<Arc<Self>> {
+        Self::open_with_sync(db_path.as_ref(), true)
+    }
+
+    fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
+        let db_path = db_path.to_path_buf();
         if let Some(parent) = db_path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -148,16 +166,21 @@ impl StorageHandle {
 
         let mut writer_conn = open_writer_connection(&db_path, true)?;
         configure_sqlite_connection(&writer_conn, ConnectionRole::ReadWrite)?;
+        writer_conn.set_prepared_statement_cache_capacity(64);
+        if fast_test_sync {
+            writer_conn
+                .execute_batch("PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;")
+                .map_err(map_sqlite_err)?;
+        }
         let migrated = run_migrations(&mut writer_conn, &db_path)?;
-        // One-time bootstrap integrity check on current-version DBs (migrations verify inside tx).
         if !migrated {
             verify_db_integrity(&writer_conn, &db_path)?;
         }
-        enable_fts5_secure_delete(&writer_conn)?;
+        let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
         ensure_default_workspace(&writer_conn)?;
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
-        search::rebuild_stale_search_index(&mut writer_conn);
+        let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
         harden_sqlite_sidecars(&db_path);
         cleanup_orphaned_logs(&writer_conn, &db_path);
@@ -194,6 +217,8 @@ impl StorageHandle {
             latest_cursor: Arc::new(AtomicU64::new(seed_cursor)),
             event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
             integrity_verified: AtomicBool::new(true),
+            fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
+            fts_secure_delete,
         }))
     }
 
@@ -280,29 +305,17 @@ impl StorageHandle {
     /// Returns live WAL and count diagnostics.
     pub fn health(&self) -> BistreResult<StorageHealth> {
         let conn = self.open_reader()?;
-        let schema_version: u32 = conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        let journal_mode: String = conn
-            .pragma_query_value(None, "journal_mode", |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        let thread_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM threads", [], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        let node_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM nodes", [], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        Ok(StorageHealth {
-            schema_version,
-            wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
-            thread_count: u64::try_from(thread_count).unwrap_or(0),
-            node_count: u64::try_from(node_count).unwrap_or(0),
-        })
+        health_on(&conn)
     }
 
     /// Returns the filesystem path of the SQLite database file.
     pub fn db_path(&self) -> &Path {
         &self.db_path
+    }
+
+    /// Returns the parent `data_dir` owning this database file, when non-empty.
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
+        self.db_path.parent().filter(|p| !p.as_os_str().is_empty())
     }
 
     /// Computes total on-disk bytes consumed by the SQLite DB plus WAL/SHM sidecar files.
@@ -337,40 +350,13 @@ impl StorageHandle {
     /// Loads the persisted unsent draft for `thread_id`, if present.
     pub fn load_draft(&self, thread_id: &str) -> BistreResult<Option<DraftRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT thread_id, text, updated_at_ms FROM drafts WHERE thread_id = ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([thread_id], |row| {
-            Ok(DraftRecord {
-                thread_id: row.get(0)?,
-                text: row.get(1)?,
-                updated_at_ms: row.get(2)?,
-            })
-        })
-        .optional()
-        .map_err(map_sqlite_err)
+        load_draft_on(&conn, thread_id)
     }
 
     /// Loads persisted application settings from `kv_meta`, returning defaults when absent.
     pub fn load_settings(&self) -> BistreResult<AppSettings> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
-            .map_err(map_sqlite_err)?;
-        let raw: Option<String> = stmt
-            .query_row([KV_APP_SETTINGS_KEY], |row| row.get(0))
-            .optional()
-            .map_err(map_sqlite_err)?;
-        match raw {
-            // Corrupt settings must not silently reset safety settings (such as the spending
-            // limit) to defaults; the error surfaces and saving new settings replaces the row.
-            Some(json) => serde_json::from_str::<AppSettings>(&json).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "settings_json_corrupt")
-            }),
-            None => Ok(AppSettings::default()),
-        }
+        load_settings_on(&conn)
     }
 
     /// Saves validated application settings atomically in `kv_meta`.
@@ -400,12 +386,8 @@ impl StorageHandle {
     /// Reads an arbitrary JSON/text metadata value from `kv_meta`.
     pub fn get_kv_meta(&self, key: &str) -> BistreResult<Option<String>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([key], |row| row.get(0))
-            .optional()
-            .map_err(map_sqlite_err)
+        let val = get_kv_meta_on(&conn, key)?;
+        Ok(val.map(|v| rewrite_relocatable_kv(key, v, self.data_dir(), false)))
     }
 
     /// Writes an arbitrary JSON/text metadata value into `kv_meta`.
@@ -413,11 +395,12 @@ impl StorageHandle {
         if key.trim().is_empty() {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
+        let stored = rewrite_relocatable_kv(&key, value, self.data_dir(), true);
         self.write(move |conn| {
             conn.execute(
                 "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key, value],
+                params![key, stored],
             )
             .map_err(map_sqlite_err)?;
             Ok(())
@@ -530,6 +513,16 @@ impl Drop for StorageHandle {
 
 fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+pub(crate) fn query_all<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<Vec<T>>
+where
+    P: rusqlite::Params,
+    F: FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
+    let rows = stmt.query_map(p, f).map_err(map_sqlite_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {

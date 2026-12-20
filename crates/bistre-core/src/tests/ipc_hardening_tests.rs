@@ -419,15 +419,12 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
 
-    let w1 = {
-        let a = Arc::clone(&apps);
-        tokio::spawn(async move { a.changed().notified().await })
-    };
-    let w2 = {
-        let a = Arc::clone(&apps);
-        tokio::spawn(async move { a.changed().notified().await })
-    };
-    tokio::task::yield_now().await;
+    let n1 = apps.changed().notified();
+    let n2 = apps.changed().notified();
+    tokio::pin!(n1);
+    tokio::pin!(n2);
+    assert!(!n1.as_mut().enable());
+    assert!(!n2.as_mut().enable());
     assert_eq!(apps.last_activity_ms(), 0);
 
     let (mut client, server) = tokio::io::duplex(4096);
@@ -474,7 +471,7 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     srv_task2.await?;
 
     assert!(apps.last_activity_ms() > 0);
-    tokio::time::timeout(Duration::from_secs(2), w1).await??;
-    tokio::time::timeout(Duration::from_secs(2), w2).await??;
+    tokio::time::timeout(Duration::from_secs(2), n1).await?;
+    tokio::time::timeout(Duration::from_secs(2), n2).await?;
     Ok(())
 }

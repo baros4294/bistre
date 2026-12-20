@@ -475,7 +475,7 @@ pub(crate) async fn inspect_next_request_returns_real_wire_body_without_keys_and
 #[tokio::test]
 pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = bistre_storage::StorageHandle::open(dir.path().join("ws.sqlite"))?;
+    let storage = bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("ws.sqlite"))?;
     let has_search =
         |s: &bistre_storage::StorageHandle| -> Result<bool, Box<dyn std::error::Error>> {
             let cat = crate::agent_tools::resolve_active_tool_catalog(s, None, ThreadMode::Act)?;
@@ -521,7 +521,8 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
         &skill_dir.join("SKILL.md"),
         b"---\nname: review\ndescription: Audit pull requests carefully.\n---\nFull body here.",
     )?;
-    let storage = bistre_storage::StorageHandle::open(dir.path().join("ctx.sqlite"))?;
+    let storage =
+        bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("ctx.sqlite"))?;
     storage.set_kv_meta(
         "agent.workspace_root".to_owned(),
         dir.path().to_string_lossy().into_owned(),
@@ -561,7 +562,8 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
 #[tokio::test]
 pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = bistre_storage::StorageHandle::open(dir.path().join("tools.sqlite"))?;
+    let storage =
+        bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("tools.sqlite"))?;
     storage.set_kv_meta(
         "agent.workspace_root".to_owned(),
         dir.path().to_string_lossy().into_owned(),
@@ -607,7 +609,8 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
 pub(crate) async fn computer_use_is_off_by_default_and_never_exposed_in_plan_or_write_mode()
 -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = bistre_storage::StorageHandle::open(dir.path().join("cu_cat.sqlite"))?;
+    let storage =
+        bistre_storage::StorageHandle::open_test_ephemeral(dir.path().join("cu_cat.sqlite"))?;
     let has_cu = |mode: ThreadMode| -> Result<bool, Box<dyn std::error::Error>> {
         let cat = crate::agent_tools::resolve_active_tool_catalog(&storage, None, mode)?;
         Ok(cat

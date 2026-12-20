@@ -10,9 +10,9 @@ String? _lastStyleSyntaxOverride;
 String _lastStyleCacheKey = '';
 _CodeHighlightStyles? _lastStyleEntry;
 
-/// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`2 MiB`).
-const int kMaxCodeSpanCacheBytes = 2 * 1024 * 1024;
-const int _kMaxCodeSpanCacheEntries = 256;
+/// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`1 MiB`).
+const int kMaxCodeSpanCacheBytes = 1024 * 1024;
+const int _kMaxCodeSpanCacheEntries = 96;
 
 typedef _CodeSpanKey = (String styleKey, String lang, String source);
 
@@ -65,6 +65,16 @@ final class _CodeHighlightStyles {
   final TextStyle string;
   final TextStyle keyword;
   final TextStyle typeOrNumber;
+}
+
+/// Resolves the base monospace code style for plain unhighlighted partial lines during streaming.
+TextStyle resolveCodeBaseStyle(BistreThemeData theme) {
+  final rawPalette = BistreSyntaxPalette.forId(
+    theme.effectiveSyntaxThemeId,
+    isDark: theme.isDark,
+  );
+  final palette = rawPalette.resolvedOn(theme.codeCardSurface);
+  return BistreTypography.codeBlock(palette.base, config: theme.typography);
 }
 
 /// Zero-dependency syntax highlighter using WCAG-verified `BistreSyntaxPalette` themes.

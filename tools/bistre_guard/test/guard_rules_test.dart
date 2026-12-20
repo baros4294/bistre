@@ -508,4 +508,41 @@ $padding
     checkTestHygiene(cleanRoot, cleanFiles.keys.toList()..sort(), cleanErrors);
     expect(cleanErrors, isEmpty, reason: cleanErrors.join('\n'));
   });
+
+  test('buildPolicyLockPayload prunes graduated file SLOC and resolved legacy hygiene entries', () {
+    final existingLock = <String, Object?>{
+      'schema_version': 1,
+      'ratchets': compiledNumericRatchets(),
+      'file_lines_allowlist': <String, int>{
+        'crates/bistre-core/src/shrunk.rs': 500,
+      },
+      'legacy_hygiene_allowlist': <String, int>{
+        'apps/bistre_app/test/gallery_test.dart::hardcoded-model': 2,
+        'apps/bistre_app/test/support/gallery_gateway.dart::hardcoded-model': 5,
+      },
+      'files': <String, String>{},
+    };
+    final files = <String, String>{
+      '.guard/policy.lock.json': jsonEncode(existingLock),
+      'crates/bistre-core/src/shrunk.rs': 'pub fn ok() -> usize { 1 }\n',
+      'apps/bistre_app/test/gallery_test.dart': "void main() { test('ok', () { const m = 'test-chat-model'; expect(m, isNotEmpty); }); }\n",
+      'apps/bistre_app/test/support/gallery_gateway.dart':
+          "const a = 'gpt-4.1';\nconst b = 'test-chat-model';\n",
+    };
+    final root = _tmpRepo(files);
+    final payload = buildPolicyLockPayload(root, files.keys.toList()..sort());
+    final fileLines = payload['file_lines_allowlist']! as Map<String, int>;
+    final legacy = payload['legacy_hygiene_allowlist']! as Map<String, int>;
+    expect(fileLines.containsKey('crates/bistre-core/src/shrunk.rs'), isFalse);
+    expect(
+      legacy.containsKey(
+        'apps/bistre_app/test/gallery_test.dart::hardcoded-model',
+      ),
+      isFalse,
+    );
+    expect(
+      legacy['apps/bistre_app/test/support/gallery_gateway.dart::hardcoded-model'],
+      1,
+    );
+  });
 }

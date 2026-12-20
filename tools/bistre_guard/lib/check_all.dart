@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_i18n/cli_ui.dart';
@@ -7,11 +8,13 @@ import 'dead_code_audit.dart';
 import 'gates/clippy_gate.dart';
 import 'git_hooks.dart'
     show isWorkingTreeClean, readGitHeadTree, writeVerificationReceipt;
+import 'guard_violation.dart';
 import 'ledger.dart';
 import 'runner/cli_runner.dart';
 import 'runner/flutter_test_runner.dart';
 import 'runner/guard_cli_report.dart' show violationToCard;
 import 'runner/workspace_cli_report.dart' show runSmokeCli;
+import 'rust_ast_gate.dart' show resolveAstLinterBinary;
 import 'storage_qc.dart';
 
 class _CheckTask {
@@ -63,16 +66,11 @@ const List<_CheckTask> _fastParallelTasks = <_CheckTask>[
     'tools/bistre_i18n',
     'tools/bistre_guard',
   ], repro: 'just fmt'),
-  _CheckTask('flutter-analyze', 'flutter', <String>[
-    'analyze',
-    '--fatal-infos',
-    '--fatal-warnings',
-    'apps/bistre_app',
-  ], repro: 'just lint-dart'),
   _CheckTask('dart-analyze', 'dart', <String>[
     'analyze',
     '--fatal-infos',
     '--fatal-warnings',
+    'apps/bistre_app',
     'tools/bistre_lints',
     'tools/bistre_i18n',
     'tools/bistre_guard',
@@ -260,16 +258,14 @@ Future<bool> _runPhase1(
   TerminalReporter reporter, {
   List<_CheckTask> extraTasks = const <_CheckTask>[],
 }) async {
-  final guardClock = Stopwatch()..start();
-  final files = workspaceFiles(repoRoot);
-  final guardResult = runRepoGuards(repoRoot, files: files);
-  final deadSymbols = scanDeadPublicSymbols(repoRoot, files: files);
-  guardClock.stop();
-
   final tasks = <_CheckTask>[..._fastParallelTasks, ...extraTasks];
-  final outcomes = await Future.wait<_CheckOutcome>(
+  final outcomesFuture = Future.wait<_CheckOutcome>(
     tasks.map((t) => _runBuffered(repoRoot, t)),
   );
+  final nativeGuardFuture = _runNativeOrDartGuard(repoRoot);
+  final deadSymbols = scanDeadPublicSymbols(repoRoot);
+  final (guardResult, guardElapsedMs) = await nativeGuardFuture;
+  final outcomes = await outcomesFuture;
 
   var failed = false;
   if (!guardResult.isValid) {
@@ -279,7 +275,7 @@ Future<bool> _runPhase1(
         CheckStatus.fail,
         'guard',
         detail: '${guardResult.violations.length} violation(s)',
-        elapsedMs: guardClock.elapsedMilliseconds,
+        elapsedMs: guardElapsedMs,
       ),
     );
     for (final v in guardResult.violations.take(10)) {
@@ -296,7 +292,7 @@ Future<bool> _runPhase1(
       reporter.renderCheckRow(
         CheckStatus.pass,
         'guard',
-        elapsedMs: guardClock.elapsedMilliseconds,
+        elapsedMs: guardElapsedMs,
       ),
     );
   }
@@ -369,6 +365,47 @@ Future<bool> _runPhase1(
     }
   }
   return !failed;
+}
+
+Future<(GuardResult, int)> _runNativeOrDartGuard(Directory repoRoot) async {
+  final sw = Stopwatch()..start();
+  final nativeBin = resolveAstLinterBinary(repoRoot, autoBuild: false);
+  if (nativeBin != null) {
+    final res = await Process.run(nativeBin.path, <String>[
+      '--guard',
+      '--format',
+      'jsonl',
+      '--root',
+      repoRoot.path,
+    ], workingDirectory: repoRoot.path);
+    if (res.exitCode == 0 || res.exitCode == 1) {
+      sw.stop();
+      final violations = <GuardViolation>[];
+      final errors = <String>[];
+      for (final raw in (res.stdout as String).split('\n')) {
+        final trimmed = raw.trim();
+        if (trimmed.isEmpty) continue;
+        final decoded = jsonDecode(trimmed) as Map<String, dynamic>;
+        final v = GuardViolation(
+          file: decoded['file'] as String? ?? '',
+          line: decoded['line'] as int? ?? 0,
+          rule: decoded['rule'] as String? ?? 'guard',
+          severity: decoded['severity'] as String? ?? 'error',
+          message: decoded['message'] as String? ?? '',
+          fixHint: decoded['fix_hint'] as String? ?? '',
+        );
+        violations.add(v);
+        errors.add(v.formatHuman());
+      }
+      return (
+        GuardResult(errors, violations: violations),
+        sw.elapsedMilliseconds,
+      );
+    }
+  }
+  final res = runRepoGuards(repoRoot);
+  sw.stop();
+  return (res, sw.elapsedMilliseconds);
 }
 
 Future<_CheckOutcome> _runBuffered(Directory repoRoot, _CheckTask task) async {

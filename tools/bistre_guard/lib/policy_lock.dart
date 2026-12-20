@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'generated_files.dart';
+import 'guard_violation.dart';
 import 'quality_gates.dart'
     show maxEngineClientMethods, maxFolioControllerLines;
+import 'rust_static_perf_gates.dart' show checkRustStaticPerfSlop;
 import 'sha256.dart';
 import 'sloc_and_splinter_gates.dart';
 import 'static_gates.dart'
@@ -14,6 +16,7 @@ import 'static_gates.dart'
         maxTrackedFileBytes;
 import 'test_hygiene_gates.dart'
     show
+        checkTestHygiene,
         maxFakeGatewayBytes,
         maxFlutterSupportFiles,
         maxFlutterTestFiles,
@@ -293,22 +296,22 @@ Map<String, Object?> buildPolicyLockPayload(
           existingSubsystems[key] ??
           measuredSubsystems[key]!,
   };
-  final existingSplinters = readPolicyStringSet(
-    existing?['splinter_file_allowlist'],
-  ).where((rel) => files.contains(rel)).toList()..sort();
+  final existingSplinters = _pruneSplinterAllowlist(
+    repoRoot,
+    files,
+    readPolicyStringSet(existing?['splinter_file_allowlist']),
+  );
   final resolvedAst =
       astAllowlist ?? readPolicyIntMap(existing?['pre_2b_ast_allowlist']);
   final sortedAst = <String, int>{
     for (final key in (resolvedAst.keys.toList()..sort()))
       key: resolvedAst[key]!,
   };
-  final existingLegacy = readPolicyIntMap(
-    existing?['legacy_hygiene_allowlist'],
+  final sortedLegacy = _pruneLegacyHygieneAllowlist(
+    repoRoot,
+    files,
+    readPolicyIntMap(existing?['legacy_hygiene_allowlist']),
   );
-  final sortedLegacy = <String, int>{
-    for (final key in (existingLegacy.keys.toList()..sort()))
-      key: existingLegacy[key]!,
-  };
   final resolvedClippy =
       clippyComplexityBaseline ??
       readPolicyIntMap(existing?['clippy_complexity_baseline']);
@@ -410,3 +413,62 @@ Set<String> readPolicyStringSet(Object? raw) {
 
 List<int>? _readFileBytes(File f) =>
     f.existsSync() ? f.readAsBytesSync() : null;
+
+List<String> _pruneSplinterAllowlist(
+  Directory repoRoot,
+  List<String> files,
+  Set<String> existing,
+) {
+  final fileSet = files.toSet();
+  final kept = <String>[];
+  for (final rel in existing) {
+    if (!fileSet.contains(rel)) continue;
+    final bytes = _readFileBytes(File('${repoRoot.path}/$rel'));
+    if (bytes == null) continue;
+    final content = utf8.decode(bytes, allowMalformed: true);
+    if (isBarrelOrEntrypointFile(rel, content)) continue;
+    final sloc = countExecutableSloc(content, isRust: rel.endsWith('.rs'));
+    if (sloc > 0 && sloc < minSplinterSloc) {
+      kept.add(rel);
+    }
+  }
+  return kept..sort();
+}
+
+Map<String, int> _pruneLegacyHygieneAllowlist(
+  Directory repoRoot,
+  List<String> files,
+  Map<String, int> existing,
+) {
+  if (existing.isEmpty) return const <String, int>{};
+  final errors = <String>[];
+  checkTestHygiene(
+    repoRoot,
+    files,
+    errors,
+    legacyAllowlist: const <String, int>{},
+  );
+  checkRustStaticPerfSlop(
+    repoRoot,
+    files,
+    errors,
+    legacyAllowlist: const <String, int>{},
+  );
+  final actualCounts = <String, int>{};
+  for (final raw in errors) {
+    final v = GuardViolation.fromLegacyError(raw);
+    if (v.file.isEmpty || v.rule.isEmpty) continue;
+    final key = '${v.file}::${v.rule}';
+    actualCounts[key] = (actualCounts[key] ?? 0) + 1;
+  }
+  final out = <String, int>{};
+  for (final key in (existing.keys.toList()..sort())) {
+    final prev = existing[key]!;
+    final actual = actualCounts[key] ?? 0;
+    final next = actual < prev ? actual : prev;
+    if (next > 0) {
+      out[key] = next;
+    }
+  }
+  return out;
+}

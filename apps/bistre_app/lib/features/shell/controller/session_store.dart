@@ -77,6 +77,100 @@ class SessionStore extends ChangeNotifier {
   }) : pendingCrashReport = pendingCrashReport,
        liveTurn = LiveTurnNotifier()..shouldPace = shouldPace;
 
+  static ToolActivityEntry entryFromApproval(
+    ToolApprovalRequestedEvent event,
+    String summary,
+  ) => ToolActivityEntry(
+    id: event.callId,
+    toolName: event.toolName,
+    summary: summary,
+    status: 'awaiting_approval',
+    argumentsJson: event.argumentsJson,
+    riskTier: event.riskTier,
+    outputText: event.argumentsJson,
+    threadId: event.threadId,
+    runId: event.runId,
+  );
+
+  static ToolActivityEntry entryFromExecution(
+    ToolExecutionUpdatedEvent event,
+  ) => ToolActivityEntry(
+    id: event.callId,
+    toolName: event.toolName,
+    summary: event.summary,
+    status: event.status,
+    argumentsJson: event.argumentsJson,
+    riskTier: event.riskTier,
+    outputText: event.outputText,
+    diffText: event.diffText,
+    checkpointId: event.checkpointId,
+    durationMs: event.durationMs,
+    threadId: event.threadId,
+    runId: event.runId,
+  );
+
+  void upsertBackgroundTask(EngineBackgroundTask task) {
+    chatState.backgroundTasks = <EngineBackgroundTask>[
+      task,
+      for (final t in chatState.backgroundTasks)
+        if (t.id != task.id) t,
+    ];
+  }
+
+  void applyGoalUpdate(GoalUpdatedEvent event) {
+    chatState.goal = event.objective.trim().isEmpty
+        ? null
+        : EngineThreadGoal(
+            objective: event.objective,
+            completed: event.completed,
+            summary: event.summary,
+            verification: event.verification,
+            status: event.status,
+            checkCount: event.checkCount,
+            maxChecks: event.maxChecks,
+          );
+  }
+
+  static Future<EngineBootSnapshot> loadBootPayload({
+    required BistreEngineGateway gateway,
+    required EngineHealth initialHealth,
+    required int nodeWindowLimit,
+    required void Function(Object error) onSnapshotFallback,
+  }) async {
+    try {
+      final snap = await gateway.loadBootSnapshot(
+        nodeWindowLimit: nodeWindowLimit,
+      );
+      if (snap != null) return snap;
+    } catch (e) {
+      onSnapshotFallback(e);
+    }
+    final (
+      settings,
+      providers,
+      assistants,
+      threads,
+      rawUiPrefs,
+      rawModels,
+    ) = await (
+      gateway.loadSettings(),
+      gateway.listProviders(),
+      gateway.listAssistants(),
+      gateway.listThreads(),
+      gateway.getKvMeta(kUiPrefsKvKey),
+      gateway.getKvMeta('settings.default_models'),
+    ).wait;
+    return EngineBootSnapshot(
+      health: initialHealth,
+      settings: settings,
+      providers: providers,
+      assistants: assistants,
+      threads: threads,
+      uiPrefsJson: rawUiPrefs,
+      defaultModelsJson: rawModels,
+    );
+  }
+
   static const int kMaxEventResubscribes = 3;
   static const int kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;
@@ -89,6 +183,10 @@ class SessionStore extends ChangeNotifier {
   String? bootDataDir;
   EngineHealth? health;
   bool lowMemoryMode = false;
+  bool safeMode = false;
+  bool postBootDeferred = false;
+  bool contextUsageDeferred = false;
+  int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
   bool disposed = false;
   bool engineShutDown = false;
   int eventResubscribesLeft = kMaxEventResubscribes;

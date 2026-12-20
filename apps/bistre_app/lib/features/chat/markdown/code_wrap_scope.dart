@@ -2,13 +2,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
+import '../../../l10n/bistre_localizations.dart'
+    show bidiIsolateAuto, bidiIsolateLtr;
 import 'markdown_inline_parser.dart' show MdInline, MdLinkDef, MdText;
 import 'svg_preview_painter.dart';
 
@@ -94,6 +93,10 @@ class MdDisplay extends InheritedWidget {
 
 /// Lines per independently built, laid-out, and painted code-fence chunk (Spec 08).
 const int kCodeChunkLines = 8;
+
+/// Completed chunks grouped per `RepaintBoundary` bucket (`8 * 8 = 64` lines) so
+/// long fences keep `<= ~25` composited layers while never repainting frozen prefix buckets.
+const int _kChunksPerRepaintBucket = 8;
 
 /// SVG diagram preview widget rendered when a fenced `svg` block toggles preview on.
 class _CodeSvgPreview extends StatelessWidget {
@@ -237,17 +240,101 @@ class CodeChunkColumn extends StatelessWidget {
   const CodeChunkColumn({super.key});
 
   @override
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      _CompletedCodeChunks(),
+      RepaintBoundary(child: _LiveTailCodeChunk()),
+    ],
+  );
+}
+
+class _CompletedCodeChunks extends StatefulWidget {
+  const _CompletedCodeChunks();
+
+  @override
+  State<_CompletedCodeChunks> createState() => _CompletedCodeChunksState();
+}
+
+class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
+  final List<Widget> _frozenBuckets = <Widget>[];
+  List<Widget>? _lastCompletedRef;
+  int _lastCompletedLen = 0;
+
+  @override
   Widget build(BuildContext context) {
     final completed = CodeBodyScope.of(
       context,
       CodeBodyAspect.completed,
     ).completedChunks;
-    final tail = CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget;
+    if (completed.isEmpty) {
+      _frozenBuckets.clear();
+      _lastCompletedRef = completed;
+      _lastCompletedLen = 0;
+      return const SizedBox.shrink();
+    }
+    if (!identical(_lastCompletedRef, completed) ||
+        completed.length < _lastCompletedLen) {
+      _frozenBuckets.clear();
+    }
+    _lastCompletedRef = completed;
+    _lastCompletedLen = completed.length;
+
+    final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
+    if (_frozenBuckets.length > fullBuckets) {
+      _frozenBuckets.removeRange(fullBuckets, _frozenBuckets.length);
+    }
+    final scaler = MediaQuery.textScalerOf(context);
+    while (_frozenBuckets.length < fullBuckets) {
+      final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
+      _frozenBuckets.add(
+        RepaintBoundary(
+          key: ValueKey<int>(_frozenBuckets.length),
+          child: _CodeChunkStack(
+            completedCount: _kChunksPerRepaintBucket,
+            textScaler: scaler,
+            children: completed.sublist(
+              start,
+              start + _kChunksPerRepaintBucket,
+            ),
+          ),
+        ),
+      );
+    }
+    final remStart = fullBuckets * _kChunksPerRepaintBucket;
+    final hasPartial = remStart < completed.length;
     return _CodeChunkStack(
-      completedCount: completed.length,
-      textScaler: MediaQuery.textScalerOf(context),
-      children: <Widget>[...completed, if (tail != null) tail],
+      completedCount: _frozenBuckets.length,
+      textScaler: scaler,
+      children: <Widget>[
+        ..._frozenBuckets,
+        if (hasPartial)
+          RepaintBoundary(
+            key: ValueKey<int>(fullBuckets),
+            child: _CodeChunkStack(
+              completedCount: completed.length - remStart,
+              textScaler: scaler,
+              children: completed.sublist(remStart),
+            ),
+          ),
+      ],
     );
+  }
+}
+
+class _LiveTailCodeChunk extends StatelessWidget {
+  const _LiveTailCodeChunk();
+
+  @override
+  Widget build(BuildContext context) {
+    final completedVersion = CodeBodyScope.of(
+      context,
+      CodeBodyAspect.completed,
+    ).completedVersion;
+    final tail = CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget;
+    if (tail == null) return const SizedBox.shrink();
+    return KeyedSubtree(key: ValueKey<int>(completedVersion), child: tail);
   }
 }
 
@@ -413,63 +500,4 @@ class CodeChunkRichText extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Text.rich(span, textDirection: TextDirection.ltr, softWrap: softWrap);
-}
-
-/// Counts non-trailing-whitespace lines in the active streaming code fence tail.
-int countCodeTailLines(String tail) {
-  var trimmedEnd = tail.length;
-  while (trimmedEnd > 0 && tail.codeUnitAt(trimmedEnd - 1) <= 0x20) {
-    trimmedEnd--;
-  }
-  if (trimmedEnd == 0) return 0;
-  var newlines = 0;
-  for (var i = 0; i < trimmedEnd; i++) {
-    if (tail.codeUnitAt(i) == 0x0A) newlines++;
-  }
-  return newlines + 1;
-}
-
-/// Throttles code-card header line-count label formatting to ~8 Hz while streaming.
-final class CodeLangLabelCache {
-  int _lines = -1;
-  String _lang = '';
-  bool _isolateLtr = false;
-  BistreLocaleCatalog? _catalog;
-  String _label = '';
-  Duration? _lastStamp;
-
-  String resolve(
-    BistreLocalizationController l10n, {
-    required String language,
-    required int lineCount,
-    required bool isOpen,
-    bool isRtl = false,
-  }) {
-    final now = SchedulerBinding.instance.currentFrameTimeStamp;
-    final isolateLang = isRtl || l10n.textDirection == TextDirection.rtl;
-    final staleMeta =
-        _lang != language ||
-        _isolateLtr != isolateLang ||
-        _catalog != l10n.currentCatalog ||
-        _label.isEmpty;
-    final due =
-        !isOpen ||
-        lineCount <= 20 ||
-        _lastStamp == null ||
-        now < _lastStamp! ||
-        now - _lastStamp! >= const Duration(milliseconds: 120);
-    if (!staleMeta && (_lines == lineCount || !due)) return _label;
-    _lines = lineCount;
-    _lang = language;
-    _isolateLtr = isolateLang;
-    _catalog = l10n.currentCatalog;
-    _lastStamp = now;
-    final langToken = language.isEmpty
-        ? l10n.t(L10nKey.modeCode)
-        : (isolateLang ? l10n.isolateLtr(language) : language);
-    return _label = l10n.t(L10nKey.chatCodeHeader, <String, Object?>{
-      'language': langToken,
-      'count': lineCount,
-    });
-  }
 }

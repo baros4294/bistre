@@ -125,6 +125,12 @@ class CiSummaryTests(unittest.TestCase):
             encoding="utf-8",
             newline="\n",
         )
+        cg_file = self.tmp / "callgrind.json"
+        cg_file.write_text(
+            json.dumps({"ir": 1250000, "baseline_ir": 1240000, "delta_pct": 0.81, "cap_pct": 3.0, "status": "ok"}),
+            encoding="utf-8",
+            newline="\n",
+        )
         md, anns, _ = ci_summary.dispatch(
             [
                 "rust",
@@ -134,10 +140,15 @@ class CiSummaryTests(unittest.TestCase):
                 str(junit_dir),
                 "--gates",
                 str(gates),
+                "--callgrind",
+                str(cg_file),
                 "--emit-annotations",
             ]
         )
         self.assertIn("Rust Core & FFI (windows-2025)", md)
+        self.assertIn("Callgrind Instruction Telemetry", md)
+        self.assertIn("`1,250,000`", md)
+        self.assertIn("+0.81%", md)
         self.assertIn("\u2717 FAIL", md)
         self.assertIn("`3/4` passed, `1` failed", md)
         self.assertIn("`cargo nextest run -p bistre-core reject_loopback`", md)

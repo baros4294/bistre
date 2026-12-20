@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::client::{
     DaemonStream, IPC_FRAME_TIMEOUT, open_daemon_stream, read_ipc_frame_when_ready,
-    send_daemon_rpc, write_ipc_frame,
+    send_daemon_rpc_probe, write_ipc_frame,
 };
 use crate::locks::{DAEMON_START_WAIT, StartupLock};
 use crate::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
@@ -35,6 +35,7 @@ const RECONNECT_DELAYS_MS: [u64; 9] = [100, 250, 500, 1_050, 1_900, 2_050, 2_100
 pub struct DaemonHandshake {
     pub protocol_version: u32,
     pub core_version: String,
+    pub health: AppHealthSnapshot,
 }
 
 /// Optional async failover hook invoked when the daemon cannot be reconnected.
@@ -49,7 +50,7 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
         method: "health".to_owned(),
         params: serde_json::Value::Null,
     };
-    let response = send_daemon_rpc(endpoint, request, IPC_FRAME_TIMEOUT).await?;
+    let response = send_daemon_rpc_probe(endpoint, request, IPC_FRAME_TIMEOUT).await?;
     if response.protocol_version != IPC_PROTOCOL_VERSION {
         return Err(BistreError::with_detail(
             DiagnosticKey::DaemonUnavailable,
@@ -64,9 +65,11 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
     }
     let health: AppHealthSnapshot = serde_json::from_value(response.payload)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
+    let core_version = health.core_version.clone();
     Ok(DaemonHandshake {
         protocol_version: response.protocol_version,
-        core_version: health.core_version,
+        core_version,
+        health,
     })
 }
 
@@ -146,7 +149,7 @@ async fn handshake_matches(endpoint: &str) -> bool {
 
 async fn poll_daemon_ready(endpoint: &str, limit: Duration) -> bool {
     let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(15);
+    let mut pause = Duration::from_millis(5);
     loop {
         if handshake_matches(endpoint).await {
             return true;
@@ -155,7 +158,7 @@ async fn poll_daemon_ready(endpoint: &str, limit: Duration) -> bool {
             return false;
         }
         tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(250));
+        pause = (pause * 2).min(Duration::from_millis(50));
     }
 }
 

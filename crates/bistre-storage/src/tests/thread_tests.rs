@@ -8,7 +8,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn a_parent_from_another_thread_is_refused() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("graph.db"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
     let a = storage.create_thread(None, "A", ThreadMode::Act, None, None)?;
     let b = storage.create_thread(None, "B", ThreadMode::Act, None, None)?;
     let in_a = storage.append_node(a.id.clone(), None, NodeRole::User, "a".to_owned(), None)?;
@@ -148,7 +148,7 @@ fn v10_migration_clears_old_event_bodies_and_indexes_parents() -> TestResult {
 fn deleting_a_25k_message_chat_removes_every_node() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("big.db");
-    let storage = StorageHandle::open(&db_path)?;
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
     let thread = storage.create_thread(None, "long", ThreadMode::Act, None, None)?;
     // Seed 25,000 linked nodes in one transaction (avoiding 25,000 separate WAL commits
     // on Windows NTFS) while exercising the full 25k-node delete_thread path and FTS triggers.
@@ -188,7 +188,7 @@ fn deleting_a_25k_message_chat_removes_every_node() -> TestResult {
 #[test]
 fn deleting_a_chat_deletes_its_own_saved_values() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("kv.db"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv.db"))?;
     let gone = storage.create_thread(None, "gone", ThreadMode::Act, None, None)?;
     let kept = storage.create_thread(None, "kept", ThreadMode::Act, None, None)?;
     for chat in [&gone.id, &kept.id] {
@@ -219,7 +219,7 @@ fn deleting_a_chat_deletes_its_own_saved_values() -> TestResult {
 #[test]
 fn only_a_compaction_summary_can_be_rewritten() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("sum.db"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("sum.db"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
     let user = storage.append_node(
         thread.id.clone(),
@@ -310,7 +310,7 @@ fn a_corrupt_search_index_never_blocks_writes_and_search_falls_back() -> TestRes
 #[test]
 fn search_finds_cjk_and_substrings() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("tri.db"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("tri.db"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
     let mut parent = None;
     for text in [
@@ -460,7 +460,7 @@ fn a_backup_does_not_wait_for_the_writer() -> TestResult {
 #[test]
 fn the_branch_walk_returns_only_the_leafs_ancestry() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("b.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("b.sqlite"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
     let root = storage.append_node(
         thread.id.clone(),
@@ -501,7 +501,7 @@ fn the_branch_walk_returns_only_the_leafs_ancestry() -> Result<(), Box<dyn std::
 #[test]
 fn list_nodes_window_paginates_chronologically_and_tracks_history_rev() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("window.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("window.sqlite"))?;
     let thread = storage.create_thread(None, "win", ThreadMode::Act, None, None)?;
     assert_eq!(storage.thread_history_rev(&thread.id)?, 0);
 
@@ -555,7 +555,7 @@ fn list_nodes_window_paginates_chronologically_and_tracks_history_rev() -> TestR
 #[test]
 fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("graph.db"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("graph.db"))?;
     let chat = storage.create_thread(None, "Trip", ThreadMode::Act, None, None)?;
     let tid = chat.id.clone();
     let q1 = storage.append_node(tid.clone(), None, NodeRole::User, "q1".to_owned(), None)?;
@@ -662,7 +662,7 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
 #[test]
 fn a_summary_opens_a_new_chat_with_the_source_settings() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("resume.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("resume.sqlite"))?;
     let source = storage.create_thread(None, "Plan", ThreadMode::Act, None, None)?;
     let resumed =
         storage.resume_from_summary(&source.id, " Decisions so far ", "{\"compaction\":true}")?;

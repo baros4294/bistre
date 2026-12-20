@@ -82,7 +82,7 @@ jobs:
           echo "::group::Install Linux release build dependencies"
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
-            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
+            clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
           # Align container Flutter toolcache path with bare ubuntu-24.04 runners so release hits
           # the main Flutter cache instead of re-downloading 1.56 GiB or saving a duplicate tag cache.
           mkdir -p /opt/hostedtoolcache
@@ -102,8 +102,8 @@ jobs:
       # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v4-windows-2025 cache; --locked build
-          shared-key: flutter-desktop-v4-windows-2025
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped flutter-desktop-v5-windows-2025 cache; --locked build
+          shared-key: flutter-desktop-v5-windows-2025
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
@@ -140,19 +140,21 @@ jobs:
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
-          # Runner paths stay out of the shipped binaries. Desktop targets have no config
-          # rustflags, so this replaces nothing (Android keeps its own in the build hook).
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          # Runner paths stay out of the shipped binaries. Linux uses lld for fast, deterministic links.
+          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=lld', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
         run: |
           set -euo pipefail
+          # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
+          # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
+          cargo build --locked --profile release-daemon -p bistre-daemon
+          mkdir -p target/release
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            # Keep bistre-daemon's Cargo feature graph isolated from bistre-ffi so the parallel
-            # clean-room verify-daemon-reproducible job produces byte-identical output.
-            cargo build --locked --release -p bistre-daemon
-            cargo build --locked --release -p bistre-ffi
+            cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
           else
-            cargo build --locked --release -p bistre-daemon -p bistre-ffi
+            cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
           fi
+          cargo build --locked --release -p bistre-ffi
       - name: Build Flutter release bundle (reusing prebuilt FFI library)
         working-directory: apps/bistre_app
         shell: bash
@@ -280,7 +282,7 @@ jobs:
           set -euo pipefail
           echo "::group::Install minimal Linux build dependencies"
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git clang pkg-config
+          apt-get install -y --no-install-recommends ca-certificates curl git clang lld pkg-config
           echo "::endgroup::"
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -300,12 +302,13 @@ jobs:
         shell: bash
         env:
           REBUILD_DIR: ${{ runner.temp }}/bistre-rebuild
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
         run: |
           set -euo pipefail
           git worktree add --detach "$REBUILD_DIR" HEAD
-          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre" cargo build --locked --release -p bistre-daemon)
+          (cd "$REBUILD_DIR" && RUSTFLAGS="--remap-path-prefix=${REBUILD_DIR}=/bistre -C link-arg=-fuse-ld=lld" cargo build --locked --profile release-daemon -p bistre-daemon)
           mkdir -p repro
-          sha256sum "$REBUILD_DIR/target/release/bistre-daemon" | cut -d' ' -f1 > repro/daemon-repro.sha256
+          sha256sum "$REBUILD_DIR/target/release-daemon/bistre-daemon" | cut -d' ' -f1 > repro/daemon-repro.sha256
           cat repro/daemon-repro.sha256
           git worktree remove --force "$REBUILD_DIR"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -670,12 +673,22 @@ jobs:
     needs: [build-desktop-and-attest, verify-daemon-reproducible, packaging-smoke, sign-android, sbom-cyclonedx]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout source and generate GitHub release notes text
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install mold fast linker (matches rust-fortress cache flags)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bistre-*

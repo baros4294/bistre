@@ -57,7 +57,7 @@ fn append_exchange(
 #[test]
 fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_gate.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_gate.sqlite"))?;
     let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
 
     let plan = storage.create_thread(None, "Plan", ThreadMode::Plan, None, None)?;
@@ -141,7 +141,7 @@ fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
 #[test]
 fn goal_check_requires_goal_complete_wire_tool_and_resets_on_human_turn() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_wire.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_wire.sqlite"))?;
     let wire_openai = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
     let wire_custom =
         vec![json!({ "type": "function", "function": { "name": crate::goal::GOAL_COMPLETE } })];
@@ -205,7 +205,7 @@ fn goal_check_requires_goal_complete_wire_tool_and_resets_on_human_turn() -> Tes
 #[test]
 fn goal_live_toggle_off_stops_goal_cleanly() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_toggle.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_toggle.sqlite"))?;
     let act = storage.create_thread(None, "Act", ThreadMode::Act, None, None)?;
     crate::goal::set_objective(&storage, &act.id, "--checks 2 Finish")?;
     let u = append_turn(
@@ -249,7 +249,7 @@ fn goal_live_toggle_off_stops_goal_cleanly() -> TestResult {
 #[test]
 fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_hash.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_hash.sqlite"))?;
     let thread = storage.create_thread(None, "Hash", ThreadMode::Act, None, None)?;
     let u_id = append_turn(
         &storage,
@@ -335,7 +335,7 @@ fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> Te
 #[test]
 fn a_goal_opens_closes_with_its_summary_and_clears() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_life.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_life.sqlite"))?;
     let set = crate::goal::set_objective(&storage, "t1", "  Ship the\u{7} parser \n")?;
     assert_eq!(set.map(|g| g.objective), Some("Ship the parser".to_owned()));
     assert!(crate::goal::dispatch(&storage, "t1", &json!({ "summary": "done" })).is_err());
@@ -366,7 +366,7 @@ fn a_goal_opens_closes_with_its_summary_and_clears() -> TestResult {
 #[test]
 fn only_an_open_goal_reaches_the_prompt() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_prompt.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_prompt.sqlite"))?;
     let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
     crate::goal::set_objective(&storage, "t1", "Port the tests")?;
     let mut prompt = "Base".to_owned();
@@ -404,7 +404,7 @@ fn only_an_open_goal_reaches_the_prompt() -> TestResult {
 #[test]
 fn work_checks_are_bounded_per_user_message() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_bound.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_bound.sqlite"))?;
     let thread = storage.create_thread(None, "Goal", ThreadMode::Act, None, None)?;
     let tid = thread.id.as_str();
     let mut leaf = append_turn(&storage, tid, None, NodeRole::User, "Go", None)?;

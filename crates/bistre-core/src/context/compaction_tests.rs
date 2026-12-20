@@ -40,7 +40,7 @@ fn tool_arguments_and_reasoning_are_counted() {
 #[test]
 fn an_empty_assistant_turn_is_never_replayed() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("r13.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("r13.sqlite"))?;
     let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
     let u1 = storage.append_node(
         thread.id.clone(),
@@ -82,7 +82,7 @@ fn an_empty_assistant_turn_is_never_replayed() -> TestResult {
 #[test]
 fn context_usage_follows_what_the_next_request_sends() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("usage.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("usage.sqlite"))?;
     let thread = storage.create_thread(None, "Usage", ThreadMode::Act, None, None)?;
     let mut parent = None;
     let mut created = Vec::new();
@@ -134,7 +134,7 @@ fn context_usage_follows_what_the_next_request_sends() -> TestResult {
 fn context_usage_splits_instructions_history_and_draft() -> TestResult {
     use crate::context_breakdown::ContextCategoryKind as K;
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("split.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("split.sqlite"))?;
     let thread = storage.create_thread(None, "Split", ThreadMode::Act, None, None)?;
     let system_text = "x".repeat(400);
     let user_text = "y".repeat(800);
@@ -232,7 +232,7 @@ fn the_user_name_reaches_chat_prompts_but_not_write_mode() {
 #[test]
 fn reversible_compaction_and_fixed_context_start_pin_preserve_original_dag() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("compact.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("compact.sqlite"))?;
     let thread = storage.create_thread(None, "Compaction", ThreadMode::Act, None, None)?;
 
     let mut parent = None;
@@ -471,7 +471,7 @@ fn seed_pinned_tool_pair_thread(
 #[test]
 fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("pair.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("pair.sqlite"))?;
     let (thread_id, pinned) = seed_pinned_tool_pair_thread(&storage)?;
     let branch = storage.list_nodes(&thread_id)?;
     let low_cache_policy = CompactionPolicy::for_cache_ratio(60, 2, 100);
@@ -631,7 +631,7 @@ fn history_recall_ranks_snippets_by_signal_density() -> TestResult {
     assert!(high > low_sal);
 
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("recall_rank.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("recall_rank.sqlite"))?;
     let thread = storage.create_thread(None, "Recall", ThreadMode::Act, None, None)?;
     let n1 = storage.append_node(
         thread.id.clone(),

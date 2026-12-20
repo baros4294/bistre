@@ -1,5 +1,22 @@
-import 'dart:async';
 import 'dart:io';
+
+import 'runner/perf_process_metrics.dart';
+
+export 'runner/perf_process_metrics.dart'
+    show
+        DesktopArtifactSizes,
+        DesktopRunCapture,
+        PerfBuildMode,
+        ProcessMemorySnapshot,
+        assertNotDebugBinary,
+        captureDaemonMemory,
+        captureProcessMemoryByPid,
+        formatStartupMicroProfile,
+        measureDesktopArtifacts,
+        parseLinuxProcStatus,
+        parseWindowsProcessMemoryJson,
+        printRssByMapping,
+        startupMicroProfileKeys;
 
 /// Spec 11 budgets checked by `just perf` (`budget`, `hard fail`).
 const int desktopFirstFrameBudgetMs = 400;
@@ -8,8 +25,11 @@ const int androidColdStartBudgetMs = 650;
 const int androidColdStartHardFailMs = 900;
 const int idleRssBudgetBytes = 120 * 1024 * 1024;
 const int idleRssHardFailBytes = 160 * 1024 * 1024;
-const int daemonIdleRssBudgetBytes = 30 * 1024 * 1024;
-const int daemonIdleRssHardFailBytes = 45 * 1024 * 1024;
+const int daemonIdleRssBudgetBytes = 24 * 1024 * 1024;
+const int daemonIdleRssHardFailBytes = 32 * 1024 * 1024;
+const int desktopDaemonBudgetKib = 14336;
+const int desktopFfiLibBudgetKib = 2252;
+const int desktopBundleBudgetMb = 33;
 const double streamFrameP95BudgetMs = 7.5;
 const double streamFrameP95Budget60HzMs = 12;
 
@@ -19,7 +39,7 @@ const int perfSyntheticChats = 300;
 /// Android application id launched by `--android`.
 const String androidApplicationId = 'dev.bistre.app';
 
-/// One measured metric with its budget verdict.
+/// One measured metric with its build-mode tag and budget verdict.
 class PerfMetric {
   const PerfMetric(
     this.name,
@@ -27,6 +47,7 @@ class PerfMetric {
     this.unit, {
     this.budget,
     this.hardFail,
+    this.mode,
   });
 
   final String name;
@@ -34,9 +55,12 @@ class PerfMetric {
   final String unit;
   final num? budget;
   final num? hardFail;
+  final PerfBuildMode? mode;
 
   bool get overBudget => budget != null && value > budget!;
   bool get failed => hardFail != null && value > hardFail!;
+
+  String get taggedName => mode == null ? name : '${mode!.tag} $name';
 
   String describe() {
     final status = failed
@@ -45,7 +69,7 @@ class PerfMetric {
         ? 'OVER'
         : 'OK  ';
     final b = budget == null ? '' : ' (budget $budget$unit)';
-    return '$status $name: $value$unit$b';
+    return '$status $taggedName: $value$unit$b';
   }
 }
 
@@ -60,7 +84,7 @@ Map<String, String> parseProbe(String text) {
 
 /// Median of a non-empty list.
 num median(List<num> values) {
-  final sorted = [...values]..sort();
+  final sorted = <num>[...values]..sort();
   return sorted[sorted.length ~/ 2];
 }
 
@@ -70,14 +94,8 @@ int? parseAmStartTotalTime(String output) => int.tryParse(
 );
 
 /// Parses `VmRSS: <kb> kB` from Linux `/proc/<pid>/status` into bytes.
-int? parseProcVmRssBytes(String statusText) {
-  final m = RegExp(
-    r'^VmRSS:\s*(\d+)\s*kB',
-    multiLine: true,
-  ).firstMatch(statusText);
-  final kb = int.tryParse(m?.group(1) ?? '');
-  return kb == null ? null : kb * 1024;
-}
+int? parseProcVmRssBytes(String statusText) =>
+    parseLinuxProcStatus(statusText)?.workingSetBytes;
 
 /// Parses a Windows `WorkingSetSize` integer (bytes) from CIM/PowerShell stdout.
 int? parseWindowsWorkingSetBytes(String output) {
@@ -89,58 +107,8 @@ int? parseWindowsWorkingSetBytes(String output) {
 }
 
 /// Captures resident memory (bytes) of the live `bistre-daemon` serving [dataDirPath].
-int? captureDaemonRssBytes(String dataDirPath) {
-  final needle = dataDirPath.toLowerCase().replaceAll('\\', '/');
-  if (Platform.isLinux) {
-    final proc = Directory('/proc');
-    if (!proc.existsSync()) return null;
-    for (final entry in proc.listSync().whereType<Directory>()) {
-      final pidName = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      if (!RegExp(r'^\d+$').hasMatch(pidName)) continue;
-      try {
-        final cmdBytes = File('${entry.path}/cmdline').readAsBytesSync();
-        final cmd = String.fromCharCodes(cmdBytes).replaceAll('\u0000', ' ');
-        if (!cmd.contains('bistre-daemon') ||
-            !cmd.toLowerCase().replaceAll('\\', '/').contains(needle)) {
-          continue;
-        }
-        return parseProcVmRssBytes(
-          File('${entry.path}/status').readAsStringSync(),
-        );
-      } on FileSystemException {
-        continue;
-      }
-    }
-    return null;
-  }
-  if (Platform.isWindows) {
-    final escaped = dataDirPath.replaceAll("'", "''");
-    final cmd =
-        "(Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | "
-        "Where-Object { \$_.CommandLine -like '*$escaped*' } | "
-        'Select-Object -First 1 -ExpandProperty WorkingSetSize)';
-    ProcessResult res;
-    try {
-      res = Process.runSync('pwsh', <String>[
-        '-NoLogo',
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        cmd,
-      ]);
-    } on ProcessException {
-      res = Process.runSync('powershell.exe', <String>[
-        '-NoLogo',
-        '-NoProfile',
-        '-Command',
-        cmd,
-      ]);
-    }
-    if (res.exitCode != 0) return null;
-    return parseWindowsWorkingSetBytes('${res.stdout}');
-  }
-  return null;
-}
+int? captureDaemonRssBytes(String dataDirPath) =>
+    captureDaemonMemory(dataDirPath)?.workingSetBytes;
 
 /// Parses `TOTAL PSS` (KB) from `dumpsys meminfo` output.
 int? parseDumpsysTotalPssKb(String output) {
@@ -150,11 +118,11 @@ int? parseDumpsysTotalPssKb(String output) {
   return int.tryParse(m?.group(1) ?? '');
 }
 
-/// Runs the streaming frame probe test and returns its metrics.
+/// Runs the Layer 1 Dart VM streaming frame probe test and returns its tagged metrics.
 Future<List<PerfMetric>> runStreamingProbe(Directory repoRoot) async {
   final result = await Process.run(
     'flutter',
-    <String>['test', 'test/perf/streaming_frame_probe_test.dart'],
+    const <String>['test', 'test/perf/streaming_frame_probe_test.dart'],
     workingDirectory: '${repoRoot.path}/apps/bistre_app',
     runInShell: Platform.isWindows,
   );
@@ -173,25 +141,33 @@ Future<List<PerfMetric>> runStreamingProbe(Directory repoRoot) async {
   }
   final a11yP95 = double.tryParse(probe['stream_a11y_frame_p95_ms'] ?? '');
   return <PerfMetric>[
-    PerfMetric('stream_frame_p50 (UI thread, debug test VM)', p50, 'ms'),
     PerfMetric(
-      'stream_frame_p95 vs 60 Hz (UI thread, debug test VM)',
+      'stream_frame_p50 (UI thread)',
+      p50,
+      'ms',
+      mode: PerfBuildMode.layer1DartVm,
+    ),
+    PerfMetric(
+      'stream_frame_p95 vs 60 Hz (UI thread)',
       p95,
       'ms',
       budget: streamFrameP95Budget60HzMs,
+      mode: PerfBuildMode.layer1DartVm,
     ),
     PerfMetric(
-      'stream_frame_p95 vs 120 Hz (UI thread, debug test VM)',
+      'stream_frame_p95 vs 120 Hz (UI thread)',
       p95,
       'ms',
       budget: streamFrameP95BudgetMs,
+      mode: PerfBuildMode.layer1DartVm,
     ),
     if (a11yP95 != null)
       PerfMetric(
-        'stream_frame_p95 with screen reader (debug test VM)',
+        'stream_frame_p95 with screen reader',
         a11yP95,
         'ms',
         budget: streamFrameP95Budget60HzMs,
+        mode: PerfBuildMode.layer1DartVm,
       ),
   ];
 }
@@ -207,20 +183,34 @@ File desktopReleaseApp(Directory repoRoot) => Platform.isWindows
         '${repoRoot.path}/apps/bistre_app/build/linux/x64/release/bundle/bistre_app',
       );
 
-/// Seeds a scratch data dir with synthetic chats via the release daemon, launches the release
-/// app three times against it (median first frame / chat ready), and reads idle RSS once.
+/// Seeds a scratch data dir with synthetic chats via the release daemon, launches the `--release`
+/// AOT app three times (median first frame / chat ready), attributes micro-profile phases & OS
+/// Working Set + Private Bytes, and optionally runs a `BISTRE_IMPELLER=off` Skia comparison pass.
 Future<List<PerfMetric>> runDesktopColdStart(
   Directory repoRoot, {
   bool rssHardFail = true,
+  bool compareSkia = false,
 }) async {
   final daemon = File(
     '${repoRoot.path}/target/release/${_exe('bistre-daemon')}',
   );
   final app = desktopReleaseApp(repoRoot);
+  assertNotDebugBinary(daemon.path, requiredMode: PerfBuildMode.releaseAot);
+  assertNotDebugBinary(app.path, requiredMode: PerfBuildMode.releaseAot);
   if (!daemon.existsSync() || !app.existsSync()) {
     throw StateError(
-      'missing release binaries (${daemon.path}, ${app.path}); build once with '
-      '`cargo build --release -p bistre-daemon` and `flutter build ${Platform.isWindows ? 'windows' : 'linux'} --release`.',
+      'missing --release AOT binaries (${daemon.path}, ${app.path}); build once with '
+      '`just build-desktop-rust --release` and `flutter build ${Platform.isWindows ? 'windows' : 'linux'} --release`.',
+    );
+  }
+  final artifacts = measureDesktopArtifacts(repoRoot);
+  if (artifacts != null) {
+    stdout.writeln(
+      '[--release AOT] artifacts: bistre-daemon=${artifacts.daemonBytes} B '
+      '(${(artifacts.daemonBytes / (1024 * 1024)).toStringAsFixed(2)} MiB), '
+      'bistre_ffi=${artifacts.ffiLibBytes ?? 0} B, '
+      'release_bundle=${artifacts.releaseBundleBytes} B '
+      '(${(artifacts.releaseBundleBytes / (1024 * 1024)).toStringAsFixed(2)} MiB)',
     );
   }
   final scratch = Directory.systemTemp.createTempSync('bistre_perf_');
@@ -237,122 +227,83 @@ Future<List<PerfMetric>> runDesktopColdStart(
     }
     final firstFrames = <num>[];
     final chatReady = <num>[];
-    num? idleRss;
-    int? daemonIdleRss;
-    int? idleFrames;
+    DesktopRunCapture? run0;
     for (var run = 0; run < 3; run++) {
-      final probeFile = File('${scratch.path}/probe_$run.txt');
-      final proc = await Process.start(
-        app.path,
-        const <String>[],
-        environment: <String, String>{
-          'BISTRE_DATA_DIR': dataDir.path,
-          'BISTRE_PERF_PROBE': probeFile.path,
-        },
+      final cap = await runSingleReleasePass(
+        app: app,
+        dataDir: dataDir,
+        probeFile: File('${scratch.path}/probe_$run.txt'),
+        captureIdle: run == 0,
+        parseProbeFn: parseProbe,
       );
-      unawaited(proc.stdout.drain<void>());
-      unawaited(proc.stderr.drain<void>());
-      final waitFor = run == 0 ? 'idle_rss_bytes' : 'chat_ready_ms';
-      final deadline = DateTime.now().add(const Duration(seconds: 40));
-      Map<String, String> probe = const <String, String>{};
-      try {
-        while (DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          if (probeFile.existsSync()) {
-            probe = parseProbe(probeFile.readAsStringSync());
-            if (probe.containsKey(waitFor)) {
-              if (run == 0) {
-                // Give trailing frame-timing lines written right after idle_rss_bytes a beat to flush.
-                await Future<void>.delayed(const Duration(milliseconds: 100));
-                probe = parseProbe(probeFile.readAsStringSync());
-              }
-              break;
-            }
-          }
-        }
-        if (run == 0) {
-          stdout.writeln(
-            'rss at first frame: ${probe['first_frame_rss_bytes']} bytes; after 10 s idle: ${probe['idle_rss_bytes']} bytes',
-          );
-          stdout.writeln('frames while idle: ${probe['idle_frames']}');
-          if (probe.containsKey('vsync_overhead_p95_ms') ||
-              probe.containsKey('build_p95_ms') ||
-              probe.containsKey('raster_p95_ms')) {
-            stdout.writeln(
-              'startup frame timings: build_p95=${probe['build_p95_ms']}ms '
-              'raster_p95=${probe['raster_p95_ms']}ms '
-              'vsync_overhead_p95=${probe['vsync_overhead_p95_ms']}ms',
-            );
-          }
-          if (Platform.isLinux) printRssByMapping(proc.pid);
-          daemonIdleRss = captureDaemonRssBytes(dataDir.path);
-          if (daemonIdleRss != null) {
-            stdout.writeln('daemon idle rss after 10 s: $daemonIdleRss bytes');
-          }
-          stdout.writeln(
-            'data dir: ${dataDir.listSync().map((e) => '${e.uri.pathSegments.where((s) => s.isNotEmpty).last}=${e.statSync().size}').join(', ')}',
-          );
-        }
-      } finally {
-        proc.kill();
-        await proc.exitCode.timeout(
-          const Duration(seconds: 10),
-          onTimeout: () => -1,
-        );
-      }
-      final ff = int.tryParse(probe['first_frame_ms'] ?? '');
-      final cr = int.tryParse(probe['chat_ready_ms'] ?? '');
+      final ff = int.tryParse(cap.probe['first_frame_ms'] ?? '');
+      final cr = int.tryParse(cap.probe['chat_ready_ms'] ?? '');
       if (ff == null || cr == null) {
-        throw StateError('app probe incomplete on run $run: $probe');
+        throw StateError('app probe incomplete on run $run: ${cap.probe}');
       }
       firstFrames.add(ff);
       chatReady.add(cr);
       if (run == 0) {
-        idleRss = int.tryParse(probe['idle_rss_bytes'] ?? '');
-        idleFrames = int.tryParse(probe['idle_frames'] ?? '');
+        run0 = cap;
+        printReleaseAttribution('Impeller', cap, dataDir);
       }
     }
-    return <PerfMetric>[
-      PerfMetric(
-        'desktop_first_frame (median of 3)',
-        median(firstFrames),
-        'ms',
-        budget: desktopFirstFrameBudgetMs,
-        hardFail: desktopFirstFrameHardFailMs,
-      ),
-      PerfMetric(
-        'desktop_chat_ready_$perfSyntheticChats (median of 3)',
-        median(chatReady),
-        'ms',
-      ),
-      if (idleFrames != null)
-        PerfMetric(
-          'desktop_idle_frames_10s',
-          idleFrames,
-          ' frames',
-          // Focused composer caret blinks at 2 Hz (~20 frames / 10 s); > 60 flags runaway tickers.
-          budget: 24,
-          hardFail: 60,
-        ),
-      if (idleRss != null)
-        PerfMetric(
-          'desktop_idle_rss_after_10s',
-          idleRss ~/ (1024 * 1024),
-          'MB',
-          budget: idleRssBudgetBytes ~/ (1024 * 1024),
-          hardFail: rssHardFail ? idleRssHardFailBytes ~/ (1024 * 1024) : null,
-        ),
-      if (daemonIdleRss != null)
-        PerfMetric(
-          'daemon_idle_rss_after_10s',
-          daemonIdleRss ~/ (1024 * 1024),
-          'MB',
-          budget: daemonIdleRssBudgetBytes ~/ (1024 * 1024),
-          hardFail: rssHardFail
-              ? daemonIdleRssHardFailBytes ~/ (1024 * 1024)
-              : null,
-        ),
-    ];
+
+    final metrics = _buildReleaseMetrics(
+      firstFrames: firstFrames,
+      chatReady: chatReady,
+      run0: run0!,
+      artifacts: artifacts,
+      rssHardFail: rssHardFail,
+    );
+
+    if (compareSkia) {
+      final skiaCap = await runSingleReleasePass(
+        app: app,
+        dataDir: dataDir,
+        probeFile: File('${scratch.path}/probe_skia.txt'),
+        captureIdle: true,
+        parseProbeFn: parseProbe,
+        extraEnv: const <String, String>{'BISTRE_IMPELLER': 'off'},
+      );
+      printReleaseAttribution('Skia (BISTRE_IMPELLER=off)', skiaCap, dataDir);
+      final skiaFf = int.tryParse(skiaCap.probe['first_frame_ms'] ?? '');
+      final skiaWs =
+          skiaCap.appIdleMem?.workingSetBytes ??
+          int.tryParse(skiaCap.probe['idle_rss_bytes'] ?? '');
+      final skiaPriv = skiaCap.appIdleMem?.privateBytes;
+      if (skiaFf != null) {
+        metrics.add(
+          PerfMetric(
+            'desktop_skia_first_frame',
+            skiaFf,
+            'ms',
+            mode: PerfBuildMode.releaseAot,
+          ),
+        );
+      }
+      if (skiaWs != null) {
+        metrics.add(
+          PerfMetric(
+            'desktop_skia_idle_ws_after_10s',
+            skiaWs ~/ (1024 * 1024),
+            'MB',
+            mode: PerfBuildMode.releaseAot,
+          ),
+        );
+      }
+      if (skiaPriv != null) {
+        metrics.add(
+          PerfMetric(
+            'desktop_skia_idle_private_after_10s',
+            skiaPriv ~/ (1024 * 1024),
+            'MB',
+            mode: PerfBuildMode.releaseAot,
+          ),
+        );
+      }
+    }
+    return metrics;
   } finally {
     try {
       await Process.run(daemon.path, <String>[
@@ -371,62 +322,117 @@ Future<List<PerfMetric>> runDesktopColdStart(
   }
 }
 
-/// Prints the ten largest resident mappings of [pid] (`/proc/<pid>/smaps`, Rss summed per
-/// pathname; anonymous memory as `[anon]`) so an RSS budget failure names its owner.
-void printRssByMapping(int pid) {
-  final List<String> lines;
-  try {
-    lines = File('/proc/$pid/smaps').readAsLinesSync();
-  } on FileSystemException catch (e) {
-    stderr.writeln('note: smaps unavailable for $pid: ${e.message}');
-    return;
-  }
-  final header = RegExp(r'^[0-9a-f]+-[0-9a-f]+ \S+ \S+ \S+ \S+\s*(.*)$');
-  final kb = <String, int>{};
-  var current = '[anon]';
-  for (final line in lines) {
-    final h = header.firstMatch(line);
-    if (h != null) {
-      final name = h.group(1)!.trim();
-      current = name.isEmpty ? '[anon]' : name;
-      continue;
-    }
-    if (line.startsWith('Rss:')) {
-      final v = int.tryParse(line.split(RegExp(r'\s+'))[1]);
-      if (v != null) kb[current] = (kb[current] ?? 0) + v;
-    }
-  }
-  final top = kb.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-  stdout.writeln('RSS by mapping (top 10 of ${kb.length}):');
-  for (final e in top.take(10)) {
-    stdout.writeln(
-      '  ${(e.value / 1024).toStringAsFixed(1).padLeft(7)} MB  ${e.key}',
-    );
-  }
-  // Threads by name: each allocating thread gets its own glibc malloc arena (`[anon]`).
-  final byName = <String, int>{};
-  try {
-    for (final t in Directory('/proc/$pid/task').listSync()) {
-      final comm = File('${t.path}/comm').readAsStringSync().trim();
-      final key = comm.replaceAll(RegExp(r'[0-9]+$'), '#');
-      byName[key] = (byName[key] ?? 0) + 1;
-    }
-    final status = File('/proc/$pid/status')
-        .readAsLinesSync()
-        .where(
-          (l) =>
-              RegExp(r'^(VmRSS|RssAnon|RssFile|RssShmem|Threads):').hasMatch(l),
-        )
-        .map((l) => l.replaceAll(RegExp(r'\s+'), ' '));
-    stdout.writeln('status: ${status.join('; ')}');
-  } on FileSystemException catch (e) {
-    stderr.writeln('note: task list unavailable for $pid: ${e.message}');
-  }
-  final threads = byName.entries.toList()
-    ..sort((a, b) => b.value.compareTo(a.value));
-  stdout.writeln(
-    'threads: ${threads.map((e) => '${e.key}x${e.value}').join(', ')}',
+List<PerfMetric> _buildReleaseMetrics({
+  required List<num> firstFrames,
+  required List<num> chatReady,
+  required DesktopRunCapture run0,
+  required DesktopArtifactSizes? artifacts,
+  required bool rssHardFail,
+}) {
+  final idleRss =
+      run0.appIdleMem?.workingSetBytes ??
+      int.tryParse(run0.probe['idle_rss_bytes'] ?? '');
+  final idlePrivate = run0.appIdleMem?.privateBytes;
+  final daemonWs = run0.daemonIdleMem?.workingSetBytes;
+  final daemonPrivate = run0.daemonIdleMem?.privateBytes;
+  final idleFrames = int.tryParse(run0.probe['idle_frames'] ?? '');
+  final idleFramesLast8s = int.tryParse(
+    run0.probe['idle_frames_last_8s'] ?? '',
   );
+  return <PerfMetric>[
+    PerfMetric(
+      'desktop_first_frame (median of 3)',
+      median(firstFrames),
+      'ms',
+      budget: desktopFirstFrameBudgetMs,
+      hardFail: desktopFirstFrameHardFailMs,
+      mode: PerfBuildMode.releaseAot,
+    ),
+    PerfMetric(
+      'desktop_chat_ready_$perfSyntheticChats (median of 3)',
+      median(chatReady),
+      'ms',
+      mode: PerfBuildMode.releaseAot,
+    ),
+    if (idleFrames != null)
+      PerfMetric(
+        'desktop_idle_frames_10s',
+        idleFrames,
+        ' frames',
+        budget: 24,
+        hardFail: 60,
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (idleFramesLast8s != null)
+      PerfMetric(
+        'desktop_idle_frames_last_8s (settled)',
+        idleFramesLast8s,
+        ' frames',
+        budget: 2,
+        hardFail: 12,
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (idleRss != null)
+      PerfMetric(
+        'desktop_idle_rss_after_10s',
+        idleRss ~/ (1024 * 1024),
+        'MB',
+        budget: idleRssBudgetBytes ~/ (1024 * 1024),
+        hardFail: rssHardFail ? idleRssHardFailBytes ~/ (1024 * 1024) : null,
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (idlePrivate != null)
+      PerfMetric(
+        'desktop_idle_private_after_10s',
+        idlePrivate ~/ (1024 * 1024),
+        'MB',
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (daemonWs != null)
+      PerfMetric(
+        'daemon_idle_rss_after_10s',
+        daemonWs ~/ (1024 * 1024),
+        'MB',
+        budget: daemonIdleRssBudgetBytes ~/ (1024 * 1024),
+        hardFail: rssHardFail
+            ? daemonIdleRssHardFailBytes ~/ (1024 * 1024)
+            : null,
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (daemonPrivate != null)
+      PerfMetric(
+        'daemon_idle_private_after_10s',
+        daemonPrivate ~/ (1024 * 1024),
+        'MB',
+        mode: PerfBuildMode.releaseAot,
+      ),
+    if (artifacts != null) ...<PerfMetric>[
+      PerfMetric(
+        'binary_bistre_daemon',
+        artifacts.daemonBytes ~/ 1024,
+        'KiB',
+        budget: desktopDaemonBudgetKib,
+        hardFail: 16384,
+        mode: PerfBuildMode.releaseAot,
+      ),
+      if (artifacts.ffiLibBytes != null)
+        PerfMetric(
+          'binary_bistre_ffi',
+          artifacts.ffiLibBytes! ~/ 1024,
+          'KiB',
+          budget: desktopFfiLibBudgetKib,
+          hardFail: 2560,
+          mode: PerfBuildMode.releaseAot,
+        ),
+      PerfMetric(
+        'release_bundle_size',
+        artifacts.releaseBundleBytes ~/ (1024 * 1024),
+        'MB',
+        budget: desktopBundleBudgetMb,
+        mode: PerfBuildMode.releaseAot,
+      ),
+    ],
+  ];
 }
 
 /// Android cold start (`am start -W`) and PSS (`dumpsys meminfo`) on an installed APK.
@@ -461,6 +467,7 @@ Future<List<PerfMetric>> runAndroidProbe({
       'ms',
       budget: androidColdStartBudgetMs,
       hardFail: androidColdStartHardFailMs,
+      mode: PerfBuildMode.releaseAot,
     ),
     if (pssKb != null)
       PerfMetric(
@@ -468,6 +475,7 @@ Future<List<PerfMetric>> runAndroidProbe({
         pssKb ~/ 1024,
         'MB',
         budget: 110,
+        mode: PerfBuildMode.releaseAot,
       ),
   ];
 }

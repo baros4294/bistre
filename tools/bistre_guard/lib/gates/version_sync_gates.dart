@@ -232,11 +232,11 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
   }
 }
 
-/// Dependency-count budget on `Cargo.lock` (A-013 planned headroom above 372 current packages).
-const int maxCargoLockPackages = 395;
+/// Dependency-count budget on `Cargo.lock` (tightened headroom above 372 current packages).
+const int maxCargoLockPackages = 380;
 
-/// Ratchet duplicate Cargo crate names in Cargo.lock (A-013 planned headroom above 19 baseline).
-const int maxDuplicateCargoCrates = 21;
+/// Ratchet duplicate Cargo crate names in Cargo.lock (tightened from 21 -> 18; 17 current).
+const int maxDuplicateCargoCrates = 18;
 
 /// Dependency-count budget on `Cargo.lock` so transitive crate bloat fails CI early.
 void checkDependencyBudget(Directory root, List<String> errors) {

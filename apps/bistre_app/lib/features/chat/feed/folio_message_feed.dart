@@ -177,7 +177,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   int _liveSize() {
     final ctrl = widget.controller;
     final turn = ctrl.liveTurn.value;
-    var size = (turn?.text.length ?? 0) + (turn?.thinking.length ?? 0);
+    var size = (turn?.textLength ?? 0) + (turn?.thinkingLength ?? 0);
     for (final row in ctrl.toolActivities) {
       size += 1 + row.outputText.length + (row.diffText?.length ?? 0);
     }
@@ -698,7 +698,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     return CustomScrollView(
       controller: _scrollController,
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(420),
       slivers: [
         SliverToBoxAdapter(
           child: ctrl.hasEarlierNodes
@@ -706,6 +706,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               : const SizedBox(height: 12),
         ),
         SliverList.builder(
+          addRepaintBoundaries: false,
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index >= entries.length) {
@@ -780,30 +781,26 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (isToolStepNode(node) && turnGroup != null) {
               return ReadingColumn(
                 key: revealKey,
-                child: RepaintBoundary(
-                  child: UnifiedThinkingToolDrawer(
-                    steps: turnGroup.steps,
-                    totalDurationMs: turnGroup.totalDurationMs,
-                    hasSignature: turnGroup.hasSignature,
-                    renderMath: ctrl.uiPrefs.renderMathFormulas,
-                    foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onCopyCode: ctrl.copyCode,
-                    onQuoteThinking: widget.onReplyToPassage,
-                    onRewindCheckpoint: rewindCheckpoint,
-                    onOpenLink: ctrl.openLink,
-                    onOpenAttachment: ctrl.openSentAttachment,
-                    attachmentPathResolver: ctrl.sentAttachmentPath,
-                  ),
+                child: UnifiedThinkingToolDrawer(
+                  steps: turnGroup.steps,
+                  totalDurationMs: turnGroup.totalDurationMs,
+                  hasSignature: turnGroup.hasSignature,
+                  renderMath: ctrl.uiPrefs.renderMathFormulas,
+                  foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onCopyCode: ctrl.copyCode,
+                  onQuoteThinking: widget.onReplyToPassage,
+                  onRewindCheckpoint: rewindCheckpoint,
+                  onOpenLink: ctrl.openLink,
+                  onOpenAttachment: ctrl.openSentAttachment,
+                  attachmentPathResolver: ctrl.sentAttachmentPath,
                 ),
               );
             }
             if (node.role == 'compaction_summary') {
               return ReadingColumn(
                 key: revealKey,
-                child: RepaintBoundary(
-                  child: CompactionSummaryCard(node: node, ctrl: ctrl),
-                ),
+                child: CompactionSummaryCard(node: node, ctrl: ctrl),
               );
             }
 
@@ -834,7 +831,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 : const <EngineGroundingSource>[];
             return ReadingColumn(
               key: revealKey,
-              child: RepaintBoundary(
+              child: KeyedSubtree(
                 key: ValueKey<String>(node.id),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

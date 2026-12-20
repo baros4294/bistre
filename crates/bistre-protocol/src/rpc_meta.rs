@@ -95,6 +95,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
     matches!(
         method,
         "health"
+            | "boot_snapshot"
             | "list_projects"
             | "list_providers"
             | "get_provider_api_keys"
@@ -177,6 +178,10 @@ mod tests {
         assert_eq!(
             classify_rpc_method("send_and_stream_reply"),
             (RpcWaitKind::Work, RpcMutabilityKind::Mutating)
+        );
+        assert_eq!(
+            classify_rpc_method("boot_snapshot"),
+            (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
         );
         assert_eq!(
             classify_rpc_method("get_checkpoint_blob"),

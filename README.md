@@ -42,12 +42,12 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 | Dark theme (Pure Black) | Tables, LaTeX math, and Mermaid |
 |---|---|
-| ![Bistre Pure Black theme](apps/bistre_app/test/goldens/linux/matrix-chat-preset-pure_black.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
+| ![Bistre Pure Black theme](apps/bistre_app/test/goldens/linux/shell-inspector.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
 
 <p align="center">
-  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-en.png" alt="Mobile chat in Warm Sepia" width="240" />
-  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-night-phone-100-en.png" alt="Mobile chat in Warm Dark" width="240" />
-  <img src="apps/bistre_app/test/goldens/linux/settings-phone-list.png" alt="Mobile Settings directory" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-day-phone-100-vi.png" alt="Mobile chat in Warm Sepia" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/matrix-chat-night-phone-200-ar.png" alt="Mobile chat in Warm Dark RTL" width="240" />
+  <img src="apps/bistre_app/test/goldens/linux/settings-appearance-phone-200.png" alt="Mobile Settings Appearance" width="240" />
 </p>
 
 ## Capabilities

@@ -1,3 +1,4 @@
+import 'engine_harness_records.dart';
 import 'engine_settings_record.dart';
 import 'engine_thread_records.dart';
 
@@ -277,4 +278,124 @@ class EngineAssistant {
     isBuiltin: jsonBool(m, 'is_builtin'),
     createdAtMs: jsonInt(m, 'created_at_ms'),
   );
+}
+
+List<T> _jsonObjList<T>(
+  Map<String, Object?> m,
+  String key,
+  T Function(Map<String, Object?>) parse,
+) {
+  final raw = m[key];
+  if (raw is! List<Object?>) return List<T>.empty();
+  return <T>[
+    for (final item in raw)
+      if (item is Map<String, Object?>) parse(item),
+  ];
+}
+
+/// Pipelined startup payload collapsing initial WAL reads into one RPC.
+class EngineBootSnapshot {
+  const EngineBootSnapshot({
+    required this.health,
+    required this.settings,
+    required this.providers,
+    required this.assistants,
+    required this.threads,
+    this.uiPrefsJson,
+    this.defaultModelsJson,
+    this.activeThreadId,
+    this.activeNodes = const <EngineNode>[],
+    this.activeHasEarlierNodes = false,
+    this.activeThreadSpendMicros,
+    this.activePendingSteering = const <EngineSteeringMessage>[],
+    this.activeContextStartPin,
+    this.activeCheckpoints = const <EngineCheckpoint>[],
+    this.activeDraft,
+    this.eventCursor = 0,
+  });
+
+  final EngineHealth health;
+  final EngineSettings settings;
+  final List<EngineProvider> providers;
+  final List<EngineAssistant> assistants;
+  final List<EngineThread> threads;
+  final String? uiPrefsJson, defaultModelsJson, activeThreadId;
+  final List<EngineNode> activeNodes;
+  final bool activeHasEarlierNodes;
+  final int? activeThreadSpendMicros;
+  final List<EngineSteeringMessage> activePendingSteering;
+  final String? activeContextStartPin, activeDraft;
+  final List<EngineCheckpoint> activeCheckpoints;
+  final int eventCursor;
+
+  static EngineBootSnapshot fromJson(Map<String, Object?> m) {
+    final healthMap = m['health'];
+    final settingsMap = m['settings'];
+    return EngineBootSnapshot(
+      health: healthMap is Map<String, Object?>
+          ? EngineHealth.fromJson(healthMap)
+          : const EngineHealth(
+              coreVersion: '',
+              schemaVersion: 0,
+              walModeActive: true,
+              threadCount: 0,
+              nodeCount: 0,
+              activeRuns: 0,
+              statusKey: 'ok',
+            ),
+      settings: settingsMap is Map<String, Object?>
+          ? EngineSettings.fromJson(settingsMap)
+          : const EngineSettings(),
+      providers: _jsonObjList(m, 'providers', EngineProvider.fromJson),
+      assistants: _jsonObjList(m, 'assistants', EngineAssistant.fromJson),
+      threads: _jsonObjList(m, 'threads', EngineThread.fromJson),
+      uiPrefsJson: m['ui_prefs_json'] as String?,
+      defaultModelsJson: m['default_models_json'] as String?,
+      activeThreadId: m['active_thread_id'] as String?,
+      activeNodes: _jsonObjList(m, 'active_nodes', EngineNode.fromJson),
+      activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
+      activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
+      activePendingSteering: _jsonObjList(
+        m,
+        'active_pending_steering',
+        EngineSteeringMessage.fromJson,
+      ),
+      activeContextStartPin: m['active_context_start_pin'] as String?,
+      activeCheckpoints: _jsonObjList(
+        m,
+        'active_checkpoints',
+        EngineCheckpoint.fromJson,
+      ),
+      activeDraft: m['active_draft'] as String?,
+      eventCursor: jsonInt(m, 'event_cursor'),
+    );
+  }
+}
+
+/// Coalesced text delta slice targeting one assistant node inside a `delta_batch` event.
+final class DeltaChunk {
+  const DeltaChunk({required this.nodeId, required this.textDelta});
+  final String nodeId, textDelta;
+
+  static List<DeltaChunk> coalesceFromJson(Object? raw) {
+    if (raw is! List<Object?> || raw.isEmpty) return const <DeltaChunk>[];
+    final out = <DeltaChunk>[];
+    String? openNode;
+    final buf = StringBuffer();
+    for (final item in raw) {
+      if (item is! Map<String, Object?>) continue;
+      final nid = item['node_id'] as String? ?? '';
+      final delta = item['text_delta'] as String? ?? '';
+      if (openNode != null && openNode != nid) {
+        out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
+        buf.clear();
+      }
+      openNode = nid;
+      buf.write(delta);
+    }
+    if (openNode != null) {
+      out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
+    }
+    return out;
+  }
 }

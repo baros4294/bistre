@@ -2,51 +2,47 @@
 //! index for CJK and substrings, the bounded scan used while an index is stale or the
 //! query is shorter than a trigram, and the one-time rebuild at open after corruption.
 
+use std::sync::atomic::Ordering;
+
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value};
 
-use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole, SearchHit};
+use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole, SearchHit, build_search_snippet};
 
 use crate::{StorageHandle, map_sqlite_err, schema};
 
 /// Full-text search within one thread: ?1 FTS query, ?2 thread id, ?3 limit.
-pub(crate) const SEARCH_IN_THREAD_SQL: &str = "SELECT n.id, n.thread_id, n.role,
-        snippet(nodes_fts, 0, '[', ']', '...', 16),
-        n.created_at_ms
- FROM nodes_fts
- JOIN nodes n ON n.rowid = nodes_fts.rowid
- WHERE nodes_fts MATCH ?1 AND n.thread_id = ?2
- ORDER BY bm25(nodes_fts)
- LIMIT ?3";
+/// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
+pub(crate) const SEARCH_IN_THREAD_SQL: &str =
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+ FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
+       CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid
+       WHERE nodes_fts MATCH ?1 AND nf.thread_id = ?2
+       ORDER BY nodes_fts.rank LIMIT ?3) h
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Full-text search across every thread: ?1 FTS query, ?2 limit.
-pub(crate) const SEARCH_ALL_SQL: &str = "SELECT n.id, n.thread_id, n.role,
-        snippet(nodes_fts, 0, '[', ']', '...', 16),
-        n.created_at_ms
- FROM nodes_fts
- JOIN nodes n ON n.rowid = nodes_fts.rowid
- WHERE nodes_fts MATCH ?1
- ORDER BY bm25(nodes_fts)
- LIMIT ?2";
+/// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
+pub(crate) const SEARCH_ALL_SQL: &str =
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+ FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
+       WHERE nodes_fts MATCH ?1 ORDER BY nodes_fts.rank LIMIT ?2) h
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Trigram search (CJK and mid-word substrings), in one thread: ?1 quoted phrase, ?2 thread, ?3 limit.
-const SEARCH_TRI_IN_THREAD_SQL: &str = "SELECT n.id, n.thread_id, n.role,
-        snippet(nodes_fts_tri, 0, '[', ']', '...', 16),
-        n.created_at_ms
- FROM nodes_fts_tri
- JOIN nodes n ON n.rowid = nodes_fts_tri.rowid
- WHERE nodes_fts_tri MATCH ?1 AND n.thread_id = ?2
- ORDER BY bm25(nodes_fts_tri)
- LIMIT ?3";
+pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str =
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+ FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
+       CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
+       WHERE nodes_fts_tri MATCH ?1 AND nf.thread_id = ?2
+       ORDER BY nodes_fts_tri.rank LIMIT ?3) h
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Trigram search across every thread: ?1 quoted phrase, ?2 limit.
-const SEARCH_TRI_ALL_SQL: &str = "SELECT n.id, n.thread_id, n.role,
-        snippet(nodes_fts_tri, 0, '[', ']', '...', 16),
-        n.created_at_ms
- FROM nodes_fts_tri
- JOIN nodes n ON n.rowid = nodes_fts_tri.rowid
- WHERE nodes_fts_tri MATCH ?1
- ORDER BY bm25(nodes_fts_tri)
- LIMIT ?2";
+pub(crate) const SEARCH_TRI_ALL_SQL: &str =
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+ FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
+       WHERE nodes_fts_tri MATCH ?1 ORDER BY nodes_fts_tri.rank LIMIT ?2) h
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 const MAX_SEARCH_TERMS: usize = 16;
 
@@ -65,18 +61,11 @@ impl StorageHandle {
         }
         let capped_limit = i64::from(limit.clamp(1, 200));
         let conn = self.open_reader()?;
-        let stale: Option<String> = conn
-            .query_row(
-                "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if stale.as_deref() == Some("1") {
+        if self.fts_stale.load(Ordering::Acquire) {
             return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
         }
 
+        let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
         let has_cjk = trimmed.chars().any(is_cjk_char);
         if !has_cjk {
             let fts_query = sanitize_fts_query(trimmed);
@@ -86,6 +75,7 @@ impl StorageHandle {
                 &fts_query,
                 thread_id,
                 capped_limit,
+                &needle,
             )?;
             if !words.is_empty() {
                 return Ok(words);
@@ -94,7 +84,7 @@ impl StorageHandle {
                 return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
             }
         }
-        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit)
+        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit, &needle)
     }
 }
 
@@ -113,8 +103,7 @@ fn is_cjk_char(ch: char) -> bool {
     )
 }
 
-/// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`,
-/// `"hello世界"` -> `["hello", "世界"]`, `"rust 日本語"` -> `["rust", "日本語"]`).
+/// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`).
 fn split_mixed_terms(raw: &str) -> Vec<String> {
     let mut terms = Vec::new();
     for word in raw.split_whitespace() {
@@ -142,13 +131,13 @@ fn split_mixed_terms(raw: &str) -> Vec<String> {
 }
 
 /// Uses `nodes_fts_tri` for all `>= 3`-char terms (indexed BM25) and filters any `< 3`-char
-/// terms (e.g. 2-char CJK like `"設計"`/`"世界"` or 2-char Latin like `"AI"`) via SQL `LIKE`
-/// before `LIMIT`, falling back to a multi-term scan when no term has `>= 3` chars.
+/// terms via SQL `LIKE` before `LIMIT`, falling back to a multi-term scan when none is `>= 3` chars.
 fn search_nodes_trigram_or_hybrid(
     conn: &Connection,
     terms: &[String],
     thread_id: Option<&str>,
     limit: i64,
+    needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
     let (tri_terms, short_terms): (Vec<&str>, Vec<&str>) = terms
         .iter()
@@ -169,44 +158,39 @@ fn search_nodes_trigram_or_hybrid(
             &tri_query,
             thread_id,
             limit,
+            needle_lower,
         );
     }
 
     let mut sql = String::from(
-        "SELECT n.id, n.thread_id, n.role,
-                snippet(nodes_fts_tri, 0, '[', ']', '...', 16),
-                n.created_at_ms
-         FROM nodes_fts_tri
-         JOIN nodes n ON n.rowid = nodes_fts_tri.rowid
-         WHERE nodes_fts_tri MATCH ?1",
+        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+         FROM (
+             SELECT nodes_fts_tri.rowid AS hit_rowid
+             FROM nodes_fts_tri
+             CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
+             WHERE nodes_fts_tri MATCH ?1",
     );
     let mut bind: Vec<Value> = vec![Value::Text(tri_query)];
     if let Some(tid) = thread_id {
         bind.push(Value::Text(tid.to_owned()));
-        sql.push_str(" AND n.thread_id = ?");
+        sql.push_str(" AND nf.thread_id = ?");
         sql.push_str(&bind.len().to_string());
     }
     for term in &short_terms {
         bind.push(Value::Text(escape_like_pattern(term)));
-        sql.push_str(" AND n.content LIKE ?");
+        sql.push_str(" AND nf.content LIKE ?");
         sql.push_str(&bind.len().to_string());
         sql.push_str(" ESCAPE '\\'");
     }
     bind.push(Value::Integer(limit));
-    sql.push_str(" ORDER BY bm25(nodes_fts_tri) LIMIT ?");
+    sql.push_str(" ORDER BY nodes_fts_tri.rank LIMIT ?");
     sql.push_str(&bind.len().to_string());
+    sql.push_str(") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid");
 
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
     let rows = stmt
         .query_map(params_from_iter(bind), |row| {
-            let role_raw: String = row.get(2)?;
-            Ok(SearchHit {
-                node_id: row.get(0)?,
-                thread_id: row.get(1)?,
-                role: NodeRole::parse(&role_raw),
-                snippet: row.get(3)?,
-                created_at_ms: row.get(4)?,
-            })
+            map_search_hit(row, needle_lower, true)
         })
         .map_err(map_sqlite_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
@@ -266,93 +250,65 @@ fn search_nodes_by_scan(
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
     let rows = stmt
         .query_map(params_from_iter(bind), |row| {
-            let role_raw: String = row.get(2)?;
-            let content: String = row.get(3)?;
-            Ok(SearchHit {
-                node_id: row.get(0)?,
-                thread_id: row.get(1)?,
-                role: NodeRole::parse(&role_raw),
-                snippet: scan_snippet(&content, &needle),
-                created_at_ms: row.get(4)?,
-            })
+            map_search_hit(row, &needle, false)
         })
         .map_err(map_sqlite_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
-/// About 80 characters around the first case-insensitive match, char-boundary safe and
-/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`) (`A-174`).
-pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
-    if content.is_empty() {
-        return String::new();
-    }
-    let mut lowered = String::with_capacity(content.len());
-    let mut orig_char_for_lower_byte: Vec<usize> = Vec::with_capacity(content.len());
-    for (orig_char_idx, ch) in content.chars().enumerate() {
-        for low_ch in ch.to_lowercase() {
-            lowered.push(low_ch);
-            orig_char_for_lower_byte.resize(lowered.len(), orig_char_idx);
-        }
-    }
-    let (match_start_char, match_end_char) = if needle_lower.is_empty() {
-        (0, 0)
-    } else if let Some(at_byte) = lowered.find(needle_lower) {
-        let start = orig_char_for_lower_byte.get(at_byte).copied().unwrap_or(0);
-        let end_byte = at_byte.saturating_add(needle_lower.len());
-        let end = end_byte
-            .checked_sub(1)
-            .and_then(|last| orig_char_for_lower_byte.get(last).copied())
-            .map_or(start, |idx| idx.saturating_add(1));
-        (start, end)
-    } else {
-        (0, 0)
-    };
-    let start_char = match_start_char.saturating_sub(40);
-    let end_char = match_end_char.saturating_add(40);
-    content
-        .chars()
-        .skip(start_char)
-        .take(end_char.saturating_sub(start_char))
-        .collect()
+fn map_search_hit(
+    row: &rusqlite::Row<'_>,
+    needle_lower: &str,
+    bracket_match: bool,
+) -> rusqlite::Result<SearchHit> {
+    let role_raw: String = row.get(2)?;
+    let content: String = row.get(3)?;
+    Ok(SearchHit {
+        node_id: row.get(0)?,
+        thread_id: row.get(1)?,
+        role: NodeRole::parse(&role_raw),
+        snippet: build_search_snippet(&content, needle_lower, bracket_match),
+        created_at_ms: row.get(4)?,
+    })
 }
 
-/// Runs one FTS query (`(in_thread_sql, all_sql)`) and maps rows to hits.
+/// About 80 characters around the first case-insensitive match, char-boundary safe and
+/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`) (`A-174`).
+#[cfg(test)]
+pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
+    build_search_snippet(content, needle_lower, false)
+}
+
+/// Runs one FTS query (`(in_thread_sql, all_sql)`) and maps only the `<= limit` hits to snippets.
 fn run_fts_search(
     conn: &Connection,
     (in_thread_sql, all_sql): (&str, &str),
     query: &str,
     thread_id: Option<&str>,
     limit: i64,
+    needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<SearchHit> {
-        let role_raw: String = row.get(2)?;
-        Ok(SearchHit {
-            node_id: row.get(0)?,
-            thread_id: row.get(1)?,
-            role: NodeRole::parse(&role_raw),
-            snippet: row.get(3)?,
-            created_at_ms: row.get(4)?,
+    let mut stmt = conn
+        .prepare_cached(if thread_id.is_some() {
+            in_thread_sql
+        } else {
+            all_sql
         })
-    };
-    if let Some(tid) = thread_id {
-        let mut stmt = conn.prepare_cached(in_thread_sql).map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![query, tid, limit], map_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        .map_err(map_sqlite_err)?;
+    let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, needle_lower, true);
+    let rows = if let Some(tid) = thread_id {
+        stmt.query_map(params![query, tid, limit], mapper)
     } else {
-        let mut stmt = conn.prepare_cached(all_sql).map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![query, limit], map_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        stmt.query_map(params![query, limit], mapper)
     }
+    .map_err(map_sqlite_err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
 /// When the search index was marked stale, rebuild both full-text indexes from `nodes`
-/// and restore their triggers, once, at open (before any write; never live). A failed
-/// rebuild is logged and search stays on the plain scan; opening never fails for it.
-pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) {
+/// and restore their triggers, once, at open (before any write; never live). Returns `true`
+/// if the index remains stale after the attempt (so `search_nodes` falls back to a plain scan).
+pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
     let stale = conn
         .query_row(
             "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
@@ -362,10 +318,10 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) {
         .optional();
     match stale {
         Ok(Some(flag)) if flag == "1" => {}
-        Ok(_) => return,
+        Ok(_) => return false,
         Err(err) => {
             tracing::error!(error = %err, "search index state unreadable; rebuild skipped");
-            return;
+            return true;
         }
     }
     let rebuilt = conn
@@ -380,12 +336,18 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) {
             tx.commit()
         });
     match rebuilt {
-        Ok(()) => tracing::info!("search index rebuilt"),
-        Err(err) => tracing::error!(
-            key = DiagnosticKey::StorageSearchIndexCorrupt.as_key(),
-            error = %err,
-            "search index rebuild failed; search keeps using a plain scan"
-        ),
+        Ok(()) => {
+            tracing::info!("search index rebuilt");
+            false
+        }
+        Err(err) => {
+            tracing::error!(
+                key = DiagnosticKey::StorageSearchIndexCorrupt.as_key(),
+                error = %err,
+                "search index rebuild failed; search keeps using a plain scan"
+            );
+            true
+        }
     }
 }
 
@@ -397,7 +359,7 @@ mod tests {
     fn search_nodes_handles_mixed_latin_and_cjk_queries() -> BistreResult<()> {
         let dir = tempfile::tempdir()
             .map_err(|_| bistre_protocol::BistreError::new(DiagnosticKey::StorageIoError))?;
-        let store = StorageHandle::open(dir.path().join("search_cjk.db"))?;
+        let store = StorageHandle::open_test_ephemeral(dir.path().join("search_cjk.db"))?;
         let t = store.create_thread(None, "CJK", bistre_protocol::ThreadMode::Act, None, None)?;
         for content in [
             "日本語のrust解説とノート",

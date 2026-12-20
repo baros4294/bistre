@@ -100,6 +100,8 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
                 .map_err(map_sqlite_err)?;
             conn.pragma_update(None, "secure_delete", "ON")
                 .map_err(map_sqlite_err)?;
+            conn.pragma_update(None, "cache_size", -8000_i64)
+                .map_err(map_sqlite_err)?;
         }
         ConnectionRole::ReadOnly => {
             // Never invoke write-mode `PRAGMA journal_mode = WAL` on SQLITE_OPEN_READ_ONLY handles.
@@ -220,23 +222,33 @@ pub(crate) fn finalize_forensic_delete(conn: &Connection, db_path: &Path) -> Bis
     Ok(())
 }
 
-/// Enables FTS5 `secure-delete` on `nodes_fts` (and `nodes_fts_tri` when present) so deleted
-/// plaintext is overwritten inside FTS5 shadow tables (`D4-05`).
-pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<()> {
+/// Enables FTS5 `secure-delete` on `nodes_fts` and `nodes_fts_tri` so deleted plaintext is
+/// overwritten directly inside FTS5 shadow B-tree segments (`D4-05`). Returns `true` only when
+/// every existing FTS5 table accepted `secure-delete = 1`.
+pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
+    let mut all_enabled = true;
     for table in ["nodes_fts", "nodes_fts_tri"] {
         if fts_table_exists(conn, table)? {
             let sql = format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)");
             if let Err(err) = conn.execute(&sql, []) {
+                all_enabled = false;
                 tracing::warn!(table, error = %err, "FTS5 secure-delete pragma unavailable; will optimize/rebuild on delete");
             }
         }
     }
-    Ok(())
+    Ok(all_enabled)
 }
 
-/// Scrubs FTS5 shadow tables after message/thread deletion so deleted plaintext never persists
-/// inside FTS5 B-tree segments (`D4-05`). Skips when the search index is already marked stale.
-pub(crate) fn scrub_fts5_after_delete(conn: &Connection) -> BistreResult<()> {
+/// Scrubs FTS5 shadow tables after message/thread deletion when `secure-delete = 1` was not
+/// enabled at open (`D4-05`). With `secure-delete = 1` active, SQLite removes deleted postings
+/// directly in the `AFTER DELETE` trigger without rewriting the entire inverted index.
+pub(crate) fn scrub_fts5_after_delete(
+    conn: &Connection,
+    fts_secure_delete_active: bool,
+) -> BistreResult<()> {
+    if fts_secure_delete_active {
+        return Ok(());
+    }
     let stale: Option<String> = conn
         .query_row(
             "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",

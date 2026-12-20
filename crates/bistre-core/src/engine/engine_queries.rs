@@ -9,18 +9,24 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
-use bistre_protocol::{BistreResult, NodeRecord};
+use bistre_protocol::{
+    BistreError, BistreResult, BootSnapshot, DiagnosticKey, GenerationParams, NodeRecord,
+    ProviderProfile, ThreadSummary,
+};
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
 use tokio::sync::Notify;
 
+use crate::credentials::KeyRing;
 use crate::engine_runs::StreamServices;
 use crate::off_worker::off_worker;
 use crate::power::{PowerCoordinator, PowerLeasePolicy};
 use crate::{
-    BoxFuture, CORE_VERSION, InProcessEngine, http_clients, media_jobs, ota_install, providers,
-    registry, ssrf, turn_context,
+    BoxFuture, CORE_VERSION, InProcessEngine, diag_log, http_clients, media_jobs, ota_install,
+    providers, registry, ssrf, turn_context,
 };
 
 /// Performs non-fatal startup housekeeping (wallet reservation release, cut-off video billing,
@@ -98,7 +104,53 @@ pub(crate) fn recover_interrupted_on_boot(
     }
 }
 
+/// Resolved execution parameters shared by send, regenerate, and continue turn entrypoints.
+pub(crate) struct PreparedTurn {
+    pub(crate) thread: ThreadSummary,
+    pub(crate) provider: ProviderProfile,
+    pub(crate) api_key: KeyRing,
+    pub(crate) model: String,
+    pub(crate) system_prompt: String,
+    pub(crate) gen_params: GenerationParams,
+    pub(crate) stateless_default: bool,
+}
+
 impl InProcessEngine {
+    /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
+    pub(crate) fn prepare_thread_turn(&self, thread_id: &str) -> BistreResult<PreparedTurn> {
+        let settings = self.storage.load_settings()?;
+        let thread = self
+            .storage
+            .get_thread(thread_id)?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let assistant = self
+            .storage
+            .list_assistants()?
+            .into_iter()
+            .find(|a| a.id == thread.assistant_id);
+        let (provider, api_key, model, gen_params) =
+            self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
+        self.enforce_wallet_shield(&settings, &provider)?;
+        let base_prompt = thread
+            .system_prompt_override
+            .clone()
+            .unwrap_or_else(|| assistant.map_or_else(String::new, |a| a.system_prompt));
+        let system_prompt = crate::engine_runs::with_user_name(
+            base_prompt,
+            &settings.user_display_name,
+            thread.mode,
+        );
+        Ok(PreparedTurn {
+            thread,
+            provider,
+            api_key,
+            model,
+            system_prompt,
+            gen_params,
+            stateless_default: settings.provider_stateless_default,
+        })
+    }
+
     /// Lazily builds the primary provider HTTP client on first use and evicts across OS wakes.
     pub(crate) fn http_client(&self) -> BistreResult<reqwest::Client> {
         self.http.get()
@@ -129,6 +181,30 @@ impl InProcessEngine {
             unpriced_allowed: Arc::clone(&self.unpriced_allowed),
             host_actions: Arc::clone(&self.host_actions),
             bg_tasks: Arc::clone(&self.bg_tasks),
+        })
+    }
+
+    /// Loads health, settings, catalog, thread list, active thread window, metadata, and
+    /// consistent event cursor in one SQLite read snapshot.
+    pub fn boot_snapshot(
+        &self,
+        node_window_limit: usize,
+    ) -> BoxFuture<'_, BistreResult<BootSnapshot>> {
+        Box::pin(async move {
+            let started = Instant::now();
+            let mut snap = off_worker(&self.storage, move |s| {
+                s.load_boot_snapshot(node_window_limit)
+            })
+            .await?;
+            diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis());
+            CORE_VERSION.clone_into(&mut snap.health.core_version);
+            snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
+            snap.providers = snap
+                .providers
+                .into_iter()
+                .map(|p| self.hydrate_provider(p))
+                .collect();
+            Ok(snap)
         })
     }
 
