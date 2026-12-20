@@ -49,6 +49,10 @@ class ThreadStore extends ChangeNotifier {
   final List<String> openTabIds = <String>[];
   final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
   final Map<String, int> pendingDeleteTokens = <String, int>{};
+  final Map<(String, String), Timer> pendingNodeDeletes =
+      <(String, String), Timer>{};
+  final Map<(String, String), int> pendingNodeDeleteTokens =
+      <(String, String), int>{};
   int deleteTokenSeq = 0;
   final Set<String> manuallyRenamedThreads = <String>{};
 
@@ -116,7 +120,7 @@ class ThreadStore extends ChangeNotifier {
     branchSelectionVersion++;
     branchGeneration++;
     quotedExcerpt = null;
-    this.nodes = nodes;
+    this.nodes = visibleNodesFor(thread.id, nodes);
     this.hasEarlierNodes = hasEarlierNodes;
     partialThreadSpendMicros = partialSpendMicros;
     this.pinnedContextNodeId = pinnedContextNodeId;
@@ -206,6 +210,147 @@ class ThreadStore extends ChangeNotifier {
     final at = siblings.indexWhere((n) => n.id == newestBranchTopId);
     return at < 0 ? siblings.length - 1 : at;
   }
+
+  /// Schedules a deferred node delete, hiding [nodeId] and reparenting its children immediately.
+  void schedulePendingNodeDelete(
+    String threadId,
+    String nodeId,
+    void Function(int token) onFire,
+  ) {
+    final key = (threadId, nodeId);
+    pendingNodeDeletes.remove(key)?.cancel();
+    final token = ++deleteTokenSeq;
+    pendingNodeDeleteTokens[key] = token;
+    pendingNodeDeletes[key] = Timer(
+      const Duration(seconds: 8),
+      () => onFire(token),
+    );
+    nodes = visibleNodesFor(threadId, nodes);
+    selectedChildIndex.remove(nodeId);
+    branchSelectionVersion++;
+    branchGeneration++;
+    bumpThreadRevision(threadId);
+  }
+
+  /// Cancels and removes a single pending node delete; returns true if one was active.
+  bool cancelPendingNodeDelete(String threadId, String nodeId) {
+    final key = (threadId, nodeId);
+    final timer = pendingNodeDeletes.remove(key);
+    pendingNodeDeleteTokens.remove(key);
+    if (timer == null) return false;
+    timer.cancel();
+    return true;
+  }
+
+  /// Claims a pending node delete when [token] matches; returns false if cancelled or superseded.
+  bool claimPendingNodeDelete(String threadId, String nodeId, int token) {
+    final key = (threadId, nodeId);
+    if (pendingNodeDeleteTokens[key] != token) return false;
+    pendingNodeDeletes.remove(key);
+    pendingNodeDeleteTokens.remove(key);
+    return true;
+  }
+
+  /// Cancels and returns all thread IDs currently waiting in their delete undo window.
+  List<String> drainPendingThreadDeletes() {
+    final ids = pendingThreadDeletes.keys.toList();
+    for (final id in ids) {
+      pendingThreadDeletes.remove(id)?.cancel();
+      pendingDeleteTokens.remove(id);
+    }
+    return ids;
+  }
+
+  /// Cancels and returns pending node deletes (all threads when [threadId] is null).
+  List<(String, String)> drainPendingNodeDeletes({String? threadId}) {
+    if (pendingNodeDeletes.isEmpty) return const <(String, String)>[];
+    final keys = <(String, String)>[
+      for (final key in pendingNodeDeletes.keys)
+        if (threadId == null || key.$1 == threadId) key,
+    ];
+    for (final key in keys) {
+      pendingNodeDeletes.remove(key)?.cancel();
+      pendingNodeDeleteTokens.remove(key);
+    }
+    return keys;
+  }
+
+  /// Drains and commits pending node deletes via [gateway]; returns true if any were drained.
+  Future<bool> flushPendingNodeDeletesWith(
+    EngineThreadGateway gateway,
+    void Function(String where, Object error) onError, {
+    String? threadId,
+  }) async {
+    final keys = drainPendingNodeDeletes(threadId: threadId);
+    if (keys.isEmpty) return false;
+    for (final (tid, nid) in keys) {
+      try {
+        await gateway.deleteNode(threadId: tid, nodeId: nid);
+      } catch (e) {
+        onError('flush_pending_node_delete', e);
+      }
+    }
+    return true;
+  }
+
+  /// Hides pending-deleted nodes for [threadId] and reparents direct children to the nearest kept ancestor.
+  List<EngineNode> visibleNodesFor(String threadId, List<EngineNode> allNodes) {
+    if (pendingNodeDeletes.isEmpty || allNodes.isEmpty) return allNodes;
+    final hidden = <String>{
+      for (final (tid, nid) in pendingNodeDeletes.keys)
+        if (tid == threadId) nid,
+    };
+    return withoutPendingDeletedNodes(allNodes, hidden);
+  }
+
+  /// Removes [hiddenIds] from [allNodes] while reparenting direct children to the nearest kept ancestor.
+  static List<EngineNode> withoutPendingDeletedNodes(
+    List<EngineNode> allNodes,
+    Set<String> hiddenIds,
+  ) {
+    if (hiddenIds.isEmpty || allNodes.isEmpty) return allNodes;
+    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
+    var changed = false;
+    final out = <EngineNode>[];
+    for (final node in allNodes) {
+      if (hiddenIds.contains(node.id)) {
+        changed = true;
+        continue;
+      }
+      var parent = node.parentId;
+      for (
+        var hops = 0;
+        hops <= hiddenIds.length &&
+            parent != null &&
+            hiddenIds.contains(parent);
+        hops++
+      ) {
+        parent = byId[parent]?.parentId;
+      }
+      if (parent != null && hiddenIds.contains(parent)) parent = null;
+      if (parent != node.parentId) {
+        changed = true;
+        out.add(_reparentNode(node, parent));
+      } else {
+        out.add(node);
+      }
+    }
+    return changed ? out : allNodes;
+  }
+
+  static EngineNode _reparentNode(EngineNode node, String? parentId) =>
+      EngineNode(
+        id: node.id,
+        threadId: node.threadId,
+        parentId: parentId,
+        role: node.role,
+        content: node.content,
+        providerMetaJson: node.providerMetaJson,
+        createdAtMs: node.createdAtMs,
+        attachments: node.attachments,
+        interrupted: node.interrupted,
+        truncated: node.truncated,
+      );
 
   static Map<String, List<EngineNode>> groupNodesByParent(
     List<EngineNode> allNodes,

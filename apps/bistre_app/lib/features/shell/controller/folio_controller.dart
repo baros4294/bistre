@@ -518,7 +518,7 @@ class FolioController extends FolioControllerBase
         ? await gateway.getThreadSpendMicros(threadId)
         : null;
     if (threadStore.activeThread?.id != threadId) return;
-    threadStore.nodes = page.nodes;
+    threadStore.nodes = threadStore.visibleNodesFor(threadId, page.nodes);
     threadStore.hasEarlierNodes = page.earlier;
     threadStore.partialThreadSpendMicros = spend;
   }

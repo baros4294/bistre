@@ -386,10 +386,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
       for (final t in threadStore.threads) t.id,
       ...threadStore.pendingThreadDeletes.keys,
     };
-    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-      threadStore.pendingDeleteTokens.remove(id);
-    }
+    threadStore.drainPendingThreadDeletes();
+    threadStore.drainPendingNodeDeletes();
     for (final id in ids) {
       cleanupThreadState(id);
     }

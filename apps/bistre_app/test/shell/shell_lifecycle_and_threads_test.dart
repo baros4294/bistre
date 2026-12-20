@@ -345,4 +345,157 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'deleteMessageNode defers delete with Undo toast, reparents middle node, and restores on Undo',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Branch chat');
+      final u1 = gw.seedNode(threadId: th.id, role: 'user', content: 'First');
+      final a1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Middle reply',
+      );
+      final u2 = gw.seedNode(
+        threadId: th.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'Follow-up',
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [
+          u1.id,
+          a1.id,
+          u2.id,
+        ]);
+        await _do(t, () => c.deleteMessageNode(a1.id), false);
+        expect(gw.callsTo('deleteNode'), isEmpty);
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id, u2.id]);
+        expect(c.visibleBranchNodes.last.parentId, u1.id);
+        expect(
+          (c.toast.value?.key, c.toastActionKey),
+          (L10nKey.toastNodeDeleted, L10nKey.toastUndo),
+        );
+        final undo = _txt(s.t(L10nKey.toastUndo));
+        expect(undo, findsOne);
+        await _tap(t, undo);
+        expect(gw.callsTo('deleteNode'), isEmpty);
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [
+          u1.id,
+          a1.id,
+          u2.id,
+        ]);
+        expect(c.toast.value?.key, L10nKey.toastRestored);
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(gw.callsTo('deleteNode'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'deleteMessageNode commits after 8s, tracks independent timers, and recovers on failure',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final th = gw.seedThread(title: 'Timers');
+      final u1 = gw.seedNode(threadId: th.id, role: 'user', content: 'Keep me');
+      final a1 = gw.seedNode(
+        threadId: th.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'Drop first',
+      );
+      final u2 = gw.seedNode(
+        threadId: th.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'Drop second',
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await _do(t, () => c.deleteMessageNode(a1.id), false);
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        await _do(t, () => c.deleteMessageNode(u2.id), false);
+        expect(gw.callsTo('deleteNode'), isEmpty);
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id]);
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(
+          gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList(),
+          [a1.id],
+        );
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(
+          gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList(),
+          [a1.id, u2.id],
+        );
+        expect(c.toast.value, isNull);
+
+        gw.on<void>(
+          'deleteNode',
+          (_) => throw StateError('diag.storage.unavailable'),
+        );
+        await _do(t, () => c.deleteMessageNode(u1.id), false);
+        expect(c.visibleBranchNodes, isEmpty);
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(c.lastDiagnosticKey, 'diag.storage.unavailable');
+        expect(c.visibleBranchNodes.map((n) => n.id).toList(), [u1.id]);
+      });
+    },
+  );
+
+  testWidgets(
+    'pending node deletes flush on pause and mutations, cancel on deleteThread and clearAllThreads',
+    (t) async {
+      final (gw, a, b) = seedThreadPair('Chat A', 'Chat B');
+      final u1 = gw.seedNode(threadId: a.id, role: 'user', content: 'A1');
+      final a1 = gw.seedNode(
+        threadId: a.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'A2',
+      );
+      final u2 = gw.seedNode(
+        threadId: a.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'A3',
+      );
+      final b1 = gw.seedNode(threadId: b.id, role: 'user', content: 'B1');
+      List<Object?> deletedIds() =>
+          gw.callsTo('deleteNode').map((x) => x.named['nodeId']).toList();
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await _do(t, () => c.deleteMessageNode(a1.id), false);
+        expect(deletedIds(), isEmpty);
+        await c.flushPendingDeletes();
+        expect(deletedIds(), [a1.id]);
+
+        await _do(t, () => c.deleteMessageNode(u2.id), false);
+        expect(deletedIds(), [a1.id]);
+        await _do(t, () => c.submitPassage('Next turn'));
+        expect(deletedIds(), [a1.id, u2.id]);
+
+        await _do(t, () => c.deleteMessageNode(u1.id), false);
+        await _do(t, () => c.deleteThread(a.id), false);
+        await _do(t, () => c.deleteMessageNode(b1.id), false);
+        await _do(t, c.clearAllThreads, false);
+        for (var i = 0; i < 8; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(deletedIds(), [a1.id, u2.id]);
+      });
+    },
+  );
 }

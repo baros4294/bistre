@@ -74,6 +74,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (body.isEmpty) return false;
       return enqueueSteeringMessage(body);
     }
+    await flushPendingNodeDeletes(threadId: active.id);
+    if (!isStillOn(active.id, generation)) return false;
 
     final inlineRefs = threadAttachments
         .where((a) => a.inlineReference.isNotEmpty)
@@ -178,6 +180,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final tid = active.id;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isSameBranchState(tid, gen, bGen)) return false;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify();
@@ -340,6 +344,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
     try {
+      await flushPendingNodeDeletes(threadId: tid);
+      if (!isSameBranchState(tid, gen, bGen)) return;
       await gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id);
       await _finishBranchMutation(
         tid: tid,
@@ -359,31 +365,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
     try {
+      await flushPendingNodeDeletes(threadId: tid);
+      if (!isSameBranchState(tid, gen, bGen)) return;
       await gateway.clearThreadMessages(tid);
       await _finishBranchMutation(
         tid: tid,
         gen: gen,
         bGen: bGen,
         toast: L10nKey.toastMessagesCleared,
-        refreshStorage: true,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
-  }
-
-  Future<void> deleteMessageNode(String nodeId) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.deleteNode(threadId: tid, nodeId: nodeId);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastNodeDeleted,
         refreshStorage: true,
       );
     } catch (e) {
@@ -402,6 +391,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null || parentUserId == null) return;
     final previousNodeId = assistantNode.id;
     final gen = threadStore.threadGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isStillOn(tid, gen)) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify();
@@ -442,6 +433,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> continueTurn(EngineNode assistantNode) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null || isThreadStreaming(tid)) return;
+    final gen = threadStore.threadGeneration;
+    await flushPendingNodeDeletes(threadId: tid);
+    if (!isStillOn(tid, gen) || isThreadStreaming(tid)) return;
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify();
@@ -899,7 +893,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return;
+    final gen = threadStore.threadGeneration;
     try {
+      await flushPendingNodeDeletes(threadId: active.id);
+      if (!isStillOn(active.id, gen)) return;
       await gateway.compactThread(
         threadId: active.id,
         keepRecentTurns: keepRecentTurns,

@@ -186,6 +186,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session.clearThreadData(threadId);
     media.clearAttachmentsFor(threadId);
     threadStore.manuallyRenamedThreads.remove(threadId);
+    threadStore.drainPendingNodeDeletes(threadId: threadId);
     if (prefs.splitSecondaryThreadId == threadId) {
       prefs.splitSecondaryThreadId = null;
       prefs.splitViewOpen = false;
@@ -421,6 +422,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> loadPendingUpdate();
   Future<void> undoDeleteThread(String threadId);
   Future<void> flushPendingDeletes();
+  Future<void> flushPendingNodeDeletes({String? threadId});
   List<EngineThread> withoutPendingDeletes(List<EngineThread> threads);
   Future<int?> fetchModelsForProvider(
     String providerId, {

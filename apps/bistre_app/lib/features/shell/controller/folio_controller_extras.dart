@@ -499,19 +499,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (!session.disposed) notify();
   }
 
-  /// Commits every chat still inside its Undo window (app pause, close, or dispose).
+  /// Commits every chat or message still inside its Undo window (app pause, close, or dispose).
   @override
   Future<void> flushPendingDeletes() async {
-    final ids = threadStore.pendingThreadDeletes.keys.toList();
-    for (final id in ids) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-      threadStore.pendingDeleteTokens.remove(id);
+    for (final id in threadStore.drainPendingThreadDeletes()) {
       try {
         await gateway.deleteThread(id);
       } catch (e) {
         noteNonFatal('flush_pending_delete', e);
       }
     }
+    await flushPendingNodeDeletes();
   }
 
   Future<void> renameThread(String threadId, String newTitle) async {
