@@ -1,0 +1,199 @@
+use bistre_protocol::{
+    DiagnosticKey, NodeRole, ProjectRecord, ThreadMode, ThreadPatch, UnattendedPolicy,
+};
+
+use crate::{CreateAgentRunParams, DEFAULT_WORKSPACE_ID, StorageHandle};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn move_threads_to_project_batch_moves_atomically_and_rejects_unknown_project() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("batch_move.db"))?;
+    let project = storage.save_project(ProjectRecord {
+        name: "Alpha".to_owned(),
+        ..ProjectRecord::default()
+    })?;
+    let t1 = storage.create_thread(None, "First", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Second", ThreadMode::Act, None, None)?;
+
+    let Err(err) = storage.move_threads_to_project_batch(
+        vec![t1.id.clone(), t2.id.clone()],
+        Some("unknown-project-id".to_owned()),
+    ) else {
+        return Err("unknown project id must fail".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+    assert_eq!(
+        storage.get_thread(&t1.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+    assert_eq!(
+        storage.get_thread(&t2.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+
+    let moved = storage.move_threads_to_project_batch(
+        vec![t1.id.clone(), t2.id.clone(), t1.id.clone()],
+        Some(project.id.clone()),
+    )?;
+    assert_eq!(moved, 2);
+    assert_eq!(
+        storage.get_thread(&t1.id)?.map(|t| t.workspace_id),
+        Some(project.id.clone())
+    );
+    assert_eq!(
+        storage.get_thread(&t2.id)?.map(|t| t.workspace_id),
+        Some(project.id)
+    );
+
+    let moved_back =
+        storage.move_threads_to_project_batch(vec![t1.id.clone(), t2.id.clone()], None)?;
+    assert_eq!(moved_back, 2);
+    assert_eq!(
+        storage.get_thread(&t1.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+    assert_eq!(
+        storage.get_thread(&t2.id)?.map(|t| t.workspace_id),
+        Some(DEFAULT_WORKSPACE_ID.to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn update_thread_patch_supports_workspace_id_and_rejects_unknown_workspace() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("patch_ws.db"))?;
+    let project = storage.save_project(ProjectRecord {
+        name: "Beta".to_owned(),
+        ..ProjectRecord::default()
+    })?;
+    let thread = storage.create_thread(None, "Chat", ThreadMode::Act, None, None)?;
+
+    let Err(err) = storage.update_thread(
+        thread.id.clone(),
+        ThreadPatch {
+            workspace_id: Some("missing-workspace".to_owned()),
+            ..ThreadPatch::default()
+        },
+    ) else {
+        return Err("unknown workspace must fail".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+
+    let updated = storage.update_thread(
+        thread.id.clone(),
+        ThreadPatch {
+            workspace_id: Some(project.id.clone()),
+            ..ThreadPatch::default()
+        },
+    )?;
+    assert_eq!(updated.workspace_id, project.id);
+    assert_eq!(
+        storage.get_thread(&thread.id)?.map(|t| t.workspace_id),
+        Some(project.id)
+    );
+    Ok(())
+}
+
+#[test]
+fn set_threads_pinned_batch_updates_pin_state_atomically() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("batch_pin.db"))?;
+    let t1 = storage.create_thread(None, "One", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Two", ThreadMode::Act, None, None)?;
+
+    let pinned = storage.set_threads_pinned_batch(vec![t1.id.clone(), t2.id.clone()], true)?;
+    assert_eq!(pinned, 2);
+    assert_eq!(storage.get_thread(&t1.id)?.map(|t| t.is_pinned), Some(true));
+    assert_eq!(storage.get_thread(&t2.id)?.map(|t| t.is_pinned), Some(true));
+
+    let unpinned = storage.set_threads_pinned_batch(vec![t1.id.clone(), t2.id.clone()], false)?;
+    assert_eq!(unpinned, 2);
+    assert_eq!(
+        storage.get_thread(&t1.id)?.map(|t| t.is_pinned),
+        Some(false)
+    );
+    assert_eq!(
+        storage.get_thread(&t2.id)?.map(|t| t.is_pinned),
+        Some(false)
+    );
+    Ok(())
+}
+
+#[test]
+fn delete_threads_batch_removes_threads_nodes_runs_events_kv_and_scrubs_fts() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("batch_delete.db");
+    let storage = StorageHandle::open(&db_path)?;
+    let t1 = storage.create_thread(None, "Secret One", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Secret Two", ThreadMode::Act, None, None)?;
+    let keep = storage.create_thread(None, "Keep Me", ThreadMode::Act, None, None)?;
+
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "xylophone_canary_alpha".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "xylophone_canary_beta".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        keep.id.clone(),
+        None,
+        NodeRole::User,
+        "kept_message_content".to_owned(),
+        None,
+    )?;
+    storage.create_agent_run(CreateAgentRunParams {
+        thread_id: t1.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.set_kv_meta(format!("thread_goal:{}", t1.id), "goal-1".to_owned())?;
+    storage.set_kv_meta(format!("thread_goal:{}", t2.id), "goal-2".to_owned())?;
+    storage.set_kv_meta(format!("thread_goal:{}", keep.id), "goal-keep".to_owned())?;
+
+    let deleted = storage.delete_threads_batch(vec![t1.id.clone(), t2.id.clone()])?;
+    assert_eq!(deleted, 2);
+    assert!(storage.get_thread(&t1.id)?.is_none());
+    assert!(storage.get_thread(&t2.id)?.is_none());
+    assert!(storage.get_thread(&keep.id)?.is_some());
+    assert_eq!(storage.list_nodes(&t1.id)?.len(), 0);
+    assert_eq!(storage.list_nodes(&t2.id)?.len(), 0);
+    assert_eq!(storage.list_nodes(&keep.id)?.len(), 1);
+    assert_eq!(storage.list_agent_runs(Some(&t1.id), false, 10)?.len(), 0);
+    assert!(
+        storage
+            .get_kv_meta(&format!("thread_goal:{}", t1.id))?
+            .is_none()
+    );
+    assert!(
+        storage
+            .get_kv_meta(&format!("thread_goal:{}", t2.id))?
+            .is_none()
+    );
+    assert_eq!(
+        storage.get_kv_meta(&format!("thread_goal:{}", keep.id))?,
+        Some("goal-keep".to_owned())
+    );
+    assert_eq!(storage.search_nodes("xylophone_canary", None, 10)?.len(), 0);
+    let wal_path = db_path.with_extension("db-wal");
+    match std::fs::metadata(&wal_path) {
+        Ok(meta) => assert_eq!(meta.len(), 0),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    Ok(())
+}

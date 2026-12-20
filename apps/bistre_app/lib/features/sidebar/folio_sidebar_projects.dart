@@ -92,7 +92,7 @@ List<ChatListEntry> buildSidebarProjectEntries(
 final class SidebarChatEntriesCache {
   List<EngineThread>? _threadsRef;
   int _threadsLen = -1;
-  String _threadsHead = '';
+  int _threadsSig = 0;
   List<EngineProject>? _projectsRef;
   int _projectsLen = -1;
   String _collapsedSig = '';
@@ -100,19 +100,27 @@ final class SidebarChatEntriesCache {
   bool _withProjects = false;
   String _filter = '';
   int _dayKey = -1;
+  int _selectionSig = 0;
   List<ChatListEntry> _entries = const <ChatListEntry>[];
+
+  static int _computeThreadsSig(List<EngineThread> threads) {
+    var h = threads.length;
+    for (final t in threads) {
+      h = Object.hash(h, t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
+    }
+    return h;
+  }
 
   List<ChatListEntry> resolve({
     required FolioController ctrl,
     required List<EngineThread> threads,
     required Set<String> collapsedProjects,
     required bool withProjects,
+    int selectionSig = 0,
   }) {
     final now = ctrl.now();
     final dayKey = now.year * 10000 + now.month * 100 + now.day;
-    final head = threads.isEmpty
-        ? ''
-        : '${threads.first.id}:${threads.first.updatedAtMs}:${threads.last.id}';
+    final sig = _computeThreadsSig(threads);
     final collapsedSig = collapsedProjects.isEmpty
         ? ''
         : (List<String>.of(collapsedProjects)..sort()).join('|');
@@ -120,19 +128,20 @@ final class SidebarChatEntriesCache {
     final filter = ctrl.sidebarFilter;
     if (identical(_threadsRef, threads) &&
         _threadsLen == threads.length &&
-        _threadsHead == head &&
+        _threadsSig == sig &&
         identical(_projectsRef, ctrl.projects) &&
         _projectsLen == ctrl.projects.length &&
         _collapsedSig == collapsedSig &&
         _showDates == showDates &&
         _withProjects == withProjects &&
         _filter == filter &&
-        _dayKey == dayKey) {
+        _dayKey == dayKey &&
+        _selectionSig == selectionSig) {
       return _entries;
     }
     _threadsRef = threads;
     _threadsLen = threads.length;
-    _threadsHead = head;
+    _threadsSig = sig;
     _projectsRef = ctrl.projects;
     _projectsLen = ctrl.projects.length;
     _collapsedSig = collapsedSig;
@@ -140,6 +149,7 @@ final class SidebarChatEntriesCache {
     _withProjects = withProjects;
     _filter = filter;
     _dayKey = dayKey;
+    _selectionSig = selectionSig;
     return _entries = _buildEntries(
       ctrl,
       threads,

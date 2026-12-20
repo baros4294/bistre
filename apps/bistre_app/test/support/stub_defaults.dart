@@ -125,6 +125,27 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       name,
       () => _deleteThread(gw, c.arg(0)! as String),
     ),
+    'moveThreadsToProjectBatch' => gw.gated<int>(
+      name,
+      () => _moveThreadsToProjectBatch(
+        gw,
+        (c.arg(0)! as List<Object?>).cast<String>(),
+        c.arg(1) as String?,
+      ),
+    ),
+    'setThreadsPinnedBatch' => gw.gated<int>(
+      name,
+      () => _setThreadsPinnedBatch(
+        gw,
+        (c.arg(0)! as List<Object?>).cast<String>(),
+        c.arg(1)! as bool,
+      ),
+    ),
+    'deleteThreadsBatch' => gw.gated<int>(
+      name,
+      () =>
+          _deleteThreadsBatch(gw, (c.arg(0)! as List<Object?>).cast<String>()),
+    ),
     'listNodes' => gw.gated(name, () => gw.nodesOf(c.arg(0)! as String)),
     'listNodesWindow' => gw.gated(
       name,
@@ -305,6 +326,70 @@ void _deleteThread(RecordingStubGateway gw, String id) {
   gw.threads.removeWhere((t) => t.id == id);
   gw.nodes.removeWhere((n) => n.threadId == id);
   gw.drafts.remove(id);
+}
+
+int _moveThreadsToProjectBatch(
+  RecordingStubGateway gw,
+  List<String> ids,
+  String? projectId,
+) {
+  final target = (projectId == null || projectId.trim().isEmpty)
+      ? 'ws-default'
+      : projectId.trim();
+  return _mapThreads(gw, ids, (t) => t.withWorkspace(target));
+}
+
+int _setThreadsPinnedBatch(
+  RecordingStubGateway gw,
+  List<String> ids,
+  bool isPinned,
+) => _mapThreads(
+  gw,
+  ids,
+  (t) => EngineThread(
+    id: t.id,
+    workspaceId: t.workspaceId,
+    title: t.title,
+    mode: t.mode,
+    topic: t.topic,
+    assistantId: t.assistantId,
+    isPinned: isPinned,
+    activeHeadNodeId: t.activeHeadNodeId,
+    providerIdOverride: t.providerIdOverride,
+    modelIdOverride: t.modelIdOverride,
+    systemPromptOverride: t.systemPromptOverride,
+    temperatureMilli: t.temperatureMilli,
+    maxOutputTokens: t.maxOutputTokens,
+    topPMilli: t.topPMilli,
+    createdAtMs: t.createdAtMs,
+    updatedAtMs: ++gw.clock,
+  ),
+);
+
+int _mapThreads(
+  RecordingStubGateway gw,
+  List<String> ids,
+  EngineThread Function(EngineThread) fn,
+) {
+  final unique = ids.toSet();
+  var count = 0;
+  for (var i = 0; i < gw.threads.length; i++) {
+    if (!unique.contains(gw.threads[i].id)) continue;
+    gw.threads[i] = fn(gw.threads[i]);
+    count++;
+  }
+  return count;
+}
+
+int _deleteThreadsBatch(RecordingStubGateway gw, List<String> ids) {
+  var deleted = 0;
+  for (final id in ids.toSet()) {
+    if (gw.threads.any((t) => t.id == id)) {
+      _deleteThread(gw, id);
+      deleted++;
+    }
+  }
+  return deleted;
 }
 
 EngineNode _appendNode(RecordingStubGateway gw, StubCall c) {

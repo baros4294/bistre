@@ -293,6 +293,11 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
   Future<void> moveThreadToProject(String threadId, String? projectId) =>
       _void('move_thread_to_project', [threadId, projectId]);
   @override
+  Future<int> moveThreadsToProjectBatch(
+    List<String> threadIds,
+    String? projectId,
+  ) => _int('move_threads_to_project_batch', [threadIds, projectId]);
+  @override
   Future<EngineThread> updateThread({
     required String threadId,
     String? title,
@@ -357,6 +362,12 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
   @override
   Future<void> deleteThread(String threadId) =>
       _void('delete_thread', [threadId]);
+  @override
+  Future<int> setThreadsPinnedBatch(List<String> threadIds, bool isPinned) =>
+      _int('set_threads_pinned_batch', [threadIds, isPinned]);
+  @override
+  Future<int> deleteThreadsBatch(List<String> threadIds) =>
+      _int('delete_threads_batch', [threadIds]);
   @override
   Future<List<EngineThread>> listThreads() =>
       _list('list_threads', [null], EngineThread.fromJson);

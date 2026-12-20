@@ -26,6 +26,7 @@ mod search;
 mod story;
 #[cfg(test)]
 mod tests;
+mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
 mod thread_repo;

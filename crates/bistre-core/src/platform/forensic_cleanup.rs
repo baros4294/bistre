@@ -376,4 +376,26 @@ impl crate::InProcessEngine {
         purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan).await;
         Ok(())
     }
+
+    /// Cancels active runs/tasks for every thread in `thread_ids`, deletes all rows atomically in
+    /// one SQLite transaction (with one FTS5 scrub and one WAL truncation pass), and purges
+    /// collected disk artifacts.
+    pub(crate) async fn delete_threads_batch_inner(
+        &self,
+        thread_ids: Vec<String>,
+    ) -> bistre_protocol::BistreResult<u32> {
+        let mut plans = Vec::with_capacity(thread_ids.len());
+        for thread_id in &thread_ids {
+            self.stop_previous_run(thread_id).await;
+            self.bg_tasks.kill_thread_tasks(thread_id);
+            bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
+                .forget_thread(thread_id);
+            plans.push(collect_thread_artifacts(&self.storage, thread_id));
+        }
+        let deleted = self.storage.delete_threads_batch(thread_ids)?;
+        for plan in plans {
+            purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan).await;
+        }
+        Ok(deleted)
+    }
 }

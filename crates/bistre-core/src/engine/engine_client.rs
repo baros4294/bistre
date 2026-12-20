@@ -39,6 +39,12 @@ pub trait EngineClient: Send + Sync {
         thread_id: String,
         project_id: Option<String>,
     ) -> BoxFuture<'_, BistreResult<()>>;
+    /// Moves multiple chats into a project (or out of every project with `None`) atomically.
+    fn move_threads_to_project_batch(
+        &self,
+        thread_ids: Vec<String>,
+        project_id: Option<String>,
+    ) -> BoxFuture<'_, BistreResult<u32>>;
     fn list_providers(&self) -> BoxFuture<'_, BistreResult<Vec<ProviderProfile>>>;
     fn update_provider(
         &self,
@@ -112,6 +118,14 @@ pub trait EngineClient: Send + Sync {
         patch: ThreadPatch,
     ) -> BoxFuture<'_, BistreResult<ThreadSummary>>;
     fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>>;
+    /// Sets `is_pinned` for multiple chats in one transaction.
+    fn set_threads_pinned_batch(
+        &self,
+        thread_ids: Vec<String>,
+        is_pinned: bool,
+    ) -> BoxFuture<'_, BistreResult<u32>>;
+    /// Deletes multiple chats in one forensic transaction.
+    fn delete_threads_batch(&self, thread_ids: Vec<String>) -> BoxFuture<'_, BistreResult<u32>>;
     fn list_threads(
         &self,
         workspace_id: Option<String>,

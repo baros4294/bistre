@@ -294,6 +294,8 @@ pub struct ThreadSummary {
 /// Optional fields for updating thread metadata atomically.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadPatch {
+    #[serde(default)]
+    pub workspace_id: Option<String>,
     pub title: Option<String>,
     pub is_pinned: Option<bool>,
     pub topic: Option<String>,

@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
@@ -15,8 +16,10 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
+import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
+import 'sidebar_batch_actions.dart';
 
 /// Calm `268px` Warm Studio Atelier left rail:
 /// - Clean Brand header + `New chat` button + sidebar collapse
@@ -51,6 +54,12 @@ class _FolioSidebarState extends State<FolioSidebar> {
   bool _hasFilter = false;
   String? _renamingThreadId;
   String? _pendingDeleteThreadId;
+  bool _selectionMode = false;
+  bool _confirmingBulkDelete = false;
+  final Set<String> _selectedThreadIds = <String>{};
+  List<String>? _projectPickerThreadIds;
+  String? _projectPickerCurrentId;
+  final FolioOverlayController _projectPickerOverlay = FolioOverlayController();
 
   /// Projects whose chats are hidden; for this sidebar's life only.
   final Set<String> _collapsedProjects = <String>{};
@@ -68,6 +77,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   @override
   void dispose() {
+    AnchoredPopoverRegistry.unregister(_closeProjectPicker);
     widget.controller.sidebarFilterQuery.removeListener(_onFilterQuery);
     _filterFocus.removeListener(_onFilterFocus);
     _filterController.dispose();
@@ -120,130 +130,275 @@ class _FolioSidebarState extends State<FolioSidebar> {
     action();
   }
 
+  void _toggleSelectionMode() {
+    setState(() {
+      _selectionMode = !_selectionMode;
+      _selectedThreadIds.clear();
+      _confirmingBulkDelete = false;
+      _pendingDeleteThreadId = null;
+      _renamingThreadId = null;
+    });
+  }
+
+  void _exitSelectionMode() {
+    if (!_selectionMode && _selectedThreadIds.isEmpty) return;
+    setState(() {
+      _selectionMode = false;
+      _selectedThreadIds.clear();
+      _confirmingBulkDelete = false;
+    });
+  }
+
+  void _toggleThreadSelected(String threadId) {
+    setState(() {
+      _confirmingBulkDelete = false;
+      if (!_selectedThreadIds.remove(threadId)) {
+        _selectedThreadIds.add(threadId);
+      }
+    });
+  }
+
+  List<EngineThread> _visibleThreadsForTab(FolioController ctrl) =>
+      switch (ctrl.sidebarTab) {
+        SidebarTab.chat => ctrl.filteredThreads,
+        SidebarTab.pinned => ctrl.pinnedThreads,
+        SidebarTab.assistant => const <EngineThread>[],
+      };
+
+  void _openProjectPicker(List<String> threadIds, String? currentProjectId) {
+    if (threadIds.isEmpty) return;
+    AnchoredPopoverRegistry.register(_closeProjectPicker);
+    setState(() {
+      _projectPickerThreadIds = threadIds;
+      _projectPickerCurrentId = currentProjectId;
+    });
+    _projectPickerOverlay.show();
+  }
+
+  void _closeProjectPicker() {
+    AnchoredPopoverRegistry.unregister(_closeProjectPicker);
+    _projectPickerOverlay.hide();
+    if (_projectPickerThreadIds != null && mounted) {
+      setState(() {
+        _projectPickerThreadIds = null;
+        _projectPickerCurrentId = null;
+      });
+    }
+  }
+
+  void _handleProjectPicked(String? projectId) {
+    final ids = _projectPickerThreadIds;
+    _closeProjectPicker();
+    if (ids == null || ids.isEmpty) return;
+    final ctrl = widget.controller;
+    if (ids.length == 1 && !_selectionMode) {
+      unawaited(ctrl.moveThreadToProject(ids.first, projectId));
+    } else {
+      _exitSelectionMode();
+      unawaited(ctrl.moveThreadsToProjectBatch(ids, projectId));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final liveIds = <String>{for (final t in ctrl.threads) t.id};
+    _selectedThreadIds.retainAll(liveIds);
+    final visibleThreads = _visibleThreadsForTab(ctrl);
+    final visibleIds = <String>{for (final t in visibleThreads) t.id};
+    final allVisibleSelected =
+        visibleIds.isNotEmpty && visibleIds.every(_selectedThreadIds.contains);
+    final selectedThreads = ctrl.threads
+        .where((t) => _selectedThreadIds.contains(t.id))
+        .toList(growable: false);
+    final allSelectedPinned =
+        selectedThreads.isNotEmpty && selectedThreads.every((t) => t.isPinned);
 
-    return SizedBox(
-      width:
-          widget.width ?? textScaledWidth(context, BistreSpacing.sidebarWidth),
-      child: ColoredBox(
-        color: theme.bgSurface,
-        child: BistreSafeArea(
-          end: false,
-          includeKeyboard: widget.onCloseSidebar != null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildBrandHeader(theme, l10n, ctrl),
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
-                child: textScaleOf(context) >= 1.45
-                    ? ScrollEdgeFade(
-                        axis: Axis.horizontal,
-                        fadeColor: theme.bgSurface,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: _buildTabSwitch(ctrl, l10n, expand: false),
-                        ),
-                      )
-                    : _buildTabSwitch(ctrl, l10n, expand: true),
-              ),
-              if (ctrl.sidebarTab != SidebarTab.assistant)
+    return FolioOverlay(
+      controller: _projectPickerOverlay,
+      overlayBuilder: (_) => SidebarProjectPickerDialog(
+        projects: ctrl.projects,
+        currentProjectId: _projectPickerCurrentId,
+        onSelect: _handleProjectPicked,
+        onClose: _closeProjectPicker,
+      ),
+      child: SizedBox(
+        width:
+            widget.width ??
+            textScaledWidth(context, BistreSpacing.sidebarWidth),
+        child: ColoredBox(
+          color: theme.bgSurface,
+          child: BistreSafeArea(
+            end: false,
+            includeKeyboard: widget.onCloseSidebar != null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildBrandHeader(theme, l10n, ctrl),
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgCanvas.withValues(
-                        alpha: theme.isDark ? 0.55 : 0.65,
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
+                  child: textScaleOf(context) >= 1.45
+                      ? ScrollEdgeFade(
+                          axis: Axis.horizontal,
+                          fadeColor: theme.bgSurface,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: _buildTabSwitch(ctrl, l10n, expand: false),
+                          ),
+                        )
+                      : _buildTabSwitch(ctrl, l10n, expand: true),
+                ),
+                if (ctrl.sidebarTab != SidebarTab.assistant)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.bgCanvas.withValues(
+                          alpha: theme.isDark ? 0.55 : 0.65,
+                        ),
+                        borderRadius: BistreRadius.card,
+                        border: _filterFocused
+                            ? Border.all(color: theme.accentBrass, width: 1.4)
+                            : Border.all(
+                                color: theme.borderHairline.withValues(
+                                  alpha: 0.6,
+                                ),
+                              ),
                       ),
-                      borderRadius: BistreRadius.card,
-                      border: _filterFocused
-                          ? Border.all(color: theme.accentBrass, width: 1.4)
-                          : Border.all(
-                              color: theme.borderHairline.withValues(
-                                alpha: 0.6,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          10,
+                          6,
+                          10,
+                          6,
+                        ),
+                        child: Row(
+                          children: [
+                            BistreIcon(
+                              BistreUiIcon.search,
+                              size: 13,
+                              color: theme.inkMuted,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: QuillInput(
+                                controller: _filterController,
+                                focusNode: _filterFocus,
+                                placeholder: l10n.t(
+                                  L10nKey.sidebarFilterPlaceholder,
+                                ),
+                                maxLines: 1,
+                                submitOnEnter: false,
+                                frameless: true,
+                                onSubmitted: () {},
+                                onChanged: ctrl.setSidebarFilter,
                               ),
                             ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        10,
-                        6,
-                        10,
-                        6,
-                      ),
-                      child: Row(
-                        children: [
-                          BistreIcon(
-                            BistreUiIcon.search,
-                            size: 13,
-                            color: theme.inkMuted,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: QuillInput(
-                              controller: _filterController,
-                              focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.sidebarFilterPlaceholder,
+                            if (_hasFilter)
+                              BistreIconButton(
+                                icon: BistreUiIcon.close,
+                                size: 12,
+                                dimension: 24,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.settingsClearSearch,
+                                ),
+                                onPressed: _clearFilter,
                               ),
-                              maxLines: 1,
-                              submitOnEnter: false,
-                              frameless: true,
-                              onSubmitted: () {},
-                              onChanged: ctrl.setSidebarFilter,
-                            ),
-                          ),
-                          if (_hasFilter)
                             BistreIconButton(
-                              icon: BistreUiIcon.close,
-                              size: 12,
+                              icon: BistreUiIcon.check,
+                              size: 13,
                               dimension: 24,
+                              active: _selectionMode,
                               semanticsLabel: l10n.t(
-                                L10nKey.settingsClearSearch,
+                                L10nKey.sidebarSelectChats,
                               ),
-                              onPressed: _clearFilter,
+                              onPressed: _toggleSelectionMode,
                             ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              Expanded(
-                // Filter keystrokes rebuild only this list.
-                child: ListenableBuilder(
-                  listenable: ctrl.sidebarFilterQuery,
-                  builder: (context, _) => ScrollEdgeFade(
-                    key: ValueKey<SidebarTab>(ctrl.sidebarTab),
-                    fadeColor: theme.bgSurface,
-                    child: switch (ctrl.sidebarTab) {
-                      SidebarTab.assistant => SingleChildScrollView(
-                        padding: kSidebarListPadding,
-                        child: _buildAssistantsList(theme, l10n, ctrl),
-                      ),
-                      SidebarTab.chat => _buildGroupedChatsList(
-                        theme,
-                        l10n,
-                        ctrl,
-                        ctrl.filteredThreads,
-                        emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
-                        withProjects: true,
-                      ),
-                      SidebarTab.pinned => _buildPinnedCombinedList(
-                        theme,
-                        l10n,
-                        ctrl,
-                      ),
+                if (_selectionMode && ctrl.sidebarTab != SidebarTab.assistant)
+                  SidebarBulkActionBar(
+                    selectedCount: _selectedThreadIds.length,
+                    allVisibleSelected: allVisibleSelected,
+                    allSelectedPinned: allSelectedPinned,
+                    isConfirmingDelete: _confirmingBulkDelete,
+                    hasVisibleThreads: visibleIds.isNotEmpty,
+                    onToggleSelectAll: () => setState(() {
+                      _confirmingBulkDelete = false;
+                      if (allVisibleSelected) {
+                        _selectedThreadIds.removeAll(visibleIds);
+                      } else {
+                        _selectedThreadIds.addAll(visibleIds);
+                      }
+                    }),
+                    onMove: () {
+                      final ids = _selectedThreadIds.toList(growable: false);
+                      final projectIds = selectedThreads
+                          .map((t) => ctrl.projectOf(t)?.id)
+                          .toSet();
+                      _openProjectPicker(
+                        ids,
+                        projectIds.length == 1 ? projectIds.first : null,
+                      );
                     },
+                    onTogglePin: () {
+                      final ids = _selectedThreadIds.toList(growable: false);
+                      final nextPinned = !allSelectedPinned;
+                      _exitSelectionMode();
+                      unawaited(
+                        ctrl.setThreadsPinnedBatch(ids, isPinned: nextPinned),
+                      );
+                    },
+                    onDelete: () {
+                      if (ctrl.uiPrefs.confirmBeforeDeletingChat &&
+                          !_confirmingBulkDelete) {
+                        setState(() => _confirmingBulkDelete = true);
+                        return;
+                      }
+                      final ids = _selectedThreadIds.toList(growable: false);
+                      _exitSelectionMode();
+                      unawaited(ctrl.deleteThreadsBatch(ids));
+                    },
+                    onCancel: _exitSelectionMode,
+                  ),
+                Expanded(
+                  // Filter keystrokes rebuild only this list.
+                  child: ListenableBuilder(
+                    listenable: ctrl.sidebarFilterQuery,
+                    builder: (context, _) => ScrollEdgeFade(
+                      key: ValueKey<SidebarTab>(ctrl.sidebarTab),
+                      fadeColor: theme.bgSurface,
+                      child: switch (ctrl.sidebarTab) {
+                        SidebarTab.assistant => SingleChildScrollView(
+                          padding: kSidebarListPadding,
+                          child: _buildAssistantsList(theme, l10n, ctrl),
+                        ),
+                        SidebarTab.chat => _buildGroupedChatsList(
+                          theme,
+                          l10n,
+                          ctrl,
+                          ctrl.filteredThreads,
+                          emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
+                          withProjects: true,
+                        ),
+                        SidebarTab.pinned => _buildPinnedCombinedList(
+                          theme,
+                          l10n,
+                          ctrl,
+                        ),
+                      },
+                    ),
                   ),
                 ),
-              ),
-              const FolioDivider(),
-              _buildQuietFooter(theme, l10n, ctrl),
-            ],
+                const FolioDivider(),
+                _buildQuietFooter(theme, l10n, ctrl),
+              ],
+            ),
           ),
         ),
       ),
@@ -502,6 +657,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       threads: threads,
       collapsedProjects: _collapsedProjects,
       withProjects: withProjects,
+      selectionSig: Object.hash(_selectionMode, _selectedThreadIds.length),
     );
     if (entries.isEmpty) {
       return _buildEmptyListState(
@@ -639,12 +795,20 @@ class _FolioSidebarState extends State<FolioSidebar> {
       isConfirmingDelete: isConfirmingDelete,
       isGeneratingTitle: ctrl.isGeneratingTitle(thread.id),
       subtitle: subtitle,
+      selectionMode: _selectionMode,
+      isChecked: _selectedThreadIds.contains(thread.id),
       onTap: () {
+        if (_selectionMode) {
+          _toggleThreadSelected(thread.id);
+          return;
+        }
         setState(() => _pendingDeleteThreadId = null);
         unawaited(ctrl.selectThread(thread.id));
         widget.onSelectThreadComplete();
       },
       onTogglePin: () => unawaited(ctrl.togglePinThread(thread.id)),
+      onMoveToProject: () =>
+          _openProjectPicker(<String>[thread.id], ctrl.projectOf(thread)?.id),
       onRename: () => _beginRename(thread),
       onRegenerateTitle: () => unawaited(ctrl.regenerateThreadTitle(thread.id)),
       // Off (default): delete at once, restorable from the 8 s Undo toast. On (Settings >

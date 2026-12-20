@@ -133,3 +133,70 @@ async fn a_chat_in_a_project_sends_its_instructions_and_uses_its_folder() -> Tes
     );
     Ok(())
 }
+
+/// Batch move updates all threads atomically and revokes remembered approvals once; batch pin and
+/// batch delete update/remove every target thread via the engine RPC boundary.
+#[tokio::test]
+async fn batch_thread_operations_move_pin_delete_and_revoke_approvals() -> TestResult {
+    let server = MockServer::start(Vec::new()).await?;
+    let chat = local_chat(&server).await?;
+    let second = chat
+        .engine
+        .create_thread(None, "Second".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let project = chat
+        .engine
+        .save_project(ProjectRecord {
+            name: "Batch Project".to_owned(),
+            ..ProjectRecord::default()
+        })
+        .await?;
+
+    let args = serde_json::json!({"path": "README.md"});
+    bistre_protocol::lock_or_recover(&chat.engine.thread_auto_approvals, "approval_memory").grant(
+        &chat.thread_id,
+        "read_file",
+        &args,
+        bistre_protocol::ToolRiskTier::Tier0ReadOnly,
+        None,
+    );
+    assert!(
+        bistre_protocol::lock_or_recover(&chat.engine.thread_auto_approvals, "approval_memory")
+            .is_granted(&chat.thread_id, "read_file", &args, None)
+    );
+
+    let moved = chat
+        .engine
+        .move_threads_to_project_batch(
+            vec![chat.thread_id.clone(), second.id.clone()],
+            Some(project.id.clone()),
+        )
+        .await?;
+    assert_eq!(moved, 2);
+    assert!(
+        !bistre_protocol::lock_or_recover(&chat.engine.thread_auto_approvals, "approval_memory")
+            .is_granted(&chat.thread_id, "read_file", &args, None)
+    );
+
+    let pinned = chat
+        .engine
+        .set_threads_pinned_batch(vec![chat.thread_id.clone(), second.id.clone()], true)
+        .await?;
+    assert_eq!(pinned, 2);
+    assert_eq!(
+        chat.engine
+            .storage
+            .get_thread(&second.id)?
+            .map(|t| t.is_pinned),
+        Some(true)
+    );
+
+    let deleted = chat
+        .engine
+        .delete_threads_batch(vec![chat.thread_id.clone(), second.id.clone()])
+        .await?;
+    assert_eq!(deleted, 2);
+    assert!(chat.engine.storage.get_thread(&chat.thread_id)?.is_none());
+    assert!(chat.engine.storage.get_thread(&second.id)?.is_none());
+    Ok(())
+}

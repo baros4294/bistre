@@ -20,7 +20,7 @@ pub(crate) const THREAD_SELECT: &str =
     temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
-const THREAD_KV_PREFIXES: [&str; 10] = [
+pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
     "thread_todos:",
     "thread_reply_prefill:",
     "thread.last_viewed_rev:",
@@ -62,9 +62,20 @@ fn apply_thread_patch(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map_or(existing.assistant_id, ToOwned::to_owned);
+    let workspace_id = match patch.workspace_id {
+        Some(raw) => {
+            let trimmed = raw.trim().to_owned();
+            if trimmed.is_empty() {
+                DEFAULT_WORKSPACE_ID.to_owned()
+            } else {
+                trimmed
+            }
+        }
+        None => existing.workspace_id,
+    };
     Ok(ThreadSummary {
         id: existing.id,
-        workspace_id: existing.workspace_id,
+        workspace_id,
         title,
         mode: patch.mode.unwrap_or(existing.mode),
         topic,
@@ -193,15 +204,29 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
+            let workspace_changed = patch.workspace_id.is_some();
             let updated = apply_thread_patch(existing, patch, now)?;
+            if workspace_changed {
+                let known: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
+                        [&updated.workspace_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(map_sqlite_err)?;
+                if !known {
+                    return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+                }
+            }
             tx.execute(
                 "UPDATE threads
-                 SET title = ?1, is_pinned = ?2, topic = ?3, mode = ?4, assistant_id = ?5,
-                     provider_id_override = ?6, model_id_override = ?7, system_prompt_override = ?8,
-                     temperature_milli = ?9, max_output_tokens = ?10, top_p_milli = ?11,
-                     updated_at_ms = ?12
-                 WHERE id = ?13",
+                 SET workspace_id = ?1, title = ?2, is_pinned = ?3, topic = ?4, mode = ?5,
+                     assistant_id = ?6, provider_id_override = ?7, model_id_override = ?8,
+                     system_prompt_override = ?9, temperature_milli = ?10, max_output_tokens = ?11,
+                     top_p_milli = ?12, updated_at_ms = ?13
+                 WHERE id = ?14",
                 params![
+                    updated.workspace_id,
                     updated.title,
                     i64::from(updated.is_pinned),
                     updated.topic,
@@ -764,7 +789,7 @@ impl StorageHandle {
     }
 }
 
-fn exec_cached(conn: &Connection, sql: &str, arg: &str) -> BistreResult<usize> {
+pub(crate) fn exec_cached(conn: &Connection, sql: &str, arg: &str) -> BistreResult<usize> {
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .execute([arg])
