@@ -101,6 +101,7 @@ String fixHintForRule(String rule) {
     'weak-test' || 'test-bounds' => 'Keep every test case between 1..20 real behavioral assertions and <= 100 SLOC; split multi-scenario mega-tests into focused domain tests and never write zero-assertion smoke tests or tautologies.',
     'test-density' => 'Keep every Flutter domain test file at >= 3 assertions per 100 executable SLOC; extract bloated setup into `test/support/` fixtures or add real behavioral assertions.',
     'test-runtime' => 'Keep every logical Flutter test file within the <= 10.0s execution budget; eliminate redundant pumps, oversized synthetic fixtures, or sleeps.',
+    'test-shard-parity' => 'Register every non-gallery `apps/bistre_app/test/**/*_test.dart` suite exactly once across `apps/bistre_app/test/shards/shard_{1..4}_test.dart`, prune stale entries, and keep `ffi_roundtrip_test.dart` tagged `ffi`.',
     'record-matcher' => 'Assert each Record field with its own `expect(field, matcher)` or compare plain values; Dart `package:matcher` compares Records with `==` and never invokes nested Matchers.',
     'assertion-delta' => 'Restore dropped assertions or split tests without deleting coverage; net assertion drops > 10% require an explicit owner-approved refactor label.',
     'test-support-assertion' => 'Move `expect(`/`verify(` calls into `*_test.dart` test bodies instead of `apps/bistre_app/test/support/**` (only golden harness matchers are exempt).',

@@ -1,0 +1,25 @@
+import '../chat/chat_compaction_and_directives_test.dart' as s08;
+import '../chat/chat_streaming_and_perf_test.dart' as s07;
+import '../chat/chat_timeline_test.dart' as s05;
+import '../feed_paging_test.dart' as s04;
+import '../markdown/markdown_parser_scaling_test.dart' as s02;
+import '../markdown/markdown_selection_and_copy_test.dart' as s01;
+import '../settings/settings_providers_test.dart' as s06;
+import '../shell/pasted_attachment_and_privacy_test.dart' as s03;
+import '../shell/shell_mobile_and_nav_test.dart' as s09;
+import 'shard_harness.dart';
+
+/// Balanced Flutter test shard 3 (9 suites, lightweight warmup first).
+const List<ShardSuite> shard3Suites = <ShardSuite>[
+  ShardSuite('markdown/markdown_selection_and_copy_test.dart', s01.main),
+  ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
+  ShardSuite('shell/pasted_attachment_and_privacy_test.dart', s03.main),
+  ShardSuite('feed_paging_test.dart', s04.main),
+  ShardSuite('chat/chat_timeline_test.dart', s05.main),
+  ShardSuite('settings/settings_providers_test.dart', s06.main),
+  ShardSuite('chat/chat_streaming_and_perf_test.dart', s07.main),
+  ShardSuite('chat/chat_compaction_and_directives_test.dart', s08.main),
+  ShardSuite('shell/shell_mobile_and_nav_test.dart', s09.main),
+];
+
+void main() => runShard(shard3Suites);

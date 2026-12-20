@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Unit tests for `.github/scripts/ci_summary.py` and `render_release_notes.py`."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import ci_summary  # noqa: E402
+import render_release_notes  # noqa: E402
+
+
+class CiSummaryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_guard_green_and_red_with_annotations(self) -> None:
+        gates_ok = self.tmp / "gates_ok.tsv"
+        gates_ok.write_text(
+            "Policy Lock Verification\tpass\t1\tjust policy-verify\tok\n"
+            "Repository Guards\tpass\t4\tjust guard\t0 violations\n"
+            "Assertion Delta Check\tskip\t0\tjust guard\tnon-PR event\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_ok, anns_ok, _ = ci_summary.dispatch(["guard", "--gates", str(gates_ok)])
+        self.assertIn("\u2713 PASS", md_ok)
+        self.assertIn("`0`", md_ok)
+        self.assertIn("2/2 active passed, 1 skipped", md_ok)
+        self.assertNotIn("[!CAUTION]", md_ok)
+        self.assertEqual(anns_ok, [])
+
+        gates_fail = self.tmp / "gates_fail.tsv"
+        gates_fail.write_text(
+            "Repository Guards\tfail\t3\tjust guard\t2 violation(s)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        findings = self.tmp / "guard_findings.jsonl"
+        findings.write_text(
+            json.dumps(
+                {
+                    "file": "apps/bistre_app/lib/sample.dart",
+                    "line": 42,
+                    "rule": "writing",
+                    "severity": "error",
+                    "message": "contains forbidden filler word",
+                    "fix_hint": "Use plain factual wording.",
+                }
+            )
+            + "\n"
+            + json.dumps(
+                {
+                    "file": "crates/bistre-core/src/lib.rs",
+                    "line": 12,
+                    "rule": "error-silencing",
+                    "severity": "warning",
+                    "message": "drops result: line1\nline2",
+                    "fix_hint": "Propagate with ?",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_fail, anns_fail, _ = ci_summary.dispatch(
+            [
+                "guard",
+                "--gates",
+                str(gates_fail),
+                "--findings",
+                str(findings),
+                "--emit-annotations",
+            ]
+        )
+        self.assertIn("\u2717 FAIL", md_fail)
+        self.assertIn("> [!CAUTION]", md_fail)
+        self.assertIn("`just guard`", md_fail)
+        self.assertIn("`apps/bistre_app/lib/sample.dart:42`", md_fail)
+        self.assertEqual(len(anns_fail), 2)
+        self.assertTrue(
+            anns_fail[0].startswith(
+                "::error file=apps/bistre_app/lib/sample.dart,line=42,title=bistre_guard [writing]::"
+            )
+        )
+        self.assertIn("%0A", anns_fail[1])
+
+    def test_rust_junit_green_red_and_slowest(self) -> None:
+        junit_dir = self.tmp / "junit"
+        junit_dir.mkdir()
+        (junit_dir / "junit-workspace.xml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<testsuites name="nextest-run">\n'
+            '  <testsuite name="bistre-core::tests" tests="4" failures="1">\n'
+            '    <testcase classname="bistre-core::ota" name="verify_manifest_ok" time="0.15"/>\n'
+            '    <testcase classname="bistre-core::ota" name="verify_manifest_slow" time="2.40"/>\n'
+            '    <testcase classname="bistre-storage::wal" name="recover_wal" time="1.10"/>\n'
+            '    <testcase classname="bistre-core::ssrf" name="reject_loopback" time="0.55">\n'
+            '      <failure message="assertion failed: expected Err">panic at ssrf.rs:99</failure>\n'
+            '    </testcase>\n'
+            '  </testsuite>\n'
+            '</testsuites>\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        gates = self.tmp / "rust_gates.tsv"
+        gates.write_text(
+            "Rust Format\tpass\t1\tcargo fmt --all -- --check\tok\n"
+            "Workspace Nextest\tfail\t12\tjust test-rust\texit 100\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        md, anns, _ = ci_summary.dispatch(
+            [
+                "rust",
+                "--os",
+                "windows-2025",
+                "--junit-dir",
+                str(junit_dir),
+                "--gates",
+                str(gates),
+                "--emit-annotations",
+            ]
+        )
+        self.assertIn("Rust Core & FFI (windows-2025)", md)
+        self.assertIn("\u2717 FAIL", md)
+        self.assertIn("`3/4` passed, `1` failed", md)
+        self.assertIn("`cargo nextest run -p bistre-core reject_loopback`", md)
+        self.assertIn("Top 5 Slowest Rust Tests", md)
+        self.assertIn("verify_manifest_slow", md)
+        self.assertEqual(len(anns), 1)
+        self.assertIn("Rust Test Failed (bistre-core%3A%3Assrf%3A%3Areject_loopback)", anns[0])
+
+    def test_flutter_ndjson_4shard_green_and_red(self) -> None:
+        report = self.tmp / "flutter.json"
+        events = [
+            {"type": "suite", "suite": {"id": 0, "path": "test/shards/shard_1_test.dart"}},
+            {"type": "suite", "suite": {"id": 1, "path": "test/shards/shard_2_test.dart"}},
+            {"type": "group", "group": {"id": 10, "name": "shell/composer_test.dart"}},
+            {"type": "group", "group": {"id": 11, "name": "markdown/parser_test.dart"}},
+            {
+                "type": "testStart",
+                "time": 100,
+                "test": {"id": 100, "name": "submits prompt", "suiteID": 0, "groupIDs": [10]},
+            },
+            {"type": "testDone", "time": 2600, "testID": 100, "result": "success", "skipped": False, "hidden": False},
+            {
+                "type": "testStart",
+                "time": 200,
+                "test": {"id": 101, "name": "parses table", "suiteID": 1, "groupIDs": [11]},
+            },
+            {
+                "type": "error",
+                "testID": 101,
+                "error": "Expected: <3>\n  Actual: <2>",
+                "stackTrace": "package:bistre_app/parser.dart 88:5",
+            },
+            {"type": "testDone", "time": 11200, "testID": 101, "result": "failure", "skipped": False, "hidden": False},
+        ]
+        report.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8", newline="\n")
+        gallery = self.tmp / "goldens"
+        gallery.mkdir()
+        (gallery / "scene_a.png").write_bytes(b"\x89PNG")
+        (gallery / "scene_b.png").write_bytes(b"\x89PNG")
+
+        md, anns, _ = ci_summary.dispatch(
+            [
+                "flutter",
+                "--report",
+                str(report),
+                "--gallery-dir",
+                str(gallery),
+                "--emit-annotations",
+            ]
+        )
+        self.assertIn("\u2717 FAIL", md)
+        self.assertIn("`1/2` passed across `2` suites / `2` shards", md)
+        self.assertIn("**Goldens:** `2` PNGs", md)
+        self.assertIn("`cd apps/bistre_app && flutter test test/markdown/parser_test.dart`", md)
+        self.assertIn("Top 5 Slowest Flutter Suites (Budget: 10.0s)", md)
+        self.assertIn("110%", md)
+        self.assertEqual(len(anns), 1)
+        self.assertIn("file=apps/bistre_app/test/markdown/parser_test.dart", anns[0])
+
+    def test_desktop_android_gate_cache_policy_and_fuzz(self) -> None:
+        perf_log = self.tmp / "perf.log"
+        perf_log.write_text(
+            "OK   desktop_first_frame (median of 3): 240ms (budget 400ms)\n"
+            "OVER desktop_idle_rss_after_10s: 130MB (budget 120MB)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_desk, _, _ = ci_summary.dispatch(["desktop", "--os", "ubuntu-24.04", "--perf-log", str(perf_log)])
+        self.assertIn("\u2713 PASS", md_desk)
+        self.assertIn("desktop_first_frame (median of 3)", md_desk)
+        self.assertIn("\u25b2 WARN", md_desk)
+
+        apk_log = self.tmp / "android.log"
+        apk_log.write_text(
+            "APK size (app-release.apk): 20971520 bytes\n"
+            "Verification succesful\n"
+            "libbistre_ffi.so size (app-release.apk): 5242880 bytes\n"
+            "OK: lib/arm64-v8a/libbistre_ffi.so PT_LOAD aligned to 16384\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_and, _, _ = ci_summary.dispatch(["android", "--verify-log", str(apk_log)])
+        self.assertIn("`20.00 MiB`", md_and)
+        self.assertIn("`5.00 MiB`", md_and)
+        self.assertIn("62%", md_and)
+
+        md_gate, _, _ = ci_summary.dispatch(
+            [
+                "gate",
+                "--job",
+                "plan=true:success",
+                "--job",
+                "guard-and-lint=true:success",
+                "--job",
+                "rust-and-ffi=true:failure",
+                "--job",
+                "android-arm64-16kb=false:skipped",
+            ]
+        )
+        self.assertIn("\u2717 FAIL", md_gate)
+        self.assertIn("> [!CAUTION]", md_gate)
+        self.assertIn("`rust-and-ffi` finished with `failure`", md_gate)
+        self.assertIn("`2/3` passed, `1` skipped", md_gate)
+
+        plan_json = json.dumps(
+            {
+                "delete_ids": [1, 2],
+                "total_before": int(2.6 * 1024**3),
+                "total_after": int(1.5 * 1024**3),
+                "deleted_count": 2,
+            }
+        )
+        md_cache, _, _ = ci_summary.dispatch(["cache", "--plan-json-str", plan_json, "--deleted", "2"])
+        self.assertIn("1.50 GiB", md_cache)
+        self.assertIn("`2.20 GiB` cap", md_cache)
+
+        md_pol, _, _ = ci_summary.dispatch(
+            [
+                "policy",
+                "--pr-number",
+                "77",
+                "--base-sha",
+                "a" * 40,
+                "--head-sha",
+                "b" * 40,
+                "--approved",
+                "false",
+                "--protected-file",
+                ".github/workflows/ci.yml",
+            ]
+        )
+        self.assertIn("\u2717 FAIL", md_pol)
+        self.assertIn("> [!CAUTION]", md_pol)
+        self.assertIn("`.github/workflows/ci.yml`", md_pol)
+
+        md_codeql, _, _ = ci_summary.dispatch(["codeql", "--language", "rust", "--status", "success"])
+        self.assertIn("CodeQL (rust)", md_codeql)
+        self.assertIn("\u2713 PASS", md_codeql)
+
+        plan_file = self.tmp / "plan.json"
+        plan_file.write_text(
+            json.dumps(
+                {
+                    "plan": {"selected_jobs": ["guard-and-lint", "rust-linux"], "impacted_crates": ["bistre-core"]},
+                    "outputs": {"rust_linux": "true", "rust_windows": "false", "flutter": "false"},
+                }
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_plan, _, _ = ci_summary.dispatch(["plan", "--event", "pull_request", "--plan-json", str(plan_file)])
+        self.assertIn("Selective Job Plan", md_plan)
+        self.assertIn("`bistre-core`", md_plan)
+
+        md_pkg, _, _ = ci_summary.dispatch(["packaging", "--status", "success"])
+        self.assertIn("Packaging Validation", md_pkg)
+        self.assertIn("\u2713 PASS", md_pkg)
+
+        fuzz_dir = self.tmp / "fuzz_junit"
+        fuzz_dir.mkdir()
+        (fuzz_dir / "junit-fuzz.xml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<testsuites><testsuite name="skill_zip_fuzz"><testcase classname="skill_zip_fuzz" name="fuzz_zip_bomb" time="3.25"/></testsuite></testsuites>\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        md_fuzz, _, _ = ci_summary.dispatch(["fuzz", "--os", "ubuntu-24.04", "--junit-dir", str(fuzz_dir)])
+        self.assertIn("Rust Extended Fuzz", md_fuzz)
+        self.assertIn("fuzz_zip_bomb", md_fuzz)
+        self.assertIn("Top 5 Slowest Fuzz Tests", md_fuzz)
+
+    def test_fail_safe_on_missing_and_corrupt_inputs(self) -> None:
+        out_file = self.tmp / "summary.md"
+        corrupt = self.tmp / "corrupt.xml"
+        corrupt.write_text("<<< not valid xml >>>", encoding="utf-8")
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with redirect_stdout(buf_out), redirect_stderr(buf_err):
+            rc = ci_summary.main(
+                [
+                    "rust",
+                    "--junit-dir",
+                    str(self.tmp),
+                    "--gates",
+                    str(self.tmp / "missing.tsv"),
+                    "--output",
+                    str(out_file),
+                ]
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(out_file.is_file())
+        self.assertIn("Rust Core & FFI", out_file.read_text(encoding="utf-8"))
+
+
+class RenderReleaseNotesTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_renders_complete_platform_supply_chain_and_verification_sections(self) -> None:
+        dist = self.tmp / "dist"
+        dist.mkdir()
+        tag = "v2.6.0"
+        repo = "baros4294/bistre"
+        files = {
+            f"bistre-{tag}-windows-x64-setup.exe": b"win-setup" * 1024,
+            f"bistre-{tag}-windows-x64.zip": b"win-zip" * 512,
+            f"bistre-{tag}-linux-x64.deb": b"deb-pkg" * 1024,
+            f"bistre-{tag}-linux-x64.rpm": b"rpm-pkg" * 1024,
+            f"bistre-{tag}-linux-x64.AppImage": b"appimage" * 1024,
+            f"bistre-{tag}-linux-x64.tar.gz": b"tarball" * 512,
+            f"bistre-{tag}-android-arm64.apk": b"apk-bin" * 2048,
+            f"bistre-{tag}-engine-ipc.cdx.json": b'{"bomFormat":"CycloneDX"}',
+            f"bistre-{tag}-engine-android.cdx.json": b'{"bomFormat":"CycloneDX"}',
+            f"bistre-{tag}-daemon.cdx.json": b'{"bomFormat":"CycloneDX"}',
+        }
+        for name, payload in files.items():
+            (dist / name).write_bytes(payload)
+
+        linux_deb_sha = hashlib.sha256(files[f"bistre-{tag}-linux-x64.deb"]).hexdigest()
+        (dist / "sha256sums-linux-x64.txt").write_text(
+            f"{linux_deb_sha}  bistre-{tag}-linux-x64.deb\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        raw_notes = self.tmp / "raw-notes.md"
+        raw_notes.write_text(
+            "## What's Changed\n* feat: ship executive CI summaries by @baros4294 in #101\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        out_md = self.tmp / "release-notes.md"
+        rc = render_release_notes.main(
+            [
+                "--dist-dir",
+                str(dist),
+                "--tag",
+                tag,
+                "--repo",
+                repo,
+                "--raw-notes",
+                str(raw_notes),
+                "--updater-rs",
+                str(REPO_ROOT / "crates/bistre-core/src/ota/updater.rs"),
+                "--output",
+                str(out_md),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        rendered = out_md.read_text(encoding="utf-8")
+        self.assertIn(f"# Bistre {tag}", rendered)
+        self.assertIn("**Stable** release", rendered)
+        self.assertIn("## Downloads by Platform", rendered)
+        self.assertIn(f"bistre-{tag}-windows-x64-setup.exe", rendered)
+        self.assertIn(f"bistre-{tag}-linux-x64.AppImage", rendered)
+        self.assertIn(f"bistre-{tag}-android-arm64.apk", rendered)
+        self.assertIn("manifest.json.minisig", rendered)
+        self.assertIn("Signed at publish", rendered)
+        self.assertIn("RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb", rendered)
+        self.assertIn("sha256sum -c sha256sums-linux-x64.txt", rendered)
+        self.assertIn(f"Get-FileHash .\\bistre-{tag}-windows-x64-setup.exe -Algorithm SHA256", rendered)
+        self.assertIn("gh attestation verify", rendered)
+        self.assertIn(linux_deb_sha, rendered)
+        self.assertIn("## What Changed", rendered)
+        self.assertNotIn("## What's Changed", rendered)
+        self.assertIn("feat: ship executive CI summaries", rendered)
+
+    def test_empty_raw_notes_fallback_and_prerelease_label(self) -> None:
+        dist = self.tmp / "empty_dist"
+        dist.mkdir()
+        rendered = render_release_notes.render_release_notes(
+            dist_dir=dist,
+            tag="v2.6.0-rc.1",
+            repo="baros4294/bistre",
+            raw_notes="   \n  ",
+            pubkey="RWTestKey123",
+        )
+        self.assertIn("**Prerelease** release", rendered)
+        self.assertIn("Bistre v2.6.0-rc.1 release.", rendered)
+        self.assertIn("minisign -V -P RWTestKey123 -m manifest.json -x manifest.json.minisig", rendered)
+
+
+class ScriptHygieneTests(unittest.TestCase):
+    def test_scripts_contain_no_emoji_runes_or_crlf(self) -> None:
+        for script_name in ("ci_summary.py", "render_release_notes.py", "test_ci_scripts.py"):
+            raw = (SCRIPTS_DIR / script_name).read_bytes()
+            self.assertNotIn(b"\r\n", raw, f"{script_name} must use LF line endings")
+            text = raw.decode("utf-8")
+            for ch in text:
+                cp = ord(ch)
+                forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
+                self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
+
+
+if __name__ == "__main__":
+    unittest.main()

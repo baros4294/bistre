@@ -85,7 +85,7 @@ void checkTestHygiene(
   }
 
   _checkFlutterTestPyramidAndGoldens(root, files, errors);
-  checkAllTestsRunnerCoverage(root, files, errors);
+  checkFlutterTestShardsCoverage(root, files, errors);
   checkPlatformManifestHandoffs(root, files, errors);
 
   final pumpSleepRe = RegExp(
@@ -263,7 +263,7 @@ void _scanFlutterTestFile(
       );
     }
   }
-  if (rel.endsWith('_test.dart')) {
+  if (rel.endsWith('_test.dart') && !isFlutterShardEntrypoint(rel)) {
     _checkDartSingleTestBounds(rel, content, record);
     checkFlutterTestAssertionDensity(rel, content, record);
   }
@@ -329,7 +329,9 @@ void _checkFlutterTestPyramidAndGoldens(
 ) {
   final flutterTests = <String>[
     for (final rel in files)
-      if (rel.startsWith('apps/bistre_app/test/') && rel.endsWith('_test.dart'))
+      if (rel.startsWith('apps/bistre_app/test/') &&
+          rel.endsWith('_test.dart') &&
+          !isFlutterShardEntrypoint(rel))
         rel,
   ];
   if (flutterTests.length > maxFlutterTestFiles) {

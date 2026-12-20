@@ -25,7 +25,7 @@ env:
 
 jobs:
   ci:
-    name: ci
+    name: Verify Full CI Run
     # The release builds only a commit on which CI already ran every gate and passed: the push
     # to main (or a CI run started by hand on a dry-run branch). Pull request runs may plan
     # jobs out, so they do not count.
@@ -51,7 +51,7 @@ jobs:
           fi
 
   build-desktop-and-attest:
-    name: build-desktop-and-attest (${{ matrix.os }}, ${{ matrix.target }})
+    name: Build & Attest Desktop (${{ matrix.target }})
     needs: [ci]
     strategy:
       fail-fast: false
@@ -79,18 +79,25 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -euo pipefail
+          echo "::group::Install Linux release build dependencies"
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
             clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils
           # Align container Flutter toolcache path with bare ubuntu-24.04 runners so release hits
           # the main Flutter cache instead of re-downloading 1.56 GiB or saving a duplicate tag cache.
           mkdir -p /opt/hostedtoolcache
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          echo "::endgroup::"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install pinned Rust toolchain
         shell: bash
-        run: bash .github/scripts/install-rust.sh
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh
+          echo "::endgroup::"
       # Windows reuses the exact main-scoped cache from ci.yml flutter-desktop (same OS, profile,
       # and RUSTFLAGS). Linux builds clean inside the glibc 2.31 container (never mixing glibc 2.39).
       - if: runner.os == 'Windows'
@@ -257,7 +264,7 @@ jobs:
   # in parallel with build-desktop-and-attest. packaging-smoke verifies the installed .deb
   # binary matches this SHA-256 byte for byte (proving both cache integrity and reproducibility).
   verify-daemon-reproducible:
-    name: verify-daemon-reproducible (linux-x64)
+    name: Clean-Room Daemon Reproducibility (linux-x64)
     needs: [ci]
     runs-on: ubuntu-24.04
     container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
@@ -271,9 +278,12 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -euo pipefail
+          echo "::group::Install minimal Linux build dependencies"
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git clang pkg-config
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          echo "::endgroup::"
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Trust checkout inside container
@@ -281,7 +291,11 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install pinned Rust toolchain
         shell: bash
-        run: bash .github/scripts/install-rust.sh
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh
+          echo "::endgroup::"
       - name: Clean-room rebuild of bistre-daemon from a second worktree path
         shell: bash
         env:
@@ -303,7 +317,7 @@ jobs:
   # The build job never sees the signing key. It builds a debug-signed intermediate that
   # only sign-android re-signs; nothing from this job is published as-is.
   build-android:
-    name: build-android
+    name: Build Android arm64 APK
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -321,9 +335,13 @@ jobs:
           cache-dependency-path: |
             apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
             apps/bistre_app/android/gradle/verification-metadata.xml
-      - name: Install pinned Rust toolchain
+      - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
-        run: bash .github/scripts/install-rust.sh --target aarch64-linux-android
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain (aarch64-linux-android)"
+          bash .github/scripts/install-rust.sh --target aarch64-linux-android
+          echo "::endgroup::"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; Cargo.lock enforced with --locked
           shared-key: android-arm64-v3
@@ -349,7 +367,11 @@ jobs:
           key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
+        run: |
+          set -euo pipefail
+          echo "::group::Provision Android SDK & NDK"
+          bash .github/scripts/provision-android-sdk.sh
+          echo "::endgroup::"
       - name: Build Android arm64-v8a direct release APK
         working-directory: apps/bistre_app
         shell: bash
@@ -473,7 +495,7 @@ jobs:
           retention-days: 30
 
   sbom-cyclonedx:
-    name: sbom-cyclonedx
+    name: Generate CycloneDX SBOMs
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -525,7 +547,7 @@ jobs:
 
   # Installs what users download, starts it, and removes it again, on a clean runner.
   packaging-smoke:
-    name: packaging-smoke (${{ matrix.target }})
+    name: Packaging Smoke Test (${{ matrix.target }})
     needs: [build-desktop-and-attest, verify-daemon-reproducible]
     strategy:
       fail-fast: false
@@ -554,8 +576,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "::group::Install xvfb and rpm"
           sudo apt-get update
           sudo apt-get install -y xvfb rpm
+          echo "::endgroup::"
           data_dir="$(mktemp -d)"
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
           shipped="$(sha256sum /opt/bistre/bistre-daemon | cut -d' ' -f1)"
@@ -641,7 +665,7 @@ jobs:
   # Unprivileged manifest assembly job: builds the `ota_manifest` Rust binary and produces the
   # unsigned OTA manifest + non-empty release notes WITHOUT ever accessing signing secrets.
   prepare-ota-manifest:
-    name: prepare-ota-manifest
+    name: Assemble OTA Manifest & Release Notes
     if: github.ref_type == 'tag'
     needs: [build-desktop-and-attest, verify-daemon-reproducible, packaging-smoke, sign-android, sbom-cyclonedx]
     runs-on: ubuntu-24.04
@@ -659,14 +683,18 @@ jobs:
           merge-multiple: true
       - name: Install pinned Rust toolchain (OTA manifest tool)
         shell: bash
-        run: bash .github/scripts/install-rust.sh
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh
+          echo "::endgroup::"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- unprivileged manifest assembly job (zero secrets); signed output is verified post-sign against pinned pubkey
           shared-key: rust-fortress-v3-ubuntu-24.04
           cache-workspace-crates: true
           save-if: false
           cache-bin: false
-      - name: Generate non-empty release notes and build unsigned OTA manifest v2
+      - name: Render release notes and build unsigned OTA manifest v2
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -674,12 +702,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          notes="$(gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' || true)"
-          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
-            notes="Bistre ${RELEASE_TAG} release."
-          fi
-          printf '%s\n' "$notes" > out/release-notes.md
+          raw_notes_file="${RUNNER_TEMP}/raw-release-notes.md"
+          raw_notes="$(gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' || true)"
+          printf '%s\n' "$raw_notes" > "$raw_notes_file"
+          python3 .github/scripts/render_release_notes.py \
+            --dist-dir dist \
+            --tag "$RELEASE_TAG" \
+            --repo "$REPO" \
+            --raw-notes "$raw_notes_file" \
+            --updater-rs crates/bistre-core/src/ota/updater.rs \
+            --output out/release-notes.md
+          echo "::group::Build ota_manifest tool"
           cargo build --locked -p bistre-core --bin ota_manifest
+          echo "::endgroup::"
           ./target/debug/ota_manifest build dist "$RELEASE_TAG" "$REPO" out/release-notes.md
           jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
           cp dist/manifest.json out/manifest.json

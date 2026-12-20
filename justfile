@@ -38,60 +38,126 @@ _i18n *args:
 _i18n *args:
   @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_i18n {{args}}
 
-# Format Rust and Dart codebases
-fmt:
-  cargo fmt --all
-  dart format apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+# Fast deterministic gate (formatting + guards + Dart/Flutter analysis + dead-code --strict)
+[group('verify')]
+check-fast:
+  @just _guard check-fast
 
-# Check formatting without modifying files
-fmt-check:
-  cargo fmt --all -- --check
-  dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+# Run full verification suite (parallel static gates, locked Rust & 4-shard Flutter tests, ledger + receipt)
+[group('verify')]
+check-all:
+  @just _guard check-all
 
-# Print the app version (Cargo.toml = pubspec.yaml)
-[unix]
-version:
-  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version show
-
-[windows]
-version:
-  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version show
-
-# Raise the app version: patch, minor, major, or an exact X.Y.Z above the current one
-[unix]
-bump part="patch":
-  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version bump {{part}}
-
-[windows]
-bump part="patch":
-  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version bump {{part}}
-
-# Run unified hash-cached AOT guard (policy lock, syn AST, i18n, SLOC/ratchets, test hygiene, anti-perf, doc-sync, CI security, formatting)
+# Run unified repository guards (policy lock, syn AST, i18n, ratchets, shard coverage, docs, CI, formatting)
+[group('verify')]
 guard *flags:
   @just _guard --with-fmt {{flags}}
 
-# Verify .guard/policy.lock.json hashes and ratchets
-policy-verify *flags:
-  @just _guard policy-verify {{flags}}
-
-# Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
-policy-rehash:
-  @just _guard policy-rehash
-
-# Scan for unused public Rust items, Dart files/classes, and L10nKey entries (`just dead-code --strict` fails on any hit)
+# Scan for unused public Rust items, Dart files/classes, and L10nKey entries (`--strict` fails on any hit)
+[group('verify')]
 dead-code *flags:
   @just _guard dead-code {{flags}}
 
-# Run Rust Clippy (default workspace + feature-flagged in-process FFI), FFI isolation, and supply-chain deny
+# Print recipes affected by unverified changes (`--run` executes them and updates the ledger)
+[group('verify')]
+affected *flags:
+  @just _guard affected {{flags}}
+
+# Show cache-budget warnings and files changed since the last green verification run
+[group('verify')]
+status:
+  @just _guard status
+
+# Verify Markdown plan and architecture docs reference only existing repo paths and justfile recipes
+[group('verify')]
+verify-plan *paths:
+  @just _guard verify-plan {{paths}}
+
+# Run all Rust unit, integration, in-process FFI, and doc tests, plus daemon health smoke check
+[group('test')]
+test-rust:
+  @just _guard step --locked --no-prune --title cargo-nextest --repro-recipe test-rust --verbose-arg --status-level --verbose-arg pass --verbose-arg --show-progress --verbose-arg counter --cmd cargo nextest run --locked --workspace
+  @just _guard step --locked --no-prune --title cargo-nextest-ffi --repro-recipe test-rust --verbose-arg --status-level --verbose-arg pass --verbose-arg --show-progress --verbose-arg counter --cmd cargo nextest run --locked -p bistre-ffi --features in-process-engine
+  @just _guard step --locked --no-prune --title cargo-doctest --repro-recipe test-rust --cmd cargo test --doc --locked --workspace
+  @just _guard smoke
+
+# Run all 33 non-gallery Flutter test suites across 4 parallel shards (reports slow-suite outliers)
+[group('test')]
+test-flutter *flags:
+  @just _guard run-flutter-tests --locked --no-prune {{flags}}
+
+# Run Dart workspace tooling unit tests (bistre_lints, bistre_i18n, bistre_guard)
+[group('test')]
+test-tools:
+  @just _guard step --title test-tools --repro-recipe test-tools --cmd dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+
+# Run all Dart tooling tests and parallel Flutter test shards
+[group('test')]
+test-dart: test-tools test-flutter
+
+# Compare committed 1:1 Linux golden baselines via the gallery preset
+[group('test')]
+[unix]
+[working-directory: 'apps/bistre_app']
+test-goldens:
+  @BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
+
+# Compare committed 1:1 Linux golden baselines via the gallery preset
+[group('test')]
+[windows]
+[working-directory: 'apps/bistre_app']
+test-goldens:
+  @$env:BISTRE_GOLDENS = "compare"; flutter test -P gallery test/gallery_test.dart
+
+# Render and compare the UI gallery from scratch into apps/bistre_app/build/ui_gallery/
+[group('test')]
+[unix]
+[working-directory: 'apps/bistre_app']
+ui-gallery:
+  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard clean-gallery
+  @BISTRE_GOLDENS=compare BISTRE_CAPTURE_GALLERY=1 flutter test -P gallery test/gallery_test.dart
+
+# Render and compare the UI gallery from scratch into apps/bistre_app/build/ui_gallery/
+[group('test')]
+[windows]
+[working-directory: 'apps/bistre_app']
+ui-gallery:
+  @Push-Location ../..; & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard clean-gallery; $ec = $LASTEXITCODE; Pop-Location; if ($ec -ne 0) { exit $ec }
+  @$env:BISTRE_GOLDENS = "compare"; $env:BISTRE_CAPTURE_GALLERY = "1"; flutter test -P gallery test/gallery_test.dart
+
+# Run repeatable performance probes (streaming frame budget + 300-chat desktop cold start & idle RSS)
+[group('test')]
+perf *flags:
+  @just _guard perf --rss-report-only {{flags}}
+
+# Run Rust Clippy complexity gates, desktop FFI dependency isolation, and cargo-deny supply-chain check
+[group('lint')]
 lint-rust:
   @just _guard clippy-check --no-prune
   @just _guard clippy-check --no-prune -p bistre-ffi --features in-process-engine
   @just _guard ffi-isolation
-  cargo deny --locked check
+  @just _guard step --title cargo-deny --repro-recipe lint-rust --cmd cargo deny --locked check
 
-# Cross-check pure-Rust #[cfg(unix)] and #[cfg(android)] crate arms from any host without C cross-compilers.
-# C-sys crates (`bistre-storage` rusqlite/cc, `bistre-core` and `bistre-daemon` ring/blake3/cc,
-# `bistre-ffi` dart-sys/cc) require native Linux/Android C toolchains and are checked in CI.
+# Run strict Dart and Flutter static analysis (--fatal-infos --fatal-warnings + all bistre_lints rules)
+[group('lint')]
+lint-dart:
+  @just _guard step --title flutter-analyze --repro-recipe lint-dart --cmd flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
+  @just _guard step --title dart-analyze --repro-recipe lint-dart --cmd dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+
+# Format all Rust and Dart source files in place
+[group('lint')]
+fmt:
+  @cargo fmt --all
+  @dart format apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+
+# Verify Rust and Dart formatting without modifying files
+[group('lint')]
+fmt-check:
+  @just _guard step --title cargo-fmt --repro-recipe fmt --cmd cargo fmt --all --check
+  @just _guard step --title dart-format --repro-recipe fmt --cmd dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test apps/bistre_app/hook tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+
+# Cross-check pure-Rust unix and android crate arms without C cross-compilers
+[group('lint')]
 [unix]
 check-cross-targets:
   @installed="$(rustup target list --installed)"; \
@@ -104,6 +170,8 @@ check-cross-targets:
   @just _guard clippy-check --no-prune --target x86_64-unknown-linux-gnu -p bistre-protocol -p bistre-crypto -p bistre-ipc-client -p bistre-lint-ast
   @just _guard clippy-check --no-prune --target aarch64-linux-android -p bistre-protocol -p bistre-crypto -p bistre-ipc-client
 
+# Cross-check pure-Rust unix and android crate arms without C cross-compilers
+[group('lint')]
 [windows]
 check-cross-targets:
   @$installed = & rustup target list --installed; \
@@ -116,112 +184,76 @@ check-cross-targets:
   @just _guard clippy-check --no-prune --target x86_64-unknown-linux-gnu -p bistre-protocol -p bistre-crypto -p bistre-ipc-client -p bistre-lint-ast
   @just _guard clippy-check --no-prune --target aarch64-linux-android -p bistre-protocol -p bistre-crypto -p bistre-ipc-client
 
-# Verify Markdown plan/architecture documents reference only existing repo paths and justfile recipes (A-062)
-verify-plan *paths:
-  @just _guard verify-plan {{paths}}
+# Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated Dart/JSON assets
+[group('i18n')]
+i18n-check *flags:
+  @just _i18n check {{flags}}
 
-# Run Dart static analysis (strict --fatal-infos --fatal-warnings + all bistre_lints rules across apps/ and tools/)
-lint-dart:
-  flutter analyze --fatal-infos --fatal-warnings apps/bistre_app
-  dart analyze --fatal-infos --fatal-warnings tools/bistre_lints tools/bistre_i18n tools/bistre_guard
-
-# Validate ICU localization catalogs, Rust DiagnosticKey parity, and generated assets (hash-cached AOT)
-i18n-check:
-  @just _i18n check
-
-# Regenerate typed Dart i18n keys and bundled locale assets (hash-cached AOT)
+# Regenerate typed Dart L10nKey enum and bundled locale assets from l10n/catalog/
+[group('i18n')]
 i18n-gen:
   @just _i18n gen
 
-# Regenerate flutter_rust_bridge v2 bindings
-codegen-frb:
-  flutter_rust_bridge_codegen generate --config-file apps/bistre_app/flutter_rust_bridge.yaml
-
 # Build desktop Rust daemon and IPC-only FFI library in one unified Cargo invocation
+[group('build')]
 build-desktop-rust *flags:
-  cargo build --locked -p bistre-daemon -p bistre-ffi {{flags}}
+  @cargo build --locked -p bistre-daemon -p bistre-ffi {{flags}}
 
-# Run all Rust unit, integration, and doc tests, then smoke-test the daemon binary
-test-rust:
-  @just _guard locked --no-prune cargo nextest run --locked --workspace
-  @just _guard locked --no-prune cargo nextest run --locked -p bistre-ffi --features in-process-engine
-  @just _guard locked --no-prune cargo test --doc --locked --workspace
-  @just _guard smoke
+# Regenerate flutter_rust_bridge v2 bindings
+[group('build')]
+codegen-frb:
+  @flutter_rust_bridge_codegen generate --config-file apps/bistre_app/flutter_rust_bridge.yaml
 
-# Run Dart workspace tooling unit tests
-test-tools:
-  dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
-
-# Run Flutter non-gallery domain unit, widget, a11y, RTL, and contrast tests in a single isolate
-[unix]
-[working-directory: 'apps/bistre_app']
-test-flutter:
-  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked --no-prune bash -c "cd apps/bistre_app && flutter test test/all_tests_runner.dart"
-
-[windows]
-[working-directory: 'apps/bistre_app']
-test-flutter:
-  @Push-Location ../..; & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked --no-prune pwsh -NoLogo -NoProfile -NonInteractive -Command 'Set-Location apps/bistre_app; flutter test test/all_tests_runner.dart; exit $LASTEXITCODE'; $ec = $LASTEXITCODE; Pop-Location; exit $ec
-
-# Compare committed 1:1 Linux golden baselines via the gallery preset
-[unix]
-[working-directory: 'apps/bistre_app']
-test-goldens:
-  BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
-
-[windows]
-[working-directory: 'apps/bistre_app']
-test-goldens:
-  $env:BISTRE_GOLDENS = "compare"; flutter test -P gallery test/gallery_test.dart
-
-# Render and compare the UI gallery from scratch into apps/bistre_app/build/ui_gallery/
-[unix]
-[working-directory: 'apps/bistre_app']
-ui-gallery:
-  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard clean-gallery
-  BISTRE_GOLDENS=compare BISTRE_CAPTURE_GALLERY=1 flutter test -P gallery test/gallery_test.dart
-
-[windows]
-[working-directory: 'apps/bistre_app']
-ui-gallery:
-  @Push-Location ../..; & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard clean-gallery; $ec = $LASTEXITCODE; Pop-Location; if ($ec -ne 0) { exit $ec }
-  $env:BISTRE_GOLDENS = "compare"; $env:BISTRE_CAPTURE_GALLERY = "1"; flutter test -P gallery test/gallery_test.dart
-
-# Run all Dart & Flutter tests (cross-platform safe on Windows PowerShell and Linux bash)
-test-dart: test-tools test-flutter
-
-# Verify Android 16KB ELF PT_LOAD alignment of a .so, a directory of .so files, or an APK (pure Dart, no llvm-readelf)
+# Verify Android 16 KiB ELF PT_LOAD alignment of a .so, directory of .so files, or APK
+[group('build')]
 verify-16kb path:
   @just _guard verify-elf "{{path}}"
 
 # Report workspace build-cache usage against Spec 11 storage budgets
+[group('workspace')]
 disk:
   @just _guard disk
 
-# Non-destructively prune stale Cargo incremental/build units, orphaned deps, and oversized logs (never cargo clean)
+# Non-destructively prune stale Cargo incremental/build units, orphaned deps, and oversized logs
+[group('workspace')]
 prune:
   @just _guard prune
 
-# Show storage warnings and files changed since the last green verification run
-status:
-  @just _guard status
+# Print the unified application version (Cargo.toml = pubspec.yaml)
+[group('workspace')]
+[unix]
+version:
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version show
 
-# Print the recipes affected by unverified changes (`just affected --run` runs them and records the ledger)
-affected *flags:
-  @just _guard affected {{flags}}
+# Print the unified application version (Cargo.toml = pubspec.yaml)
+[group('workspace')]
+[windows]
+version:
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version show
 
-# Repeatable perf harness: streaming frame probe + 300-chat desktop cold start & idle RSS (`--android` adds adb probes)
-perf *flags:
-  @just _guard perf --rss-report-only {{flags}}
+# Raise the app version (patch, minor, major, or exact X.Y.Z above current)
+[group('workspace')]
+[unix]
+bump part="patch":
+  @bash tools/bistre_guard/scripts/run_aot.sh bistre_version bump {{part}}
 
-# Install the repository git hooks (pre-commit staged-blob guard + pre-push full verification)
+# Raise the app version (patch, minor, major, or exact X.Y.Z above current)
+[group('workspace')]
+[windows]
+bump part="patch":
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version bump {{part}}
+
+# Configure git hooks (pre-commit staged-blob guard + pre-push full verification)
+[group('workspace')]
 install-hooks:
-  git config core.hooksPath .githooks
+  @git config core.hooksPath .githooks
 
-# Fast deterministic gate (fmt-check + unified guard + lint-dart + dead-code --strict)
-check-fast:
-  @just _guard check-fast
+# Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
+[group('policy')]
+policy-verify *flags:
+  @just _guard policy-verify {{flags}}
 
-# Run full local verification suite (parallel fast gates, then locked Rust/Flutter tests) and record ledger + receipt
-check-all:
-  @just _guard check-all
+# Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
+[group('policy')]
+policy-rehash:
+  @just _guard policy-rehash

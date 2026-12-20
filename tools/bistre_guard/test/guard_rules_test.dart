@@ -461,24 +461,51 @@ $padding
     expect(emptyReport.violations.single, contains('0 executed test suites'));
   });
 
-  test('single-isolate runner coverage gate flags unregistered suites and ignores gallery/ffi/perf', () {
+  test('recursive 4-shard coverage gate flags missing, duplicate, orphan, and untagged ffi suites', () {
+    const sampleTest =
+        "void main() { test('ok', () { expect(1 + 1, 2); }); }\n";
     final files = <String, String>{
-      'apps/bistre_app/test/all_tests_runner.dart': "import 'chat/wired_test.dart' as s01;\nvoid main() { s01.main(); }\n",
-      'apps/bistre_app/test/chat/wired_test.dart':
-          "void main() { test('ok', () { expect(1 + 1, 2); }); }\n",
-      'apps/bistre_app/test/chat/unwired_test.dart':
-          "void main() { test('ok', () { expect(1 + 1, 2); }); }\n",
-      'apps/bistre_app/test/gallery_test.dart':
-          "void main() { test('ok', () { expect(1 + 1, 2); }); }\n",
-      'apps/bistre_app/test/ffi_roundtrip_test.dart':
-          "void main() { test('ok', () { expect(1 + 1, 2); }); }\n",
-      'apps/bistre_app/test/perf/streaming_frame_probe_test.dart':
-          "void main() { test('ok', () { expect(1 + 1, 2); }); }\n",
+      'apps/bistre_app/test/shards/shard_1_test.dart':
+          "const shard1Suites = [ShardSuite('chat/a_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/shards/shard_2_test.dart': "const shard2Suites = [ShardSuite('chat/a_test.dart', s1.main), ShardSuite('ghost_test.dart', s2.main)];\n",
+      'apps/bistre_app/test/shards/shard_3_test.dart': "const shard3Suites = [ShardSuite('perf/streaming_frame_probe_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/shards/shard_4_test.dart': "const shard4Suites = [ShardSuite('ffi_roundtrip_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/chat/a_test.dart': sampleTest,
+      'apps/bistre_app/test/chat/unregistered_test.dart': sampleTest,
+      'apps/bistre_app/test/gallery_test.dart': sampleTest,
+      'apps/bistre_app/test/ffi_roundtrip_test.dart': sampleTest,
+      'apps/bistre_app/test/perf/streaming_frame_probe_test.dart': sampleTest,
     };
     final root = _tmpRepo(files);
     final errors = <String>[];
     checkTestHygiene(root, files.keys.toList()..sort(), errors);
-    expect(errors, hasLength(1), reason: errors.join('\n'));
-    expect(errors.single, contains('chat/unwired_test.dart'));
+    final joined = errors.join('\n');
+    expect(joined, contains('[test-shard-parity]'));
+    expect(joined, contains('duplicate suite `chat/a_test.dart`'));
+    expect(joined, contains('nonexistent or excluded suite `ghost_test.dart`'));
+    expect(joined, contains('does not register `chat/unregistered_test.dart`'));
+    expect(joined, contains("without required `tags: <String>['ffi']`"));
+    expect(joined, isNot(contains('gallery_test.dart')));
+    expect(joined, isNot(contains('[test-bounds]')));
+    expect(fixHintForRule('test-shard-parity'), isNotEmpty);
+
+    // Clean 4-shard wiring with tagged ffi suite passes with zero errors.
+    final cleanFiles = <String, String>{
+      'apps/bistre_app/test/shards/shard_1_test.dart':
+          "const shard1Suites = [ShardSuite('chat/a_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/shards/shard_2_test.dart':
+          "const shard2Suites = [ShardSuite('chat/b_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/shards/shard_3_test.dart': "const shard3Suites = [ShardSuite('perf/streaming_frame_probe_test.dart', s1.main)];\n",
+      'apps/bistre_app/test/shards/shard_4_test.dart': "const shard4Suites = [ShardSuite('ffi_roundtrip_test.dart', s1.main, tags: <String>['ffi'])];\n",
+      'apps/bistre_app/test/chat/a_test.dart': sampleTest,
+      'apps/bistre_app/test/chat/b_test.dart': sampleTest,
+      'apps/bistre_app/test/gallery_test.dart': sampleTest,
+      'apps/bistre_app/test/ffi_roundtrip_test.dart': sampleTest,
+      'apps/bistre_app/test/perf/streaming_frame_probe_test.dart': sampleTest,
+    };
+    final cleanRoot = _tmpRepo(cleanFiles);
+    final cleanErrors = <String>[];
+    checkTestHygiene(cleanRoot, cleanFiles.keys.toList()..sort(), cleanErrors);
+    expect(cleanErrors, isEmpty, reason: cleanErrors.join('\n'));
   });
 }

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   protected-surfaces:
-    name: protected-surfaces
+    name: Protected Surfaces Policy Gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -53,12 +53,41 @@ jobs:
             esac
           done <<<"$files_list"
 
-          {
-            echo "### Lane 2 Policy Gate Summary"
-            echo "- Pinned commit pair: \`base=${BASE_SHA}\`, \`head=${HEAD_SHA}\`"
-            echo "- Protected files touched: ${#protected_hits[@]}"
-            echo "- \`policy-approved\` label: \`${has_policy_label}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          hits_joined="$(printf '%s\n' "${protected_hits[@]+"${protected_hits[@]}"}")"
+          export HAS_POLICY_LABEL="$has_policy_label"
+          export PROTECTED_HITS="$hits_joined"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY" || true
+          import os
+          OK, BAD, DASH = "\u2713", "\u2717", "\u2014"
+          pr = os.environ.get("PR_NUMBER", "")
+          base = os.environ.get("BASE_SHA", "")[:12]
+          head = os.environ.get("HEAD_SHA", "")[:12]
+          approved = os.environ.get("HAS_POLICY_LABEL", "false") == "true"
+          hits = [ln for ln in os.environ.get("PROTECTED_HITS", "").splitlines() if ln.strip()]
+          blocked = bool(hits) and not approved
+          verdict = f"{BAD} FAIL" if blocked else f"{OK} PASS"
+          print(f"## Bistre Policy Gate {DASH} Lane 2 Protected Surfaces\n")
+          print(f"**Verdict:** {verdict}\n")
+          if blocked:
+              print("> [!CAUTION]")
+              print(f"> **Failure Triage {DASH} Protected Surfaces Modified Without Approval**")
+              for p in hits[:8]:
+                  print(f"> - `{p}`")
+              if len(hits) > 8:
+                  print(f"> - Plus {len(hits) - 8} additional protected path(s).")
+              print(">\n> **Remediation:** Revert unauthorized guard/lint/CI/lockfile edits, or request owner review + `policy-approved` label.\n")
+          print("| Check | Value |")
+          print("| :--- | :--- |")
+          print(f"| Pull Request | `#{pr}` |")
+          print(f"| Commit Pair | `{base}..{head}` |")
+          print(f"| Protected Files Touched | `{len(hits)}` |")
+          print(f"| `policy-approved` Label | `{'true' if approved else 'false'}` |")
+          if hits:
+              print("\n<details><summary>Protected Paths Touched</summary>\n")
+              for p in hits:
+                  print(f"- `{p}`")
+              print("\n</details>")
+          PY
 
           if [ "${#protected_hits[@]}" -gt 0 ] && [ "$has_policy_label" != "true" ]; then
             echo "ERROR: PR #${PR_NUMBER} modifies protected verification/policy surfaces without owner label 'policy-approved':" >&2

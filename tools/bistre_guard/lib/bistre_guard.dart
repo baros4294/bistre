@@ -19,15 +19,19 @@ export 'gates/workflow_security_gates.dart';
 
 /// Aggregated report from all Bistre repository rigor checks.
 class GuardResult {
-  GuardResult(this.errors, {List<GuardViolation>? violations})
-    : violations =
-          violations ??
-          <GuardViolation>[
-            for (final err in errors) GuardViolation.fromLegacyError(err),
-          ];
+  GuardResult(
+    this.errors, {
+    List<GuardViolation>? violations,
+    this.infos = const <String>[],
+  }) : violations =
+           violations ??
+           <GuardViolation>[
+             for (final err in errors) GuardViolation.fromLegacyError(err),
+           ];
 
   final List<String> errors;
   final List<GuardViolation> violations;
+  final List<String> infos;
   bool get isValid => errors.isEmpty && violations.isEmpty;
 }
 
@@ -104,6 +108,7 @@ GuardResult runRepoGuards(
   bool includeI18n = true,
 }) {
   final errors = <String>[];
+  final infos = <String>[];
   final violations = <GuardViolation>[];
   final tracked = files ?? workspaceFiles(repoRoot);
   final lock = loadPolicyLock(repoRoot);
@@ -120,7 +125,13 @@ GuardResult runRepoGuards(
   if (includePolicyLock) {
     checkPolicyLock(repoRoot, tracked, errors, readBytes: cachedReadBytes);
   }
-  checkMonotonicRatchets(repoRoot, tracked, errors, readBytes: cachedReadBytes);
+  checkMonotonicRatchets(
+    repoRoot,
+    tracked,
+    errors,
+    readBytes: cachedReadBytes,
+    infos: infos,
+  );
   checkGeneratedFileHeaders(repoRoot, tracked, errors);
   final nativeScanErrors = runNativeWorkspaceScan(repoRoot, tracked);
   if (nativeScanErrors != null) {
@@ -157,7 +168,7 @@ GuardResult runRepoGuards(
       errors.add(v.formatHuman());
     }
   }
-  return GuardResult(errors, violations: violations);
+  return GuardResult(errors, violations: violations, infos: infos);
 }
 
 /// Runs `bistre_i18n` catalog, Rust `DiagnosticKey` parity, and generated-asset sync checks in-process.

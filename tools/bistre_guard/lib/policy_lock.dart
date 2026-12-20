@@ -64,6 +64,7 @@ const List<String> policyCoveredPrefixes = <String>[
   'tools/bistre_lints/',
   'tools/bistre_i18n/',
   'tools/bistre-lint-ast/',
+  'tools/cli_ui/',
   '.githooks/',
 ];
 

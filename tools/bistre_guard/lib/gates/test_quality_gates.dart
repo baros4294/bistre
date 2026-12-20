@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bistre_i18n/cli_ui.dart';
+
 import '../sloc_and_splinter_gates.dart'
     show countAssertionsInTestSource, countExecutableSloc;
 import '../static_gates.dart' show readCachedTextOrNull;
@@ -25,13 +27,26 @@ const Set<String> _assertionDensityExemptTests = <String>{
   'apps/bistre_app/test/perf/streaming_frame_probe_test.dart',
 };
 
-/// Specialized Flutter test files excluded from `all_tests_runner.dart` because each
-/// runs under its own dedicated entrypoint (`gallery`, `ffi`, `perf`).
-const Set<String> allTestsRunnerExcludedSuites = <String>{
+/// Canonical 4 parallel Flutter test shard entrypoints.
+const List<String> flutterTestShardRelPaths = <String>[
+  'apps/bistre_app/test/shards/shard_1_test.dart',
+  'apps/bistre_app/test/shards/shard_2_test.dart',
+  'apps/bistre_app/test/shards/shard_3_test.dart',
+  'apps/bistre_app/test/shards/shard_4_test.dart',
+];
+
+/// Only the gallery suite is excluded from the 4 parallel Flutter test shards.
+const Set<String> flutterShardExcludedSuites = <String>{
   'apps/bistre_app/test/gallery_test.dart',
-  'apps/bistre_app/test/ffi_roundtrip_test.dart',
-  'apps/bistre_app/test/perf/streaming_frame_probe_test.dart',
 };
+
+/// Returns true for Flutter parallel shard wrapper entrypoints under `test/shards/`.
+bool isFlutterShardEntrypoint(String rel) =>
+    rel.startsWith('apps/bistre_app/test/shards/') &&
+    rel.endsWith('_test.dart');
+
+/// Legacy alias kept for compatibility with callers inspecting excluded suites.
+const Set<String> allTestsRunnerExcludedSuites = flutterShardExcludedSuites;
 
 final RegExp _dartTestCallRe = RegExp(r'(?:^|[^\w.])(?:test|testWidgets)\s*\(');
 
@@ -44,6 +59,7 @@ void checkFlutterTestAssertionDensity(
 ) {
   if (!rel.startsWith('apps/bistre_app/test/') ||
       !rel.endsWith('_test.dart') ||
+      isFlutterShardEntrypoint(rel) ||
       _assertionDensityExemptTests.contains(rel)) {
     return;
   }
@@ -63,30 +79,98 @@ void checkFlutterTestAssertionDensity(
   }
 }
 
-/// Verifies every non-excluded `apps/bistre_app/test/**/*_test.dart` suite is wired
-/// into `apps/bistre_app/test/all_tests_runner.dart` when the runner exists.
-void checkAllTestsRunnerCoverage(
+final RegExp _shardSuiteEntryRe = RegExp(
+  r'''ShardSuite\s*\(\s*['"]([^'"]+_test\.dart)['"]\s*,([^)]*)\)''',
+);
+final RegExp _ffiTagArgRe = RegExp(
+  r'''tags\s*:\s*(?:const\s+)?(?:<String>\s*)?\[[^\]]*['"]ffi['"][^\]]*\]''',
+);
+
+/// Verifies 100% recursive parity between every non-gallery `apps/bistre_app/test/**/*_test.dart`
+/// suite and the 4 parallel shard files (`shard_{1..4}_test.dart`): zero missing suites,
+/// zero duplicate registrations, zero orphan entries, and required `'ffi'` tag on `ffi_roundtrip_test.dart`.
+void checkFlutterTestShardsCoverage(
   Directory root,
   List<String> files,
   List<String> errors,
 ) {
-  if (!files.contains(allTestsRunnerRelPath)) return;
-  final runnerText = readCachedTextOrNull(root, allTestsRunnerRelPath);
-  if (runnerText == null) return;
+  final hasShardsOrRunner = files.any(
+    (rel) =>
+        rel == allTestsRunnerRelPath ||
+        rel.startsWith('apps/bistre_app/test/shards/'),
+  );
+  if (!hasShardsOrRunner) return;
 
   const prefix = 'apps/bistre_app/test/';
+  final trackedSet = files.toSet();
+  final firstShardBySuite = <String, String>{};
+
+  for (final shardRel in flutterTestShardRelPaths) {
+    final text = trackedSet.contains(shardRel)
+        ? readCachedTextOrNull(root, shardRel)
+        : null;
+    if (text == null || text.trim().isEmpty) {
+      errors.add(
+        '[test-shard-parity] $shardRel:1 missing or empty required Flutter test shard entrypoint.',
+      );
+      continue;
+    }
+    final matches = _shardSuiteEntryRe.allMatches(text).toList();
+    if (matches.isEmpty) {
+      errors.add(
+        '[test-shard-parity] $shardRel:1 registers 0 suites; distribute non-gallery suites across all 4 shards.',
+      );
+      continue;
+    }
+    for (final m in matches) {
+      final suiteRel = m.group(1)!;
+      final restArgs = m.group(2)!;
+      final fullRel = '$prefix$suiteRel';
+      final previousShard = firstShardBySuite[suiteRel];
+      if (previousShard != null) {
+        errors.add(
+          '[test-shard-parity] $shardRel:1 registers duplicate suite `$suiteRel` (already in $previousShard).',
+        );
+      } else {
+        firstShardBySuite[suiteRel] = shardRel;
+      }
+      if (!trackedSet.contains(fullRel) ||
+          flutterShardExcludedSuites.contains(fullRel) ||
+          isFlutterShardEntrypoint(fullRel)) {
+        errors.add(
+          '[test-shard-parity] $shardRel:1 registers nonexistent or excluded suite `$suiteRel`; prune stale shard entry.',
+        );
+      }
+      if (suiteRel == 'ffi_roundtrip_test.dart' &&
+          !_ffiTagArgRe.hasMatch(restArgs)) {
+        errors.add(
+          "[test-shard-parity] $shardRel:1 registers `ffi_roundtrip_test.dart` without required `tags: <String>['ffi']`.",
+        );
+      }
+    }
+  }
+
   for (final rel in files) {
     if (!rel.startsWith(prefix) || !rel.endsWith('_test.dart')) continue;
-    if (allTestsRunnerExcludedSuites.contains(rel)) continue;
+    if (flutterShardExcludedSuites.contains(rel) ||
+        isFlutterShardEntrypoint(rel)) {
+      continue;
+    }
     final suiteRel = rel.substring(prefix.length);
-    if (!runnerText.contains("'$suiteRel'") &&
-        !runnerText.contains('"$suiteRel"')) {
+    if (!firstShardBySuite.containsKey(suiteRel)) {
       errors.add(
-        '[test-hygiene] $allTestsRunnerRelPath:1 does not register `$suiteRel`; wire it into the single-isolate runner.',
+        '[test-shard-parity] apps/bistre_app/test/shards:1 does not register `$suiteRel` in any shard_{1..4}_test.dart.',
       );
     }
   }
 }
+
+/// Forwarding alias retained for callers invoking the legacy runner-coverage helper.
+void checkAllTestsRunnerCoverage(
+  Directory root,
+  List<String> files,
+  List<String> errors,
+) => checkFlutterTestShardsCoverage(root, files, errors);
 
 /// Measured per-suite execution runtimes and violations from `flutter test --reporter json`.
 class FlutterTestRuntimeReport {
@@ -307,22 +391,37 @@ int runCheckTestRuntimesCli(List<String> args) {
     file.readAsStringSync(),
     maxSuiteRuntimeMs: maxMs,
   );
+  final reporter = TerminalReporter.auto();
   if (!report.isValid) {
     for (final v in report.violations) {
-      stderr.writeln('TEST RUNTIME ERROR: $v');
+      stderr.writeln(
+        renderDiagnosticCard(
+          DiagnosticCardData(
+            rule: 'test-runtime',
+            message: v.replaceFirst(RegExp(r'^\[test-runtime\]\s*'), ''),
+            fixHint:
+                'Keep every logical Flutter test suite <= ${(maxMs / 1000.0).toStringAsFixed(1)}s.',
+            reproCommand: 'just test-flutter',
+          ),
+          reporter.style,
+        ),
+      );
     }
     return 1;
   }
-  MapEntry<String, int>? slowest;
-  for (final e in report.suiteDurationsMs.entries) {
-    if (slowest == null || e.value > slowest.value) slowest = e;
-  }
-  final slowestSummary = slowest == null
-      ? ''
-      : ' (slowest: ${slowest.key} ${(slowest.value / 1000.0).toStringAsFixed(2)}s)';
+  final outliers = <(String, int)>[
+    for (final e in report.suiteDurationsMs.entries) (e.key, e.value),
+  ];
   stdout.writeln(
-    'OK: all ${report.suiteDurationsMs.length} Flutter test suite(s) stayed within '
-    '<= ${(maxMs / 1000.0).toStringAsFixed(1)}s budget$slowestSummary.',
+    reporter.renderCheckRow(
+      CheckStatus.pass,
+      'flutter-test-runtimes',
+      detail:
+          '${report.suiteDurationsMs.length} suites <= ${(maxMs / 1000.0).toStringAsFixed(1)}s',
+    ),
   );
+  if (outliers.isNotEmpty) {
+    stdout.writeln(reporter.renderSlowOutliers(outliers, limit: 3));
+  }
   return 0;
 }

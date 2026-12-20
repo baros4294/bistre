@@ -1,0 +1,23 @@
+import '../chat/chat_runs_and_approvals_test.dart' as s05;
+import '../ffi_roundtrip_test.dart' as s03;
+import '../gateway/recording_stub_gateway_test.dart' as s02;
+import '../markdown/diagram_and_svg_scaling_test.dart' as s01;
+import '../perf/streaming_frame_probe_test.dart' as s08;
+import '../settings/settings_display_and_prefs_test.dart' as s04;
+import '../settings/settings_projects_and_library_test.dart' as s06;
+import '../shell/shell_sidebar_and_tabs_test.dart' as s07;
+import 'shard_harness.dart';
+
+/// Balanced Flutter test shard 4 (8 suites, including tagged `ffi` round-trip).
+const List<ShardSuite> shard4Suites = <ShardSuite>[
+  ShardSuite('markdown/diagram_and_svg_scaling_test.dart', s01.main),
+  ShardSuite('gateway/recording_stub_gateway_test.dart', s02.main),
+  ShardSuite('ffi_roundtrip_test.dart', s03.main, tags: <String>['ffi']),
+  ShardSuite('settings/settings_display_and_prefs_test.dart', s04.main),
+  ShardSuite('chat/chat_runs_and_approvals_test.dart', s05.main),
+  ShardSuite('settings/settings_projects_and_library_test.dart', s06.main),
+  ShardSuite('shell/shell_sidebar_and_tabs_test.dart', s07.main),
+  ShardSuite('perf/streaming_frame_probe_test.dart', s08.main),
+];
+
+void main() => runShard(shard4Suites);

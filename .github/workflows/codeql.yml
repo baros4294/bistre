@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   plan:
-    name: plan
+    name: Plan CodeQL Languages
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -25,7 +25,8 @@ jobs:
     outputs:
       languages: ${{ steps.plan.outputs.languages }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Checkout repository history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -70,7 +71,7 @@ jobs:
           echo "CodeQL languages: [${joined}]"
 
   analyze:
-    name: analyze (${{ matrix.language }})
+    name: CodeQL Analysis (${{ matrix.language }})
     needs: [plan]
     if: needs.plan.outputs.languages != '[]'
     strategy:
@@ -84,13 +85,28 @@ jobs:
       actions: read # read workflow-run metadata the CodeQL action reports against
       security-events: write # upload CodeQL SARIF results to code scanning
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
+      - name: Publish CodeQL summary
+        if: always()
+        shell: bash
+        env:
+          CODEQL_LANG: ${{ matrix.language }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          python3 .github/scripts/ci_summary.py codeql \
+            --language "$CODEQL_LANG" \
+            --status "$JOB_STATUS" \
+            --output "$GITHUB_STEP_SUMMARY" || true

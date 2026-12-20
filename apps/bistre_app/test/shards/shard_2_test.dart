@@ -1,0 +1,23 @@
+import '../chat/chat_composer_inputs_test.dart' as s05;
+import '../chat/chat_metrics_and_grounding_test.dart' as s04;
+import '../chat/chat_voice_and_media_test.dart' as s03;
+import '../design/design_invariants_test.dart' as s02;
+import '../markdown/markdown_edge_cases_test.dart' as s01;
+import '../search/search_and_fuzzy_test.dart' as s06;
+import '../settings/settings_ota_updates_test.dart' as s08;
+import '../shell/shell_lifecycle_and_threads_test.dart' as s07;
+import 'shard_harness.dart';
+
+/// Balanced Flutter test shard 2 (8 suites, lightweight warmup first).
+const List<ShardSuite> shard2Suites = <ShardSuite>[
+  ShardSuite('markdown/markdown_edge_cases_test.dart', s01.main),
+  ShardSuite('design/design_invariants_test.dart', s02.main),
+  ShardSuite('chat/chat_voice_and_media_test.dart', s03.main),
+  ShardSuite('chat/chat_metrics_and_grounding_test.dart', s04.main),
+  ShardSuite('chat/chat_composer_inputs_test.dart', s05.main),
+  ShardSuite('search/search_and_fuzzy_test.dart', s06.main),
+  ShardSuite('shell/shell_lifecycle_and_threads_test.dart', s07.main),
+  ShardSuite('settings/settings_ota_updates_test.dart', s08.main),
+];
+
+void main() => runShard(shard2Suites);

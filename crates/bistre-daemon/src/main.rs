@@ -39,6 +39,7 @@ use housekeeping::spawn_idle_and_cron_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::{Notify, watch};
 
+#[derive(Default)]
 struct DaemonCli {
     data_dir: PathBuf,
     health_check: bool,
@@ -52,38 +53,70 @@ struct DaemonCli {
 /// Hard cap on synthetic chats a perf seed may create.
 const MAX_SYNTHETIC_CHATS: u32 = 1000;
 
-fn parse_cli() -> BistreResult<DaemonCli> {
-    let (mut data_dir, mut health_check, mut active_scoped, mut stop, mut seed_synthetic) =
-        (None, false, false, false, 0_u32);
+const CLI_HELP: &str = concat!(
+    " - resident background engine for Bistre\n\n",
+    "Usage: bistre-daemon [OPTIONS]\n\n",
+    "Options:\n",
+    "  --data-dir <PATH>       Override daemon data directory\n",
+    "  --active-scoped         Exit once idle with no active runs or cron jobs\n",
+    "  --health-check          Print JSON health snapshot and exit\n",
+    "  --stop                  Request graceful shutdown of a running daemon\n",
+    "  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n",
+    "  -V, --version           Print version and exit\n",
+    "  -h, --help              Print this help and exit\n\n",
+    "Env: RUST_LOG (log filter), LOCALAPPDATA / XDG_DATA_HOME (default data dir)\n",
+    "Example: bistre-daemon --health-check --data-dir /tmp/bistre-data",
+);
+
+#[expect(clippy::print_stdout, reason = "CLI help, version, and health.")]
+fn cli_out(text: &str) -> ExitCode {
+    println!("{text}");
+    ExitCode::SUCCESS
+}
+
+#[expect(clippy::print_stderr, reason = "CLI argument and startup errors.")]
+fn cli_fail(text: &str, code: u8) -> ExitCode {
+    eprintln!("{text}");
+    ExitCode::from(code)
+}
+
+fn parse_cli() -> Result<DaemonCli, ExitCode> {
+    let ver = env!("CARGO_PKG_VERSION");
+    let (mut cli, mut data_dir) = (DaemonCli::default(), None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--health-check") => health_check = true,
-            Some("--active-scoped") => active_scoped = true,
-            Some("--stop") => stop = true,
+            Some("-h" | "--help") => {
+                return Err(cli_out(&format!("bistre-daemon {ver}{CLI_HELP}")));
+            }
+            Some("-V" | "--version") => return Err(cli_out(&format!("bistre-daemon {ver}"))),
+            Some("--health-check") => cli.health_check = true,
+            Some("--active-scoped") => cli.active_scoped = true,
+            Some("--stop") => cli.stop = true,
             Some("--seed-synthetic") => {
-                if let Some(val) = args.next()
-                    && let Ok(s) = val.into_string()
+                if let Some(Ok(s)) = args.next().map(std::ffi::OsString::into_string)
                     && let Ok(n) = s.parse::<u32>()
                 {
-                    seed_synthetic = n.min(MAX_SYNTHETIC_CHATS);
+                    cli.seed_synthetic = n.min(MAX_SYNTHETIC_CHATS);
                 }
             }
             Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
-            _ => {}
+            _ => {
+                let msg = format!(
+                    "error: unknown option '{}'\nRun 'bistre-daemon --help' for usage.",
+                    arg.to_string_lossy()
+                );
+                return Err(cli_fail(&msg, 2));
+            }
         }
     }
-    let resolved_dir = match data_dir {
-        Some(dir) => canonical_data_dir(&dir),
-        None => canonical_data_dir(&default_data_dir()?),
+    let dir = match data_dir {
+        Some(dir) => dir,
+        None => default_data_dir()
+            .map_err(|err| cli_fail(&format!("error: data directory unresolved ({err})"), 1))?,
     };
-    Ok(DaemonCli {
-        data_dir: resolved_dir,
-        health_check,
-        active_scoped,
-        stop,
-        seed_synthetic,
-    })
+    cli.data_dir = canonical_data_dir(&dir);
+    Ok(cli)
 }
 
 /// Seeds `count` synthetic chats (6 alternating turns each) for the repeatable perf harness.
@@ -121,18 +154,10 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
 
 async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
     match engine.health().await {
-        Ok(snap) => {
-            if let Ok(json) = serde_json::to_string(&snap) {
-                #[expect(
-                    clippy::print_stdout,
-                    reason = "CLI --health-check outputs machine-readable JSON snapshot to stdout."
-                )]
-                {
-                    println!("{json}");
-                }
-            }
-            ExitCode::SUCCESS
-        }
+        Ok(snap) => match serde_json::to_string(&snap) {
+            Ok(json) => cli_out(&json),
+            Err(_) => ExitCode::SUCCESS,
+        },
         Err(err) => {
             tracing::error!(diagnostic = %err, "health check failed");
             ExitCode::FAILURE
@@ -212,41 +237,21 @@ async fn wait_for_os_shutdown_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        let mut sigterm = match signal(SignalKind::terminate()) {
-            Ok(s) => Some(s),
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to install SIGTERM handler");
-                None
+        async fn wait_sig(kind: SignalKind, name: &str) {
+            match signal(kind) {
+                Ok(mut s) => match s.recv().await {
+                    Some(()) => tracing::info!("{name} received"),
+                    None => tracing::debug!("{name} stream ended"),
+                },
+                Err(err) => {
+                    tracing::warn!(error = %err, "failed to install {name} handler");
+                    std::future::pending::<()>().await;
+                }
             }
-        };
-        let mut sigint = match signal(SignalKind::interrupt()) {
-            Ok(s) => Some(s),
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to install SIGINT handler");
-                None
-            }
-        };
+        }
         tokio::select! {
-            () = async {
-                match sigterm.as_mut() {
-                    Some(s) => {
-                        if s.recv().await.is_none() {
-                            tracing::debug!("SIGTERM stream ended");
-                        }
-                    }
-                    None => std::future::pending::<()>().await,
-                }
-            } => tracing::info!("SIGTERM received"),
-            () = async {
-                match sigint.as_mut() {
-                    Some(s) => {
-                        if s.recv().await.is_none() {
-                            tracing::debug!("SIGINT stream ended");
-                        }
-                    }
-                    None => std::future::pending::<()>().await,
-                }
-            } => tracing::info!("SIGINT received"),
+            () = wait_sig(SignalKind::terminate(), "SIGTERM") => {}
+            () = wait_sig(SignalKind::interrupt(), "SIGINT") => {}
         }
     }
     #[cfg(not(any(windows, unix)))]
@@ -260,18 +265,14 @@ async fn wait_for_os_shutdown_signal() {
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
+    let cli = match parse_cli() {
+        Ok(cli) => cli,
+        Err(code) => return code,
+    };
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_target(false)
         .init();
-
-    let cli = match parse_cli() {
-        Ok(cli) => cli,
-        Err(err) => {
-            tracing::error!(diagnostic = %err, "failed to resolve daemon data directory");
-            return ExitCode::FAILURE;
-        }
-    };
     if cli.stop {
         return stop_running_daemon(&cli.data_dir).await;
     }
@@ -444,17 +445,16 @@ async fn drain_and_shutdown_daemon(
     #[cfg(target_os = "linux")]
     {
         tasks.tray_stop.notify_one();
-        if tokio::time::timeout(Duration::from_secs(1), tasks.tray_task)
-            .await
-            .is_err()
-        {
-            tracing::warn!("Linux tray shutdown timed out");
-        }
-        if tokio::time::timeout(Duration::from_secs(1), tasks.sleep_task)
-            .await
-            .is_err()
-        {
-            tracing::warn!("Linux sleep watcher shutdown timed out");
+        for (task, label) in [
+            (tasks.tray_task, "Linux tray"),
+            (tasks.sleep_task, "Linux sleep watcher"),
+        ] {
+            if tokio::time::timeout(Duration::from_secs(1), task)
+                .await
+                .is_err()
+            {
+                tracing::warn!("{label} shutdown timed out");
+            }
         }
     }
     tasks.idle_task.abort();

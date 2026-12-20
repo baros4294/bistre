@@ -3,6 +3,8 @@ import 'dart:io';
 
 import '../ledger.dart';
 import '../policy_lock.dart';
+import '../runner/workspace_cli_report.dart'
+    show emitClippyReport, emitFfiIsolationReport;
 import '../storage_qc.dart';
 
 /// Clippy complexity lints governed by the monotonic per-crate baseline in `.guard/policy.lock.json`.
@@ -319,25 +321,13 @@ Future<int> runClippyComplexityGate(
       infoScope: packages.isEmpty ? null : packages.toSet(),
     );
 
-    if (res.exitCode != 0 && eval.errors.isEmpty) {
-      stderr.writeln(
-        'FAIL cargo-clippy (exit ${res.exitCode}):\n${rawStderr.trim()}',
-      );
-      return res.exitCode;
-    }
-    if (!eval.isOk) {
-      for (final err in eval.errors) {
-        stderr.writeln('CLIPPY ERROR: $err');
-      }
-      stderr.writeln(
-        'FAIL cargo-clippy (${eval.errors.length} violation(s), ${sw.elapsedMilliseconds} ms).',
-      );
-      return 1;
-    }
-    for (final info in eval.infos) {
-      stdout.writeln(info);
-    }
-
+    final stepLabel = packages.isEmpty
+        ? 'cargo-clippy'
+        : packages.length == 1 &&
+              packages.first == 'bistre-ffi' &&
+              features.contains('in-process-engine')
+        ? 'cargo-clippy (ffi)'
+        : 'cargo-clippy (${packages.join(',')}${features.isEmpty ? '' : '+${features.join(',')}'})';
     final summary = eval.complexityCounts.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     final countDesc = summary.isEmpty
@@ -345,9 +335,17 @@ Future<int> runClippyComplexityGate(
         : summary
               .map((e) => '${e.key}=${e.value}/${baseline[e.key] ?? 0}')
               .join(', ');
-    stdout.writeln(
-      'OK   cargo-clippy ($countDesc; 0 non-complexity warnings; ${sw.elapsedMilliseconds} ms)',
+    final code = emitClippyReport(
+      repoRoot: repoRoot,
+      stepLabel: stepLabel,
+      processExitCode: res.exitCode,
+      rawStderr: rawStderr,
+      errors: eval.errors,
+      infos: eval.infos,
+      countDesc: countDesc,
+      elapsedMs: sw.elapsedMilliseconds,
     );
+    if (code != 0) return code;
     if (acquireLock && autoPrune) {
       final pruned = autoEnforceStorageBudget(repoRoot);
       if (pruned != null) {
@@ -386,30 +384,23 @@ List<String> findForbiddenFfiTreeDeps(String cargoTreeOutput) {
 
 /// Local & CI desktop IPC-only `bistre-ffi` dependency isolation gate.
 Future<int> runFfiIsolationGate(Directory repoRoot) async {
+  final sw = Stopwatch()..start();
   final res = await Process.run(
     'cargo',
     const <String>['tree', '--locked', '-p', 'bistre-ffi'],
     workingDirectory: repoRoot.path,
     runInShell: Platform.isWindows,
   );
-  if (res.exitCode != 0) {
-    stderr.writeln('FAIL ffi-isolation: cargo tree failed:\n${res.stderr}');
-    return res.exitCode;
-  }
-  final hits = findForbiddenFfiTreeDeps('${res.stdout}');
-  if (hits.isNotEmpty) {
-    stderr.writeln(
-      'FAIL ffi-isolation: forbidden dependency leaked into desktop IPC-only bistre-ffi:',
-    );
-    for (final h in hits.take(10)) {
-      stderr.writeln('  $h');
-    }
-    return 1;
-  }
-  stdout.writeln(
-    'OK   ffi-isolation (bistre-ffi desktop default features are IPC-only)',
+  sw.stop();
+  final hits = res.exitCode == 0
+      ? findForbiddenFfiTreeDeps('${res.stdout}')
+      : const <String>[];
+  return emitFfiIsolationReport(
+    processExitCode: res.exitCode,
+    rawStderr: '${res.stderr}',
+    leakedDeps: hits,
+    elapsedMs: sw.elapsedMilliseconds,
   );
-  return 0;
 }
 
 Map<String, List<(int, int)>> _computeGitChangedRanges(

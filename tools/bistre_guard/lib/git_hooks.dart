@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bistre_i18n/cli_ui.dart';
+
 import 'bistre_guard.dart';
 import 'check_all.dart';
 import 'generated_files.dart';
 import 'guard_violation.dart';
 import 'policy_lock.dart';
 import 'receipt.dart';
+import 'runner/guard_cli_report.dart' show violationToCard;
 import 'rust_ast_gate.dart';
 
 export 'receipt.dart';
@@ -252,25 +255,43 @@ Future<int> runPreCommit(Directory repoRoot, {bool jsonl = false}) async {
   }
 
   sw.stop();
+  final reporter = TerminalReporter.auto();
   if (violations.isNotEmpty) {
     if (jsonl) {
       for (final v in violations) {
         stdout.writeln(v.toJsonLine());
       }
     } else {
-      for (final v in violations) {
-        stderr.writeln('PRE-COMMIT ERROR: ${v.formatHuman()}');
-        stderr.writeln('  hint: ${v.fixHint}');
+      for (final v in violations.take(
+        BistreLayoutTokens.defaultMaxViolations,
+      )) {
+        stderr.writeln(
+          renderDiagnosticCard(
+            violationToCard(v),
+            reporter.style,
+            repoRoot: repoRoot,
+          ),
+        );
       }
       stderr.writeln(
-        'FAILED pre-commit (${violations.length} violation(s), ${sw.elapsedMilliseconds} ms).',
+        reporter.renderVerdict(
+          passed: false,
+          title: 'pre-commit failed',
+          summary: '${violations.length} staged-blob violation(s) detected.',
+          elapsedMs: sw.elapsedMilliseconds,
+        ),
       );
     }
     return 1;
   }
 
   stdout.writeln(
-    'OK: pre-commit verified ${staged.length} staged blob(s) in ${sw.elapsedMilliseconds} ms.',
+    reporter.renderCheckRow(
+      CheckStatus.pass,
+      'pre-commit',
+      detail: 'verified ${staged.length} staged blob(s)',
+      elapsedMs: sw.elapsedMilliseconds,
+    ),
   );
   return 0;
 }
@@ -394,8 +415,13 @@ Future<int> runPrePush(Directory repoRoot, List<String> refLines) async {
     stderr.writeln('PRE-PUSH ERROR: $verifyErr');
     return 1;
   }
+  final reporter = TerminalReporter.auto();
   stdout.writeln(
-    'OK: pre-push verified tree ${after.treeSha} (ffi_tested=$touchesCrates).',
+    reporter.renderCheckRow(
+      CheckStatus.pass,
+      'pre-push',
+      detail: 'verified tree ${after.treeSha} (ffi_tested=$touchesCrates)',
+    ),
   );
   return 0;
 }

@@ -1,129 +1,127 @@
 import 'dart:io';
 
-import 'binary_smoke.dart';
+import 'package:bistre_i18n/cli_ui.dart';
+
 import 'bistre_guard.dart';
 import 'dead_code_audit.dart';
 import 'gates/clippy_gate.dart';
 import 'git_hooks.dart'
     show isWorkingTreeClean, readGitHeadTree, writeVerificationReceipt;
 import 'ledger.dart';
+import 'runner/cli_runner.dart';
+import 'runner/flutter_test_runner.dart';
+import 'runner/guard_cli_report.dart' show violationToCard;
+import 'runner/workspace_cli_report.dart' show runSmokeCli;
 import 'storage_qc.dart';
 
 class _CheckTask {
-  const _CheckTask(
-    this.label,
-    this.executable,
-    this.args, {
-    this.workingDirectory,
-  });
+  const _CheckTask(this.label, this.executable, this.args, {this.repro = ''});
 
   final String label;
   final String executable;
   final List<String> args;
-  final String? workingDirectory;
+  final String repro;
 }
 
 class _CheckOutcome {
-  const _CheckOutcome(this.label, this.exitCode, this.output, this.elapsedMs);
+  const _CheckOutcome(
+    this.label,
+    this.exitCode,
+    this.output,
+    this.elapsedMs,
+    this.repro,
+  );
 
   final String label;
   final int exitCode;
   final String output;
   final int elapsedMs;
+  final String repro;
 }
 
-/// Runs the full local verification suite (`just check-all`) with two phases:
-/// 1. Lock-free formatting, guards, i18n, cargo-deny, Dart/Flutter analysis, and tooling tests
-///    in parallel (one Dart VM, zero `target/` contention).
-/// 2. Heavy Cargo and Flutter test suites sequentially under [SingleRunLock], followed by
-///    storage-budget enforcement and ledger recording.
+const List<String> _nextestVerboseArgs = <String>[
+  '--status-level',
+  'pass',
+  '--show-progress',
+  'counter',
+];
+
+const List<_CheckTask> _fastParallelTasks = <_CheckTask>[
+  _CheckTask('cargo-fmt', 'cargo', <String>[
+    'fmt',
+    '--all',
+    '--check',
+  ], repro: 'just fmt'),
+  _CheckTask('dart-format', 'dart', <String>[
+    'format',
+    '--output=none',
+    '--set-exit-if-changed',
+    'apps/bistre_app/lib',
+    'apps/bistre_app/test',
+    'apps/bistre_app/hook',
+    'tools/bistre_lints',
+    'tools/bistre_i18n',
+    'tools/bistre_guard',
+  ], repro: 'just fmt'),
+  _CheckTask('flutter-analyze', 'flutter', <String>[
+    'analyze',
+    '--fatal-infos',
+    '--fatal-warnings',
+    'apps/bistre_app',
+  ], repro: 'just lint-dart'),
+  _CheckTask('dart-analyze', 'dart', <String>[
+    'analyze',
+    '--fatal-infos',
+    '--fatal-warnings',
+    'tools/bistre_lints',
+    'tools/bistre_i18n',
+    'tools/bistre_guard',
+  ], repro: 'just lint-dart'),
+];
+
+/// Runs the full local verification suite (`just check-all`) in two phases:
+/// 1. Lock-free formatting, guards, i18n, cargo-deny, Dart/Flutter analysis, and tooling tests.
+/// 2. Heavy Cargo, daemon smoke, and 4-shard Flutter tests under [SingleRunLock].
 Future<int> runFastCheckAll(Directory repoRoot) async {
+  final reporter = TerminalReporter.auto();
   final totalClock = Stopwatch()..start();
-
-  // Phase 1: parallel, lock-free static gates and tooling tests.
-  final guardClock = Stopwatch()..start();
-  final files = workspaceFiles(repoRoot);
-  final guardResult = runRepoGuards(repoRoot, files: files);
-  final deadSymbols = scanDeadPublicSymbols(repoRoot, files: files);
-  guardClock.stop();
-
-  final parallelTasks = <_CheckTask>[
-    const _CheckTask('cargo-fmt', 'cargo', <String>['fmt', '--all', '--check']),
-    const _CheckTask('dart-format', 'dart', <String>[
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      'apps/bistre_app/lib',
-      'apps/bistre_app/test',
-      'apps/bistre_app/hook',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ]),
-    const _CheckTask('cargo-deny', 'cargo', <String>[
-      'deny',
-      '--locked',
-      'check',
-    ]),
-    const _CheckTask('flutter-analyze', 'flutter', <String>[
-      'analyze',
-      '--fatal-infos',
-      '--fatal-warnings',
-      'apps/bistre_app',
-    ]),
-    const _CheckTask('dart-analyze', 'dart', <String>[
-      'analyze',
-      '--fatal-infos',
-      '--fatal-warnings',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ]),
-    const _CheckTask('test-tools', 'dart', <String>[
-      'test',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ]),
-  ];
-
-  final outcomes = await Future.wait(
-    parallelTasks.map((t) => _runBuffered(repoRoot, t)),
+  stdout.writeln(
+    reporter.renderBanner(
+      'check-all',
+      subtitle:
+          'Phase 1 static gates + Phase 2 locked Rust & 4-shard Flutter suites',
+    ),
   );
 
-  var failed = false;
-  if (!guardResult.isValid) {
-    failed = true;
-    stderr.writeln('FAIL guard (${guardClock.elapsedMilliseconds} ms):');
-    for (final err in guardResult.errors) {
-      stderr.writeln('  GUARD ERROR: $err');
-    }
-  } else {
-    stdout.writeln('OK   guard (${guardClock.elapsedMilliseconds} ms)');
+  final phase1Ok = await _runPhase1(
+    repoRoot,
+    reporter,
+    extraTasks: const <_CheckTask>[
+      _CheckTask('cargo-deny', 'cargo', <String>[
+        'deny',
+        '--locked',
+        'check',
+      ], repro: 'just lint-rust'),
+      _CheckTask('test-tools', 'dart', <String>[
+        'test',
+        'tools/bistre_lints',
+        'tools/bistre_i18n',
+        'tools/bistre_guard',
+      ], repro: 'just test-tools'),
+    ],
+  );
+  if (!phase1Ok) {
+    totalClock.stop();
+    stderr.writeln(
+      reporter.renderVerdict(
+        passed: false,
+        title: 'check-all failed in phase 1',
+        elapsedMs: totalClock.elapsedMilliseconds,
+      ),
+    );
+    return 1;
   }
-  if (deadSymbols.isNotEmpty) {
-    failed = true;
-    stderr.writeln('FAIL dead-code (${deadSymbols.length} unused symbol(s)):');
-    for (final sym in deadSymbols) {
-      stderr.writeln('  DEAD: ${sym.describe()}');
-    }
-  } else {
-    stdout.writeln('OK   dead-code');
-  }
-  for (final o in outcomes) {
-    if (o.exitCode != 0) {
-      failed = true;
-      stderr.writeln(
-        'FAIL ${o.label} (exit ${o.exitCode}, ${o.elapsedMs} ms):',
-      );
-      if (o.output.isNotEmpty) stderr.writeln(o.output);
-    } else {
-      stdout.writeln('OK   ${o.label} (${o.elapsedMs} ms)');
-    }
-  }
-  if (failed) return 1;
 
-  // Phase 2: heavy Rust and Flutter build/test steps under one advisory lock.
   final lock = SingleRunLock.tryAcquire(repoRoot);
   if (lock == null) {
     stderr.writeln(
@@ -132,6 +130,7 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
     return 75;
   }
   try {
+    stdout.writeln(reporter.renderSectionHeader('Phase 2 - Rust & Flutter'));
     final clippyCode = await runClippyComplexityGate(
       repoRoot,
       acquireLock: false,
@@ -147,14 +146,21 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
     final isolationCode = await runFfiIsolationGate(repoRoot);
     if (isolationCode != 0) return isolationCode;
 
-    final heavySteps = <_CheckTask>[
-      const _CheckTask('cargo-nextest', 'cargo', <String>[
-        'nextest',
-        'run',
-        '--locked',
-        '--workspace',
-      ]),
-      const _CheckTask('cargo-nextest-ffi-inproc', 'cargo', <String>[
+    final nextestCode = await runWrappedStep(
+      repoRoot: repoRoot,
+      title: 'cargo-nextest',
+      executable: 'cargo',
+      args: const <String>['nextest', 'run', '--locked', '--workspace'],
+      reproCommand: 'just test-rust',
+      verboseExtraArgs: _nextestVerboseArgs,
+    );
+    if (nextestCode != 0) return nextestCode;
+
+    final ffiTestCode = await runWrappedStep(
+      repoRoot: repoRoot,
+      title: 'cargo-nextest-ffi',
+      executable: 'cargo',
+      args: const <String>[
         'nextest',
         'run',
         '--locked',
@@ -162,43 +168,36 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
         'bistre-ffi',
         '--features',
         'in-process-engine',
-      ]),
-      const _CheckTask('cargo-doctest', 'cargo', <String>[
-        'test',
-        '--doc',
-        '--locked',
-        '--workspace',
-      ]),
-    ];
-    for (final step in heavySteps) {
-      final code = await _runStreaming(repoRoot, step);
-      if (code != 0) return code;
-    }
-
-    final smokeClock = Stopwatch()..start();
-    final smokeFailures = await runBinarySmoke(repoRoot);
-    smokeClock.stop();
-    if (smokeFailures.isNotEmpty) {
-      for (final f in smokeFailures) {
-        stderr.writeln('SMOKE ERROR: $f');
-      }
-      return 1;
-    }
-    stdout.writeln('OK   daemon-smoke (${smokeClock.elapsedMilliseconds} ms)');
-
-    final flutterCode = await _runStreaming(
-      repoRoot,
-      _CheckTask('flutter-test', 'flutter', const <String>[
-        'test',
-        'test/all_tests_runner.dart',
-      ], workingDirectory: '${repoRoot.path}/apps/bistre_app'),
+      ],
+      reproCommand: 'just test-rust',
+      verboseExtraArgs: _nextestVerboseArgs,
     );
+    if (ffiTestCode != 0) return ffiTestCode;
+
+    final docCode = await runWrappedStep(
+      repoRoot: repoRoot,
+      title: 'cargo-doctest',
+      executable: 'cargo',
+      args: const <String>['test', '--doc', '--locked', '--workspace'],
+      reproCommand: 'just test-rust',
+    );
+    if (docCode != 0) return docCode;
+
+    final smokeCode = await runSmokeCli(repoRoot);
+    if (smokeCode != 0) return smokeCode;
+
+    final flutterCode = await runFlutterShardedTests(repoRoot);
     if (flutterCode != 0) return flutterCode;
 
     final pruned = autoEnforceStorageBudget(repoRoot);
     if (pruned != null) {
       stdout.writeln(
-        'Storage budget exceeded: auto-pruned ${pruned.removedEntries} entries (${formatBytes(pruned.reclaimedBytes)}).',
+        reporter.renderCheckRow(
+          CheckStatus.warn,
+          'auto-prune',
+          detail:
+              '${pruned.removedEntries} stale entries (${formatBytes(pruned.reclaimedBytes)})',
+        ),
       );
     }
   } finally {
@@ -218,88 +217,158 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
       );
     }
   }
+  totalClock.stop();
   stdout.writeln(
-    'OK   check-all finished in ${(totalClock.elapsedMilliseconds / 1000).toStringAsFixed(1)} s '
-    '(${fingerprints.length} file fingerprints recorded).',
+    reporter.renderVerdict(
+      passed: true,
+      title: 'check-all passed',
+      summary: '${fingerprints.length} verified file fingerprints recorded.',
+      elapsedMs: totalClock.elapsedMilliseconds,
+    ),
   );
   return 0;
 }
 
-/// Fast deterministic static/lint/guard/i18n/dead-code gate (replaces deleted `scripts/agent-check.sh --fast`).
+/// Fast deterministic static/lint/guard/i18n/dead-code gate (`just check-fast`).
 Future<int> runFastGate(Directory repoRoot) async {
+  final reporter = TerminalReporter.auto();
   final sw = Stopwatch()..start();
+  stdout.writeln(
+    reporter.renderBanner(
+      'check-fast',
+      subtitle:
+          'Repository guards, dead-code, formatting & Dart/Flutter analysis',
+    ),
+  );
+  final ok = await _runPhase1(repoRoot, reporter);
+  sw.stop();
+  (ok ? stdout : stderr).writeln(
+    reporter.renderVerdict(
+      passed: ok,
+      title: ok ? 'check-fast passed' : 'check-fast failed',
+      elapsedMs: sw.elapsedMilliseconds,
+      nextHint: ok
+          ? ''
+          : 'Fix the reported diagnostics and re-run `just check-fast`.',
+    ),
+  );
+  return ok ? 0 : 1;
+}
+
+Future<bool> _runPhase1(
+  Directory repoRoot,
+  TerminalReporter reporter, {
+  List<_CheckTask> extraTasks = const <_CheckTask>[],
+}) async {
+  final guardClock = Stopwatch()..start();
   final files = workspaceFiles(repoRoot);
   final guardResult = runRepoGuards(repoRoot, files: files);
   final deadSymbols = scanDeadPublicSymbols(repoRoot, files: files);
+  guardClock.stop();
 
-  final tasks = <_CheckTask>[
-    const _CheckTask('cargo-fmt', 'cargo', <String>['fmt', '--all', '--check']),
-    const _CheckTask('dart-format', 'dart', <String>[
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      'apps/bistre_app/lib',
-      'apps/bistre_app/test',
-      'apps/bistre_app/hook',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ]),
-    const _CheckTask('flutter-analyze', 'flutter', <String>[
-      'analyze',
-      '--fatal-infos',
-      '--fatal-warnings',
-      'apps/bistre_app',
-    ]),
-    const _CheckTask('dart-analyze', 'dart', <String>[
-      'analyze',
-      '--fatal-infos',
-      '--fatal-warnings',
-      'tools/bistre_lints',
-      'tools/bistre_i18n',
-      'tools/bistre_guard',
-    ]),
-  ];
-
-  final outcomes = await Future.wait(
+  final tasks = <_CheckTask>[..._fastParallelTasks, ...extraTasks];
+  final outcomes = await Future.wait<_CheckOutcome>(
     tasks.map((t) => _runBuffered(repoRoot, t)),
   );
+
   var failed = false;
   if (!guardResult.isValid) {
     failed = true;
-    stderr.writeln('FAIL guard:');
-    for (final v in guardResult.violations) {
-      stderr.writeln('  GUARD ERROR: ${v.formatHuman()}');
+    stderr.writeln(
+      reporter.renderCheckRow(
+        CheckStatus.fail,
+        'guard',
+        detail: '${guardResult.violations.length} violation(s)',
+        elapsedMs: guardClock.elapsedMilliseconds,
+      ),
+    );
+    for (final v in guardResult.violations.take(10)) {
+      stderr.writeln(
+        renderDiagnosticCard(
+          violationToCard(v),
+          reporter.style,
+          repoRoot: repoRoot,
+        ),
+      );
     }
   } else {
-    stdout.writeln('OK   guard');
+    stdout.writeln(
+      reporter.renderCheckRow(
+        CheckStatus.pass,
+        'guard',
+        elapsedMs: guardClock.elapsedMilliseconds,
+      ),
+    );
   }
+
   if (deadSymbols.isNotEmpty) {
     failed = true;
-    stderr.writeln('FAIL dead-code (${deadSymbols.length} unused symbol(s)):');
-    for (final sym in deadSymbols) {
-      stderr.writeln('  DEAD: ${sym.describe()}');
+    stderr.writeln(
+      reporter.renderCheckRow(
+        CheckStatus.fail,
+        'dead-code',
+        detail: '${deadSymbols.length} unused symbol(s)',
+      ),
+    );
+    for (final sym in deadSymbols.take(10)) {
+      stderr.writeln(
+        renderDiagnosticCard(
+          DiagnosticCardData(
+            rule: sym.kind,
+            file: sym.path,
+            line: sym.line,
+            message: '`${sym.name}` has zero production callers.',
+            fixHint: 'Remove the dead item or wire a real production caller.',
+            reproCommand: 'just dead-code --strict',
+          ),
+          reporter.style,
+          repoRoot: repoRoot,
+        ),
+      );
     }
   } else {
-    stdout.writeln('OK   dead-code');
+    stdout.writeln(reporter.renderCheckRow(CheckStatus.pass, 'dead-code'));
   }
+
   for (final o in outcomes) {
     if (o.exitCode != 0) {
       failed = true;
       stderr.writeln(
-        'FAIL ${o.label} (exit ${o.exitCode}, ${o.elapsedMs} ms):',
+        reporter.renderCheckRow(
+          CheckStatus.fail,
+          o.label,
+          detail: 'exit ${o.exitCode}',
+          elapsedMs: o.elapsedMs,
+        ),
       );
-      if (o.output.isNotEmpty) stderr.writeln(o.output);
+      final cards = parseToolDiagnostics(o.output, reproCommand: o.repro);
+      if (cards.isNotEmpty) {
+        for (final card in cards.take(10)) {
+          stderr.writeln(
+            renderDiagnosticCard(card, reporter.style, repoRoot: repoRoot),
+          );
+        }
+      } else if (o.output.isNotEmpty) {
+        stderr.writeln(
+          reporter.renderOutputFrame(
+            title: '${o.label} (exit ${o.exitCode})',
+            body: o.output,
+            reproCommand: o.repro,
+          ),
+        );
+      }
     } else {
-      stdout.writeln('OK   ${o.label} (${o.elapsedMs} ms)');
+      stdout.writeln(
+        reporter.renderCheckRow(
+          CheckStatus.pass,
+          o.label,
+          detail: extractStepSuccessDetail(o.output),
+          elapsedMs: o.elapsedMs,
+        ),
+      );
     }
   }
-  sw.stop();
-  if (failed) return 1;
-  stdout.writeln(
-    'OK   check-fast finished in ${(sw.elapsedMilliseconds / 1000).toStringAsFixed(1)} s.',
-  );
-  return 0;
+  return !failed;
 }
 
 Future<_CheckOutcome> _runBuffered(Directory repoRoot, _CheckTask task) async {
@@ -307,32 +376,16 @@ Future<_CheckOutcome> _runBuffered(Directory repoRoot, _CheckTask task) async {
   final res = await Process.run(
     task.executable,
     task.args,
-    workingDirectory: task.workingDirectory ?? repoRoot.path,
+    workingDirectory: repoRoot.path,
     runInShell: Platform.isWindows,
   );
   sw.stop();
   final out = '${res.stdout}${res.stderr}'.trim();
-  return _CheckOutcome(task.label, res.exitCode, out, sw.elapsedMilliseconds);
-}
-
-Future<int> _runStreaming(Directory repoRoot, _CheckTask task) async {
-  final sw = Stopwatch()..start();
-  stdout.writeln('==> ${task.label}');
-  final proc = await Process.start(
-    task.executable,
-    task.args,
-    workingDirectory: task.workingDirectory ?? repoRoot.path,
-    mode: ProcessStartMode.inheritStdio,
-    runInShell: Platform.isWindows,
+  return _CheckOutcome(
+    task.label,
+    res.exitCode,
+    out,
+    sw.elapsedMilliseconds,
+    task.repro,
   );
-  final code = await proc.exitCode;
-  sw.stop();
-  if (code == 0) {
-    stdout.writeln('OK   ${task.label} (${sw.elapsedMilliseconds} ms)');
-  } else {
-    stderr.writeln(
-      'FAIL ${task.label} (exit $code, ${sw.elapsedMilliseconds} ms)',
-    );
-  }
-  return code;
 }
