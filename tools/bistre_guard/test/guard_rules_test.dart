@@ -179,4 +179,48 @@ bistre-ffi v2.5.0
     expect(emptyReport.isValid, isFalse);
     expect(emptyReport.violations.single, contains('0 executed test suites'));
   });
+
+  test('assertion-delta counts Rust and Dart assertions and enforces 10% drop budget', () {
+    const rustSrc = '''
+#[test]
+fn sample() {
+  assert!(true);
+  assert_eq!(1, 1);
+  assert_ne!(1, 2);
+  prop_assert_eq!(2, 2);
+}
+''';
+    const dartSrc = '''
+test('sample', () {
+  expect(1, 1);
+  expectLater(Future.value(1), completion(1));
+});
+''';
+    expect(countAssertionsInTestSource(rustSrc, isRust: true), 4);
+    expect(countAssertionsInTestSource(dartSrc, isRust: false), 2);
+
+    const withinBudget = AssertionDeltaReport(
+      baseCount: 100,
+      headCount: 92,
+      changedTestFiles: 3,
+    );
+    expect(withinBudget.dropPercent, closeTo(8.0, 0.01));
+    expect(withinBudget.exceedsDropBudget, isFalse);
+
+    const overBudget = AssertionDeltaReport(
+      baseCount: 100,
+      headCount: 85,
+      changedTestFiles: 3,
+    );
+    expect(overBudget.dropPercent, closeTo(15.0, 0.01));
+    expect(overBudget.exceedsDropBudget, isTrue);
+
+    const growth = AssertionDeltaReport(
+      baseCount: 50,
+      headCount: 75,
+      changedTestFiles: 2,
+    );
+    expect(growth.dropPercent, 0.0);
+    expect(growth.exceedsDropBudget, isFalse);
+  });
 }

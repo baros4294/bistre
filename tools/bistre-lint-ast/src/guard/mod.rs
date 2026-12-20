@@ -22,9 +22,13 @@ pub(crate) mod terminal_tokens;
 pub(crate) mod terminal_ui;
 
 #[cfg(test)]
+mod guard_code_and_test_gates_tests;
+#[cfg(test)]
 mod guard_precommit_tests;
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod guard_workspace_gates_tests;
 
 pub use crate::guard::cli::run_guard_cli;
 

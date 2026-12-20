@@ -26,6 +26,8 @@ use crate::guard::pre_commit::run_pre_commit_on_staged;
 use crate::guard::ratchets::{
     FileRatchetMetrics, check_monotonic_ratchets, compute_file_sloc_fields,
 };
+use crate::guard::sloc::count_executable_sloc;
+use crate::guard::source_scanner::strip_rust_cfg_test_blocks;
 use crate::workspace_scan::scan_single_file_bytes;
 use crate::workspace_text_rules::TextPatterns;
 
@@ -459,4 +461,143 @@ fn doc_budgets_manifest_handoffs_and_test_shards_catch_violations() -> Result<()
     assert!(rules.contains("vacuous-test"), "{findings:?}");
     rm_dir(&tmp);
     Ok(())
+}
+
+#[test]
+fn subsystem_sloc_ratchets_exclude_test_modules_and_exempt_thin_barrels() {
+    let barrel_src = "pub mod alpha;\npub mod beta;\npub use alpha::Item;\n";
+    let (b_sloc, b_prod, b_is_barrel) =
+        compute_file_sloc_fields("crates/bistre-core/src/lib.rs", barrel_src);
+    assert_eq!(b_sloc, 0);
+    assert_eq!(b_prod, Some(0));
+    assert!(b_is_barrel);
+
+    let mut prod_only = String::from("pub fn work() -> usize {\n    1\n}\n#[cfg(test)]\nmod t {\n");
+    for _ in 0..40 {
+        prod_only.push_str("    fn helper() { assert_eq!(1, 1); }\n");
+    }
+    prod_only.push_str("}\n");
+    let (f_sloc, f_prod, f_is_barrel) =
+        compute_file_sloc_fields("crates/bistre-core/src/work.rs", &prod_only);
+    assert_eq!(f_prod, Some(3));
+    assert!(f_sloc > 40);
+    assert!(!f_is_barrel);
+
+    let mut metrics = BTreeMap::new();
+    metrics.insert(
+        "crates/bistre-core/src/lib.rs".to_owned(),
+        FileRatchetMetrics {
+            sha256: None,
+            sloc: Some(b_sloc),
+            prod_sloc: b_prod,
+            is_barrel: b_is_barrel,
+        },
+    );
+    metrics.insert(
+        "crates/bistre-core/src/work.rs".to_owned(),
+        FileRatchetMetrics {
+            sha256: None,
+            sloc: Some(f_sloc),
+            prod_sloc: f_prod,
+            is_barrel: f_is_barrel,
+        },
+    );
+    let mut subsystem_caps = BTreeMap::new();
+    subsystem_caps.insert("crates/bistre-core".to_owned(), 10);
+    let lock = PolicyLockData {
+        ratchets: compiled_numeric_ratchets()
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+        subsystem_sloc_ratchets: subsystem_caps,
+        ..PolicyLockData::default()
+    };
+    let files = vec![
+        "crates/bistre-core/src/lib.rs".to_owned(),
+        "crates/bistre-core/src/work.rs".to_owned(),
+    ];
+    let (mut ok_findings, mut ok_infos) = (Vec::new(), Vec::new());
+    check_monotonic_ratchets(
+        &files,
+        Some(&lock),
+        &metrics,
+        &mut ok_findings,
+        &mut ok_infos,
+    );
+    assert_eq!(
+        ok_findings.len(),
+        0,
+        "expected barrel & test-excluded subsystem pass: {ok_findings:?}"
+    );
+
+    // Growing prod SLOC above subsystem cap must fail.
+    let mut grown_lock = lock;
+    grown_lock
+        .subsystem_sloc_ratchets
+        .insert("crates/bistre-core".to_owned(), 2);
+    let (mut over_findings, mut over_infos) = (Vec::new(), Vec::new());
+    check_monotonic_ratchets(
+        &files,
+        Some(&grown_lock),
+        &metrics,
+        &mut over_findings,
+        &mut over_infos,
+    );
+    assert!(over_findings.iter().any(|f| f.file == "crates/bistre-core"));
+}
+
+#[test]
+fn sloc_report_reports_ok_headroom_and_missing_file_failure() -> Result<(), String> {
+    let tmp = make_tmp_dir("sloc_report_extra")?;
+    let barrel_src = "pub mod alpha;\npub mod beta;\npub use alpha::Item;\n";
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/lib.rs"),
+        barrel_src.as_bytes(),
+    )?;
+    let (ok_lines, has_over) = run_sloc_report(&tmp, &["crates/bistre-core/src/lib.rs".to_owned()]);
+    assert!(!has_over);
+    assert!(ok_lines.iter().any(|l| l.contains("OK")));
+    let (_missing_lines, missing_over) =
+        run_sloc_report(&tmp, &["crates/bistre-core/src/missing.rs".to_owned()]);
+    assert!(missing_over);
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn sloc_counter_and_balanced_cfg_test_strip_handle_imports_comments_and_dummy_mods() {
+    let rust_src = concat!(
+        "// header comment\n",
+        "use std::collections::{\n",
+        "    BTreeMap,\n",
+        "    BTreeSet,\n",
+        "};\n",
+        "\n",
+        "#[cfg(test)]\n",
+        "mod dummy {\n",
+        "    fn ignored() {}\n",
+        "}\n",
+        "pub fn real_prod() -> usize {\n",
+        "    42\n",
+        "}\n",
+    );
+    let prod = strip_rust_cfg_test_blocks(rust_src);
+    assert!(prod.contains("real_prod"));
+    assert!(!prod.contains("fn ignored()"));
+    assert_eq!(count_executable_sloc(&prod, true, false), 3);
+
+    let dart_src = concat!(
+        "// comment\n",
+        "import 'dart:async';\n",
+        "import 'package:flutter/widgets.dart';\n",
+        "\n",
+        "int add(int a, int b) {\n",
+        "  return a + b;\n",
+        "}\n",
+    );
+    assert_eq!(count_executable_sloc(dart_src, false, false), 3);
+    assert_eq!(
+        count_executable_sloc("/* block\ncomment */\n", false, false),
+        0
+    );
 }

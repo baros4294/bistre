@@ -154,7 +154,10 @@ bool _isCountedTestFile(String rel) {
   if (rel.startsWith('apps/bistre_app/test/') && rel.endsWith('_test.dart')) {
     return true;
   }
-  if (rel.startsWith('tools/') && rel.endsWith('_test.dart')) return true;
+  if (rel.startsWith('tools/') &&
+      (rel.endsWith('_test.dart') || rel.endsWith('.rs'))) {
+    return true;
+  }
   return rel.startsWith('crates/') && rel.endsWith('.rs');
 }
 
