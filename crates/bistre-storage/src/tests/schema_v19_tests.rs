@@ -6,30 +6,10 @@ use rusqlite::Connection;
 use tempfile::tempdir;
 
 use crate::durability::open_writer_connection;
+use crate::schema_v19::{RETIRED_STORY_INDEXES, RETIRED_STORY_TABLES};
 use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-const RETIRED_STORY_TABLES: [&str; 10] = [
-    "story_scenes",
-    "story_chapters",
-    "story_progressions",
-    "story_entries",
-    "story_books",
-    "story_thread_state",
-    "story_snapshots",
-    "character_cards",
-    "user_personas",
-    "regex_rules",
-];
-
-const RETIRED_STORY_INDEXES: [&str; 5] = [
-    "idx_story_entries_book",
-    "idx_story_progressions_entry",
-    "idx_story_chapters_thread",
-    "idx_story_scenes_chapter",
-    "idx_story_snapshots_entity",
-];
 
 const SEED_LEGACY_STORY_DDL: &str = r"
 CREATE TABLE IF NOT EXISTS character_cards (
@@ -187,11 +167,10 @@ fn v18_db_with_story_studio_tables_upgrades_to_v19_preserving_threads() -> TestR
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     assert!(
-        dir.path()
-            .join(format!(
-                "upgrade_v18.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-            ))
-            .exists()
+        std::fs::metadata(dir.path().join(format!(
+            "upgrade_v18.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
+        )))
+        .is_ok()
     );
 
     let reader = upgraded.open_reader()?;
