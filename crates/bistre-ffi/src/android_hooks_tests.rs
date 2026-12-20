@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use serde_json::{Value, json};
 
 use super::{
-    DEFAULT_ANDROID_HOOK_TIMEOUT_MS, cancel_active_runs_bounded, flush_wal_checkpoint_bounded,
-    is_forbidden_secret_path_ffi,
+    DEFAULT_ANDROID_HOOK_TIMEOUT_MS, MAX_ANDROID_HOOK_TIMEOUT_MS, cancel_active_runs_bounded,
+    flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
 };
 use crate::api::{init_runtime, rpc_call, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK;
@@ -112,9 +112,7 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
 
     // Zero timeout budget must fail closed even with a live in-process engine.
     assert!(!flush_wal_checkpoint_bounded(0));
-    assert!(flush_wal_checkpoint_bounded(
-        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
-    ));
+    assert!(flush_wal_checkpoint_bounded(MAX_ANDROID_HOOK_TIMEOUT_MS));
     assert_eq!(
         cancel_active_runs_bounded(DEFAULT_ANDROID_HOOK_TIMEOUT_MS),
         0

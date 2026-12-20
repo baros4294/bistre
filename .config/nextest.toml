@@ -10,7 +10,7 @@ failure-output = "immediate-final"
 success-output = "never"
 
 [[profile.default.overrides]]
-filter = 'package(bistre-ffi) & test(ipc_contract)'
+filter = 'package(bistre-ffi) & (test(ipc_contract) | test(android_hooks))'
 test-group = 'daemon-ipc'
 
 [profile.ci]
@@ -22,7 +22,7 @@ failure-output = "immediate-final"
 success-output = "never"
 
 [[profile.ci.overrides]]
-filter = 'package(bistre-ffi) & test(ipc_contract)'
+filter = 'package(bistre-ffi) & (test(ipc_contract) | test(android_hooks))'
 test-group = 'daemon-ipc'
 
 [profile.ci.junit]

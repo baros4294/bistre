@@ -807,7 +807,9 @@ jobs:
 
           t0="$(date +%s)"
           set +e
-          flutter test -j 4 --exclude-tags ffi test/shards/ --reporter json > "$report_json" 2>"$fail_log"
+          # Run 2 shards concurrently on 4-vCPU runners so Dart VM/GC threads do not oversubscribe
+          # and inflate per-suite wall-clock durations past the <= 10.0s budget.
+          flutter test -j 2 --exclude-tags ffi test/shards/ --reporter json > "$report_json" 2>"$fail_log"
           rc=$?
           set -e
           if [ -s "$fail_log" ]; then
