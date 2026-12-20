@@ -11,10 +11,10 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    AgentRunRecord, BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent,
-    RunStatus, lock_or_recover,
+    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, RunStatus,
+    lock_or_recover,
 };
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
 use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
@@ -220,57 +220,57 @@ impl StorageHandle {
         let event_ring = std::sync::Arc::clone(&self.event_ring);
 
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let (batch, logged_events) = crate::run_tx(conn, |tx| {
+                let mut runs = load_active_runs(tx)?;
+                let mut non_idempotent_steps: u32 = 0;
+                let mut replay_safe_steps: u32 = 0;
+                let mut logged_events: Vec<CursorEventRecord> = Vec::new();
 
-            let mut runs = load_active_runs(&tx)?;
-            let mut non_idempotent_steps: u32 = 0;
-            let mut replay_safe_steps: u32 = 0;
-            let mut logged_events: Vec<CursorEventRecord> = Vec::new();
-
-            if !runs.is_empty() {
-                hydrate_runs_chunks_batch(&tx, &mut runs)?;
-                let (non_idem, replay_safe) = interrupt_running_tool_steps(&tx, &safe_set)?;
-                non_idempotent_steps = non_idem;
-                replay_safe_steps = replay_safe;
-                fail_active_runs(&tx, now)?;
-                let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
-                for run in &mut runs {
-                    run.status = RunStatus::Failed;
-                    run.error_key = Some(err_key.clone());
-                    run.last_heartbeat_ms = now;
-                    run.updated_at_ms = now;
+                if !runs.is_empty() {
+                    hydrate_runs_chunks_batch(tx, &mut runs)?;
+                    let (non_idem, replay_safe) = interrupt_running_tool_steps(tx, &safe_set)?;
+                    non_idempotent_steps = non_idem;
+                    replay_safe_steps = replay_safe;
+                    fail_active_runs(tx, now)?;
+                    let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
+                    for run in &mut runs {
+                        run.status = RunStatus::Failed;
+                        run.error_key = Some(err_key.clone());
+                        run.last_heartbeat_ms = now;
+                        run.updated_at_ms = now;
+                    }
+                    logged_events = append_recovery_event_logs(tx, &runs, now)?;
                 }
-                logged_events = append_recovery_event_logs(&tx, &runs, now)?;
-            }
 
-            let (indeterminate_tool_intents, replayable_tool_intents) =
-                crate::schema_v18::recover_tool_intents_in_tx(&tx, now)?;
+                let (indeterminate_tool_intents, replayable_tool_intents) =
+                    crate::schema_v18::recover_tool_intents_in_tx(tx, now)?;
 
-            let recovered_cron = tx
-                .execute(
-                    "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status = 'started'",
-                    [],
-                )
-                .map_err(map_sqlite_err)?;
+                let recovered_cron = tx
+                    .execute(
+                        "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status = 'started'",
+                        [],
+                    )
+                    .map_err(map_sqlite_err)?;
 
-            tx.commit().map_err(map_sqlite_err)?;
+                Ok((
+                    InterruptedRecoveryBatch {
+                        recovered_runs: runs,
+                        interrupted_non_idempotent_steps: non_idempotent_steps,
+                        interrupted_replay_safe_steps: replay_safe_steps,
+                        recovered_cron_jobs: u32::try_from(recovered_cron).unwrap_or(u32::MAX),
+                        indeterminate_tool_intents,
+                        replayable_tool_intents,
+                    },
+                    logged_events,
+                ))
+            })?;
             if let Some(last) = logged_events.last() {
                 latest_cursor.fetch_max(last.cursor, Ordering::Release);
             }
             for rec in logged_events {
                 event_ring.push(rec);
             }
-
-            Ok(InterruptedRecoveryBatch {
-                recovered_runs: runs,
-                interrupted_non_idempotent_steps: non_idempotent_steps,
-                interrupted_replay_safe_steps: replay_safe_steps,
-                recovered_cron_jobs: u32::try_from(recovered_cron).unwrap_or(u32::MAX),
-                indeterminate_tool_intents,
-                replayable_tool_intents,
-            })
+            Ok(batch)
         })
     }
 
@@ -316,46 +316,35 @@ impl StorageHandle {
 }
 
 fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
-    let mut stmt = tx
-        .prepare_cached(
-            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                    unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                    partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                    created_at_ms, updated_at_ms
-             FROM agent_runs
-             WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-             ORDER BY updated_at_ms DESC",
-        )
-        .map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map([], map_agent_run_row)
-        .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+    crate::query_all(
+        tx,
+        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
+                unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
+                partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
+                created_at_ms, updated_at_ms
+         FROM agent_runs
+         WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
+         ORDER BY updated_at_ms DESC",
+        [],
+        map_agent_run_row,
+    )
 }
 
 fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
 ) -> BistreResult<(u32, u32)> {
-    let running_steps: Vec<(String, String)> = {
-        let mut stmt = tx
-            .prepare_cached(
-                "SELECT s.id, s.tool_name
-                 FROM run_steps s
-                 JOIN agent_runs r ON s.run_id = r.id
-                 WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-                   AND s.kind = 'tool_call'
-                   AND s.status = 'running'",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?
-    };
+    let running_steps: Vec<(String, String)> = crate::query_all(
+        tx,
+        "SELECT s.id, s.tool_name
+         FROM run_steps s
+         JOIN agent_runs r ON s.run_id = r.id
+         WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
+           AND s.kind = 'tool_call'
+           AND s.status = 'running'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     if running_steps.is_empty() {
         return Ok((0, 0));
     }
@@ -419,10 +408,7 @@ fn append_recovery_event_logs(
     let mut records = Vec::with_capacity(runs.len());
     for run in runs {
         let full_event = EngineEvent::RunStateChanged { run: run.clone() };
-        let stripped = full_event.without_content();
-        let event_json = serde_json::to_string(&stripped).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize")
-        })?;
+        let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
         insert
             .execute(params![run.thread_id, event_json, now])
             .map_err(map_sqlite_err)?;

@@ -70,7 +70,7 @@ pub(crate) struct ToolPreDispatchOutcome {
 /// (`Ok` with `step_id: None`) for replay-safe tools.
 pub(crate) fn begin_tool_pre_dispatch(
     storage: &StorageHandle,
-    input: ToolPreDispatchInput<'_>,
+    input: &ToolPreDispatchInput<'_>,
 ) -> BistreResult<ToolPreDispatchOutcome> {
     let replay_safe = classify_tool_replay_safety(input.tool_name) == ToolReplaySafety::ReplaySafe;
     let idempotency_key = format!("{}:tool:{}", input.run_id, input.call_id);
@@ -122,7 +122,7 @@ pub(crate) struct PostDispatchCommit<'a> {
     clippy::too_many_arguments,
     reason = "Builds one structured paired NodeRole::Tool metadata payload with optional diff/checkpoint/media fields."
 )]
-pub(crate) fn build_tool_result_meta(
+fn build_tool_result_meta(
     run_id: &str,
     call: &StoredToolCall,
     risk_tier: ToolRiskTier,

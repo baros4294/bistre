@@ -6,7 +6,7 @@ use bistre_protocol::{
     BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
     RunStepKind, RunStepRecord, ToolRiskTier,
 };
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
 
 use crate::durability::map_sqlite_err;
@@ -143,6 +143,28 @@ pub(crate) fn append_event_log_on(
     Ok(u64::try_from(cursor).unwrap_or(0))
 }
 
+pub(crate) fn serialize_stripped_event(event: &EngineEvent) -> BistreResult<String> {
+    serde_json::to_string(&event.without_content())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))
+}
+
+pub(crate) fn publish_cursor_event(
+    latest_cursor: &std::sync::atomic::AtomicU64,
+    event_ring: &crate::harness_recovery::EventReplayRing,
+    cursor: u64,
+    thread_id: Option<String>,
+    event: EngineEvent,
+    created_at_ms: i64,
+) {
+    latest_cursor.fetch_max(cursor, Ordering::Release);
+    event_ring.push(CursorEventRecord {
+        cursor,
+        thread_id,
+        event,
+        created_at_ms,
+    });
+}
+
 fn apply_step_settlement(
     tx: &Transaction<'_>,
     run_id: &str,
@@ -225,13 +247,9 @@ impl StorageHandle {
             state: ToolIntentState::Executing,
             updated_at_ms: params_in.now_ms,
         };
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            insert_run_step_on(&tx, &rec, None)?;
-            upsert_tool_intent_on(&tx, &intent)?;
-            tx.commit().map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
+            insert_run_step_on(tx, &rec, None)?;
+            upsert_tool_intent_on(tx, &intent)?;
             Ok(rec)
         })
     }
@@ -254,45 +272,40 @@ impl StorageHandle {
             created_at_ms: commit.now_ms,
         };
         let full_event = EngineEvent::NodeCommitted { node: node.clone() };
-        let event_json = serde_json::to_string(&full_event.without_content()).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize")
-        })?;
+        let event_json = serialize_stripped_event(&full_event)?;
         let failed_step_id = Uuid::now_v7().to_string();
         let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
         let event_ring = std::sync::Arc::clone(&self.event_ring);
 
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            if let Some(state) = commit.intent_state {
-                transition_tool_intent_on(
-                    &tx,
+            let cursor = crate::run_tx(conn, |tx| {
+                if let Some(state) = commit.intent_state {
+                    transition_tool_intent_on(
+                        tx,
+                        &commit.run_id,
+                        &commit.tool_call_id,
+                        state,
+                        commit.now_ms,
+                    )?;
+                }
+                apply_step_settlement(
+                    tx,
                     &commit.run_id,
-                    &commit.tool_call_id,
-                    state,
+                    &commit.step,
+                    &failed_step_id,
                     commit.now_ms,
                 )?;
-            }
-            apply_step_settlement(
-                &tx,
-                &commit.run_id,
-                &commit.step,
-                &failed_step_id,
-                commit.now_ms,
-            )?;
-            insert_node_and_advance_head(&tx, &node)?;
-            let cursor =
-                append_event_log_on(&tx, Some(&node.thread_id), &event_json, commit.now_ms)?;
-            tx.commit().map_err(map_sqlite_err)?;
-
-            latest_cursor.fetch_max(cursor, Ordering::Release);
-            event_ring.push(CursorEventRecord {
+                insert_node_and_advance_head(tx, &node)?;
+                append_event_log_on(tx, Some(&node.thread_id), &event_json, commit.now_ms)
+            })?;
+            publish_cursor_event(
+                &latest_cursor,
+                &event_ring,
                 cursor,
-                thread_id: Some(node.thread_id.clone()),
-                event: full_event.clone(),
-                created_at_ms: commit.now_ms,
-            });
+                Some(node.thread_id.clone()),
+                full_event.clone(),
+                commit.now_ms,
+            );
             Ok(node.clone())
         })
     }

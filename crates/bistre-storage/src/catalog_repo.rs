@@ -1,6 +1,6 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
@@ -124,10 +124,7 @@ impl StorageHandle {
         patch: ProviderPatch,
     ) -> BistreResult<ProviderProfile> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let existing = tx
                 .query_row(
                     &format!("{PROVIDER_SELECT} WHERE id = ?1"),
@@ -158,7 +155,6 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(updated)
         })
     }
@@ -248,10 +244,7 @@ impl StorageHandle {
         assistant_id: String,
         patch: AssistantPatch,
     ) -> BistreResult<AssistantRecord> {
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let existing = tx
                 .query_row(
                     &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
@@ -285,17 +278,13 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(updated)
         })
     }
 
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let total: i64 = tx
                 .query_row("SELECT COUNT(*) FROM assistants", [], |r| r.get(0))
                 .map_err(map_sqlite_err)?;
@@ -332,7 +321,7 @@ impl StorageHandle {
             if deleted == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            tx.commit().map_err(map_sqlite_err)
+            Ok(())
         })
     }
 
@@ -361,43 +350,7 @@ impl StorageHandle {
             assistant.created_at_ms = now_unix_ms();
         }
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO assistants (
-                    id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                    icon_slug, default_provider_id, default_model_id,
-                    temperature_milli, max_output_tokens, top_p_milli,
-                    is_builtin, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(id) DO UPDATE SET
-                    name = excluded.name,
-                    role_subtitle = excluded.role_subtitle,
-                    system_prompt = excluded.system_prompt,
-                    default_mode = excluded.default_mode,
-                    badge_code = excluded.badge_code,
-                    icon_slug = excluded.icon_slug,
-                    default_provider_id = excluded.default_provider_id,
-                    default_model_id = excluded.default_model_id,
-                    temperature_milli = excluded.temperature_milli,
-                    max_output_tokens = excluded.max_output_tokens,
-                    top_p_milli = excluded.top_p_milli",
-                params![
-                    assistant.id,
-                    assistant.name,
-                    assistant.role_subtitle,
-                    assistant.system_prompt,
-                    assistant.default_mode.as_str(),
-                    assistant.badge_code,
-                    assistant.icon_slug,
-                    assistant.default_provider_id,
-                    assistant.default_model_id,
-                    assistant.temperature_milli.map(i64::from),
-                    assistant.max_output_tokens.map(i64::from),
-                    assistant.top_p_milli.map(i64::from),
-                    i64::from(assistant.is_builtin),
-                    assistant.created_at_ms,
-                ],
-            )
-            .map_err(map_sqlite_err)?;
+            upsert_assistant_on(conn, &assistant, assistant.created_at_ms)?;
             Ok(assistant)
         })
     }
@@ -421,7 +374,7 @@ impl StorageHandle {
         let encoded = serde_json::to_string(&defaults).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
-        self.write(move |conn| {
+        self.write_tx(move |tx| {
             const EXACT_KEYS: &[&str] = &[
                 "settings.ui_prefs",
                 "settings.default_models",
@@ -436,9 +389,6 @@ impl StorageHandle {
                 "agent.workspace_folders",
                 "user.avatar_path",
             ];
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
             for key in EXACT_KEYS {
                 tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
                     .map_err(map_sqlite_err)?;
@@ -459,7 +409,7 @@ impl StorageHandle {
             .map_err(map_sqlite_err)?;
             tx.execute("DELETE FROM assistants", [])
                 .map_err(map_sqlite_err)?;
-            crate::schema::ensure_default_assistant_if_empty(&tx)?;
+            crate::schema::ensure_default_assistant_if_empty(tx)?;
             tx.execute(
                 "UPDATE threads SET workspace_id = ?1",
                 [DEFAULT_WORKSPACE_ID],
@@ -487,10 +437,53 @@ impl StorageHandle {
                 params![KV_APP_SETTINGS_KEY, encoded],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(defaults)
         })
     }
+}
+
+pub(crate) fn upsert_assistant_on(
+    conn: &Connection,
+    assistant: &AssistantRecord,
+    created_at_ms: i64,
+) -> BistreResult<()> {
+    conn.execute(
+        "INSERT INTO assistants (
+            id, name, role_subtitle, system_prompt, default_mode, badge_code,
+            icon_slug, default_provider_id, default_model_id,
+            temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            role_subtitle = excluded.role_subtitle,
+            system_prompt = excluded.system_prompt,
+            default_mode = excluded.default_mode,
+            badge_code = excluded.badge_code,
+            icon_slug = excluded.icon_slug,
+            default_provider_id = excluded.default_provider_id,
+            default_model_id = excluded.default_model_id,
+            temperature_milli = excluded.temperature_milli,
+            max_output_tokens = excluded.max_output_tokens,
+            top_p_milli = excluded.top_p_milli",
+        params![
+            assistant.id.trim(),
+            assistant.name.trim(),
+            assistant.role_subtitle.trim(),
+            assistant.system_prompt.trim(),
+            assistant.default_mode.as_str(),
+            assistant.badge_code.trim(),
+            assistant.icon_slug.trim(),
+            assistant.default_provider_id.trim(),
+            assistant.default_model_id.trim(),
+            assistant.temperature_milli.map(i64::from),
+            assistant.max_output_tokens.map(i64::from),
+            assistant.top_p_milli.map(i64::from),
+            i64::from(assistant.is_builtin),
+            created_at_ms,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
 }
 
 pub(crate) fn map_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderProfile> {

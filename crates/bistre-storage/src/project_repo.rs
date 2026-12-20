@@ -33,21 +33,18 @@ impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
-                 WHERE id != ?1 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![DEFAULT_WORKSPACE_ID], read_project)
-            .map_err(map_sqlite_err)?;
         let data_dir = self.data_dir();
-        rows.map(|row| {
-            row.map(|p| resolve_project_folder(p, data_dir))
-                .map_err(map_sqlite_err)
-        })
-        .collect()
+        let rows = crate::query_all(
+            &conn,
+            "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
+             WHERE id != ?1 ORDER BY created_at_ms ASC",
+            params![DEFAULT_WORKSPACE_ID],
+            read_project,
+        )?;
+        Ok(rows
+            .into_iter()
+            .map(|p| resolve_project_folder(p, data_dir))
+            .collect())
     }
 
     /// The project `project_id`, or `None` for the default workspace or an unknown id.
@@ -84,10 +81,7 @@ impl StorageHandle {
             Some(dir) => relativize_under_data_dir(dir, &project.folder_path),
             None => project.folder_path.clone(),
         });
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             tx.execute(
                 "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5)
@@ -109,7 +103,6 @@ impl StorageHandle {
                     read_project,
                 )
                 .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(resolve_project_folder(saved, data_dir.as_deref()))
         })
     }
@@ -122,10 +115,7 @@ impl StorageHandle {
                 "default_workspace_is_no_project",
             ));
         }
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             tx.execute(
                 "UPDATE threads SET workspace_id = ?1 WHERE workspace_id = ?2",
                 params![DEFAULT_WORKSPACE_ID, project_id],
@@ -133,7 +123,7 @@ impl StorageHandle {
             .map_err(map_sqlite_err)?;
             tx.execute("DELETE FROM workspaces WHERE id = ?1", params![project_id])
                 .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)
+            Ok(())
         })
     }
 
@@ -144,10 +134,7 @@ impl StorageHandle {
         project_id: Option<String>,
     ) -> BistreResult<()> {
         let target = project_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let known: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
@@ -167,7 +154,7 @@ impl StorageHandle {
             if changed == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            tx.commit().map_err(map_sqlite_err)
+            Ok(())
         })
     }
 }

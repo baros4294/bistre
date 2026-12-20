@@ -531,6 +531,28 @@ fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
+pub(crate) fn run_tx<T, F>(conn: &mut Connection, op: F) -> BistreResult<T>
+where
+    F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T>,
+{
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)?;
+    let out = op(&tx)?;
+    tx.commit().map_err(map_sqlite_err)?;
+    Ok(out)
+}
+
+impl StorageHandle {
+    pub(crate) fn write_tx<T, F>(&self, op: F) -> BistreResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
+    {
+        self.write(move |conn| run_tx(conn, op))
+    }
+}
+
 pub(crate) fn query_all<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<Vec<T>>
 where
     P: rusqlite::Params,

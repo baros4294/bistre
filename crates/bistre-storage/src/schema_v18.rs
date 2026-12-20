@@ -131,21 +131,15 @@ pub(crate) fn recover_tool_intents_in_tx(
     )
     .map_err(map_sqlite_err)?;
 
-    let mut replayable: Vec<ToolExecutionIntent> = {
-        let mut stmt = tx
-            .prepare_cached(
-                "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-                 FROM tool_execution_intents
-                 WHERE state IN ('pending', 'executing') AND replay_safe = 1
-                 ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], map_tool_intent_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?
-    };
+    let mut replayable: Vec<ToolExecutionIntent> = crate::query_all(
+        tx,
+        "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
+         FROM tool_execution_intents
+         WHERE state IN ('pending', 'executing') AND replay_safe = 1
+         ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
+        [],
+        map_tool_intent_row,
+    )?;
 
     if !replayable.is_empty() {
         tx.execute(
@@ -234,17 +228,14 @@ impl StorageHandle {
         run_id: &str,
     ) -> BistreResult<Vec<ToolExecutionIntent>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-                 FROM tool_execution_intents
-                 WHERE run_id = ?1
-                 ORDER BY updated_at_ms ASC, tool_call_id ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([run_id], map_tool_intent_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
+             FROM tool_execution_intents
+             WHERE run_id = ?1
+             ORDER BY updated_at_ms ASC, tool_call_id ASC",
+            [run_id],
+            map_tool_intent_row,
+        )
     }
 }

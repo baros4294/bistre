@@ -9,7 +9,7 @@ use bistre_protocol::{
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
-use crate::catalog_repo::normalize_topic;
+use crate::catalog_repo::{normalize_topic, upsert_assistant_on};
 use crate::{
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, map_sqlite_err,
     now_unix_ms,
@@ -114,16 +114,12 @@ impl StorageHandle {
     /// transaction so a failure mid-import rolls back every thread cleanly (`D3-05`).
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
-        self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_node_change_tx(move |tx| {
             let mut imported_count = 0_u32;
             for bundle in &threads {
-                insert_imported_thread(&tx, bundle, now)?;
+                insert_imported_thread(tx, bundle, now)?;
                 imported_count = imported_count.saturating_add(1);
             }
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(imported_count)
         })
     }
@@ -139,22 +135,18 @@ impl StorageHandle {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             tx.execute(
                 "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 params![KV_APP_SETTINGS_KEY, encoded_settings],
             )
             .map_err(map_sqlite_err)?;
-            apply_kv_mutations(&tx, &input.kv_sets, &input.kv_deletes)?;
-            apply_assistants(&tx, &input.assistants, now)?;
-            apply_projects(&tx, &input.projects, now)?;
-            apply_memories(&tx, &input.memories, now)?;
-            apply_cron_jobs(&tx, &input.cron_jobs)?;
-            tx.commit().map_err(map_sqlite_err)?;
+            apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
+            apply_assistants(tx, &input.assistants, now)?;
+            apply_projects(tx, &input.projects, now)?;
+            apply_memories(tx, &input.memories, now)?;
+            apply_cron_jobs(tx, &input.cron_jobs)?;
             Ok(input.settings)
         })
     }
@@ -280,9 +272,7 @@ fn apply_assistants(
     now: i64,
 ) -> BistreResult<()> {
     for asst in assistants {
-        let id = asst.id.trim();
-        let name = asst.name.trim();
-        if id.is_empty() || name.is_empty() {
+        if asst.id.trim().is_empty() || asst.name.trim().is_empty() {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_assistant_name",
@@ -293,42 +283,7 @@ fn apply_assistants(
         } else {
             now
         };
-        tx.execute(
-            "INSERT INTO assistants (
-                id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                icon_slug, default_provider_id, default_model_id,
-                temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-             ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                role_subtitle = excluded.role_subtitle,
-                system_prompt = excluded.system_prompt,
-                default_mode = excluded.default_mode,
-                badge_code = excluded.badge_code,
-                icon_slug = excluded.icon_slug,
-                default_provider_id = excluded.default_provider_id,
-                default_model_id = excluded.default_model_id,
-                temperature_milli = excluded.temperature_milli,
-                max_output_tokens = excluded.max_output_tokens,
-                top_p_milli = excluded.top_p_milli",
-            params![
-                id,
-                name,
-                asst.role_subtitle.trim(),
-                asst.system_prompt.trim(),
-                asst.default_mode.as_str(),
-                asst.badge_code.trim(),
-                asst.icon_slug.trim(),
-                asst.default_provider_id.trim(),
-                asst.default_model_id.trim(),
-                asst.temperature_milli.map(i64::from),
-                asst.max_output_tokens.map(i64::from),
-                asst.top_p_milli.map(i64::from),
-                i64::from(asst.is_builtin),
-                created,
-            ],
-        )
-        .map_err(map_sqlite_err)?;
+        upsert_assistant_on(tx, asst, created)?;
     }
     Ok(())
 }

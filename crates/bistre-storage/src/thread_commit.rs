@@ -5,7 +5,7 @@
 //! `BEGIN IMMEDIATE` transaction so a crash can never duplicate committed text with stale WAL chunks.
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
@@ -146,13 +146,9 @@ impl StorageHandle {
             provider_meta_json: commit.provider_meta_json,
             created_at_ms: commit.created_at_ms,
         };
-        self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            insert_node_and_advance_head(&tx, &node)?;
-            clear_run_stream_chunks(&tx, &commit.run_id)?;
-            tx.commit().map_err(map_sqlite_err)?;
+        self.write_node_change_tx(move |tx| {
+            insert_node_and_advance_head(tx, &node)?;
+            clear_run_stream_chunks(tx, &commit.run_id)?;
             Ok(node.clone())
         })
     }
@@ -178,12 +174,9 @@ impl StorageHandle {
         created_at_ms: i64,
     ) -> BistreResult<NodeRecord> {
         let sibling_id = Uuid::now_v7().to_string();
-        self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_node_change_tx(move |tx| {
             let (source_parent, source_created_ms, has_children) =
-                load_manual_continue_source(&tx, &source_node_id, &thread_id)?;
+                load_manual_continue_source(tx, &source_node_id, &thread_id)?;
 
             let committed = if has_children {
                 let effective_parent = (!parent_id.trim().is_empty()).then_some(parent_id.clone());
@@ -196,11 +189,11 @@ impl StorageHandle {
                     provider_meta_json: provider_meta_json.clone(),
                     created_at_ms,
                 };
-                insert_node_and_advance_head(&tx, &sibling)?;
+                insert_node_and_advance_head(tx, &sibling)?;
                 sibling
             } else {
                 update_assistant_node_in_place(
-                    &tx,
+                    tx,
                     &source_node_id,
                     &thread_id,
                     &content,
@@ -218,8 +211,7 @@ impl StorageHandle {
                 }
             };
 
-            clear_run_stream_chunks(&tx, &run_id)?;
-            tx.commit().map_err(map_sqlite_err)?;
+            clear_run_stream_chunks(tx, &run_id)?;
             Ok(committed)
         })
     }

@@ -218,21 +218,23 @@ impl StorageHandle {
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        let sql = if scope.is_some() {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC"
+        if let Some(sc) = scope {
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
+                [sc],
+                map_memory_row,
+            )
         } else {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC"
-        };
-        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
-        let rows = if let Some(sc) = scope {
-            stmt.query_map([sc], map_memory_row)
-        } else {
-            stmt.query_map([], map_memory_row)
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
+                [],
+                map_memory_row,
+            )
         }
-        .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }
 
     /// Deletes a memory entry by ID.

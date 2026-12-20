@@ -274,6 +274,6 @@ async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
     assert_eq!(steps.len(), 1);
     assert_eq!(steps.first().map(|s| s.status.as_str()), Some("failed"));
     let intents = fx.engine.storage.list_tool_execution_intents(&fx.run_id)?;
-    assert!(intents.is_empty());
+    assert_eq!(intents, []);
     Ok(())
 }
