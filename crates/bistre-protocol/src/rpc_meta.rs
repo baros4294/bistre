@@ -118,6 +118,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "search_mcp_registry"
             | "thread_spend_micros"
             | "wallet_usage_by_purpose"
+            | "wallet_spend_breakdown"
             | "check_for_updates"
             | "pending_update_version"
             | "list_nodes"

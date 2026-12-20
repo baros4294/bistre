@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_spend_records.dart';
 
 /// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
@@ -342,6 +343,7 @@ abstract interface class EngineCatalogGateway {
   Future<bool> dataWipePending();
   Future<int> getWalletDailySpendMicros();
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
+  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);

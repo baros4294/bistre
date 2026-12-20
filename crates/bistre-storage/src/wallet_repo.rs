@@ -4,7 +4,7 @@ use super::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, map_sqlite_err,
     now_unix_ms, params,
 };
-use bistre_protocol::{PurposeUsage, SpendPurpose};
+use bistre_protocol::SpendPurpose;
 use rusqlite::TransactionBehavior;
 
 struct OpenReservationRow {
@@ -398,48 +398,6 @@ impl StorageHandle {
     pub fn thread_spend_micros(&self, thread_id: &str) -> BistreResult<MoneyMicros> {
         let conn = self.open_reader()?;
         thread_spend_micros_on(&conn, thread_id)
-    }
-
-    /// Settled spend since `since_unix_ms`, one entry per purpose that has any rows, in
-    /// [`SpendPurpose::ALL`] order. Open reservations are left out; a row whose purpose this
-    /// build does not know fails the read rather than being counted as something else.
-    pub fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> BistreResult<Vec<PurposeUsage>> {
-        let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT purpose, COUNT(*), COALESCE(SUM(input_tokens), 0),
-                        COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)
-                 FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'
-                 GROUP BY purpose",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([since_unix_ms], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            })
-            .map_err(map_sqlite_err)?;
-        let mut usage = Vec::new();
-        for row in rows {
-            let (raw, requests, input, output, cost) = row.map_err(map_sqlite_err)?;
-            let purpose = SpendPurpose::parse(&raw).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
-            })?;
-            usage.push(PurposeUsage {
-                purpose,
-                requests: u64::try_from(requests).unwrap_or(0),
-                input_tokens: u64::try_from(input).unwrap_or(0),
-                output_tokens: u64::try_from(output).unwrap_or(0),
-                cost: MoneyMicros::from_micros(cost),
-            });
-        }
-        usage.sort_by_key(|u| SpendPurpose::ALL.iter().position(|p| *p == u.purpose));
-        Ok(usage)
     }
 }
 

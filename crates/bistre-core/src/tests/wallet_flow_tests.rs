@@ -364,5 +364,14 @@ async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResul
         vec![(SpendPurpose::Chat, 2), (SpendPurpose::Helper, 1)]
     );
     assert!(usage.iter().all(|u| u.cost.as_micros() > 0), "{usage:?}");
+    let breakdown = chat.engine.wallet_spend_breakdown(0).await?;
+    assert_eq!(breakdown.total_requests, 3);
+    assert_eq!(breakdown.by_model.len(), 1);
+    assert_eq!(
+        breakdown.by_model.first().map(|r| r.key.as_str()),
+        Some("priced-model")
+    );
+    assert_eq!(breakdown.by_provider.len(), 1);
+    assert_eq!(breakdown.by_purpose.len(), 2);
     Ok(())
 }

@@ -11,12 +11,14 @@ import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_spend_records.dart';
 import 'frb_generated.dart';
 
 export 'bistre_engine_gateway.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
 export 'engine_records.dart';
+export 'engine_spend_records.dart';
 export 'engine_usage.dart';
 
 typedef FrbEngineGateway = FrbBistreEngineGateway;
@@ -621,6 +623,11 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
       _list('wallet_usage_by_purpose', [
         since.toUtc().millisecondsSinceEpoch,
       ], EnginePurposeUsage.fromJson);
+  @override
+  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since) =>
+      _obj('wallet_spend_breakdown', [
+        since?.toUtc().millisecondsSinceEpoch ?? 0,
+      ], EngineWalletSpendBreakdown.fromJson);
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       _obj('check_for_updates', [feedUrlOverride], EngineUpdateCheck.fromJson);

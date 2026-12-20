@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'wallet_cap_bump_bar.dart';
 
 /// The compact inline notice above the composer: a status dot, one plain sentence, the one
 /// fix it needs, and dismiss; announced to screen readers. It shows the last error, or else a
@@ -38,11 +39,16 @@ class ComposerNotice extends StatelessWidget {
         diag == 'diag.provider.reply_truncated' ||
         diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
+    final isChatCapBlock =
+        diag == 'diag.wallet.ceiling_exceeded' &&
+        ctrl.lastDiagnosticDetail == 'thread_spend_limit';
     final providerReason = ctrl.lastDiagnosticReason;
-    final fix = _fixFor(diag, interrupted != null, ctrl, l10n);
+    final fix = _fixFor(diag, interrupted != null, isChatCapBlock, ctrl, l10n);
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
-        : _resolveDiagText(diag, l10n);
+        : (isChatCapBlock
+              ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
+              : _resolveDiagText(diag, l10n));
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.12),
@@ -120,6 +126,7 @@ class ComposerNotice extends StatelessWidget {
   static Widget? _fixFor(
     String diag,
     bool interrupted,
+    bool isChatCapBlock,
     FolioController ctrl,
     BistreLocalizationController l10n,
   ) {
@@ -181,9 +188,9 @@ class ComposerNotice extends StatelessWidget {
         L10nKey.chatFixAllowUnpricedOnce,
         () => unawaited(ctrl.allowUnpricedOnceAndRetry()),
       ),
-      'diag.wallet.ceiling_exceeded' => button(
-        L10nKey.chatFixSpendingLimit,
-        () => ctrl.openSettings(SettingsTab.trust),
+      'diag.wallet.ceiling_exceeded' => WalletCapBumpBar(
+        controller: ctrl,
+        isChatCap: isChatCapBlock,
       ),
       _ => null,
     };

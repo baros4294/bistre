@@ -32,6 +32,8 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
   'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
+  'getWalletSpendBreakdown': (g, m) =>
+      _val(g, m, EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': (g, m) => _val(g, m, kDefaultModels),
   'lookupModelCatalogInfo': (g, m) =>

@@ -13,7 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -207,6 +208,7 @@ macro_rules! with_engine_rpc_table {
             Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent fn thread_spend_micros(thread_id: String) -> MoneyMicros;
             Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
+            Reply Idempotent fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
             Work Idempotent fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating fn stage_update(expected_version: String) -> String;
             Work Mutating fn reinstall_update(expected_version: String) -> String;
