@@ -1,13 +1,16 @@
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
-    EngineEvent, NodeRole, RunStepKind, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    AppSettings, AssistantRecord, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole, RunStepKind,
+    SpendPurpose, ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use tempfile::tempdir;
 
+use crate::harness::MAX_RETAINED_EVENT_LOG_ROWS;
+use crate::tool_commit::append_event_log_on;
 use crate::{
-    AtomicToolPostDispatch, AtomicToolPreDispatch, CreateAgentRunParams, StorageHandle,
-    ToolExecutionIntent, ToolIntentState, ToolStepSettlement,
+    AtomicToolPostDispatch, AtomicToolPreDispatch, CreateAgentRunParams, SettingsBundleTxInput,
+    StorageHandle, ToolExecutionIntent, ToolIntentState, ToolStepSettlement,
 };
 
 type TestRes<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -319,5 +322,152 @@ fn five_tool_batch_full_sync_commit_count_and_latency_comparison() -> TestRes {
     );
     assert_eq!(legacy_commits, 35);
     assert_eq!(coalesced_commits, 10);
+    Ok(())
+}
+
+#[test]
+fn append_event_log_prunes_only_above_retention_on_cadence() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("event_prune.sqlite"))?;
+    let seed = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<()> {
+        conn.execute(
+            "INSERT INTO engine_events_log (cursor, thread_id, event_json, created_at_ms)
+             VALUES (?1, NULL, '{}', 1)",
+            [cursor],
+        )?;
+        Ok(())
+    };
+    let exists = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<bool> {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM engine_events_log WHERE cursor = ?1",
+            [cursor],
+            |row| row.get(0),
+        )?;
+        Ok(count == 1)
+    };
+
+    storage.write(move |conn| {
+        // At cursor == MAX_RETAINED_EVENT_LOG_ROWS (4096, divisible by 128), must NOT prune cursor 0.
+        seed(conn, 0).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS - 1).map_err(crate::durability::map_sqlite_err)?;
+        let c_boundary = append_event_log_on(conn, None, "{}", 10)?;
+        assert_eq!(
+            c_boundary,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS).unwrap_or(0)
+        );
+        assert!(exists(conn, 0).map_err(crate::durability::map_sqlite_err)?);
+
+        // At cursor == 4097 (> retention, not divisible by 128), must NOT prune cursor 1.
+        seed(conn, 1).map_err(crate::durability::map_sqlite_err)?;
+        let c_non_cadence = append_event_log_on(conn, None, "{}", 11)?;
+        assert_eq!(
+            c_non_cadence,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 1).unwrap_or(0)
+        );
+        assert!(exists(conn, 1).map_err(crate::durability::map_sqlite_err)?);
+
+        // At cursor == 4096 + 128 = 4224 (> retention AND divisible by 128), prunes <= 128 only.
+        seed(conn, 128).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, 129).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS + 127).map_err(crate::durability::map_sqlite_err)?;
+        let c_prune = append_event_log_on(conn, None, "{}", 12)?;
+        assert_eq!(
+            c_prune,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 128).unwrap_or(0)
+        );
+        assert!(!exists(conn, 128).map_err(crate::durability::map_sqlite_err)?);
+        assert!(exists(conn, 129).map_err(crate::durability::map_sqlite_err)?);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn settle_wallet_reservation_deduplicates_non_empty_request_id() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("wallet_dedup.sqlite"))?;
+    let r1 = storage.reserve_wallet_spend_with_chat_cap(
+        None,
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(1_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    let r2 = storage.reserve_wallet_spend_with_chat_cap(
+        None,
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(1_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    storage.settle_wallet_reservation_for_request(
+        r1,
+        Some("  req-dedup-1  ".to_owned()),
+        MoneyMicros::from_micros(500),
+        10,
+        5,
+        "settled".to_owned(),
+    )?;
+    storage.settle_wallet_reservation_for_request(
+        r2,
+        Some("req-dedup-1".to_owned()),
+        MoneyMicros::from_micros(500),
+        10,
+        5,
+        "settled".to_owned(),
+    )?;
+    let usage = storage.wallet_usage_by_purpose(0)?;
+    assert_eq!(usage.len(), 1);
+    assert_eq!(
+        usage.first().map(|u| (u.requests, u.cost.as_micros())),
+        Some((1, 500))
+    );
+    Ok(())
+}
+
+#[test]
+fn import_settings_bundle_rejects_assistant_with_empty_id_or_name() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("import_assistant.sqlite"))?;
+    let make_assistant = |id: &str, name: &str| AssistantRecord {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        role_subtitle: String::new(),
+        system_prompt: String::new(),
+        default_mode: ThreadMode::Act,
+        badge_code: "A".to_owned(),
+        icon_slug: "spark".to_owned(),
+        default_provider_id: String::new(),
+        default_model_id: String::new(),
+        temperature_milli: None,
+        max_output_tokens: None,
+        top_p_milli: None,
+        is_builtin: false,
+        created_at_ms: 1,
+    };
+    for bad in [
+        make_assistant("  ", "Valid"),
+        make_assistant("asst_1", "  "),
+    ] {
+        let res = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
+            settings: AppSettings::default(),
+            kv_sets: Vec::new(),
+            kv_deletes: Vec::new(),
+            assistants: vec![bad],
+            projects: Vec::new(),
+            memories: Vec::new(),
+            cron_jobs: Vec::new(),
+        });
+        assert_eq!(
+            res.err().map(|err| err.key),
+            Some(DiagnosticKey::InvalidInput)
+        );
+    }
     Ok(())
 }
