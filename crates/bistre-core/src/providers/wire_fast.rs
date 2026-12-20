@@ -268,23 +268,17 @@ fn parse_gemini_fast(payload: &str) -> Option<FastSseDelta<'_>> {
             .or_else(|| frame.id.filter(|s| !s.is_empty()));
         let delta = frame.delta?;
         return match delta.kind.as_deref() {
-            Some("text") => {
-                let text = delta.text?;
-                Some(FastSseDelta {
-                    text: Some(text),
-                    event_id,
-                    ..Default::default()
-                })
-            }
-            Some("thought") => {
-                let thinking = delta.thought.or(delta.text)?;
-                Some(FastSseDelta {
-                    thinking: Some(thinking),
-                    event_id,
-                    gemini_thought_append: true,
-                    ..Default::default()
-                })
-            }
+            Some("text") => Some(FastSseDelta {
+                text: Some(delta.text?),
+                event_id,
+                ..Default::default()
+            }),
+            Some("thought") => Some(FastSseDelta {
+                thinking: Some(delta.thought.or(delta.text)?),
+                event_id,
+                gemini_thought_append: true,
+                ..Default::default()
+            }),
             _ => None,
         };
     }

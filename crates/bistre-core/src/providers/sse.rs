@@ -94,24 +94,32 @@ impl SseFramer {
             .saturating_add(self.data_lines_bytes)
     }
 
+    fn check_buffer_cap(&self) -> BistreResult<()> {
+        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_buffer_cap",
+            ));
+        }
+        Ok(())
+    }
+
+    fn flush_data_lines(&mut self, out: &mut Vec<String>) {
+        if !self.data_lines.is_empty() {
+            out.push(self.data_lines.join("\n"));
+            self.data_lines.clear();
+            self.data_lines_bytes = 0;
+        }
+    }
+
     /// Feeds network bytes and returns every dispatchable `data` payload.
     pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
         self.utf8_carry.extend_from_slice(bytes);
         self.drain_valid_utf8();
-        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "sse_buffer_cap",
-            ));
-        }
+        self.check_buffer_cap()?;
         let mut out = Vec::new();
         self.process_lines(false, &mut out);
-        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "sse_buffer_cap",
-            ));
-        }
+        self.check_buffer_cap()?;
         Ok(out)
     }
 
@@ -124,11 +132,7 @@ impl SseFramer {
         }
         let mut out = Vec::new();
         self.process_lines(true, &mut out);
-        if !self.data_lines.is_empty() {
-            out.push(self.data_lines.join("\n"));
-            self.data_lines.clear();
-            self.data_lines_bytes = 0;
-        }
+        self.flush_data_lines(&mut out);
         if !self.saw_sse_field && is_complete_json(&self.plain_body) {
             out.push(core::mem::take(&mut self.plain_body).trim().to_owned());
         }
@@ -236,11 +240,7 @@ impl SseFramer {
 
     fn handle_line(&mut self, line: &str, out: &mut Vec<String>) {
         if line.is_empty() {
-            if !self.data_lines.is_empty() {
-                out.push(self.data_lines.join("\n"));
-                self.data_lines.clear();
-                self.data_lines_bytes = 0;
-            }
+            self.flush_data_lines(out);
             return;
         }
         if let Some(value) = line.strip_prefix("data:") {

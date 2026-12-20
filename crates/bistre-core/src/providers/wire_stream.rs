@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
+use super::wire_stream_blocks::{first_non_empty_str, record_first_chunk};
 use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 use crate::sse::StreamingTextBuffer;
 use crate::tool_call_ids::heal_and_dedup_tool_calls_filtered;
@@ -200,38 +201,25 @@ impl StreamState {
             crate::providers::idle_timeout::IdlePhase::InThinking
         });
         self.output_chunks = self.output_chunks.saturating_add(1);
-        if self.first_token_at.is_none() {
-            self.first_token_at = Some(now);
-            if let Some(txt) = chunk_text {
-                self.out.first_chunk_tokens =
-                    u32::try_from(crate::tokenizer::count_tokens(txt).max(1)).unwrap_or(u32::MAX);
-            }
-            if self.out.usage.first_token_ms == 0
-                && let Some(t0) = self.started_at
-            {
-                self.out.usage.first_token_ms =
-                    u64::try_from(now.saturating_duration_since(t0).as_millis())
-                        .unwrap_or(u64::MAX);
-            }
-        }
+        record_first_chunk(
+            &mut self.first_token_at,
+            &mut self.out.first_chunk_tokens,
+            &mut self.out.usage.first_token_ms,
+            self.started_at,
+            now,
+            chunk_text,
+        );
         self.last_token_at = Some(now);
         if is_visible {
             self.visible_chunks = self.visible_chunks.saturating_add(1);
-            if self.first_visible_at.is_none() {
-                self.first_visible_at = Some(now);
-                if let Some(txt) = chunk_text {
-                    self.out.first_visible_chunk_tokens =
-                        u32::try_from(crate::tokenizer::count_tokens(txt).max(1))
-                            .unwrap_or(u32::MAX);
-                }
-                if self.out.usage.first_visible_ms == 0
-                    && let Some(t0) = self.started_at
-                {
-                    self.out.usage.first_visible_ms =
-                        u64::try_from(now.saturating_duration_since(t0).as_millis())
-                            .unwrap_or(u64::MAX);
-                }
-            }
+            record_first_chunk(
+                &mut self.first_visible_at,
+                &mut self.out.first_visible_chunk_tokens,
+                &mut self.out.usage.first_visible_ms,
+                self.started_at,
+                now,
+                chunk_text,
+            );
             self.last_visible_at = Some(now);
         }
     }
@@ -453,11 +441,8 @@ impl StreamState {
                 || self.terminal.is_seen()
                 || self.out.plain_json_response);
         for (_, acc) in chat_items {
-            if chat_clean
-                && !acc.name.trim().is_empty()
-                && let Some(valid_args) = validate_and_normalize_tool_args(&acc.arguments)
-            {
-                self.push_tool_call_ex(acc.call_id, acc.name, valid_args, None, false);
+            if chat_clean && !acc.name.trim().is_empty() {
+                self.push_validated_tool_call(acc.call_id, acc.name, &acc.arguments, None, false);
             } else {
                 self.out.dropped_incomplete_tool_calls = true;
             }
@@ -699,40 +684,32 @@ impl StreamState {
                     self.out.dropped_incomplete_tool_calls = true;
                     return;
                 }
-                let call_id = item
-                    .get("call_id")
-                    .or_else(|| item.get("id"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
+                let call_id = first_non_empty_str(item, &["call_id", "id"])
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.call_id.clone())
+                            .map(|a| a.call_id.as_str())
                             .filter(|s| !s.is_empty())
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_owned();
                 if from_completed && call_id.is_empty() && self.openai_streamed_calls {
                     return;
                 }
-                let name = item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
+                let name = first_non_empty_str(item, &["name"])
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.name.clone())
+                            .map(|a| a.name.as_str())
                             .filter(|s| !s.is_empty())
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_owned();
                 let raw_arguments = item
                     .get("arguments")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
-                    .map(ToOwned::to_owned)
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.arguments.clone())
+                            .map(|a| a.arguments.as_str())
                             .filter(|s| !s.trim().is_empty())
                     })
                     .unwrap_or_default();
@@ -744,11 +721,7 @@ impl StreamState {
                     self.out.dropped_incomplete_tool_calls = true;
                     return;
                 }
-                let Some(arguments) = validate_and_normalize_tool_args(&raw_arguments) else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                    return;
-                };
-                self.push_tool_call_ex(call_id, name, arguments, None, from_completed);
+                self.push_validated_tool_call(call_id, name, raw_arguments, None, from_completed);
             }
             _ => {}
         }
