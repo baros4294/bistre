@@ -22,8 +22,8 @@ mod schema;
 mod schema_v16;
 mod schema_v17;
 mod schema_v18;
+mod schema_v19;
 mod search;
-mod story;
 #[cfg(test)]
 mod tests;
 mod thread_commit;
@@ -79,7 +79,7 @@ pub use thread_queries::{
 };
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 18;
+pub const CURRENT_SCHEMA_VERSION: u32 = 19;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
