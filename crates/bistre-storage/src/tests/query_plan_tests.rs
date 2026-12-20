@@ -423,6 +423,14 @@ fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> Test
     assert!(storage.get_node("t-plan-000", "n-plan-000-015")?.is_some());
     assert!(storage.get_node("t-plan-001", "n-plan-000-015")?.is_none());
     assert!(storage.get_node("t-plan-000", "missing-id")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn get_node_roles_deduplicates_bounds_and_filters_by_thread() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_roles.sqlite"))?;
+    seed_searchable_corpus(&storage, 2, 4)?;
 
     let roles = storage.get_node_roles(
         "t-plan-000",
