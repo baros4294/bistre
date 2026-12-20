@@ -401,7 +401,7 @@ fn probe_sysfs_ac_power() -> bool {
 
 #[cfg(target_os = "linux")]
 fn reap_inhibitor_off_worker(mut child: Child) {
-    let reap = move || {
+    let mut reap = move || {
         if child.kill().is_err() {
             tracing::debug!("systemd-inhibit already exited");
         }

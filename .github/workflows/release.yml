@@ -723,6 +723,7 @@ jobs:
             --tag "$RELEASE_TAG" \
             --repo "$REPO" \
             --raw-notes "$raw_notes_file" \
+            --changelog CHANGELOG.md \
             --updater-rs crates/bistre-core/src/ota/updater.rs \
             --output out/release-notes.md
           echo "::group::Build ota_manifest tool"

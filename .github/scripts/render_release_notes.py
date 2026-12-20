@@ -166,7 +166,46 @@ def collect_artifacts(dist_dir: pathlib.Path) -> Tuple[List[ArtifactEntry], List
     return primary, supply
 
 
-def normalize_changelog(raw_text: str, tag: str) -> str:
+def extract_changelog_section(changelog_path: pathlib.Path, tag: str) -> str:
+    """Extracts the curated `## vX.Y.Z` (or `## X.Y.Z`) section from `CHANGELOG.md`."""
+    if not changelog_path.is_file():
+        return ""
+    bare = tag.lstrip("vV")
+    wanted = {f"v{bare}".lower(), bare.lower(), tag.strip().lower()}
+    lines = changelog_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start_idx: Optional[int] = None
+    for idx, line in enumerate(lines):
+        m = re.match(r"^##\s+([^\s#]+)\s*$", line.strip())
+        if m and m.group(1).strip().lower() in wanted:
+            start_idx = idx + 1
+            break
+    if start_idx is None:
+        return ""
+    end_idx = len(lines)
+    for idx in range(start_idx, len(lines)):
+        if re.match(r"^##\s+", lines[idx]):
+            end_idx = idx
+            break
+    return "\n".join(lines[start_idx:end_idx]).strip()
+
+
+def extract_full_changelog_line(raw_text: str) -> str:
+    for line in raw_text.splitlines():
+        stripped = line.strip()
+        if re.match(r"^\*\*full\s+changelog\*\*:", stripped, re.I) or re.match(
+            r"^full\s+changelog:", stripped, re.I
+        ):
+            return stripped
+    return ""
+
+
+def normalize_changelog(raw_text: str, tag: str, curated_section: str = "") -> str:
+    curated = curated_section.strip()
+    if curated:
+        compare_line = extract_full_changelog_line(raw_text)
+        if compare_line and compare_line not in curated:
+            return f"{curated}\n\n{compare_line}"
+        return curated
     cleaned = raw_text.strip()
     if not cleaned:
         return f"Bistre {tag} release."
@@ -189,10 +228,11 @@ def render_release_notes(
     repo: str,
     raw_notes: str,
     pubkey: str,
+    curated_section: str = "",
 ) -> str:
     primary, supply = collect_artifacts(dist_dir)
     channel = "Prerelease" if "-" in tag else "Stable"
-    changelog = normalize_changelog(raw_notes, tag)
+    changelog = normalize_changelog(raw_notes, tag, curated_section=curated_section)
 
     win_setup = next((a.filename for a in primary if a.filename.endswith("-windows-x64-setup.exe")), f"bistre-{tag}-windows-x64-setup.exe")
     linux_sums = next((a.filename for a in supply if a.filename == "sha256sums-linux-x64.txt"), "sha256sums-linux-x64.txt")
@@ -308,6 +348,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", required=True, help="GitHub repository slug (owner/name).")
     parser.add_argument("--raw-notes", default="", help="Optional path to GitHub auto-generated notes file.")
     parser.add_argument(
+        "--changelog",
+        default="CHANGELOG.md",
+        help="Path to curated CHANGELOG.md (matching `## <tag>` section takes precedence over raw notes).",
+    )
+    parser.add_argument(
         "--updater-rs",
         default="crates/bistre-core/src/ota/updater.rs",
         help="Path to updater.rs containing OFFICIAL_RELEASE_PUBKEY_B64.",
@@ -323,6 +368,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         p = pathlib.Path(args.raw_notes)
         if p.is_file():
             raw_notes = p.read_text(encoding="utf-8", errors="replace")
+    curated_section = ""
+    if args.changelog:
+        curated_section = extract_changelog_section(pathlib.Path(args.changelog), args.tag.strip())
     pubkey = read_pinned_pubkey(pathlib.Path(args.updater_rs))
     rendered = render_release_notes(
         dist_dir=pathlib.Path(args.dist_dir),
@@ -330,6 +378,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         repo=args.repo.strip(),
         raw_notes=raw_notes,
         pubkey=pubkey,
+        curated_section=curated_section,
     )
     if args.output:
         out_path = pathlib.Path(args.output)

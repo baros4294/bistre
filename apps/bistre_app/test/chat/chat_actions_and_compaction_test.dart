@@ -152,15 +152,15 @@ void main() {
       final sc = find.descendant(of: feed, matching: find.byType(Scrollable));
       final pos = t.state<ScrollableState>(sc.first).position;
       pos.jumpTo(0);
-      await t.pumpAndSettle();
+      await pumpFrames(t, 4);
       final first = find.textContaining(
         'question number 0',
         findRichText: true,
       );
       await t.tap(first.first);
-      await t.pumpAndSettle();
+      await pumpFrames(t, 4);
       await t.tap(iconButtonByLabel(s.t(L10nKey.chatActionEdit)).first);
-      await t.pumpAndSettle();
+      await pumpFrames(t, 4);
       await t.enterText(
         _ed('question number 0'),
         'question number 0, reworded',
@@ -169,10 +169,10 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await t.pump();
       pos.jumpTo(pos.maxScrollExtent);
-      await t.pumpAndSettle();
+      await pumpFrames(t, 4);
       expect(first, findsNothing);
       pos.jumpTo(0);
-      await t.pumpAndSettle();
+      await pumpFrames(t, 4);
       expect(_ed('question number 0, reworded'), findsOne);
     });
     sem.dispose();

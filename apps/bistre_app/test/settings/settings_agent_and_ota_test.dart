@@ -205,18 +205,28 @@ void main() {
   testWidgets(
     'MCP Registry browser and auto-shorten work across desktop, phone, and RTL',
     (t) async {
-      for (final (lo, sc, lc) in const [
-        (ShellLayout.desktop, 1.0, 'en'),
-        (ShellLayout.phone, 2.0, 'en'),
-        (ShellLayout.phone, 1.0, 'ar'),
-      ]) {
-        final gw = wireMcpRegistryGateway(makeMcpEntry);
-        await withShell(t, layout: lo, scale: sc, locale: lc, gw: gw, (
-          s,
-        ) async {
-          final c = s.controller;
-          Finder f(L10nKey k) => find.text(s.t(k));
-          await c.updateSettings(c.settings.copyWith(locale: lc), quiet: true);
+      final gw = wireMcpRegistryGateway(makeMcpEntry);
+      await withShell(t, layout: ShellLayout.phone, gw: gw, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        for (final (lo, sc, lc) in const [
+          (ShellLayout.phone, 2.0, 'en'),
+          (ShellLayout.phone, 1.0, 'ar'),
+          (ShellLayout.desktop, 1.0, 'en'),
+        ]) {
+          c.closeSettings();
+          t.view.physicalSize = lo.size;
+          t.platformDispatcher.textScaleFactorTestValue = sc;
+          s.l10n.setLocale(lc);
+          for (final srv in List<EngineMcpServerConfig>.of(c.mcpServers)) {
+            await c.removeMcpServer(srv.id);
+          }
+          c.dismissToast();
+          await c.updateSettings(
+            c.settings.copyWith(locale: lc, autoCompactAtPercent: 85),
+            quiet: true,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
           await openSettingsTab(t, c, SettingsTab.agent);
           final open = find.widgetWithText(
             EngravedButton,
@@ -224,7 +234,7 @@ void main() {
           );
           await scrollSettingsTo(t, open);
           expect(find.byType(McpRegistryBrowser), findsNothing);
-          await tapSettled(t, open);
+          await tapScrolled(t, open);
           final br = find.byType(McpRegistryBrowser);
           expect(_in(br, find.text('notes')), findsOneWidget);
           await t.enterText(_in(br, find.byType(EditableText)), 'x');
@@ -285,8 +295,8 @@ void main() {
           );
           expect(find.byType(QuillInput), findsWidgets);
           expect(t.takeException(), isNull);
-        });
-      }
+        }
+      });
     },
   );
 

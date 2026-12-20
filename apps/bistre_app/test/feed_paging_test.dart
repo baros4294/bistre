@@ -14,13 +14,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/shell_harness.dart';
 
-/// A chat of [count] messages in one line.
-Future<(RecordingStubGateway, String)> _longChat(int count) async {
+/// A chat of [count] messages in one line (seeded synchronously to avoid async timer overhead).
+(RecordingStubGateway, String) _longChat(int count) {
   final gateway = RecordingStubGateway(seedConnectedOpenAi: true);
   final chat = gateway.seedThread(title: 'Long', updatedAtMs: 1000);
   String? parent;
   for (var i = 0; i < count; i++) {
-    final node = await gateway.appendNode(
+    final node = gateway.seedNode(
       threadId: chat.id,
       parentId: parent,
       role: i.isEven ? 'user' : 'assistant',
@@ -41,7 +41,7 @@ void main() {
       expect(kFeedPage, 60);
 
       // Exact boundary: kFeedPage messages load whole with hasEarlierNodes == false.
-      final (shortGw, shortId) = await _longChat(kFeedPage);
+      final (shortGw, shortId) = _longChat(kFeedPage);
       final shortCtrl = FolioController(
         gateway: shortGw,
         defaultThreadTitle: 'New chat',
@@ -55,7 +55,7 @@ void main() {
       await shortGw.shutdown();
 
       // Multi-page: partly loaded cost comes from ledger; reload keeps loaded pages.
-      final (longGw, longId) = await _longChat(kFeedPage * 3);
+      final (longGw, longId) = _longChat(kFeedPage * 3);
       longGw.on<int>('getThreadSpendMicros', (_) => 123456);
       final longCtrl = FolioController(
         gateway: longGw,
@@ -103,9 +103,9 @@ void main() {
   testWidgets(
     'a long chat pages in shell across desktop, phone 200%, and Arabic RTL',
     (tester) async {
-      final (gateway, chatId) = await _longChat(kFeedPage * 2 + 5);
+      final (gateway, chatId) = _longChat(kFeedPage * 2 + 5);
       final shortChat = gateway.seedThread(title: 'Short', updatedAtMs: 2000);
-      await gateway.appendNode(
+      gateway.seedNode(
         threadId: shortChat.id,
         role: 'user',
         content: 'short hello',
@@ -236,11 +236,11 @@ void main() {
   testWidgets(
     'history prepend preserves scroll anchor delta when scrolled up',
     (tester) async {
-      final (gw, chatId) = await _longChat(kFeedPage * 2);
+      final (gw, chatId) = _longChat(kFeedPage * 2);
       final shell = await ShellHarness.pump(tester, gateway: gw, settle: false);
       final ctrl = shell.controller;
       await ctrl.selectThread(chatId);
-      await pumpFrames(tester);
+      await pumpFrames(tester, 2);
 
       final feedScroll = find.descendant(
         of: find.byType(FolioMessageFeed),
@@ -252,12 +252,13 @@ void main() {
       await tester.pump();
       final maxBefore = pos.maxScrollExtent;
       await ctrl.loadEarlierNodes();
-      await pumpFrames(tester);
+      await pumpFrames(tester, 2);
       final delta = pos.maxScrollExtent - maxBefore;
       expect(delta, greaterThan(100));
       expect((pos.pixels - (40 + delta)).abs(), lessThan(80));
       expect(pos.pixels, lessThan(pos.maxScrollExtent - 100));
       expect(tester.takeException(), isNull);
+      await shell.dispose();
     },
   );
 
@@ -269,10 +270,10 @@ void main() {
       final shell = await ShellHarness.pump(tester, gateway: gw, settle: false);
       final ctrl = shell.controller;
       await ctrl.selectThread(threadId);
-      await pumpFrames(tester);
+      await pumpFrames(tester, 2);
       for (final targetId in targetIds) {
         await ctrl.revealNode(threadId, targetId);
-        await pumpFrames(tester);
+        await pumpFrames(tester, 2);
         final keyed = find.byWidgetPredicate(
           (w) => w is ReadingColumn && w.key is GlobalKey,
         );
@@ -284,6 +285,7 @@ void main() {
       expect(find.byType(AskUserCard), findsOneWidget);
       expect(find.byType(UnifiedThinkingToolDrawer), findsWidgets);
       expect(tester.takeException(), isNull);
+      await shell.dispose();
     },
   );
 }

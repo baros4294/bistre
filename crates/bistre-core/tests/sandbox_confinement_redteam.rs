@@ -52,7 +52,12 @@ async fn create_dir_link_or_junction(target: &Path, link: &Path) -> Result<bool,
     }
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(target, link).map(|()| true)
+        let target = target.to_path_buf();
+        let link = link.to_path_buf();
+        tokio::task::spawn_blocking(move || std::os::unix::fs::symlink(&target, &link))
+            .await
+            .map_err(std::io::Error::other)?
+            .map(|()| true)
     }
 }
 

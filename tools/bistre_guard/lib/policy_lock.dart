@@ -44,12 +44,12 @@ const int maxFileLines = maxFileSloc;
 /// Allowed root-level Markdown files (blocks unapproved top-level `*.md` sprawl).
 const Set<String> rootMdAllowlist = <String>{
   'AGENTS.md',
+  'CHANGELOG.md',
   'CODE_OF_CONDUCT.md',
   'CONTRIBUTING.md',
   'README.md',
   'SECURITY.md',
   'THIRD_PARTY_NOTICES.md',
-  'changelog.md',
 };
 
 /// Exact single files covered by `.guard/policy.lock.json`.

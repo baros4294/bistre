@@ -40,12 +40,12 @@ pub(crate) const MAX_TOTAL_FONT_BYTES: usize = 2 * 1024 * 1024;
 
 pub(crate) const ROOT_MD_ALLOWLIST: &[&str] = &[
     "AGENTS.md",
+    "CHANGELOG.md",
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
-    "changelog.md",
 ];
 
 const POLICY_EXACT_FILES: &[&str] = &[

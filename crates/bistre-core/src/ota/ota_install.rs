@@ -131,7 +131,6 @@ fn finish_android_install(
         canon_payload,
         file,
         expected_sha,
-        ..
     } = verified;
     drop(file);
     let installer = canon_payload.with_file_name("bistre.apk");

@@ -432,6 +432,52 @@ class RenderReleaseNotesTests(unittest.TestCase):
         self.assertIn("Bistre v2.6.0-rc.1 release.", rendered)
         self.assertIn("minisign -V -P RWTestKey123 -m manifest.json -x manifest.json.minisig", rendered)
 
+    def test_prefers_curated_changelog_section_and_keeps_compare_link(self) -> None:
+        dist = self.tmp / "curated_dist"
+        dist.mkdir()
+        changelog = self.tmp / "CHANGELOG.md"
+        changelog.write_text(
+            "# Changelog\n\n"
+            "## v2.6.0\n\n"
+            "### Performance & Hardening\n\n"
+            "- Recovered 11.5 MiB on bistre-daemon and cut warm guard runs to 150 ms.\n\n"
+            "## v2.5.0\n\n"
+            "- Prior release entry.\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        raw_notes = self.tmp / "raw.md"
+        raw_notes.write_text(
+            "**Full Changelog**: https://github.com/baros4294/bistre/compare/v2.5.0...v2.6.0\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        out_md = self.tmp / "out.md"
+        rc = render_release_notes.main(
+            [
+                "--dist-dir",
+                str(dist),
+                "--tag",
+                "v2.6.0",
+                "--repo",
+                "baros4294/bistre",
+                "--raw-notes",
+                str(raw_notes),
+                "--changelog",
+                str(changelog),
+                "--updater-rs",
+                str(REPO_ROOT / "crates/bistre-core/src/ota/updater.rs"),
+                "--output",
+                str(out_md),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        rendered = out_md.read_text(encoding="utf-8")
+        self.assertIn("### Performance & Hardening", rendered)
+        self.assertIn("Recovered 11.5 MiB on bistre-daemon", rendered)
+        self.assertIn("https://github.com/baros4294/bistre/compare/v2.5.0...v2.6.0", rendered)
+        self.assertNotIn("Prior release entry.", rendered)
+
 
 class ScriptHygieneTests(unittest.TestCase):
     def test_scripts_contain_no_emoji_runes_or_crlf(self) -> None:

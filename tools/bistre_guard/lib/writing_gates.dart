@@ -23,6 +23,7 @@ const int maxDocsTotalBytes = 460000;
 /// Names tools or starter-kit conventions look up exactly; other names are lowercase.
 const Set<String> toolRequiredNames = <String>{
   'AGENTS.md',
+  'CHANGELOG.md',
   'STACK.md',
   'README.md',
   'LICENSE',

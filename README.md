@@ -19,7 +19,7 @@
   <a href="https://github.com/baros4294/bistre/actions/workflows/ci.yml"><img src="https://github.com/baros4294/bistre/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8B5014" alt="MIT License" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/telemetry-none-2B5E3F" alt="Zero Telemetry" /></a>
-  <a href="changelog.md"><img src="https://img.shields.io/badge/version-v2.5.0-9C5D18" alt="Version v2.5.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v2.5.0-9C5D18" alt="Version v2.5.0" /></a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 ## Download
 
-Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > Updates & Storage. See what changed in [`changelog.md`](changelog.md).
+Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > Updates & Storage. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|

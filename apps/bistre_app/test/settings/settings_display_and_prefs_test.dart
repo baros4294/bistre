@@ -32,54 +32,61 @@ Finder _inFeed(Finder f) => _in(find.byType(FolioMessageFeed), f);
 Finder _k(String s) => find.byKey(ValueKey<String>(s));
 
 void main() {
-  for (final lo in ShellLayout.values) {
-    testWidgets('cards hide and header/footer shows model+provider ($lo)', (
-      t,
-    ) async {
-      final s = await pumpRichPrefsChat(t, const UiDisplayPrefs(), layout: lo);
+  testWidgets(
+    'cards hide and header/footer shows model+provider across layouts',
+    (t) async {
+      final s = await pumpRichPrefsChat(
+        t,
+        const UiDisplayPrefs(),
+        layout: ShellLayout.desktop,
+      );
       Future<void> apply(UiDisplayPrefs d) async {
         await s.controller.saveUiPrefs(d, quiet: true);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
       }
 
-      expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
-      await apply(
-        const UiDisplayPrefs(
-          showThinkingCards: false,
-          showToolCards: false,
-          showModelName: false,
-        ),
-      );
-      expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
-      final wp = s.t(L10nKey.shellModelOnProvider, {
-        'model': s.l10n.isolate(kTestChatModel),
-        'provider': s.l10n.isolate('OpenAI'),
-      });
-      final base = t.widgetList(_rich(wp)).length;
-      final bare = t.widgetList(_rich(kTestChatModel)).length;
-      await apply(const UiDisplayPrefs());
-      expect(t.widgetList(_rich(wp)).length, base + 1);
-      await apply(const UiDisplayPrefs(showProviderAfterModel: false));
-      expect(
-        (
-          t.widgetList(_rich(wp)).length,
-          t.widgetList(_rich(kTestChatModel)).length,
-        ),
-        (base, bare + 1),
-      );
-      final more = iconButtonByLabel(s.t(L10nKey.chatActionMore)).last;
-      if (lo == ShellLayout.desktop) {
-        final hdr = find
-            .ancestor(of: more, matching: find.byType(LabelControlLayout))
-            .first;
-        expect(t.getTopRight(more).dx, closeTo(t.getTopRight(hdr).dx, 1));
-      } else {
-        final lbl = find.byType(LabelControlLayout).last;
-        expect(t.getTopLeft(more).dy, greaterThan(t.getBottomLeft(lbl).dy));
+      for (final lo in ShellLayout.values) {
+        t.view.physicalSize = lo.size;
+        await apply(const UiDisplayPrefs());
+        expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
+        await apply(
+          const UiDisplayPrefs(
+            showThinkingCards: false,
+            showToolCards: false,
+            showModelName: false,
+          ),
+        );
+        expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
+        final wp = s.t(L10nKey.shellModelOnProvider, {
+          'model': s.l10n.isolate(kTestChatModel),
+          'provider': s.l10n.isolate('OpenAI'),
+        });
+        final base = t.widgetList(_rich(wp)).length;
+        final bare = t.widgetList(_rich(kTestChatModel)).length;
+        await apply(const UiDisplayPrefs());
+        expect(t.widgetList(_rich(wp)).length, base + 1);
+        await apply(const UiDisplayPrefs(showProviderAfterModel: false));
+        expect(
+          (
+            t.widgetList(_rich(wp)).length,
+            t.widgetList(_rich(kTestChatModel)).length,
+          ),
+          (base, bare + 1),
+        );
+        final more = iconButtonByLabel(s.t(L10nKey.chatActionMore)).last;
+        if (lo == ShellLayout.desktop) {
+          final hdr = find
+              .ancestor(of: more, matching: find.byType(LabelControlLayout))
+              .first;
+          expect(t.getTopRight(more).dx, closeTo(t.getTopRight(hdr).dx, 1));
+        } else {
+          final lbl = find.byType(LabelControlLayout).last;
+          expect(t.getTopLeft(more).dy, greaterThan(t.getBottomLeft(lbl).dy));
+        }
       }
       await s.dispose();
-    });
-  }
+    },
+  );
 
   testWidgets(
     'display prefs toggle markdown, math, collapse, dates, delete confirm, Arabic RTL, files',
@@ -233,7 +240,7 @@ void main() {
         expect(ref, findsNothing);
         mockHostChannel(t, (_) => throw MissingPluginException());
         await s.controller.setQuickEntryShortcut('Ctrl+Alt+K');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(ref, findsNothing);
       });
 
@@ -337,7 +344,7 @@ void main() {
         expect(delAll, findsNothing);
         await c.setProfileAvatarPath(avatar.path);
         await c.submitPassage('Hello with avatar');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(
           find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage),
           findsAtLeastNWidgets(2),
@@ -358,7 +365,7 @@ void main() {
         });
         expect(find.text(taken), findsOneWidget);
         await t.sendKeyEvent(LogicalKeyboardKey.f6);
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.shortcutFor('sidebar'), 'F6');
 
         final night = f(L10nKey.settingsAppearancePresetNightBlue);
@@ -381,7 +388,7 @@ void main() {
         t.view.physicalSize = const Size(390, 844);
         t.platformDispatcher.textScaleFactorTestValue = 2.0;
         s.l10n.setLocale('ar');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(t.takeException(), isNull);
         s.l10n.setLocale('en');
         t.platformDispatcher.textScaleFactorTestValue = 1.0;
@@ -486,7 +493,7 @@ void main() {
       await withShell(t, scale: 2.0, (s) async {
         final c = s.controller;
         c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.pendingSettingsSectionKey, isNull);
         final shortcuts = find.byType(ShortcutsSettingsView);
         expect(shortcuts, findsOneWidget);
@@ -496,7 +503,7 @@ void main() {
         );
 
         c.openSettingsAt(SettingsTab.providers, sectionKey: 'default_models');
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.pendingSettingsSectionKey, isNull);
         final defaults = find.byType(DefaultModelsSettingsView);
         expect(defaults, findsOneWidget);
@@ -551,13 +558,13 @@ void main() {
         expect(liveRegion, findsOneWidget);
 
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsNothing);
 
         await tapScrolled(t, row);
         expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsOneWidget);
         FocusManager.instance.primaryFocus?.unfocus();
-        await t.pumpAndSettle();
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsNothing);
       });
     },
