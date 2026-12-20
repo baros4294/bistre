@@ -263,6 +263,7 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
     bistre_protocol::atomic_write_bytes(&bak, canary.as_bytes())?;
 
     storage.delete_thread(thread.id)?;
+    storage.flush_forensic_scrub()?;
     assert!(
         std::fs::symlink_metadata(&bak).is_err(),
         "A-121: pre-migration bak must be pruned"
@@ -396,5 +397,129 @@ fn sanitize_portable_meta_scrubs_continuation_segments_and_keeps_portable_fields
         .and_then(serde_json::Value::as_array)
         .ok_or("expected continuation_segments")?;
     assert_eq!(segs.len(), 1);
+    Ok(())
+}
+
+/// Concurrent `ReadPool::checkout` succeeds during `delete_thread` commit (no full-tx quiesce),
+/// and the deferred scrub clears trigram/WAL canary plaintext and re-warms idle readers.
+#[test]
+fn delete_thread_allows_concurrent_readers_and_rewarms_after_scrub() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("concurrent_delete.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let canary = "CONCURRENT_CANARY_XYZZY_73109";
+    let t1 = storage.create_thread(None, "DeleteMe", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "KeepMe", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        format!("Secret {canary}"),
+        None,
+    )?;
+    storage.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "Visible".to_owned(),
+        None,
+    )?;
+
+    // Hold a pooled reader across `delete_thread`; previously this deadlocked on quiesce.
+    let held_reader = storage.open_reader()?;
+    storage.delete_thread(t1.id)?;
+    let still_readable: i64 = held_reader.query_row(
+        "SELECT COUNT(*) FROM threads WHERE id = ?1",
+        [&t2.id],
+        |r| r.get(0),
+    )?;
+    assert_eq!(still_readable, 1);
+    drop(held_reader);
+
+    storage.flush_forensic_scrub()?;
+    assert_eq!(storage.read_pool.counts(), (2, 0));
+    assert_eq!(storage.list_nodes(&t2.id)?.len(), 1);
+
+    let check_conn = open_writer_connection(&db_path, false)?;
+    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+        let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
+        let blocks = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+            "deleted plaintext must not survive in {shadow}"
+        );
+    }
+    Ok(())
+}
+
+/// Crash-recovery replay: if the process exits after setting `storage.forensic_scrub_pending`
+/// and before background scrub completes, `StorageHandle::open` finishes trigram scrub, WAL
+/// truncation, and `.pre-v*.bak` pruning before serving queries.
+#[test]
+fn startup_replays_pending_forensic_scrub_after_crash() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("crash_scrub.sqlite");
+    let canary = "CRASH_REPLAY_CANARY_88421";
+    let thread_id = {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "CrashSecret", ThreadMode::Act, None, None)?;
+        storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            format!("Confidential {canary}"),
+            None,
+        )?;
+        storage.shutdown()?;
+        thread.id
+    };
+
+    // Simulate a delete commit followed immediately by a crash before background scrub runs.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
+        conn.execute("DELETE FROM threads WHERE id = ?1", [&thread_id])?;
+        crate::forensic_scrub::mark_forensic_scrub_pending(&conn)?;
+    }
+    let bak = dir.path().join("crash_scrub.sqlite.pre-v18.bak");
+    bistre_protocol::atomic_write_bytes(&bak, canary.as_bytes())?;
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        reopened.get_kv_meta(crate::forensic_scrub::KV_FORENSIC_SCRUB_PENDING_KEY)?,
+        None
+    );
+    assert!(
+        std::fs::symlink_metadata(&bak).is_err(),
+        "startup replay must prune pre-migration backups"
+    );
+
+    let wal_path = dir.path().join("crash_scrub.sqlite-wal");
+    if let Ok(wal_bytes) = std::fs::read(&wal_path) {
+        assert!(
+            !wal_bytes
+                .windows(canary.len())
+                .any(|w| w == canary.as_bytes()),
+            "startup replay must truncate deleted plaintext from -wal"
+        );
+    }
+    let check_conn = open_writer_connection(&db_path, false)?;
+    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+        let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
+        let blocks = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+            "startup replay must scrub deleted plaintext from {shadow}"
+        );
+    }
+    reopened.shutdown()?;
     Ok(())
 }

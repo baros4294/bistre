@@ -37,7 +37,7 @@ struct ReadPoolInner {
 }
 
 /// Bounded pool of warm read-only SQLite connections.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ReadPool {
     inner: Arc<ReadPoolInner>,
 }
@@ -154,6 +154,50 @@ impl ReadPool {
             core::mem::take(&mut state.idle)
         };
         drop(drained);
+    }
+
+    /// Re-warms idle readers up to [`INITIAL_READ_POOL_SIZE`] when not quiescing, opening
+    /// connections outside the pool mutex so concurrent checkouts never stall.
+    pub(crate) fn rewarm(&self) {
+        let needed = {
+            let state = lock_state(&self.inner);
+            if state.quiescing > 0 {
+                return;
+            }
+            let total = state.idle.len().saturating_add(state.checked_out);
+            INITIAL_READ_POOL_SIZE.saturating_sub(total)
+        };
+        if needed == 0 {
+            return;
+        }
+        let mut fresh = Vec::with_capacity(needed);
+        for _ in 0..needed {
+            match open_pooled_reader(&self.inner.db_path) {
+                Ok(conn) => fresh.push(conn),
+                Err(err) => {
+                    tracing::debug!(error = %err, "read pool rewarm open skipped");
+                    break;
+                }
+            }
+        }
+        let leftovers = {
+            let mut state = lock_state(&self.inner);
+            if state.quiescing > 0 {
+                fresh
+            } else {
+                let mut extra = Vec::new();
+                for conn in fresh {
+                    if state.idle.len() < MAX_READ_POOL_SIZE {
+                        state.idle.push(conn);
+                    } else {
+                        extra.push(conn);
+                    }
+                }
+                self.inner.cvar.notify_all();
+                extra
+            }
+        };
+        drop(leftovers);
     }
 
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.

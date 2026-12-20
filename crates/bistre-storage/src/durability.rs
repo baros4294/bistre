@@ -222,58 +222,41 @@ pub(crate) fn finalize_forensic_delete(conn: &Connection, db_path: &Path) -> Bis
     Ok(())
 }
 
-/// Enables FTS5 `secure-delete` on `nodes_fts` and `nodes_fts_tri` so deleted plaintext is
-/// overwritten directly inside FTS5 shadow B-tree segments (`D4-05`). Returns `true` only when
-/// every existing FTS5 table accepted `secure-delete = 1`.
+/// Enables FTS5 `secure-delete = 1` on `nodes_fts` so word postings are overwritten directly
+/// on commit, and explicitly disables `secure-delete` on `nodes_fts_tri` (`0`) so `nodes_tri_ad`
+/// appends tombstones on commit and defers expensive trigram segment rewrites to the coalesced
+/// background scrub (`D4-05`). Returns `true` when `nodes_fts` accepted `secure-delete = 1`.
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
-    let mut all_enabled = true;
-    for table in ["nodes_fts", "nodes_fts_tri"] {
-        if fts_table_exists(conn, table)? {
-            let sql = format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', 1)");
-            if let Err(err) = conn.execute(&sql, []) {
-                all_enabled = false;
-                tracing::warn!(table, error = %err, "FTS5 secure-delete pragma unavailable; will optimize/rebuild on delete");
-            }
-        }
-    }
-    Ok(all_enabled)
-}
-
-/// Scrubs FTS5 shadow tables after message/thread deletion when `secure-delete = 1` was not
-/// enabled at open (`D4-05`). With `secure-delete = 1` active, SQLite removes deleted postings
-/// directly in the `AFTER DELETE` trigger without rewriting the entire inverted index.
-pub(crate) fn scrub_fts5_after_delete(
-    conn: &Connection,
-    fts_secure_delete_active: bool,
-) -> BistreResult<()> {
-    if fts_secure_delete_active {
-        return Ok(());
-    }
-    let stale: Option<String> = conn
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
+    let mut word_enabled = true;
+    if fts_table_exists(conn, "nodes_fts")?
+        && let Err(err) = conn.execute(
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1)",
             [],
-            |r| r.get(0),
         )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    if stale.as_deref() == Some("1") {
-        return Ok(());
+    {
+        word_enabled = false;
+        tracing::warn!(
+            table = "nodes_fts",
+            error = %err,
+            "FTS5 secure-delete pragma unavailable; will optimize/rebuild on scrub"
+        );
     }
-    for table in ["nodes_fts", "nodes_fts_tri"] {
-        if !fts_table_exists(conn, table)? {
-            continue;
-        }
-        let opt_sql = format!("INSERT INTO {table}({table}) VALUES('optimize')");
-        let reb_sql = format!("INSERT INTO {table}({table}) VALUES('rebuild')");
-        if conn.execute(&opt_sql, []).is_err() {
-            conn.execute(&reb_sql, []).map_err(map_sqlite_err)?;
-        }
+    if fts_table_exists(conn, "nodes_fts_tri")?
+        && let Err(err) = conn.execute(
+            "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 0)",
+            [],
+        )
+    {
+        tracing::warn!(
+            table = "nodes_fts_tri",
+            error = %err,
+            "could not disable FTS5 secure-delete on nodes_fts_tri"
+        );
     }
-    Ok(())
+    Ok(word_enabled)
 }
 
-fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
+pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
     let found: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",

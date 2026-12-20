@@ -8,6 +8,7 @@ use super::{
     ThreadMode, ThreadPatch, ThreadSummary, Uuid, clean_opt_string, map_sqlite_err, map_thread_row,
     normalize_topic, now_unix_ms, params, schema,
 };
+use crate::forensic_scrub::commit_node_delete_tx;
 use rusqlite::TransactionBehavior;
 
 pub(crate) const THREAD_COLUMNS: &str =
@@ -257,17 +258,12 @@ impl StorageHandle {
             other => other,
         })
     }
-    /// Deletes a chat and everything derived from it in one transaction, scrubs FTS5 shadow
-    /// tables, verifies `wal_checkpoint(TRUNCATE)` completes with `busy == 0` (`D4-05`), and
-    /// prunes `.pre-v*.bak` snapshots (`A-121`).
+    /// Deletes a chat and everything derived from it in one transaction, recording a durable
+    /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
+    /// background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
-        let db_path = self.db_path.clone();
         let purge_id = thread_id.clone();
-        let fts_secure_delete = self.fts_secure_delete;
-        // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
-        // completes immediately in the same writer hop without a second channel roundtrip.
-        let _quiesce = self.quiesce_read_pool();
-        self.write_node_change(move |conn| {
+        let removed_nodes = self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
@@ -290,6 +286,11 @@ impl StorageHandle {
                 exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", &thread_id)?;
             }
             exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", &thread_id)?;
+            let had_nodes: bool = tx
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)")
+                .map_err(map_sqlite_err)?
+                .query_row([&thread_id], |r| r.get(0))
+                .map_err(map_sqlite_err)?;
             if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", &thread_id)? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
@@ -302,11 +303,10 @@ impl StorageHandle {
                     .map_err(map_sqlite_err)?;
             }
             drop(del_kv);
-            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
-            tx.commit().map_err(map_sqlite_err)?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)
+            commit_node_delete_tx(tx, had_nodes)
         })?;
         self.event_ring.purge_thread(&purge_id);
+        self.finish_node_delete(removed_nodes);
         Ok(())
     }
 
@@ -461,8 +461,7 @@ impl StorageHandle {
     /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let fts_secure_delete = self.fts_secure_delete;
-        self.write_node_change(move |conn| {
+        let removed_nodes = self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
@@ -498,7 +497,7 @@ impl StorageHandle {
                 &thread_id,
                 &node_id,
             )?;
-            exec_cached_2(
+            let deleted_nodes = exec_cached_2(
                 &tx,
                 "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
                 &node_id,
@@ -528,9 +527,10 @@ impl StorageHandle {
                 params![next_head, now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
-            tx.commit().map_err(map_sqlite_err)
-        })
+            commit_node_delete_tx(tx, deleted_nodes > 0)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 
     /// Rewrites the text of a compaction summary in `thread_id`, keeping its place in the chat
@@ -667,8 +667,7 @@ impl StorageHandle {
     /// node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let fts_secure_delete = self.fts_secure_delete;
-        self.write_node_change(move |conn| {
+        let removed_nodes = self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
@@ -707,7 +706,7 @@ impl StorageHandle {
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
                 &thread_id,
             )?;
-            exec_cached(
+            let deleted_nodes = exec_cached(
                 &tx,
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
                 &thread_id,
@@ -726,19 +725,17 @@ impl StorageHandle {
                 params![now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
-            tx.commit().map_err(map_sqlite_err)
-        })
+            commit_node_delete_tx(tx, deleted_nodes > 0)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 
     /// Deletes every message of a chat and their attachment rows, keeping the chat itself
     /// with its title and settings.
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let db_path = self.db_path.clone();
-        let fts_secure_delete = self.fts_secure_delete;
-        let _quiesce = self.quiesce_read_pool();
-        self.write_node_change(move |conn| {
+        let removed_nodes = self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
@@ -756,11 +753,12 @@ impl StorageHandle {
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
                 &thread_id,
             )?;
-            exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", &thread_id)?;
-            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
-            tx.commit().map_err(map_sqlite_err)?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)
-        })
+            let deleted_nodes =
+                exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", &thread_id)?;
+            commit_node_delete_tx(tx, deleted_nodes > 0)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 }
 

@@ -13,6 +13,7 @@ mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
+mod forensic_scrub;
 mod fork_plan;
 pub mod harness;
 mod harness_recovery;
@@ -44,14 +45,14 @@ use durability::{
 use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
-    run_reclaim_storage, seed_builtin_providers_once,
+    seed_builtin_providers_once,
 };
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
@@ -113,7 +114,7 @@ pub struct StorageHealth {
 
 type WriteTask = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 
-enum WriterMessage {
+pub(crate) enum WriterMessage {
     Execute(WriteTask),
     Shutdown(mpsc::SyncSender<BistreResult<CheckpointStats>>),
 }
@@ -135,8 +136,10 @@ pub struct StorageHandle {
     integrity_verified: AtomicBool,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
-    /// Whether `fts5(..., 'secure-delete', 1)` succeeded at open (skips O(DB) FTS5 `optimize` on delete).
+    /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
     fts_secure_delete: bool,
+    /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
+    forensic_scrub_deadline: Arc<Mutex<Option<Instant>>>,
 }
 
 impl StorageHandle {
@@ -181,29 +184,33 @@ impl StorageHandle {
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
+        forensic_scrub::run_pending_forensic_scrub_with_quiesce(
+            &writer_conn,
+            &db_path,
+            fts_secure_delete,
+            None,
+        )?;
         let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
         harden_sqlite_sidecars(&db_path);
         cleanup_orphaned_logs(&writer_conn, &db_path);
         let read_pool = ReadPool::new(db_path.clone())?;
 
         let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
+        let forensic_scrub_deadline = Arc::new(Mutex::new(None));
+        let writer_db_path = db_path.clone();
+        let writer_read_pool = read_pool.clone();
+        let writer_scrub_deadline = Arc::clone(&forensic_scrub_deadline);
         let handle = thread::Builder::new()
             .name("bistre-sqlite-writer".to_owned())
             .spawn(move || {
-                while let Ok(msg) = writer_rx.recv() {
-                    match msg {
-                        WriterMessage::Execute(task) => task(&mut writer_conn),
-                        WriterMessage::Shutdown(reply) => {
-                            let res = run_reclaim_storage(&writer_conn);
-                            if reply.send(res).is_err() {
-                                tracing::debug!(
-                                    "shutdown caller stopped waiting for the checkpoint"
-                                );
-                            }
-                            break;
-                        }
-                    }
-                }
+                forensic_scrub::run_writer_loop(
+                    writer_conn,
+                    &writer_rx,
+                    &writer_db_path,
+                    &writer_read_pool,
+                    fts_secure_delete,
+                    &writer_scrub_deadline,
+                );
             })
             .map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
@@ -219,6 +226,7 @@ impl StorageHandle {
             integrity_verified: AtomicBool::new(true),
             fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
             fts_secure_delete,
+            forensic_scrub_deadline,
         }))
     }
 
@@ -464,14 +472,28 @@ impl StorageHandle {
         vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
     }
 
-    /// `reclaim_storage()`: `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` (also run at shutdown).
+    /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and
+    /// `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce` only around WAL truncation).
     pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
-        let _quiesce = self.read_pool.quiesce();
-        self.write(|conn| run_reclaim_storage(conn))
+        self.flush_forensic_scrub()?;
+        let read_pool = self.read_pool.clone();
+        self.write(move |conn| {
+            conn.execute_batch("PRAGMA optimize;")
+                .map_err(map_sqlite_err)?;
+            let _quiesce = read_pool.quiesce();
+            durability::checkpoint_truncate_checked(conn, 8)
+        })
     }
 
-    /// Cleanly drains pooled readers and the single-writer actor, then truncates the WAL file.
+    /// Cleanly flushes any pending forensic scrub, drains pooled readers and the single-writer
+    /// actor, then truncates the WAL file.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        if let Err(err) = self.flush_forensic_scrub() {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "forensic scrub flush before shutdown failed"
+            );
+        }
         let _quiesce = self.read_pool.quiesce();
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         if self

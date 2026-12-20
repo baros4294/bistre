@@ -44,7 +44,8 @@ fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
     assert_eq!(storage.get_kv_meta("missing")?, None);
 
     storage.delete_thread(thread.id)?;
-    assert_eq!(storage.read_pool.counts(), (0, 0));
+    storage.flush_forensic_scrub()?;
+    assert_eq!(storage.read_pool.counts(), (2, 0));
     let stats = storage.reclaim_storage()?;
     assert_eq!(stats.busy, 0);
     Ok(())
