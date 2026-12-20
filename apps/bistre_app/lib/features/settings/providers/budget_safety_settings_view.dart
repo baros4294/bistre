@@ -122,6 +122,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget _buildLimitInput(
     BuildContext context,
     BistreLocalizationController l10n, {
+    required String semanticsLabel,
     required TextEditingController controller,
     required FocusNode focusNode,
     required bool compact,
@@ -147,6 +148,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               controller: controller,
               focusNode: focusNode,
               placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+              semanticsLabel: semanticsLabel,
+              hasError: invalid,
               maxLines: 1,
               compact: compact,
               submitOnEnter: false,
@@ -321,6 +324,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       _buildLimitInput(
                         context,
                         l10n,
+                        semanticsLabel: l10n.t(
+                          L10nKey.settingsBudgetCustomAmount,
+                        ),
                         controller: _customAmountCtrl,
                         focusNode: _customAmountFocus,
                         compact: false,
@@ -371,6 +377,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   bottom: _buildLimitInput(
                     context,
                     l10n,
+                    semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
                     controller: _chatLimitCtrl,
                     focusNode: _chatLimitFocus,
                     compact: true,

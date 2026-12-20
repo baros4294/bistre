@@ -266,6 +266,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     : (ctrl.activeProvider?.id ?? ''),
                 textController: _ctrl(_DmSlot.globalModel),
                 focusNode: _node(_DmSlot.globalModel),
+                semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                 placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) =>
                     unawaited(_save(dm.copyWith(globalModelId: id))),

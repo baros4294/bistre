@@ -208,6 +208,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     controller: _filterCtrl,
                     focusNode: _filterFocus,
                     placeholder: l10n.t(L10nKey.shellTabsFilterPlaceholder),
+                    semanticsLabel: l10n.t(L10nKey.shellTabsFilterPlaceholder),
                     maxLines: 1,
                     compact: true,
                     submitOnEnter: false,

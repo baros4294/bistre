@@ -86,6 +86,7 @@ class DefaultModelSlotRow extends StatelessWidget {
               textController: modelCtrl,
               focusNode: modelFocus,
               placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
               onSelectedModel: (_) => onSaveModel(),
             )
           : null,

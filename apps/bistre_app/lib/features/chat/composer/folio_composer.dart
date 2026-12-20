@@ -181,16 +181,16 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _onFocusChanged() {
-    if (_focused != widget.focusNode.hasFocus) {
-      setState(() => _focused = widget.focusNode.hasFocus);
-    }
+    if (_focused == widget.focusNode.hasFocus) return;
+    setState(() => _focused = widget.focusNode.hasFocus);
   }
 
   void _syncDraftIfEpochChanged() {
     _insertDraftIfNew();
     final epoch = widget.controller.draftEpoch;
-    if (epoch == _syncedDraftEpoch) return;
-    if (isImeComposing(_textController.value)) return;
+    if (epoch == _syncedDraftEpoch || isImeComposing(_textController.value)) {
+      return;
+    }
 
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
@@ -406,6 +406,15 @@ class _FolioComposerState extends State<FolioComposer> {
     // Phones keep one row: a + that opens a tray of the occasional controls, the conversation
     // ring, the field, and one send / voice / stop action at the end (DESIGN §1.2).
     final phone = isPhoneWidth(context);
+    final composerPlaceholder = ctrl.isStreaming
+        ? l10n.t(L10nKey.composerSteerPlaceholder)
+        : assistant != null &&
+              !(assistant.isBuiltin &&
+                  assistant.name.trim().toLowerCase() == 'default')
+        ? l10n.t(L10nKey.composerPlaceholderAssistant, <String, Object?>{
+            'name': assistant.name,
+          })
+        : l10n.t(L10nKey.shellComposerMessageBistre);
 
     final Widget composerField = Focus(
       onKeyEvent: (_, event) {
@@ -474,15 +483,8 @@ class _FolioComposerState extends State<FolioComposer> {
           key: const Key('composer_input'),
           controller: _textController,
           focusNode: widget.focusNode,
-          placeholder: ctrl.isStreaming
-              ? l10n.t(L10nKey.composerSteerPlaceholder)
-              : assistant != null &&
-                    !(assistant.isBuiltin &&
-                        assistant.name.trim().toLowerCase() == 'default')
-              ? l10n.t(L10nKey.composerPlaceholderAssistant, <String, Object?>{
-                  'name': assistant.name,
-                })
-              : l10n.t(L10nKey.shellComposerMessageBistre),
+          placeholder: composerPlaceholder,
+          semanticsLabel: composerPlaceholder,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           contentInsertionConfiguration: _contentInsertion,
@@ -518,13 +520,7 @@ class _FolioComposerState extends State<FolioComposer> {
                   ComposerAsides(controller: ctrl),
                 if (ComposerNotice.shows(ctrl))
                   ComposerNotice(controller: ctrl),
-              ])
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    bottom: BistreSpacing.s8,
-                  ),
-                  child: banner,
-                ),
+              ]) ...[banner, const SizedBox(height: BistreSpacing.s8)],
               DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.bgElevated,

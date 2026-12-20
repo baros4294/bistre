@@ -161,6 +161,7 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
               controller: _ctrl,
               focusNode: _focus,
               placeholder: widget.placeholder,
+              semanticsLabel: widget.placeholder,
               maxLines: 1,
               compact: true,
               onSubmitted: _commit,

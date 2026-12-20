@@ -173,12 +173,11 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         _syncField(_negCtrl, _negFocus, v.video.negativePrompt ?? '');
       case MediaControlKind.audio:
         _syncField(_voiceCtrl, _voiceFocus, v.audio.voice ?? '');
+        final speed = v.audio.speedMilli;
         _syncField(
           _speedCtrl,
           _speedFocus,
-          v.audio.speedMilli != null
-              ? (v.audio.speedMilli! / 1000.0).toString()
-              : '',
+          speed == null ? '' : '${speed / 1000}',
         );
         _syncField(_instrCtrl, _instrFocus, v.audio.instructions ?? '');
         _syncField(
@@ -856,6 +855,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           controller: ctrl,
           focusNode: focus,
           placeholder: l10n.t(placeholderKey),
+          semanticsLabel: l10n.t(placeholderKey),
           maxLines: maxLines,
           compact: true,
           submitOnEnter: maxLines == 1,

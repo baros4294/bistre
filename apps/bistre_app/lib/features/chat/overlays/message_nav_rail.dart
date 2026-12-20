@@ -352,6 +352,9 @@ class _MessageNavRailState extends State<MessageNavRail> {
                               placeholder: l10n.t(
                                 L10nKey.chatNavFilterPlaceholder,
                               ),
+                              semanticsLabel: l10n.t(
+                                L10nKey.chatNavFilterPlaceholder,
+                              ),
                               maxLines: 1,
                               compact: true,
                               submitOnEnter: false,

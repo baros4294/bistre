@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 
 /// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
 /// submitted `env` values into `LocalSecretVault` while stripping plaintext values from heap.
@@ -59,6 +60,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   final FocusNode _keyFocus = FocusNode();
   final FocusNode _valFocus = FocusNode();
   bool _editing = false;
+  bool _keyInvalid = false;
+  bool _valInvalid = false;
 
   @override
   void didUpdateWidget(covariant McpEnvEditor oldWidget) {
@@ -66,7 +69,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     if (oldWidget.server.id != widget.server.id) {
       _keyCtrl.clear();
       _valCtrl.clear();
-      _editing = false;
+      _editing = _keyInvalid = _valInvalid = false;
     }
   }
 
@@ -87,10 +90,22 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     return keys;
   }
 
+  void _clearError() {
+    if (!_keyInvalid && !_valInvalid) return;
+    setState(() => _keyInvalid = _valInvalid = false);
+  }
+
   Future<void> _addVariable() async {
     final key = _keyCtrl.text.trim();
     final value = _valCtrl.text;
-    if (key.isEmpty || value.isEmpty) return;
+    if (key.isEmpty || value.isEmpty) {
+      setState(() {
+        _keyInvalid = key.isEmpty;
+        _valInvalid = value.isEmpty;
+      });
+      return;
+    }
+    _clearError();
     final next = widget.server.copyWith(
       env: <String, String>{...widget.server.env, key: value},
     );
@@ -116,67 +131,81 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     List<String> keys,
-  ) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (keys.isNotEmpty)
+        InkText(
+          l10n.t(L10nKey.settingsAgentMcpEnvCount, <String, Object?>{
+            'count': keys.length,
+          }),
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
+        ),
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
+        onPressed: () {
+          setState(() => _editing = true);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _keyFocus.requestFocus();
+          });
+        },
+      ),
+    ],
+  );
+
+  Widget _buildKeyRow(BistreLocalizationController l10n, String key) => Padding(
+    padding: const EdgeInsetsDirectional.only(bottom: 4),
+    child: Row(
       children: [
-        if (keys.isNotEmpty)
-          InkText(
-            l10n.t(L10nKey.settingsAgentMcpEnvCount, <String, Object?>{
-              'count': keys.length,
-            }),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
+        Expanded(
+          child: InkText(
+            key,
+            role: InkTextRole.codeBlock,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-          onPressed: () {
-            setState(() => _editing = true);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _keyFocus.requestFocus();
-            });
-          },
+        ),
+        const SizedBox(width: 8),
+        BistreIconButton(
+          icon: BistreUiIcon.trash,
+          size: 14,
+          dimension: 40,
+          semanticsLabel: l10n.t(L10nKey.shellRemove),
+          onPressed: () => unawaited(_removeVariable(key)),
         ),
       ],
-    );
-  }
+    ),
+  );
 
-  Widget _buildKeyRow(BistreLocalizationController l10n, String key) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkText(
-              key,
-              role: InkTextRole.codeBlock,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          BistreIconButton(
-            icon: BistreUiIcon.trash,
-            size: 14,
-            dimension: 40,
-            semanticsLabel: l10n.t(L10nKey.shellRemove),
-            onPressed: () => unawaited(_removeVariable(key)),
-          ),
-        ],
+  Widget _buildEditorActions(BistreLocalizationController l10n) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
+        primary: true,
+        onPressed: () => unawaited(_addVariable()),
       ),
-    );
-  }
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
+        onPressed: () {
+          _keyCtrl.clear();
+          _valCtrl.clear();
+          setState(() => _editing = _keyInvalid = _valInvalid = false);
+        },
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final keys = _configuredKeys;
-    if (!_editing) {
-      return _buildCollapsed(theme, l10n, keys);
-    }
+    if (!_editing) return _buildCollapsed(theme, l10n, keys);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -202,7 +231,10 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                 controller: _keyCtrl,
                 focusNode: _keyFocus,
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
+                hasError: _keyInvalid,
                 maxLines: 1,
+                onChanged: (_) => _clearError(),
                 onSubmitted: _valFocus.requestFocus,
               ),
             ),
@@ -212,33 +244,22 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                 controller: _valCtrl,
                 focusNode: _valFocus,
                 placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
+                hasError: _valInvalid,
                 maxLines: 1,
                 obscureText: true,
+                onChanged: (_) => _clearError(),
                 onSubmitted: () => unawaited(_addVariable()),
               ),
             ),
           ],
         ),
+        if (_keyInvalid || _valInvalid)
+          SettingsInlineError(
+            message: l10n.t(L10nKey.settingsAgentMcpEnvRequired),
+          ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
-              primary: true,
-              onPressed: () => unawaited(_addVariable()),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
-              onPressed: () {
-                _keyCtrl.clear();
-                _valCtrl.clear();
-                setState(() => _editing = false);
-              },
-            ),
-          ],
-        ),
+        _buildEditorActions(l10n),
       ],
     );
   }

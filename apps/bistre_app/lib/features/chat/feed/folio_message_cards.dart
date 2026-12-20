@@ -198,11 +198,10 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 controller: _text,
                 focusNode: _focus,
                 placeholder: l10n.t(L10nKey.chatCompactedTitle),
+                semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
                 maxLines: 12,
                 submitOnEnter: false,
-                onSubmitted: () {
-                  if (canSave) unawaited(_save());
-                },
+                onSubmitted: canSave ? () => unawaited(_save()) : () {},
               )
             else
               InkText(

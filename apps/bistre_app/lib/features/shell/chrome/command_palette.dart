@@ -57,19 +57,18 @@ class _CommandPaletteState extends State<CommandPalette> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final ctx = _itemKeys[index]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration:
-              BistreMotion.shouldReduceMotion(
-                context,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-              )
-              ? Duration.zero
-              : BistreMotion.leaving,
-          alignment: 0.5,
-        );
-      }
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration:
+            BistreMotion.shouldReduceMotion(
+              context,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            )
+            ? Duration.zero
+            : BistreMotion.leaving,
+        alignment: 0.5,
+      );
     });
   }
 
@@ -210,6 +209,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         ? 0
         : _selectedIndex.clamp(0, entries.length - 1);
 
+    final placeholder = l10n.t(L10nKey.palettePlaceholder);
     return FolioModalBackdrop(
       onDismiss: ctrl.closeCommandPalette,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -283,14 +283,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                               child: QuillInput(
                                 controller: _queryController,
                                 focusNode: _queryFocus,
-                                placeholder: l10n.t(L10nKey.palettePlaceholder),
+                                placeholder: placeholder,
+                                semanticsLabel: placeholder,
                                 maxLines: 1,
                                 submitOnEnter: false,
                                 frameless: true,
                                 onSubmitted: () {
-                                  if (entries.isNotEmpty) {
+                                  if (entries.isNotEmpty)
                                     _runEntry(entries[clampedIndex]);
-                                  }
                                 },
                                 onChanged: (q) => setState(() {
                                   _query = q;

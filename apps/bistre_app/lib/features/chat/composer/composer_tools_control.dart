@@ -366,6 +366,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 controller: _prefillCtrl,
                 focusNode: _prefillFocus,
                 placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
                 maxLines: 2,
                 compact: true,
                 submitOnEnter: false,

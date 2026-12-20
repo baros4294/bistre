@@ -152,6 +152,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
           controller: _field,
           focusNode: _focus,
           placeholder: l10n.t(L10nKey.settingsAgentMcpTokenPlaceholder),
+          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
           maxLines: 1,
           obscureText: true,
           onSubmitted: () => unawaited(_save(_field.text)),

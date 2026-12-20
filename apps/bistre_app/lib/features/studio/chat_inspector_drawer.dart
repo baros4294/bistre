@@ -143,6 +143,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
               ? summary.pinnedCount
               : 0);
 
+    final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
     return FolioFadeSlide(
       beginOffset: const Offset(0.04, 0),
       fade: false,
@@ -295,6 +296,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           providerId: ctrl.activeProvider?.id ?? '',
                           textController: _modelOverrideCtrl,
                           focusNode: _modelOverrideFocus,
+                          semanticsLabel: l10n.t(L10nKey.providerFieldModel),
                           placeholder: ctrl.activeModelId.isNotEmpty
                               ? ctrl.activeModelId
                               : l10n.t(L10nKey.providerFieldModelPlaceholder),
@@ -326,6 +328,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           placeholder: l10n.t(
                             L10nKey.chatInspectorOverridePromptHint,
                           ),
+                          semanticsLabel: l10n.t(
+                            L10nKey.chatInspectorOverridePrompt,
+                          ),
                           minLines: 3,
                           submitOnEnter: false,
                           onSubmitted: () {},
@@ -346,15 +351,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           label: l10n.t(L10nKey.settingsAssistantsTemperature),
                           displayValue: tempMilli != null
                               ? (tempMilli / 1000.0).toStringAsFixed(2)
-                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                              : defaultLabel,
                           value: (tempMilli ?? 700) / 1000.0,
                           min: 0.0,
                           max: 2.0,
                           step: 0.05,
                           unset: tempMilli == null,
-                          unsetLabel: l10n.t(
-                            L10nKey.settingsAssistantsParamsDefault,
-                          ),
+                          unsetLabel: defaultLabel,
                           onChanged: (v) => setState(
                             () => _previewTempMilli = (v * 1000).round(),
                           ),
@@ -372,15 +375,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
                           displayValue: maxTok != null
                               ? maxTok.toString()
-                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                              : defaultLabel,
                           value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
                           min: 256,
                           max: 32768,
                           step: 256,
                           unset: maxTok == null,
-                          unsetLabel: l10n.t(
-                            L10nKey.settingsAssistantsParamsDefault,
-                          ),
+                          unsetLabel: defaultLabel,
                           onChanged: (v) =>
                               setState(() => _previewMaxTok = v.round()),
                           onChangeEnd: (v) {
@@ -397,15 +398,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           label: l10n.t(L10nKey.settingsAssistantsTopP),
                           displayValue: topPMilli != null
                               ? (topPMilli / 1000.0).toStringAsFixed(2)
-                              : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                              : defaultLabel,
                           value: (topPMilli ?? 1000) / 1000.0,
                           min: 0.1,
                           max: 1.0,
                           step: 0.05,
                           unset: topPMilli == null,
-                          unsetLabel: l10n.t(
-                            L10nKey.settingsAssistantsParamsDefault,
-                          ),
+                          unsetLabel: defaultLabel,
                           onChanged: (v) => setState(
                             () => _previewTopPMilli = (v * 1000).round(),
                           ),

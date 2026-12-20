@@ -72,6 +72,17 @@ WidgetBuilder _toggleRow(
       },
     );
 
+typedef _PrefToggleSpec = (L10nKey, bool, UiDisplayPrefs Function(bool));
+
+List<WidgetBuilder> _toggleRows(
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  List<_PrefToggleSpec> specs,
+) => <WidgetBuilder>[
+  for (final (key, value, update) in specs)
+    _toggleRow(l10n, ctrl, key, value, update),
+];
+
 List<WidgetBuilder> _displayRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
@@ -90,69 +101,53 @@ List<WidgetBuilder> _displayRowBuilders(
       ('hidden', L10nKey.settingsPrefsNavHidden),
     ]),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowModelIcon,
-    p.showModelIcon,
-    (v) => p.copyWith(showModelIcon: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowModelName,
-    p.showModelName,
-    (v) => p.copyWith(showModelName: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowProviderModel,
-    p.showProviderAfterModel,
-    (v) => p.copyWith(showProviderAfterModel: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowThinking,
-    p.showThinkingCards,
-    (v) => p.copyWith(showThinkingCards: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowTools,
-    p.showToolCards,
-    (v) => p.copyWith(showToolCards: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowChatDates,
-    p.showChatListDates,
-    (v) => p.copyWith(showChatListDates: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowTimestamps,
-    p.showUserTimestamp,
-    (v) => p.copyWith(showUserTimestamp: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowUserName,
-    p.showUserName,
-    (v) => p.copyWith(showUserName: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsShowSentFiles,
-    p.showSentFiles,
-    (v) => p.copyWith(showSentFiles: v),
-  ),
+  ..._toggleRows(l10n, ctrl, <_PrefToggleSpec>[
+    (
+      L10nKey.settingsPrefsShowModelIcon,
+      p.showModelIcon,
+      (v) => p.copyWith(showModelIcon: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowModelName,
+      p.showModelName,
+      (v) => p.copyWith(showModelName: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowProviderModel,
+      p.showProviderAfterModel,
+      (v) => p.copyWith(showProviderAfterModel: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowThinking,
+      p.showThinkingCards,
+      (v) => p.copyWith(showThinkingCards: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowTools,
+      p.showToolCards,
+      (v) => p.copyWith(showToolCards: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowChatDates,
+      p.showChatListDates,
+      (v) => p.copyWith(showChatListDates: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowTimestamps,
+      p.showUserTimestamp,
+      (v) => p.copyWith(showUserTimestamp: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowUserName,
+      p.showUserName,
+      (v) => p.copyWith(showUserName: v),
+    ),
+    (
+      L10nKey.settingsPrefsShowSentFiles,
+      p.showSentFiles,
+      (v) => p.copyWith(showSentFiles: v),
+    ),
+  ]),
 ];
 
 List<WidgetBuilder> _renderingRowBuilders(
@@ -161,27 +156,23 @@ List<WidgetBuilder> _renderingRowBuilders(
   FolioController ctrl,
   UiDisplayPrefs p,
 ) => <WidgetBuilder>[
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsRenderUserMd,
-    p.renderUserMarkdown,
-    (v) => p.copyWith(renderUserMarkdown: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsRenderMath,
-    p.renderMathFormulas,
-    (v) => p.copyWith(renderMathFormulas: v),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    L10nKey.settingsPrefsCollapseCode,
-    p.autoCollapseCodeBlocks,
-    (v) => p.copyWith(autoCollapseCodeBlocks: v),
-  ),
+  ..._toggleRows(l10n, ctrl, <_PrefToggleSpec>[
+    (
+      L10nKey.settingsPrefsRenderUserMd,
+      p.renderUserMarkdown,
+      (v) => p.copyWith(renderUserMarkdown: v),
+    ),
+    (
+      L10nKey.settingsPrefsRenderMath,
+      p.renderMathFormulas,
+      (v) => p.copyWith(renderMathFormulas: v),
+    ),
+    (
+      L10nKey.settingsPrefsCollapseCode,
+      p.autoCollapseCodeBlocks,
+      (v) => p.copyWith(autoCollapseCodeBlocks: v),
+    ),
+  ]),
   (_) => _buildSyntaxThemeRow(theme, l10n, ctrl, p),
 ];
 
@@ -247,64 +238,48 @@ List<WidgetBuilder> _behaviorRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
   UiDisplayPrefs p,
-) => <WidgetBuilder>[
-  _toggleRow(
-    l10n,
-    ctrl,
+) => _toggleRows(l10n, ctrl, <_PrefToggleSpec>[
+  (
     L10nKey.settingsPrefsCollapseThinking,
     p.autoCollapseThinking,
     (v) => p.copyWith(autoCollapseThinking: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsConfirmRegenerate,
     p.confirmBeforeRegenerating,
     (v) => p.copyWith(confirmBeforeRegenerating: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsCollapseLong,
     p.collapseLongMessages,
     (v) => p.copyWith(collapseLongMessages: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsFollowReplies,
     p.followWhileStreaming,
     (v) => p.copyWith(followWhileStreaming: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsNewChatOnLaunch,
     p.newChatOnLaunch,
     (v) => p.copyWith(newChatOnLaunch: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsNewChatOnAssistant,
     p.newChatOnAssistantSwitch,
     (v) => p.copyWith(newChatOnAssistantSwitch: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsNewChatAfterDelete,
     p.newChatAfterDelete,
     (v) => p.copyWith(newChatAfterDelete: v),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
+  (
     L10nKey.settingsPrefsConfirmDelete,
     p.confirmBeforeDeletingChat,
     (v) => p.copyWith(confirmBeforeDeletingChat: v),
   ),
-];
+]);
 
 List<WidgetBuilder> _desktopRowBuilders(
   BistreLocalizationController l10n,
@@ -350,3 +325,45 @@ List<WidgetBuilder> _desktopRowBuilders(
     sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
   ),
 ];
+
+/// A slider setting row showing its formatted value and optional Reset button.
+Widget buildAppearanceSliderRow({
+  required BistreThemeData theme,
+  required BistreLocalizationController l10n,
+  required String label,
+  required String valueText,
+  required double value,
+  required double min,
+  required double max,
+  required double step,
+  required VoidCallback? onReset,
+  required ValueChanged<double> onChanged,
+}) => BistreSettingRow(
+  label: label,
+  trailing: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      InkText(
+        valueText,
+        role: InkTextRole.captionMeta,
+        color: theme.inkSecondary,
+      ),
+      if (onReset != null) ...[
+        const SizedBox(width: 8),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAppearanceFontReset),
+          compact: true,
+          onPressed: onReset,
+        ),
+      ],
+    ],
+  ),
+  bottom: BistreSlider(
+    value: value,
+    min: min,
+    max: max,
+    step: step,
+    semanticsLabel: label,
+    onChanged: onChanged,
+  ),
+);

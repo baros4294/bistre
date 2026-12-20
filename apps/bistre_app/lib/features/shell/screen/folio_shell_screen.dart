@@ -658,6 +658,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final modelDisplay = ctrl.activeProviderModelDisplay;
     final hasProvider = ctrl.hasConfiguredProvider;
     final activeProv = ctrl.activeProvider;
+    final searchHint = l10n.t(L10nKey.shellSearchPlaceholder);
 
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(
@@ -863,9 +864,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             child: QuillInput(
                               controller: _searchController,
                               focusNode: _searchFocus,
-                              placeholder: l10n.t(
-                                L10nKey.shellSearchPlaceholder,
-                              ),
+                              placeholder: searchHint,
+                              semanticsLabel: searchHint,
                               maxLines: 1,
                               submitOnEnter: false,
                               onSubmitted: () {},

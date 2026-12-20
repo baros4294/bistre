@@ -134,6 +134,7 @@ class SettingsLabeledInput extends StatelessWidget {
           controller: controller,
           focusNode: focusNode,
           placeholder: placeholder,
+          semanticsLabel: label,
           maxLines: maxLines,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
@@ -186,7 +187,7 @@ class SettingsInputActionBar extends StatelessWidget {
     controller: controller,
     focusNode: focusNode,
     placeholder: placeholder,
-    semanticsLabel: semanticsLabel,
+    semanticsLabel: semanticsLabel ?? placeholder,
     maxLines: maxLines,
     compact: compact,
     submitOnEnter: submitOnEnter,
@@ -243,27 +244,7 @@ class SettingsInputActionBar extends StatelessWidget {
 }
 
 /// Accessible live-region inline validation error for Settings inputs.
-class SettingsInlineError extends StatelessWidget {
-  const SettingsInlineError({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: Semantics(
-        liveRegion: true,
-        child: InkText(
-          message,
-          role: InkTextRole.captionMeta,
-          color: theme.statusErr,
-        ),
-      ),
-    );
-  }
-}
+typedef SettingsInlineError = QuillInlineError;
 
 /// Highlighted warning or error callout box shared by Settings views.
 class SettingsNoticeBox extends StatelessWidget {
@@ -342,6 +323,8 @@ class SettingsInputRow extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       placeholder: placeholder,
+      semanticsLabel: label,
+      errorText: errorText,
       maxLines: maxLines,
       minLines: minLines,
       obscureText: obscureText,
@@ -353,18 +336,14 @@ class SettingsInputRow extends StatelessWidget {
       label: label,
       description: description,
       trailing: trailing,
-      bottom: errorText == null && bottomExtra == null
+      bottom: bottomExtra == null
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 input,
-                if (errorText case final err?)
-                  SettingsInlineError(message: err),
-                if (bottomExtra case final extra?) ...[
-                  const SizedBox(height: BistreSpacing.s8),
-                  extra,
-                ],
+                const SizedBox(height: BistreSpacing.s8),
+                bottomExtra!,
               ],
             ),
     );
@@ -398,6 +377,7 @@ class SettingsSearchField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       placeholder: placeholder,
+      semanticsLabel: placeholder,
       maxLines: 1,
       compact: true,
       submitOnEnter: false,

@@ -184,9 +184,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void _onControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
-    if (_syncSelection()) {
-      setState(() {});
-    }
+    if (_syncSelection()) setState(() {});
   }
 
   @override
@@ -798,6 +796,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           placeholder: l10n.t(
                             L10nKey.providerFieldModelPlaceholder,
                           ),
+                          semanticsLabel: l10n.t(L10nKey.providerFieldModel),
                           maxLines: 1,
                           submitOnEnter: false,
                           onChanged: (_) => setState(() {}),

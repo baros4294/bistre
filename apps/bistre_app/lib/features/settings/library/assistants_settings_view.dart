@@ -690,6 +690,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                 textController: _modelCtrl,
                 focusNode: _modelFocus,
                 placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
+                semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) => setState(() => _modelCtrl.text = id),
               ),
             ),
@@ -711,9 +712,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               errorText: _maxTokensError
                   ? l10n.t(L10nKey.settingsModelInvalidLimit)
                   : null,
-              onChanged: (_) => setState(() {
-                if (_maxTokensError) _maxTokensError = false;
-              }),
+              onChanged: (_) => setState(() => _maxTokensError = false),
             ),
             _milliSliderRow(
               l10n,

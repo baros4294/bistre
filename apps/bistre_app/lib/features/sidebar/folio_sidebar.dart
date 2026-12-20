@@ -125,6 +125,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final filterHint = l10n.t(L10nKey.sidebarFilterPlaceholder);
 
     return SizedBox(
       width:
@@ -169,11 +170,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                             ),
                     ),
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        10,
-                        6,
-                        10,
-                        6,
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
                       ),
                       child: Row(
                         children: [
@@ -187,9 +186,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
                             child: QuillInput(
                               controller: _filterController,
                               focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.sidebarFilterPlaceholder,
-                              ),
+                              placeholder: filterHint,
+                              semanticsLabel: filterHint,
                               maxLines: 1,
                               submitOnEnter: false,
                               frameless: true,
@@ -606,6 +604,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 controller: _renameController,
                 focusNode: _renameFocus,
                 placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                 maxLines: 1,
                 compact: true,
                 onSubmitted: () => _commitRename(thread.id),

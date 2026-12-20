@@ -219,13 +219,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     controller: _queryCtrl,
                     focusNode: _queryFocus,
                     placeholder: l10n.t(L10nKey.chatModelSearch),
+                    semanticsLabel: l10n.t(L10nKey.chatModelSearch),
                     maxLines: 1,
                     compact: true,
                     submitOnEnter: false,
                     onSubmitted: () {
-                      if (filtered.isNotEmpty) {
-                        _selectOption(filtered.first);
-                      }
+                      if (filtered.isNotEmpty) _selectOption(filtered.first);
                     },
                     onChanged: (_) => setState(() {}),
                   ),

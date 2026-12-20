@@ -1,10 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
+import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
+import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +25,34 @@ import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _quillWithLabel(String label) => find.byWidgetPredicate(
+  (w) => w is QuillInput && w.semanticsLabel == label,
+  description: 'QuillInput(semanticsLabel: "$label")',
+);
+bool _hasLiveRegion(Finder textFinder) => find
+    .ancestor(
+      of: textFinder,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.liveRegion == true,
+      ),
+    )
+    .evaluate()
+    .isNotEmpty;
+Widget _settingsTestHost(BistreLocalizationController l10n, Widget child) =>
+    WidgetsApp(
+      color: const Color(0xFF000000),
+      builder: (_, _) => BistreTheme(
+        data: BistreThemeData.warmSepia,
+        child: BistreLocalizations(
+          controller: l10n,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(builder: (_) => SingleChildScrollView(child: child)),
+            ],
+          ),
+        ),
+      ),
+    );
 
 void main() {
   testWidgets(
@@ -267,6 +304,171 @@ void main() {
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
         await openSettingsTab(t, c, SettingsTab.updates);
         expect(c.assistants.first.name, 'Default Renamed');
+      });
+    },
+  );
+
+  testWidgets(
+    'Settings wrappers, budget, model picker, and vault inputs expose semantics labels',
+    (t) async {
+      await withShell(t, (s) async {
+        final ctrls = List<TextEditingController>.generate(
+          5,
+          (_) => TextEditingController(),
+        );
+        final foci = List<FocusNode>.generate(5, (_) => FocusNode());
+        addTearDown(() {
+          for (final c in ctrls) {
+            c.dispose();
+          }
+          for (final f in foci) {
+            f.dispose();
+          }
+        });
+        await t.pumpWidget(
+          _settingsTestHost(
+            s.l10n,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SettingsLabeledInput(
+                  label: 'Project name',
+                  controller: ctrls[0],
+                  focusNode: foci[0],
+                  placeholder: 'Optional name',
+                  onSubmitted: () {},
+                ),
+                SettingsInputRow(
+                  label: 'Max output tokens',
+                  controller: ctrls[1],
+                  focusNode: foci[1],
+                  placeholder: 'Default',
+                  errorText: 'Must be positive',
+                ),
+                ProviderFieldRow(
+                  label: 'Base URL',
+                  ctrl: ctrls[2],
+                  focus: foci[2],
+                  placeholder: 'https://api.example.com',
+                ),
+                ModelPickerField(
+                  controller: s.controller,
+                  providerId: '',
+                  textController: ctrls[3],
+                  focusNode: foci[3],
+                  placeholder: 'Select model',
+                  semanticsLabel: 'Title model',
+                  onSelectedModel: (_) {},
+                ),
+                ProviderApiKeyVaultCard(
+                  controller: s.controller,
+                  provider: s.controller.providers.first,
+                  storedKeys: const <String>[],
+                  revealedIndices: const <int>{},
+                  apiKeyCtrl: ctrls[4],
+                  apiKeyFocus: foci[4],
+                  showKey: false,
+                  autoFetchModels: false,
+                  onToggleShowKey: () {},
+                  onToggleRevealIndex: (_) {},
+                  onFlushUnsavedConfig: () async {},
+                  onReloadStoredKeys: () async {},
+                  onClearRevealed: () {},
+                ),
+                SizedBox(
+                  height: 700,
+                  child: BudgetSafetySettingsView(controller: s.controller),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(_quillWithLabel('Project name'), findsOneWidget);
+        expect(_quillWithLabel('Max output tokens'), findsOneWidget);
+        expect(_quillWithLabel('Base URL'), findsOneWidget);
+        expect(_hasLiveRegion(find.text('Must be positive')), isTrue);
+        expect(_quillWithLabel('Title model'), findsOneWidget);
+        expect(
+          _quillWithLabel(s.t(L10nKey.providerFieldApiKey)),
+          findsOneWidget,
+        );
+        expect(
+          _quillWithLabel(s.t(L10nKey.settingsBudgetCustomAmount)),
+          findsOneWidget,
+        );
+        expect(
+          _quillWithLabel(s.t(L10nKey.settingsBudgetChatLimit)),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'McpEnvEditor and McpTokenRow expose semantics labels and inline errors',
+    (t) async {
+      await withShell(t, (s) async {
+        const srv = EngineMcpServerConfig(
+          id: 'srv-1',
+          name: 'Local MCP',
+          transport: 'stdio',
+          command: 'npx',
+        );
+        s.controller.catalog.mcpServers = const <EngineMcpServerConfig>[srv];
+
+        await t.pumpWidget(
+          _settingsTestHost(
+            s.l10n,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                McpEnvEditor(controller: s.controller, server: srv),
+                McpTokenRow(controller: s.controller, serverId: 'srv-http'),
+              ],
+            ),
+          ),
+        );
+
+        await t.tap(
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentMcpEnvEdit),
+          ),
+        );
+        await t.pumpAndSettle();
+        final keyInput = _quillWithLabel(
+          s.t(L10nKey.settingsAgentMcpEnvKeyLabel),
+        );
+        final valInput = _quillWithLabel(
+          s.t(L10nKey.settingsAgentMcpEnvValLabel),
+        );
+        final reqErr = s.t(L10nKey.settingsAgentMcpEnvRequired);
+        await t.tap(
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentMcpEnvAdd),
+          ),
+        );
+        await t.pump();
+        expect(t.widget<QuillInput>(keyInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(valInput).hasError, isTrue);
+        expect(_hasLiveRegion(find.text(reqErr)), isTrue);
+
+        await t.enterText(_in(keyInput, find.byType(EditableText)), 'TOKEN');
+        await t.pump();
+        expect(find.text(reqErr), findsNothing);
+
+        await t.tap(
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentMcpTokenAdd),
+          ),
+        );
+        await t.pump();
+        expect(
+          _quillWithLabel(s.t(L10nKey.settingsAgentMcpToken)),
+          findsOneWidget,
+        );
       });
     },
   );
