@@ -215,10 +215,12 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     let busy_ms: i64 = rw.pragma_query_value(None, "busy_timeout", |r| r.get(0))?;
     let secure_del: i64 = rw.pragma_query_value(None, "secure_delete", |r| r.get(0))?;
     let journal: String = rw.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+    let writer_cache_size: i64 = rw.pragma_query_value(None, "cache_size", |r| r.get(0))?;
     assert_eq!(sync_mode, 2, "synchronous must be FULL (2)");
     assert_eq!(busy_ms, 5000);
     assert_eq!(secure_del, 1);
     assert!(journal.eq_ignore_ascii_case("wal"));
+    assert_eq!(writer_cache_size, -8000);
     drop(rw);
 
     let ro = Connection::open_with_flags(
@@ -227,7 +229,9 @@ fn role_aware_pragmas_enforce_durability_and_readonly_isolation() -> TestResult 
     )?;
     configure_sqlite_connection(&ro, ConnectionRole::ReadOnly)?;
     let query_only: i64 = ro.pragma_query_value(None, "query_only", |r| r.get(0))?;
+    let reader_cache_size: i64 = ro.pragma_query_value(None, "cache_size", |r| r.get(0))?;
     assert_eq!(query_only, 1);
+    assert_eq!(reader_cache_size, -2000);
     let write_attempt = ro.execute("CREATE TABLE forbidden (x INTEGER)", []);
     assert!(write_attempt.is_err());
     if let Err(err) = write_attempt {
@@ -279,7 +283,10 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
         );
     }
     let check_conn = open_writer_connection(&db_path, false)?;
-    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+    for (shadow, needle) in [
+        ("nodes_fts_data", canary.as_bytes()),
+        ("nodes_fts_tri_data", b"xyz" as &[u8]),
+    ] {
         let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
         let blocks = stmt
             .query_map([], |r| r.get::<_, Vec<u8>>(0))?
@@ -287,7 +294,7 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
         assert!(
             !blocks
                 .iter()
-                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+                .any(|b| b.windows(needle.len()).any(|w| w == needle)),
             "deleted plaintext must not survive in FTS5 shadow table {shadow}"
         );
     }
@@ -441,7 +448,10 @@ fn delete_thread_allows_concurrent_readers_and_rewarms_after_scrub() -> TestResu
     assert_eq!(storage.list_nodes(&t2.id)?.len(), 1);
 
     let check_conn = open_writer_connection(&db_path, false)?;
-    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+    for (shadow, needle) in [
+        ("nodes_fts_data", canary.as_bytes()),
+        ("nodes_fts_tri_data", b"xyz" as &[u8]),
+    ] {
         let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
         let blocks = stmt
             .query_map([], |r| r.get::<_, Vec<u8>>(0))?
@@ -449,7 +459,7 @@ fn delete_thread_allows_concurrent_readers_and_rewarms_after_scrub() -> TestResu
         assert!(
             !blocks
                 .iter()
-                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+                .any(|b| b.windows(needle.len()).any(|w| w == needle)),
             "deleted plaintext must not survive in {shadow}"
         );
     }
@@ -508,7 +518,10 @@ fn startup_replays_pending_forensic_scrub_after_crash() -> TestResult {
         );
     }
     let check_conn = open_writer_connection(&db_path, false)?;
-    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+    for (shadow, needle) in [
+        ("nodes_fts_data", canary.as_bytes()),
+        ("nodes_fts_tri_data", b"884" as &[u8]),
+    ] {
         let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
         let blocks = stmt
             .query_map([], |r| r.get::<_, Vec<u8>>(0))?
@@ -516,10 +529,70 @@ fn startup_replays_pending_forensic_scrub_after_crash() -> TestResult {
         assert!(
             !blocks
                 .iter()
-                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+                .any(|b| b.windows(needle.len()).any(|w| w == needle)),
             "startup replay must scrub deleted plaintext from {shadow}"
         );
     }
     reopened.shutdown()?;
+    Ok(())
+}
+
+/// Deterministic checks for `next_scrub_wait` deadline boundaries, future coalescing delay in
+/// `schedule_forensic_scrub`, and single-node deletion forensic scrubbing.
+#[test]
+fn forensic_scrub_coalescing_deadline_and_single_node_delete() -> TestResult {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    let empty = Mutex::new(None);
+    assert_eq!(crate::forensic_scrub::next_scrub_wait(&empty), None);
+
+    let future = Mutex::new(Some(Instant::now() + Duration::from_secs(10)));
+    let remaining = crate::forensic_scrub::next_scrub_wait(&future)
+        .ok_or("expected non-empty wait before deadline")?;
+    assert!(remaining > Duration::ZERO);
+    assert!(bistre_protocol::lock_or_recover(&future, "test_future").is_some());
+
+    let elapsed = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .unwrap_or_else(Instant::now);
+    let past = Mutex::new(Some(elapsed));
+    assert_eq!(
+        crate::forensic_scrub::next_scrub_wait(&past),
+        Some(Duration::ZERO)
+    );
+    assert!(bistre_protocol::lock_or_recover(&past, "test_past").is_none());
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("coalesce_node.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let before = Instant::now();
+    storage.schedule_forensic_scrub();
+    let armed = *bistre_protocol::lock_or_recover(&storage.forensic_scrub_deadline, "test_armed");
+    assert!(
+        armed.is_some_and(|deadline| deadline > before),
+        "coalescing deadline must be scheduled strictly in the future"
+    );
+
+    let thread = storage.create_thread(None, "NodeDel", ThreadMode::Act, None, None)?;
+    let node = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Single node QZX_CANARY_771".to_owned(),
+        None,
+    )?;
+    storage.delete_node(thread.id, node.id)?;
+    storage.flush_forensic_scrub()?;
+
+    let check_conn = open_writer_connection(&db_path, false)?;
+    let mut stmt = check_conn.prepare("SELECT block FROM nodes_fts_tri_data")?;
+    let blocks = stmt
+        .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        !blocks.iter().any(|b| b.windows(3).any(|w| w == b"qzx")),
+        "delete_node + flush_forensic_scrub must purge deleted trigrams"
+    );
     Ok(())
 }

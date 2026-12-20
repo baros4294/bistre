@@ -153,7 +153,7 @@ pub(crate) fn run_writer_loop(
     }
 }
 
-fn next_scrub_wait(scrub_deadline: &Mutex<Option<Instant>>) -> Option<Duration> {
+pub(crate) fn next_scrub_wait(scrub_deadline: &Mutex<Option<Instant>>) -> Option<Duration> {
     let mut guard = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
     let deadline = (*guard)?;
     let now = Instant::now();

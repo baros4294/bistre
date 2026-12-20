@@ -473,7 +473,7 @@ impl StorageHandle {
                 &thread_id,
                 &node_id,
             )?;
-            let deleted_nodes = exec_cached_2(
+            exec_cached_2(
                 &tx,
                 "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
                 &node_id,
@@ -503,7 +503,7 @@ impl StorageHandle {
                 params![next_head, now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            commit_node_delete_tx(tx, deleted_nodes > 0)
+            commit_node_delete_tx(tx, true)
         })?;
         self.finish_node_delete(removed_nodes);
         Ok(())

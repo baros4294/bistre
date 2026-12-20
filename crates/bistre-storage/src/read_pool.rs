@@ -161,7 +161,7 @@ impl ReadPool {
     pub(crate) fn rewarm(&self) {
         let needed = {
             let state = lock_state(&self.inner);
-            if state.quiescing > 0 {
+            if state.quiescing != 0 {
                 return;
             }
             let total = state.idle.len().saturating_add(state.checked_out);
