@@ -29,7 +29,16 @@ class ToastMessage {
     this.tone = ToastTone.info,
     this.actionKey,
     this.onAction,
+    this.onExpire,
+    this.extendable = false,
+    this.extensionsUsed = 0,
+    this.maxExtensions = defaultMaxExtensions,
+    this.extensionDuration = defaultExtensionDuration,
+    this.expiryWarning = false,
   });
+
+  static const int defaultMaxExtensions = 10;
+  static const Duration defaultExtensionDuration = Duration(seconds: 20);
 
   final int id;
   final L10nKey key;
@@ -37,40 +46,169 @@ class ToastMessage {
   final ToastTone tone;
   final L10nKey? actionKey;
   final VoidCallback? onAction;
+  final VoidCallback? onExpire;
+  final bool extendable;
+  final int extensionsUsed;
+  final int maxExtensions;
+  final Duration extensionDuration;
+  final bool expiryWarning;
 
-  ToastMessage withId(int nextId) => ToastMessage(
-    key,
-    id: nextId,
-    args: args,
-    tone: tone,
-    actionKey: actionKey,
-    onAction: onAction,
-  );
+  bool get canExtend => extendable && extensionsUsed < maxExtensions;
+
+  ToastMessage withId(int nextId) => copyWith(id: nextId);
+
+  ToastMessage copyWith({int? id, int? extensionsUsed, bool? expiryWarning}) =>
+      ToastMessage(
+        key,
+        id: id ?? this.id,
+        args: args,
+        tone: tone,
+        actionKey: actionKey,
+        onAction: onAction,
+        onExpire: onExpire,
+        extendable: extendable,
+        extensionsUsed: extensionsUsed ?? this.extensionsUsed,
+        maxExtensions: maxExtensions,
+        extensionDuration: extensionDuration,
+        expiryWarning: expiryWarning ?? this.expiryWarning,
+      );
 }
 
 /// The current toast. Only the toast overlay listens, so showing or dismissing a notice never
 /// rebuilds the shell.
 class ToastNotifier extends ValueNotifier<ToastMessage?> {
-  ToastNotifier() : super(null);
+  ToastNotifier({Stopwatch? stopwatch})
+    : _stopwatch = stopwatch ?? Stopwatch(),
+      super(null);
 
+  static const Duration kExpiryWarningLead = Duration(seconds: 5);
+
+  final Stopwatch _stopwatch;
   int _nextId = 0;
   Timer? _timer;
+  Timer? _warningTimer;
+  Duration _remaining = Duration.zero;
+  bool _paused = false;
 
-  void show(ToastMessage message, Duration duration) {
-    _timer?.cancel();
-    value = message.id == 0 ? message.withId(++_nextId) : message;
-    _timer = Timer(duration, dismiss);
+  bool get isPaused => _paused;
+  bool get canExtend => value?.canExtend ?? false;
+
+  Duration get remaining {
+    if (value == null) return Duration.zero;
+    if (_paused) return _remaining;
+    final left = _remaining - _stopwatch.elapsed;
+    return left.isNegative ? Duration.zero : left;
   }
 
-  void dismiss() {
+  void show(ToastMessage message, Duration duration) {
+    final superseded = value;
+    _resetState();
+    _remaining = duration.isNegative ? Duration.zero : duration;
+    value = message.id == 0 ? message.withId(++_nextId) : message;
+    _scheduleTimers();
+    superseded?.onExpire?.call();
+  }
+
+  void setPaused(bool paused) => paused ? pause() : resume();
+
+  void pause() {
+    if (value == null || _paused) return;
+    _foldElapsed();
+    _cancelTimers();
+    _paused = true;
+  }
+
+  void resume() {
+    if (value == null || !_paused) return;
+    _paused = false;
+    if (_remaining <= Duration.zero) {
+      _handleExpire();
+      return;
+    }
+    _scheduleTimers();
+  }
+
+  bool extend([Duration? extra]) {
+    final current = value;
+    if (current == null || !current.canExtend) return false;
+    final delta = extra ?? current.extensionDuration;
+    if (!_paused) {
+      _foldElapsed();
+      _cancelTimers();
+    }
+    _remaining += delta;
+    value = current.copyWith(
+      extensionsUsed: current.extensionsUsed + 1,
+      expiryWarning: false,
+    );
+    if (!_paused) _scheduleTimers();
+    return true;
+  }
+
+  void dismiss({bool triggerExpire = false}) {
+    final previous = value;
+    _resetState();
+    value = null;
+    if (triggerExpire) previous?.onExpire?.call();
+  }
+
+  void _foldElapsed() {
+    _stopwatch.stop();
+    final left = _remaining - _stopwatch.elapsed;
+    _remaining = left.isNegative ? Duration.zero : left;
+    _stopwatch.reset();
+  }
+
+  void _resetState() {
+    _cancelTimers();
+    _stopwatch
+      ..stop()
+      ..reset();
+    _remaining = Duration.zero;
+    _paused = false;
+  }
+
+  void _scheduleTimers() {
+    _cancelTimers();
+    final current = value;
+    if (current == null) return;
+    _stopwatch
+      ..reset()
+      ..start();
+    _timer = Timer(_remaining, _handleExpire);
+    if (current.extendable && !current.expiryWarning) {
+      final lead = _remaining - kExpiryWarningLead;
+      if (lead > Duration.zero) {
+        _warningTimer = Timer(lead, _handleExpiryWarning);
+      }
+    }
+  }
+
+  void _handleExpiryWarning() {
+    _warningTimer = null;
+    final current = value;
+    if (current == null || !current.extendable || current.expiryWarning) return;
+    value = current.copyWith(expiryWarning: true);
+  }
+
+  void _handleExpire() {
+    final expired = value;
+    _resetState();
+    value = null;
+    expired?.onExpire?.call();
+  }
+
+  void _cancelTimers() {
     _timer?.cancel();
     _timer = null;
-    value = null;
+    _warningTimer?.cancel();
+    _warningTimer = null;
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _cancelTimers();
+    _stopwatch.stop();
     super.dispose();
   }
 }

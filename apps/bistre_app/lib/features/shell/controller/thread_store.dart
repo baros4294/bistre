@@ -47,7 +47,7 @@ class ThreadStore extends ChangeNotifier {
   String? newestBranchTopId;
 
   final List<String> openTabIds = <String>[];
-  final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
+  final Set<String> pendingThreadDeletes = <String>{};
   final Map<String, int> pendingDeleteTokens = <String, int>{};
   int deleteTokenSeq = 0;
   final Set<String> manuallyRenamedThreads = <String>{};

@@ -838,17 +838,13 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  /// Deletes a chat after an 8 s Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
+  /// Deletes a chat after a 20 s extendable Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
-    threadStore.pendingThreadDeletes.remove(threadId)?.cancel();
     final deleteToken = ++threadStore.deleteTokenSeq;
     threadStore.pendingDeleteTokens[threadId] = deleteToken;
     // Register pending delete and close its tab BEFORE awaiting `createNewFolio()` so
     // `listThreads()` never resurrects the deleted thread into `threadStore.threads` or `openTabs`.
-    threadStore.pendingThreadDeletes[threadId] = Timer(
-      const Duration(seconds: 8),
-      () => unawaited(_commitThreadDelete(threadId, deleteToken)),
-    );
+    threadStore.pendingThreadDeletes.add(threadId);
     // A deleted chat stops spending now, not when the Undo window ends; Undo restores the
     // chat and its messages, not the stopped reply.
     unawaited(_cancelRunOf(threadId));
@@ -868,11 +864,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
       }
     }
     if (session.disposed) return;
-    showToast(
-      L10nKey.toastDeleted,
-      actionKey: L10nKey.toastUndo,
-      onAction: () => unawaited(undoDeleteThread(threadId)),
-      duration: const Duration(seconds: 8),
+    toast.show(
+      ToastMessage(
+        L10nKey.toastDeleted,
+        actionKey: L10nKey.toastUndo,
+        onAction: () => unawaited(undoDeleteThread(threadId)),
+        onExpire: () => unawaited(_commitThreadDelete(threadId, deleteToken)),
+        extendable: true,
+      ),
+      ToastMessage.defaultExtensionDuration,
     );
     notify();
   }
@@ -889,7 +889,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       threadStore.pendingThreadDeletes.isEmpty
       ? threads
       : threads
-            .where((t) => !threadStore.pendingThreadDeletes.containsKey(t.id))
+            .where((t) => !threadStore.pendingThreadDeletes.contains(t.id))
             .toList();
 
   Future<void> _commitThreadDelete(String threadId, int deleteToken) async {

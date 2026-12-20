@@ -384,12 +384,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> clearAllThreads() async {
     final ids = <String>{
       for (final t in threadStore.threads) t.id,
-      ...threadStore.pendingThreadDeletes.keys,
+      ...threadStore.pendingThreadDeletes,
     };
-    for (final id in threadStore.pendingThreadDeletes.keys.toList()) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-      threadStore.pendingDeleteTokens.remove(id);
-    }
+    threadStore.pendingThreadDeletes.clear();
+    threadStore.pendingDeleteTokens.clear();
     for (final id in ids) {
       cleanupThreadState(id);
     }

@@ -482,13 +482,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
     );
   }
 
-  /// Restores a chat deleted less than 8 s ago.
+  /// Restores a chat deleted inside its Undo window.
   @override
   Future<void> undoDeleteThread(String threadId) async {
-    final timer = threadStore.pendingThreadDeletes.remove(threadId);
+    final wasPending = threadStore.pendingThreadDeletes.remove(threadId);
     threadStore.pendingDeleteTokens.remove(threadId);
-    if (timer == null || session.disposed) return;
-    timer.cancel();
+    if (!wasPending || session.disposed) return;
     dismissToast();
     try {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -502,9 +501,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Commits every chat still inside its Undo window (app pause, close, or dispose).
   @override
   Future<void> flushPendingDeletes() async {
-    final ids = threadStore.pendingThreadDeletes.keys.toList();
+    final ids = threadStore.pendingThreadDeletes.toList();
     for (final id in ids) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
+      threadStore.pendingThreadDeletes.remove(id);
       threadStore.pendingDeleteTokens.remove(id);
       try {
         await gateway.deleteThread(id);
@@ -512,6 +511,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         noteNonFatal('flush_pending_delete', e);
       }
     }
+    if (ids.isNotEmpty && !session.disposed) dismissToast();
   }
 
   Future<void> renameThread(String threadId, String newTitle) async {

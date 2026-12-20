@@ -624,8 +624,8 @@ class FolioController extends FolioControllerBase
   );
 
   @override
-  void dismissToast() {
+  void dismissToast({bool triggerExpire = false}) {
     if (session.disposed) return;
-    toast.dismiss();
+    toast.dismiss(triggerExpire: triggerExpire);
   }
 }
