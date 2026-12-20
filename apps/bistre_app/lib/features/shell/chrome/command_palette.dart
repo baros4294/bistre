@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -304,16 +305,15 @@ class _CommandPaletteState extends State<CommandPalette> {
                       const FolioDivider(),
                       Flexible(
                         child: entries.isEmpty
-                            ? Padding(
+                            ? BistreLiveStatus.text(
+                                l10n.t(L10nKey.paletteEmpty),
+                                role: InkTextRole.bodyCompact,
+                                color: theme.inkMuted,
+                                textAlign: TextAlign.center,
                                 padding: const EdgeInsetsDirectional.all(
                                   BistreSpacing.s24,
                                 ),
-                                child: InkText(
-                                  l10n.t(L10nKey.paletteEmpty),
-                                  role: InkTextRole.bodyCompact,
-                                  color: theme.inkMuted,
-                                  textAlign: TextAlign.center,
-                                ),
+                                debounce: BistreLiveStatus.defaultDebounce,
                               )
                             : ScrollEdgeFade(
                                 fadeColor: theme.bgElevated,

@@ -1,6 +1,11 @@
 import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -230,6 +235,107 @@ void main() {
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
+    },
+  );
+
+  testWidgets(
+    'SettingsWorkspace, SettingsMobile, MobileSettingsCard, and ModelPickerField expose live regions',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        await withShell(t, (s) async {
+          final c = s.controller;
+          final searchBox = find.descendant(
+            of: find.byWidgetPredicate(
+              (w) =>
+                  w is QuillInput &&
+                  w.placeholder == s.t(L10nKey.settingsSearchPlaceholder),
+            ),
+            matching: find.byType(EditableText),
+          );
+          await openSettingsTab(t, c, SettingsTab.appearance);
+          await t.enterText(searchBox, 'zzzz_no_match');
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          expect(
+            liveState(
+              find.descendant(
+                of: find.byType(SettingsWorkspace),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            ),
+            (true, s.t(L10nKey.settingsSearchEmpty)),
+          );
+
+          c.closeSettings();
+          await t.pump();
+          t.view.physicalSize = const Size(390, 844);
+          c.openSettings();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          await t.enterText(searchBox, 'zzzz_no_match');
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          expect(
+            liveState(
+              find.ancestor(
+                of: find.text(s.t(L10nKey.settingsSearchEmpty)),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            ),
+            (true, s.t(L10nKey.settingsSearchEmpty)),
+          );
+
+          await t.enterText(searchBox, 'theme');
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          final cardState = liveState(
+            find
+                .descendant(
+                  of: find.byType(MobileSettingsCard),
+                  matching: find.byType(BistreLiveStatus),
+                )
+                .first,
+          );
+          expect(cardState.$1, isTrue);
+          expect(cardState.$2, isNotEmpty);
+          t.view.physicalSize = const Size(1280, 820);
+
+          final ctrl = TextEditingController();
+          final focus = FocusNode();
+          addTearDown(() {
+            ctrl.dispose();
+            focus.dispose();
+          });
+          await pumpThemed(
+            t,
+            Center(
+              child: SizedBox(
+                width: 320,
+                child: ModelPickerField(
+                  controller: c,
+                  providerId: 'missing-provider',
+                  textController: ctrl,
+                  focusNode: focus,
+                  placeholder: 'Select model',
+                  onSelectedModel: (_) {},
+                ),
+              ),
+            ),
+          );
+          await tapSettled(t, find.byType(EditableText));
+          await t.enterText(find.byType(EditableText), 'zzzz_no_match');
+          await pumpFrames(t, 4);
+          await t.pump(BistreLiveStatus.defaultDebounce);
+          expect(liveState(find.byType(BistreLiveStatus)), (
+            true,
+            s.t(L10nKey.settingsModelNoLoaded),
+          ));
+        });
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

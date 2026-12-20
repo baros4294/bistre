@@ -9,6 +9,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -891,19 +892,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           ),
                         ],
                       ),
-                      if (ctrl.searchQuery.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(top: 6),
-                          child: InkText(
-                            l10n.t(
-                              L10nKey.shellSearchResults,
-                              <String, Object?>{
-                                'count': ctrl.searchHits.length,
-                              },
-                            ),
-                            role: InkTextRole.captionMeta,
-                          ),
-                        ),
+                      BistreLiveStatus.text(
+                        ctrl.searchQuery.isEmpty
+                            ? ''
+                            : l10n.t(
+                                L10nKey.shellSearchResults,
+                                <String, Object?>{
+                                  'count': ctrl.searchHits.length,
+                                },
+                              ),
+                        padding: const EdgeInsetsDirectional.only(top: 6),
+                        debounce: BistreLiveStatus.defaultDebounce,
+                      ),
                     ],
                   ),
                 ),

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -607,16 +608,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ValueListenableBuilder<bool>(
               valueListenable: _completionNotice,
-              builder: (_, done, _) => done
-                  ? SizedBox.square(
-                      dimension: 1,
-                      child: Semantics(
-                        liveRegion: true,
-                        label: l10n.t(L10nKey.studioRunStatusCompleted),
-                        child: const SizedBox.shrink(),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+              builder: (_, done, _) => BistreLiveStatus(
+                announcement: done
+                    ? l10n.t(L10nKey.studioRunStatusCompleted)
+                    : '',
+                child: const SizedBox.square(dimension: 1),
+              ),
             ),
             ListenableBuilder(
               listenable: _bottomOverlayListenable,

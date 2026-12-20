@@ -1,7 +1,11 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -130,4 +134,86 @@ void main() {
       expect(t.getSize(text).height, greaterThan(kCollapsedMessageHeight * 4));
     });
   });
+
+  testWidgets(
+    'FloatingVoicePill, RunsDockPanel error, and PassageItem actions expose live regions',
+    (t) async {
+      mockHostChannel(t, (_) => null);
+      final sem = t.ensureSemantics();
+      try {
+        final gw = seedTripGateway()
+          ..on<EngineInspectedRequest>(
+            'inspectNextRequest',
+            (_) => throw StateError('diag.provider.headers_invalid'),
+          )
+          ..on<String>(
+            'startLiveVoiceSession',
+            (_) => throw StateError('diag.voice.mic_unavailable'),
+          );
+        await _open(t, gw, (s) async {
+          final c = s.controller;
+          (bool, String) liveState(Finder f) {
+            final n = t.getSemantics(f);
+            return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+          }
+
+          // PassageItem copy & regenerate confirmations announce immediately.
+          final passageLive = find.descendant(
+            of: find.byType(PassageItem).last,
+            matching: find.byType(BistreLiveStatus),
+          );
+          await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionCopy)).last);
+          expect(liveState(passageLive), (true, s.t(L10nKey.chatActionCopied)));
+
+          await c.saveUiPrefs(
+            c.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+            quiet: true,
+          );
+          await t.pump(const Duration(milliseconds: 1600));
+          await _tap(
+            t,
+            iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last,
+          );
+          expect(liveState(passageLive), (
+            true,
+            s.t(L10nKey.chatActionRegenerateConfirm),
+          ));
+
+          // FloatingVoicePill announces paused status and immediate error.
+          await c.pauseDictation();
+          await t.pump();
+          final voiceLive = find.descendant(
+            of: find.byType(FloatingVoicePill),
+            matching: find.byType(BistreLiveStatus),
+          );
+          expect(liveState(voiceLive), (true, s.t(L10nKey.voicePillPaused)));
+          await c.escalateDictationToLiveVoice();
+          await t.pump();
+          expect(liveState(voiceLive), (
+            true,
+            s.l10n.tRawKey('diag.voice.mic_unavailable'),
+          ));
+          await c.stopLiveVoice();
+          await c.stopDictation();
+
+          // RunsDockPanel Next request error announces immediately.
+          c.toggleStudioPane();
+          await _settle(t);
+          await _tap(t, find.text(s.t(L10nKey.studioTabPrompt)));
+          await c.refreshPromptInspector();
+          await _settle(t);
+          final runsLive = find.descendant(
+            of: find.byType(RunsDockPanel),
+            matching: find.byType(BistreLiveStatus),
+          );
+          expect(liveState(runsLive), (
+            true,
+            s.t(L10nKey.diagProviderHeadersInvalid),
+          ));
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 }

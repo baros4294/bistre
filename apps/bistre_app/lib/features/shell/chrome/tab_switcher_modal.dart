@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -225,17 +226,15 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 const FolioDivider(),
                 const SizedBox(height: BistreSpacing.s12),
                 if (filtered.isEmpty)
-                  Padding(
+                  BistreLiveStatus.text(
+                    l10n.t(L10nKey.shellTabsNoMatches),
+                    role: InkTextRole.bodyCompact,
+                    color: theme.inkMuted,
+                    textAlign: TextAlign.center,
                     padding: const EdgeInsetsDirectional.symmetric(
                       vertical: BistreSpacing.s24,
                     ),
-                    child: Center(
-                      child: InkText(
-                        l10n.t(L10nKey.shellTabsNoMatches),
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    ),
+                    debounce: BistreLiveStatus.defaultDebounce,
                   )
                 else
                   Flexible(

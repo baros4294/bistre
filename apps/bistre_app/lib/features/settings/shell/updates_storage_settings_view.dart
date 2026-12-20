@@ -45,9 +45,7 @@ class _UpdatesStorageSettingsViewState
   bool _feedUrlInvalid = false;
 
   /// First click on Delete all chats asks; the second deletes.
-  bool _confirmingDeleteAll = false,
-      _confirmingResetSettings = false,
-      _confirmingErase = false;
+  String? _confirmingKey;
 
   @override
   void initState() {
@@ -161,26 +159,27 @@ class _UpdatesStorageSettingsViewState
           totalBytes: check?.downloadSizeBytes ?? 0,
           phase: 'downloading',
         );
+    final downloaded = UpdateDownloadProgress.formatBytes(
+      sample.downloadedBytes,
+    );
     final label = sample.isVerifying
         ? l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
             'version': sample.version,
           })
-        : sample.totalBytes > 0
-        ? l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
-            'version': sample.version,
-            'percent':
-                '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
-            'downloaded': UpdateDownloadProgress.formatBytes(
-              sample.downloadedBytes,
-            ),
-            'total': UpdateDownloadProgress.formatBytes(sample.totalBytes),
-          })
-        : l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
-            'version': sample.version,
-            'downloaded': UpdateDownloadProgress.formatBytes(
-              sample.downloadedBytes,
-            ),
-          });
+        : l10n.t(
+            sample.totalBytes > 0
+                ? L10nKey.settingsOtaDownloadingProgress
+                : L10nKey.settingsOtaDownloadingBytes,
+            <String, Object?>{
+              'version': sample.version,
+              'downloaded': downloaded,
+              if (sample.totalBytes > 0) ...{
+                'percent':
+                    '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
+                'total': UpdateDownloadProgress.formatBytes(sample.totalBytes),
+              },
+            },
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -199,23 +198,29 @@ class _UpdatesStorageSettingsViewState
   }
 
   Widget _confirmButton(
-    BistreThemeData theme, {
-    required bool confirming,
-    required String idleLabel,
-    required String confirmLabel,
-    required BistreUiIcon icon,
-    required VoidCallback onAskConfirm,
-    required VoidCallback onConfirmed,
-  }) => EngravedButton(
-    label: confirming ? confirmLabel : idleLabel,
-    compact: true,
-    leading: BistreIcon(
-      icon,
-      size: 13,
-      color: confirming ? theme.statusErr : theme.inkMuted,
-    ),
-    onPressed: confirming ? onConfirmed : onAskConfirm,
-  );
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String id,
+    L10nKey idleKey,
+    String confirmLabel,
+    BistreUiIcon icon,
+    Future<void> Function() onConfirmed,
+  ) {
+    final confirming = _confirmingKey == id;
+    return EngravedButton(
+      label: confirming ? confirmLabel : l10n.t(idleKey),
+      compact: true,
+      leading: BistreIcon(
+        icon,
+        size: 13,
+        color: confirming ? theme.statusErr : theme.inkMuted,
+      ),
+      onPressed: () {
+        setState(() => _confirmingKey = confirming ? null : id);
+        if (confirming) unawaited(onConfirmed());
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +231,6 @@ class _UpdatesStorageSettingsViewState
     final health = ctrl.health;
     final stats = ctrl.storageStats;
     final check = ctrl.updateCheck;
-    final installedVersion = health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final canReinstall =
         isUpToDate &&
@@ -250,17 +254,6 @@ class _UpdatesStorageSettingsViewState
           ? null
           : () => unawaited(_saveFeedAndCheck()),
     );
-    final reinstallButton = canReinstall
-        ? EngravedButton(
-            label: ctrl.stagingUpdate
-                ? l10n.t(L10nKey.settingsOtaStaging)
-                : l10n.t(L10nKey.settingsOtaReinstall),
-            compact: true,
-            onPressed: ctrl.stagingUpdate
-                ? null
-                : () => unawaited(ctrl.reinstallCurrentVersion()),
-          )
-        : null;
 
     return ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
@@ -275,9 +268,9 @@ class _UpdatesStorageSettingsViewState
             children: [
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsOtaCurrentVersion),
-                description: installedVersion == null
+                description: health?.coreVersion == null
                     ? null
-                    : 'v$installedVersion',
+                    : 'v${health!.coreVersion}',
                 trailing: isUpToDate
                     ? BistreStatusNote(
                         label: l10n.t(
@@ -290,18 +283,25 @@ class _UpdatesStorageSettingsViewState
                     ? ValueListenableBuilder<UpdateDownloadProgress?>(
                         valueListenable: ctrl.updateDownloadProgress,
                         builder: (context, progress, _) {
-                          final activeDownload =
-                              ctrl.stagingUpdate || progress != null;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               BistreActionBar(
                                 primary: checkButton,
                                 secondary: [
-                                  if (reinstallButton != null) reinstallButton,
+                                  if (canReinstall)
+                                    _compactBtn(
+                                      l10n,
+                                      ctrl.stagingUpdate
+                                          ? L10nKey.settingsOtaStaging
+                                          : L10nKey.settingsOtaReinstall,
+                                      ctrl.stagingUpdate
+                                          ? null
+                                          : ctrl.reinstallCurrentVersion,
+                                    ),
                                 ],
                               ),
-                              if (activeDownload) ...[
+                              if (ctrl.stagingUpdate || progress != null) ...[
                                 const SizedBox(height: 10),
                                 _buildOtaProgressPanel(
                                   theme,
@@ -433,7 +433,6 @@ class _UpdatesStorageSettingsViewState
                   ),
                   child: SettingsNoticeBox(
                     isError: true,
-                    liveRegion: false,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -557,50 +556,44 @@ class _UpdatesStorageSettingsViewState
                         'json',
                       ),
                     ])
-                      EngravedButton(
-                        label: l10n.t(key),
-                        compact: true,
-                        onPressed: ctrl.activeThread == null
+                      _compactBtn(
+                        l10n,
+                        key,
+                        ctrl.activeThread == null
                             ? null
-                            : () => unawaited(
-                                _saveFileWithToast(
-                                  L10nKey.settingsStorageExportCurrent,
-                                  'bistre-chat.$ext',
-                                  L10nKey.fileFilterJson,
-                                  '*.$ext',
-                                  (p) => ctrl.exportCurrentThreadToFile(
-                                    p,
-                                    format: fmt,
-                                    notifySuccess: false,
-                                  ),
+                            : () => _saveFileWithToast(
+                                L10nKey.settingsStorageExportCurrent,
+                                'bistre-chat.$ext',
+                                L10nKey.fileFilterJson,
+                                '*.$ext',
+                                (p) => ctrl.exportCurrentThreadToFile(
+                                  p,
+                                  format: fmt,
+                                  notifySuccess: false,
                                 ),
                               ),
                       ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageExportAll),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _saveFileWithToast(
-                          L10nKey.settingsStorageExportAll,
-                          'bistre-chats.zip',
-                          L10nKey.fileFilterZip,
-                          '*.zip',
-                          (p) => ctrl.exportChatsZip(p, notifySuccess: false),
-                        ),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageExportAll,
+                      () => _saveFileWithToast(
+                        L10nKey.settingsStorageExportAll,
+                        'bistre-chats.zip',
+                        L10nKey.fileFilterZip,
+                        '*.zip',
+                        (p) => ctrl.exportChatsZip(p, notifySuccess: false),
                       ),
                     ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageImportChats),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _pickAndImport(
-                          L10nKey.settingsStorageImportChats,
-                          L10nKey.fileFilterZip,
-                          '*.zip;*.json',
-                          (p) => p.toLowerCase().endsWith('.zip')
-                              ? ctrl.importChatsZip(p)
-                              : ctrl.importThreadsFromFile(p),
-                        ),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageImportChats,
+                      () => _pickAndImport(
+                        L10nKey.settingsStorageImportChats,
+                        L10nKey.fileFilterZip,
+                        '*.zip;*.json',
+                        (p) => p.toLowerCase().endsWith('.zip')
+                            ? ctrl.importChatsZip(p)
+                            : ctrl.importThreadsFromFile(p),
                       ),
                     ),
                   ],
@@ -611,32 +604,26 @@ class _UpdatesStorageSettingsViewState
                 bottom: BistreActionBar(
                   breakpoint: 520,
                   secondary: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageExportSettings),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _saveFileWithToast(
-                          L10nKey.settingsStorageExportSettings,
-                          'bistre-settings.json',
-                          L10nKey.fileFilterJson,
-                          '*.json',
-                          (p) => ctrl.exportSettingsToFile(
-                            p,
-                            notifySuccess: false,
-                          ),
-                        ),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageExportSettings,
+                      () => _saveFileWithToast(
+                        L10nKey.settingsStorageExportSettings,
+                        'bistre-settings.json',
+                        L10nKey.fileFilterJson,
+                        '*.json',
+                        (p) =>
+                            ctrl.exportSettingsToFile(p, notifySuccess: false),
                       ),
                     ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageImportSettings),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _pickAndImport(
-                          L10nKey.settingsStorageImportSettings,
-                          L10nKey.fileFilterJson,
-                          '*.json',
-                          ctrl.importSettingsFromFile,
-                        ),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageImportSettings,
+                      () => _pickAndImport(
+                        L10nKey.settingsStorageImportSettings,
+                        L10nKey.fileFilterJson,
+                        '*.json',
+                        ctrl.importSettingsFromFile,
                       ),
                     ),
                   ],
@@ -695,25 +682,22 @@ class _UpdatesStorageSettingsViewState
                 bottom: BistreActionBar(
                   breakpoint: 520,
                   secondary: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageBackupDb),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _saveFileWithToast(
-                          L10nKey.settingsStorageBackupDb,
-                          'bistre-backup.sqlite3',
-                          L10nKey.fileFilterDatabase,
-                          '*.sqlite3',
-                          (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
-                          successToast: L10nKey.toastBackupSaved,
-                        ),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageBackupDb,
+                      () => _saveFileWithToast(
+                        L10nKey.settingsStorageBackupDb,
+                        'bistre-backup.sqlite3',
+                        L10nKey.fileFilterDatabase,
+                        '*.sqlite3',
+                        (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
+                        successToast: L10nKey.toastBackupSaved,
                       ),
                     ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageCleanUnused),
-                      compact: true,
-                      onPressed: () =>
-                          unawaited(ctrl.cleanUnusedStorageFiles()),
+                    _compactBtn(
+                      l10n,
+                      L10nKey.settingsStorageCleanUnused,
+                      ctrl.cleanUnusedStorageFiles,
                     ),
                   ],
                 ),
@@ -725,19 +709,14 @@ class _UpdatesStorageSettingsViewState
                   label: l10n.t(L10nKey.settingsStorageDeleteAllChats),
                   trailing: _confirmButton(
                     theme,
-                    confirming: _confirmingDeleteAll,
-                    idleLabel: l10n.t(L10nKey.sidebarClearAll),
-                    confirmLabel: l10n.t(
-                      L10nKey.sidebarClearAllConfirm,
-                      <String, Object?>{'count': ctrl.threads.length},
-                    ),
-                    icon: BistreUiIcon.trash,
-                    onAskConfirm: () =>
-                        setState(() => _confirmingDeleteAll = true),
-                    onConfirmed: () {
-                      setState(() => _confirmingDeleteAll = false);
-                      unawaited(ctrl.clearAllThreads());
-                    },
+                    l10n,
+                    'delete_all',
+                    L10nKey.sidebarClearAll,
+                    l10n.t(L10nKey.sidebarClearAllConfirm, <String, Object?>{
+                      'count': ctrl.threads.length,
+                    }),
+                    BistreUiIcon.trash,
+                    ctrl.clearAllThreads,
                   ),
                 ),
               // Reset user settings immediately (keeps chats and provider API keys).
@@ -746,18 +725,12 @@ class _UpdatesStorageSettingsViewState
                 description: l10n.t(L10nKey.settingsStorageResetSettingsHint),
                 trailing: _confirmButton(
                   theme,
-                  confirming: _confirmingResetSettings,
-                  idleLabel: l10n.t(L10nKey.settingsStorageResetSettingsAction),
-                  confirmLabel: l10n.t(
-                    L10nKey.settingsStorageResetSettingsConfirm,
-                  ),
-                  icon: BistreUiIcon.refresh,
-                  onAskConfirm: () =>
-                      setState(() => _confirmingResetSettings = true),
-                  onConfirmed: () {
-                    setState(() => _confirmingResetSettings = false);
-                    unawaited(ctrl.resetUserSettings());
-                  },
+                  l10n,
+                  'reset_settings',
+                  L10nKey.settingsStorageResetSettingsAction,
+                  l10n.t(L10nKey.settingsStorageResetSettingsConfirm),
+                  BistreUiIcon.refresh,
+                  ctrl.resetUserSettings,
                 ),
               ),
               // Erase everything: marked now, done when Bistre next starts (an open
@@ -770,34 +743,28 @@ class _UpdatesStorageSettingsViewState
                       : L10nKey.settingsStorageEraseHint,
                 ),
                 trailing: ctrl.dataWipePending
-                    ? EngravedButton(
-                        label: l10n.t(L10nKey.settingsStorageEraseCancel),
-                        compact: true,
-                        onPressed: () => unawaited(ctrl.cancelDataWipe()),
+                    ? _compactBtn(
+                        l10n,
+                        L10nKey.settingsStorageEraseCancel,
+                        ctrl.cancelDataWipe,
                       )
                     : _confirmButton(
                         theme,
-                        confirming: _confirmingErase,
-                        idleLabel: l10n.t(L10nKey.settingsStorageEraseAction),
-                        confirmLabel: l10n.t(
-                          L10nKey.settingsStorageEraseConfirm,
-                        ),
-                        icon: BistreUiIcon.trash,
-                        onAskConfirm: () =>
-                            setState(() => _confirmingErase = true),
-                        onConfirmed: () {
-                          setState(() => _confirmingErase = false);
-                          unawaited(ctrl.requestDataWipe());
-                        },
+                        l10n,
+                        'erase_all',
+                        L10nKey.settingsStorageEraseAction,
+                        l10n.t(L10nKey.settingsStorageEraseConfirm),
+                        BistreUiIcon.trash,
+                        ctrl.requestDataWipe,
                       ),
               ),
               DiagnosticLogCard(controller: ctrl),
               BistreSettingRow(
                 label: l10n.t(L10nKey.settingsStorageFileManagerTitle),
-                trailing: EngravedButton(
-                  label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                  compact: true,
-                  onPressed: () => unawaited(ctrl.refreshStorageFiles()),
+                trailing: _compactBtn(
+                  l10n,
+                  L10nKey.settingsStorageRefreshFiles,
+                  ctrl.refreshStorageFiles,
                 ),
                 bottom: ctrl.storageFiles.isEmpty
                     ? InkText(
@@ -874,6 +841,16 @@ class _UpdatesStorageSettingsViewState
       ),
     );
   }
+
+  Widget _compactBtn(
+    BistreLocalizationController l10n,
+    L10nKey key,
+    Future<void> Function()? fn,
+  ) => EngravedButton(
+    label: l10n.t(key),
+    compact: true,
+    onPressed: fn == null ? null : () => unawaited(fn()),
+  );
 
   static const String _kDefaultRepoSlug = 'baros4294/bistre';
 }

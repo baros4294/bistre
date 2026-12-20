@@ -7,6 +7,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -368,15 +369,14 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             const SizedBox(height: 4),
                             Flexible(
                               child: entries.isEmpty
-                                  ? Padding(
+                                  ? BistreLiveStatus.text(
+                                      l10n.t(L10nKey.sidebarEmptyFiltered),
+                                      color: theme.inkMuted,
                                       padding: const EdgeInsetsDirectional.all(
                                         14,
                                       ),
-                                      child: InkText(
-                                        l10n.t(L10nKey.sidebarEmptyFiltered),
-                                        role: InkTextRole.captionMeta,
-                                        color: theme.inkMuted,
-                                      ),
+                                      debounce:
+                                          BistreLiveStatus.defaultDebounce,
                                     )
                                   : ConstrainedBox(
                                       constraints: BoxConstraints(

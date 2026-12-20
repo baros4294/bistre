@@ -4,6 +4,7 @@ import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -239,13 +240,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           if (settingsTabMatches(l10n, t, q)) t,
       ];
       body = visible.isEmpty
-          ? Padding(
+          ? BistreLiveStatus.text(
+              l10n.t(L10nKey.settingsSearchEmpty),
+              color: theme.inkMuted,
               padding: listPad,
-              child: InkText(
-                l10n.t(L10nKey.settingsSearchEmpty),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
+              debounce: BistreLiveStatus.defaultDebounce,
             )
           : ScrollEdgeFade(
               fadeColor: theme.bgCanvas,

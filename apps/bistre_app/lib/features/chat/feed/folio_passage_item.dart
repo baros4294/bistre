@@ -7,6 +7,7 @@ import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -427,16 +428,14 @@ class _PassageItemState extends State<PassageItem>
                 child: contentBody,
               ),
               if (phone)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
+                _phoneBar(
+                  actionBar,
+                  pad: const EdgeInsetsDirectional.only(
                     top: 4,
                     start: 4,
                     end: 4,
                   ),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: actionBar,
-                  ),
+                  alignStart: true,
                 ),
             ],
           ),
@@ -473,19 +472,10 @@ class _PassageItemState extends State<PassageItem>
                         ),
                         const SizedBox(height: 4),
                         FolioSurface(
-                          padding: phone
-                              ? const EdgeInsetsDirectional.fromSTEB(
-                                  12,
-                                  9,
-                                  12,
-                                  9,
-                                )
-                              : const EdgeInsetsDirectional.fromSTEB(
-                                  15,
-                                  10,
-                                  15,
-                                  10,
-                                ),
+                          padding: EdgeInsetsDirectional.symmetric(
+                            horizontal: phone ? 12 : 15,
+                            vertical: phone ? 9 : 10,
+                          ),
                           customBorderRadius:
                               const BorderRadiusDirectional.only(
                                 topStart: Radius.circular(16),
@@ -499,9 +489,9 @@ class _PassageItemState extends State<PassageItem>
                     ),
                   ),
                   if (phone)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 4, end: 2),
-                      child: actionBar,
+                    _phoneBar(
+                      actionBar,
+                      pad: const EdgeInsetsDirectional.only(top: 4, end: 2),
                     ),
                 ],
               ),
@@ -532,11 +522,7 @@ class _PassageItemState extends State<PassageItem>
                 _buildSpeakerHeader(theme, speaker, false, null, headerActions),
                 const SizedBox(height: 6),
                 contentBody,
-                if (phone)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 6),
-                    child: actionBar,
-                  ),
+                if (phone) _phoneBar(actionBar),
               ],
             ),
           ),
@@ -554,11 +540,7 @@ class _PassageItemState extends State<PassageItem>
             _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
             const SizedBox(height: 10),
             contentBody,
-            if (phone)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: actionBar,
-              ),
+            if (phone) _phoneBar(actionBar),
             if (widget.showBottomDivider) ...[
               const SizedBox(height: BistreSpacing.s24),
               const FolioDivider(),
@@ -831,22 +813,36 @@ class _PassageItemState extends State<PassageItem>
     );
   }
 
-  Widget _actionBtn(
+  Widget _phoneBar(
+    Widget bar, {
+    EdgeInsetsGeometry pad = const EdgeInsetsDirectional.only(top: 6),
+    bool alignStart = false,
+  }) => Padding(
+    padding: pad,
+    child: alignStart
+        ? Align(alignment: AlignmentDirectional.centerStart, child: bar)
+        : bar,
+  );
+
+  Widget? _actionBtn(
+    BistreLocalizationController l10n,
     BistreUiIcon icon,
-    String label,
+    L10nKey key,
     VoidCallback? onPressed, {
     double size = 13,
     bool active = false,
     Color? color,
-  }) => BistreIconButton(
-    icon: icon,
-    size: size,
-    dimension: 28,
-    active: active,
-    color: color,
-    semanticsLabel: label,
-    onPressed: onPressed,
-  );
+  }) => onPressed == null
+      ? null
+      : BistreIconButton(
+          icon: icon,
+          size: size,
+          dimension: 28,
+          active: active,
+          color: color,
+          semanticsLabel: l10n.t(key),
+          onPressed: onPressed,
+        );
 
   Widget _buildActionBar(
     BistreThemeData theme,
@@ -888,45 +884,42 @@ class _PassageItemState extends State<PassageItem>
               const SizedBox(width: 6),
             ],
             if (!isAssistant && widget.onEditResend != null && !_editing)
-              _actionBtn(
+              ?_actionBtn(
+                l10n,
                 BistreUiIcon.edit,
-                l10n.t(L10nKey.chatActionEdit),
+                L10nKey.chatActionEdit,
                 _startEdit,
                 size: 14,
               ),
-            _actionBtn(
+            ?_actionBtn(
+              l10n,
               _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-              l10n.t(
-                _copiedMessage
-                    ? L10nKey.chatActionCopied
-                    : L10nKey.chatActionCopy,
-              ),
+              _copiedMessage
+                  ? L10nKey.chatActionCopied
+                  : L10nKey.chatActionCopy,
               _copyMessage,
               size: 14,
               active: _copiedMessage,
               color: _copiedMessage ? theme.accentBrass : null,
             ),
-            if (widget.onSpeak != null)
-              _actionBtn(
-                widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
-                l10n.t(
-                  widget.isSpeaking
-                      ? L10nKey.chatActionStop
-                      : L10nKey.chatActionListen,
-                ),
-                widget.onSpeak,
-                size: 14,
-                active: widget.isSpeaking,
-                color: widget.isSpeaking ? theme.accentWax : null,
-              ),
+            ?_actionBtn(
+              l10n,
+              widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
+              widget.isSpeaking
+                  ? L10nKey.chatActionStop
+                  : L10nKey.chatActionListen,
+              widget.onSpeak,
+              size: 14,
+              active: widget.isSpeaking,
+              color: widget.isSpeaking ? theme.accentWax : null,
+            ),
             if (widget.onRegenerate case final regenerate?)
-              _actionBtn(
+              ?_actionBtn(
+                l10n,
                 _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
-                l10n.t(
-                  _regenerateArmed
-                      ? L10nKey.chatActionRegenerateConfirm
-                      : L10nKey.chatActionRegenerate,
-                ),
+                _regenerateArmed
+                    ? L10nKey.chatActionRegenerateConfirm
+                    : L10nKey.chatActionRegenerate,
                 () {
                   if (widget.prefs.confirmBeforeRegenerating &&
                       !_regenerateArmed) {
@@ -942,11 +935,20 @@ class _PassageItemState extends State<PassageItem>
               ),
             if (_moreActionsOpen)
               ..._buildMoreActions(theme, l10n, isAssistant),
-            _actionBtn(
+            ?_actionBtn(
+              l10n,
               _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
-              l10n.t(L10nKey.chatActionMore),
+              L10nKey.chatActionMore,
               () => setState(() => _moreActionsOpen = !_moreActionsOpen),
               active: _moreActionsOpen,
+            ),
+            BistreLiveStatus(
+              announcement: _copiedMessage
+                  ? l10n.t(L10nKey.chatActionCopied)
+                  : _regenerateArmed
+                  ? l10n.t(L10nKey.chatActionRegenerateConfirm)
+                  : '',
+              child: const SizedBox.square(dimension: 1),
             ),
           ],
         ),
@@ -958,88 +960,84 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) {
-    final out = <Widget>[];
-    void add(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback? cb, {
-      double size = 13,
-      bool active = false,
-      Color? color,
-    }) {
-      if (cb != null) {
-        out.add(
-          _actionBtn(
-            icon,
-            l10n.t(key),
-            cb,
-            size: size,
-            active: active,
-            color: color,
-          ),
-        );
-      }
-    }
-
-    if (isAssistant) {
-      add(
+  ) => <Widget>[
+    if (isAssistant)
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.reply,
         L10nKey.chatActionReply,
         widget.onReply,
         size: 14,
-      );
-    }
-    if (!_editing) {
-      add(
+      ),
+    if (!_editing) ...[
+      ?_actionBtn(
+        l10n,
         widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
         widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
         widget.onTogglePinReply,
         color: widget.isPinnedReply ? theme.accentBrass : theme.inkMuted,
-      );
-      add(
+      ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.branchTree,
         L10nKey.chatPinContextStart,
         widget.onToggleContextPin,
         color: widget.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
-      );
-      if (isAssistant && widget.onEditReply != null) {
-        add(BistreUiIcon.edit, L10nKey.chatActionEditReply, _startEdit);
-      }
-      add(
+      ),
+      if (isAssistant && widget.onEditReply != null)
+        ?_actionBtn(
+          l10n,
+          BistreUiIcon.edit,
+          L10nKey.chatActionEditReply,
+          _startEdit,
+        ),
+      ?_actionBtn(
+        l10n,
         widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
         widget.isExcluded
             ? L10nKey.chatActionIncludeContext
             : L10nKey.chatActionExcludeContext,
         widget.onToggleExcluded,
         active: widget.isExcluded,
-      );
-      add(BistreUiIcon.globe, L10nKey.chatActionTranslate, widget.onTranslate);
-      if (isAssistant) {
-        add(
+      ),
+      ?_actionBtn(
+        l10n,
+        BistreUiIcon.globe,
+        L10nKey.chatActionTranslate,
+        widget.onTranslate,
+      ),
+      if (isAssistant)
+        ?_actionBtn(
+          l10n,
           BistreUiIcon.bookOpen,
           L10nKey.chatActionSaveSkill,
           widget.onSaveAsSkill,
-        );
-      }
-      add(
+        ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.newChat,
         L10nKey.chatActionBranchNewChat,
         widget.onBranchNewChat,
-      );
-      add(
+      ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.trash,
         L10nKey.chatActionDelete,
         widget.onDelete,
         size: 14,
-      );
-    }
-    add(
+      ),
+    ],
+    ?_actionBtn(
+      l10n,
       BistreUiIcon.info,
       L10nKey.chatTurnDetails,
       widget.onInspectTurnDetails,
-    );
-    add(BistreUiIcon.document, L10nKey.chatActionCopyPlain, widget.onCopyPlain);
-    return out;
-  }
+    ),
+    ?_actionBtn(
+      l10n,
+      BistreUiIcon.document,
+      L10nKey.chatActionCopyPlain,
+      widget.onCopyPlain,
+    ),
+  ];
 }
