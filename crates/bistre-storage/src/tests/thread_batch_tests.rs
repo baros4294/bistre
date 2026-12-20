@@ -197,3 +197,46 @@ fn delete_threads_batch_removes_threads_nodes_runs_events_kv_and_scrubs_fts() ->
     }
     Ok(())
 }
+
+#[test]
+fn delete_threads_batch_scrubs_fts5_shadow_tables_and_skips_forensic_when_missing() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("batch_forensic.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let canary = "BATCH_FORENSIC_CANARY_83912";
+    let thread = storage.create_thread(None, "Secret", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        format!("Confidential {canary}"),
+        None,
+    )?;
+
+    let bak = dir.path().join("batch_forensic.sqlite.pre-v15.bak");
+    bistre_protocol::atomic_write_bytes(&bak, canary.as_bytes())?;
+
+    // Deleting only nonexistent thread IDs must return 0 and skip forensic backup pruning.
+    let missing_deleted = storage.delete_threads_batch(vec!["missing-thread-id".to_owned()])?;
+    assert_eq!(missing_deleted, 0);
+    assert!(std::fs::symlink_metadata(&bak).is_ok());
+
+    let deleted = storage.delete_threads_batch(vec![thread.id])?;
+    assert_eq!(deleted, 1);
+    assert!(std::fs::symlink_metadata(&bak).is_err());
+
+    let check_conn = crate::durability::open_writer_connection(&db_path, false)?;
+    for shadow in ["nodes_fts_data", "nodes_fts_tri_data"] {
+        let mut stmt = check_conn.prepare(&format!("SELECT block FROM {shadow}"))?;
+        let blocks = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.windows(canary.len()).any(|w| w == canary.as_bytes())),
+            "deleted plaintext must not survive in FTS5 shadow table {shadow}"
+        );
+    }
+    Ok(())
+}

@@ -165,13 +165,13 @@ impl StorageHandle {
                     count = count.saturating_add(1);
                 }
             }
-            if count > 0 {
-                crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
+            if count == 0 {
+                tx.commit().map_err(map_sqlite_err)?;
+                return Ok(0);
             }
+            crate::durability::scrub_fts5_after_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)?;
-            if count > 0 {
-                crate::durability::finalize_forensic_delete(conn, &db_path)?;
-            }
+            crate::durability::finalize_forensic_delete(conn, &db_path)?;
             Ok(count)
         })?;
         for id in &purge_ids {
