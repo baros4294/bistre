@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/sidebar_dock_motion.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -405,4 +406,49 @@ class HeaderTitleRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Primary feed + optional composer column inside the shell workspace.
+class ShellChatColumn extends StatelessWidget {
+  const ShellChatColumn({
+    super.key,
+    required this.centerEmpty,
+    required this.splitDocked,
+    required this.hideComposer,
+    required this.feed,
+    required this.composer,
+  });
+
+  final bool centerEmpty;
+  final bool splitDocked;
+  final bool hideComposer;
+  final Widget feed;
+  final Widget composer;
+
+  @override
+  Widget build(BuildContext context) => SidebarDockSlideFollower(
+    leadingFactor: splitDocked ? 0.75 : 0.5,
+    trailingFactor: splitDocked ? 0.25 : 0.5,
+    child: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: centerEmpty ? 2 : 1, child: feed),
+          if (!hideComposer)
+            constraints.maxHeight < 220
+                ? ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight,
+                    ),
+                    child: SingleChildScrollView(
+                      reverse: true,
+                      child: composer,
+                    ),
+                  )
+                : composer,
+          if (centerEmpty) const Spacer(flex: 3),
+        ],
+      ),
+    ),
+  );
 }

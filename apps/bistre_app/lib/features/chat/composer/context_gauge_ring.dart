@@ -140,8 +140,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         ),
       ),
     );
-    final shortLabel = limit == null
-        ? l10n.compactCount(used)
+    final shortLabel = (limit == null || limit <= 0)
+        ? (used == 0 ? null : l10n.compactCount(used))
         : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
             'used': l10n.compactCount(used),
             'limit': l10n.compactCount(limit),
@@ -175,7 +175,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ring,
-                    if (widget.showLabel) ...[
+                    if (widget.showLabel && shortLabel != null) ...[
                       const SizedBox(width: 6),
                       InkText(
                         shortLabel,

@@ -19,7 +19,6 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
     show PassageBranchPager, buildPassageMenuEntries;
-export 'feed_welcome_desk.dart' show ProviderSetupBanner;
 
 class PinnedContextBanner extends StatelessWidget {
   const PinnedContextBanner({super.key, required this.onClear});

@@ -3992,17 +3992,77 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "أضف مفتاح API لمزوّد ذكاء اصطناعي أو خادماً محلياً لبدء المحادثة. تبقى المفاتيح مشفّرة على هذا الجهاز.",
-      "context": "Onboarding card body explaining where to add API keys",
+      "message": "اختر مزوّداً والصق مفتاح API لبدء المحادثة. تبقى المفاتيح مشفّرة على هذا الجهاز.",
+      "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "إضافة مفتاح API",
-      "context": "Primary onboarding CTA button opening Providers & Keys settings",
+      "message": "اربط وابدأ المحادثة",
+      "context": "Primary onboarding CTA button saving the first provider inline",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.error_key": {
+      "message": "الصق مفتاح API للمتابعة.",
+      "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_save": {
+      "message": "تعذر حفظ إعدادات المزود. تحقق من التفاصيل وحاول مرة أخرى.",
+      "context": "Inline error shown when saving the first provider fails",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.setup.error_url": {
+      "message": "أدخل عنوان خادم صالح يبدأ بـ http:// أو https://.",
+      "context": "Inline validation error when saving a local or custom server with an invalid URL",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
+    "provider.setup.full_settings": {
+      "message": "فتح إعدادات المزودين الكاملة",
+      "context": "Footer link on inline provider setup card opening Settings > Providers & Keys",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "provider.setup.key_placeholder": {
+      "message": "الصق مفتاح API الخاص بـ {provider}",
+      "context": "Placeholder inside the inline API key input for the chosen starter provider",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        }
+      }
+    },
+    "provider.setup.local_option": {
+      "message": "خادم محلي أو مخصص",
+      "context": "Chip label on the inline setup card for connecting a local or custom OpenAI-compatible server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.setup.optional_api_key": {
+      "message": "مفتاح API (اختياري)",
+      "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.server_url_placeholder": {
+      "message": "http://127.0.0.1:11434/v1",
+      "context": "Example server URL placeholder for local or custom server inline setup",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "provider.setup.title": {

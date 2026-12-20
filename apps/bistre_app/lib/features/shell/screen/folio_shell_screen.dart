@@ -66,6 +66,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   DateTime? _lastRootBackAt;
   bool _isWideViewport = true;
   bool _wasInspectorDocked = false;
+  bool _hadConfiguredProvider = false;
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
@@ -113,7 +114,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         },
       ),
     };
-    widget.controller.addListener(_syncMaskedWindowTitle);
+    _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
+    widget.controller.addListener(_onControllerUpdated);
     BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
   }
 
@@ -127,10 +129,26 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void didUpdateWidget(covariant FolioShellScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_syncMaskedWindowTitle);
-      widget.controller.addListener(_syncMaskedWindowTitle);
+      oldWidget.controller.removeListener(_onControllerUpdated);
+      _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
+      widget.controller.addListener(_onControllerUpdated);
       _syncMaskedWindowTitle();
     }
+  }
+
+  void _onControllerUpdated() {
+    _syncMaskedWindowTitle();
+    final hasProvider = widget.controller.hasConfiguredProvider;
+    final becameReady = !_hadConfiguredProvider && hasProvider;
+    _hadConfiguredProvider = hasProvider;
+    if (!becameReady || widget.controller.settingsOpen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !widget.controller.settingsOpen &&
+          widget.controller.hasConfiguredProvider) {
+        _composerFocus.requestFocus();
+      }
+    });
   }
 
   void _syncMaskedWindowTitle() {
@@ -220,7 +238,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncMaskedWindowTitle);
+    widget.controller.removeListener(_onControllerUpdated);
     BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
@@ -390,44 +408,27 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
-    final workspace = ListenableSelector<(bool, bool)>(
+    final workspace = ListenableSelector<(bool, bool, bool)>(
       listenable: ctrl,
-      selector: () => (
-        ctrl.visibleBranchNodes.isEmpty &&
+      selector: () {
+        final empty =
+            ctrl.visibleBranchNodes.isEmpty &&
             !ctrl.isStreaming &&
-            ctrl.searchQuery.isEmpty &&
-            !keyboardOpen &&
-            size.height >= 520,
-        canDockInspector && ctrl.splitViewOpen,
-      ),
-      builder: (context, state, _) {
-        final (centerEmpty, splitDocked) = state;
-        return SidebarDockSlideFollower(
-          leadingFactor: splitDocked ? 0.75 : 0.5,
-          trailingFactor: splitDocked ? 0.25 : 0.5,
-          child: LayoutBuilder(
-            builder: (context, constraints) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(flex: centerEmpty ? 2 : 1, child: feedLeaf),
-                if (constraints.maxHeight < 220)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight,
-                    ),
-                    child: SingleChildScrollView(
-                      reverse: true,
-                      child: composerLeaf,
-                    ),
-                  )
-                else
-                  composerLeaf,
-                if (centerEmpty) const Spacer(flex: 3),
-              ],
-            ),
-          ),
+            ctrl.searchQuery.isEmpty;
+        final hide = !ctrl.hasConfiguredProvider && empty;
+        return (
+          empty && !hide && !keyboardOpen && size.height >= 520,
+          canDockInspector && ctrl.splitViewOpen,
+          hide,
         );
       },
+      builder: (context, state, _) => ShellChatColumn(
+        centerEmpty: state.$1,
+        splitDocked: state.$2,
+        hideComposer: state.$3,
+        feed: feedLeaf,
+        composer: composerLeaf,
+      ),
     );
 
     final panes = ListenableSelector<(bool, bool, bool, bool)>(
@@ -844,7 +845,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 child: ListenableBuilder(
-                  // Search keystrokes and results rebuild only this bar (and the feed).
                   listenable: ctrl.search,
                   builder: (context, _) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -17,6 +17,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/screen/folio_shell_parts.dart' show UpdateTopBanner;
 import 'diagnostic_log_card.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
@@ -161,26 +162,7 @@ class _UpdatesStorageSettingsViewState
           totalBytes: check?.downloadSizeBytes ?? 0,
           phase: 'downloading',
         );
-    final label = sample.isVerifying
-        ? l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
-            'version': sample.version,
-          })
-        : sample.totalBytes > 0
-        ? l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
-            'version': sample.version,
-            'percent':
-                '${((sample.downloadedBytes * 100) ~/ sample.totalBytes).clamp(0, 100)}',
-            'downloaded': UpdateDownloadProgress.formatBytes(
-              sample.downloadedBytes,
-            ),
-            'total': UpdateDownloadProgress.formatBytes(sample.totalBytes),
-          })
-        : l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
-            'version': sample.version,
-            'downloaded': UpdateDownloadProgress.formatBytes(
-              sample.downloadedBytes,
-            ),
-          });
+    final label = UpdateTopBanner.progressLabel(l10n, sample);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

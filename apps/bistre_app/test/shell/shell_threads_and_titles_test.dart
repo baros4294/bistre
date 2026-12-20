@@ -1,7 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -143,9 +146,13 @@ void main() {
           matching: find.byType(EditableText),
         );
 
-        expect(find.bySemanticsLabel('Send'), findsOne);
-        has(const ['Connect an AI provider', 'Add API Key']);
-        await tapVisible(t, find.text('Add API Key'));
+        expect(find.bySemanticsLabel('Send'), findsNothing);
+        has(const [
+          'Connect an AI provider',
+          'Connect and start chatting',
+          'Open full provider settings',
+        ]);
+        await tapVisible(t, find.text('Open full provider settings'));
         expect(find.text('Back to chat'), findsOne);
         for (final n in 'OpenAI,Google Gemini,Anthropic,OpenRouter'.split(','))
           expect(find.text(n), findsWidgets);
@@ -253,6 +260,162 @@ void main() {
         expect((c.splitViewOpen, c.splitSecondaryThreadId), (false, null));
         expect(c.isThreadStreaming(a.id), isFalse);
       });
+    },
+  );
+
+  Finder editableIn(String key) => find.descendant(
+    of: find.byKey(Key(key)),
+    matching: find.byType(EditableText),
+  );
+
+  testWidgets(
+    'inline quick-setup connects starter provider, hides card, and focuses composer',
+    (t) async {
+      final gw = RecordingStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        expect(find.byType(FolioComposer), findsNothing);
+        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        for (final label in const [
+          'OpenAI',
+          'Google Gemini',
+          'Anthropic',
+          'OpenRouter',
+          'Local or custom server',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_chip_anthropic')),
+        );
+        expect(find.text('Paste your Anthropic API key'), findsOneWidget);
+        final editable = editableIn('quick_setup_api_key_input');
+        expect(t.widget<EditableText>(editable).obscureText, isTrue);
+        await tapVisible(t, find.byKey(const Key('quick_setup_toggle_key')));
+        expect(t.widget<EditableText>(editable).obscureText, isFalse);
+
+        await t.enterText(editable, 'sk-ant-inline-test-1234');
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(ProviderQuickSetupCard), findsNothing);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(
+          t
+              .widget<EditableText>(editableIn('composer_input'))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'inline quick-setup connects local server, preserves errors, and adapts to 200% RTL',
+    (t) async {
+      final gw = RecordingStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        expect(find.text('Paste an API key to continue.'), findsOneWidget);
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_chip_custom')),
+        );
+        await t.enterText(
+          editableIn('quick_setup_server_url_input'),
+          'not-a-url',
+        );
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        expect(
+          find.text(
+            'Enter a valid server URL starting with http:// or https://.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          t
+              .widget<EditableText>(editableIn('quick_setup_server_url_input'))
+              .controller
+              .text,
+          'not-a-url',
+        );
+        await t.enterText(
+          editableIn('quick_setup_server_url_input'),
+          'http://127.0.0.1:11434/v1',
+        );
+        await t.enterText(
+          editableIn('quick_setup_model_input'),
+          kTestLocalModel,
+        );
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(s.controller.providers.last.dialect, 'custom_openai');
+        expect(s.controller.providers.last.defaultModel, kTestLocalModel);
+        expect(
+          t
+              .widget<EditableText>(editableIn('composer_input'))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      });
+
+      for (final (layout, locale) in const [
+        (ShellLayout.phone, 'en'),
+        (ShellLayout.phone, 'ar'),
+        (ShellLayout.desktop, 'ar'),
+      ]) {
+        await withShell(
+          t,
+          gw: RecordingStubGateway(),
+          layout: layout,
+          scale: 2.0,
+          locale: locale,
+          (s) async {
+            expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing omits bare 0 label when limit is null or zero and used is 0',
+    (t) async {
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(usage: EngineContextBreakdown.empty),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown.empty,
+          limitTokens: 0,
+        ),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 240, count: 2),
+            ],
+            totalSent: 240,
+          ),
+        ),
+      );
+      expect(find.text('240'), findsOneWidget);
     },
   );
 }
