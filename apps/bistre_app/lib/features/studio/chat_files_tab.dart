@@ -189,16 +189,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                             ? cp.postHashBlake3
                             : cp.postHashBlake3.substring(0, 8),
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                       ),
                     ],
                   )
                 else
-                  InkText(
-                    _hashPair(cp),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
+                  InkText(_hashPair(cp), role: InkTextRole.captionMeta),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -236,12 +231,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ],
     );
     if (widget.embedded) return content;
-    return ScrollEdgeFade(
+    return ScrollEdgeFade.singleChild(
       fadeColor: theme.bgSurface,
-      child: SingleChildScrollView(
-        padding: const EdgeInsetsDirectional.all(14),
-        child: content,
-      ),
+      padding: const EdgeInsetsDirectional.all(14),
+      child: content,
     );
   }
 }
@@ -295,7 +288,6 @@ class _ChatFileRow extends StatelessWidget {
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               ],
             ),

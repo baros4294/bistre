@@ -13,6 +13,26 @@ class ScrollEdgeFade extends StatefulWidget {
     this.fadeColor,
   });
 
+  /// Wraps [child] in a `SingleChildScrollView` with matching [axis] and edge fades.
+  factory ScrollEdgeFade.singleChild({
+    Key? key,
+    Axis axis = Axis.vertical,
+    Color? fadeColor,
+    ScrollController? controller,
+    EdgeInsetsGeometry? padding,
+    required Widget child,
+  }) => ScrollEdgeFade(
+    key: key,
+    axis: axis,
+    fadeColor: fadeColor,
+    child: SingleChildScrollView(
+      scrollDirection: axis,
+      controller: controller,
+      padding: padding,
+      child: child,
+    ),
+  );
+
   final Widget child;
   final Axis axis;
 

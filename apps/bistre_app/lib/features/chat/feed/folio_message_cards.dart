@@ -518,11 +518,7 @@ class _FeedSystemNote extends StatelessWidget {
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: InkText(l10n.t(labelKey), role: InkTextRole.captionMeta),
           ),
         ],
       ),

@@ -364,7 +364,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                       )
                                     : l10n.t(L10nKey.providerFieldModel),
                                 role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
                               ),
                             ),
                             EngravedButton(
@@ -398,7 +397,6 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                   ? l10n.t(L10nKey.providerActionLoadingModels)
                                   : l10n.t(L10nKey.settingsModelNoLoaded),
                               role: InkTextRole.captionMeta,
-                              color: theme.inkMuted,
                             ),
                           )
                         else

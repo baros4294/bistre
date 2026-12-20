@@ -283,7 +283,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 ? InkText(
                     message,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   )
@@ -304,7 +303,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                         child: InkText(
                           message,
                           role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

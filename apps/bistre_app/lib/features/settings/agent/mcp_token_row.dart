@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
@@ -79,7 +78,6 @@ class _McpTokenRowState extends State<McpTokenRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     if (!_editing) {
       final isOauth = widget.authMode == 'oauth';
@@ -109,13 +107,11 @@ class _McpTokenRowState extends State<McpTokenRow> {
             InkText(
               l10n.t(L10nKey.settingsAgentMcpTokenSaved),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             )
           else if (isOauth)
             InkText(
               l10n.t(L10nKey.settingsAgentMcpOauthUnset),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           EngravedButton(
             label: l10n.t(
@@ -145,7 +141,6 @@ class _McpTokenRowState extends State<McpTokenRow> {
         InkText(
           l10n.t(L10nKey.settingsAgentMcpTokenHint),
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
         ),
         const SizedBox(height: 6),
         QuillInput(

@@ -517,7 +517,6 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
               child: InkText(
                 l10n.t(L10nKey.settingsSearchEmpty),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
             ),
         ],

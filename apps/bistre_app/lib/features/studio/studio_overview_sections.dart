@@ -280,7 +280,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                         },
                       ),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                     ),
                 ],
               ),
@@ -299,7 +298,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   InkText(
                     g.verification,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),

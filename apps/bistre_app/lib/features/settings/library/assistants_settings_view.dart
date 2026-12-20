@@ -601,7 +601,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                         InkText(
                           l10n.t(L10nKey.settingsAssistantCustomEmoji),
                           role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
                         ),
                         const SizedBox(height: 6),
                         ConstrainedBox(

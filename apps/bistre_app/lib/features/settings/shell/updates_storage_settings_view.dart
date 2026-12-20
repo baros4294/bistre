@@ -370,7 +370,6 @@ class _UpdatesStorageSettingsViewState
                                   check.downloadSizeBytes,
                                 ),
                                 role: InkTextRole.captionMeta,
-                                color: theme.inkMuted,
                               ),
                             if (check.signatureVerified)
                               BistreStatusNote(
@@ -803,7 +802,6 @@ class _UpdatesStorageSettingsViewState
                     ? InkText(
                         l10n.t(L10nKey.settingsStorageFilesEmpty),
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                       )
                     : SizedBox(
                         height:
@@ -843,7 +841,6 @@ class _UpdatesStorageSettingsViewState
                                       InkText(
                                         l10n.fileSize(f.sizeBytes),
                                         role: InkTextRole.captionMeta,
-                                        color: theme.inkMuted,
                                       ),
                                       if (f.deletable) ...[
                                         const SizedBox(width: 6),

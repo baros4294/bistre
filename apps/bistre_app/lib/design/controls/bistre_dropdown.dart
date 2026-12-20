@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_interactive.dart';
 import 'press_feedback.dart';
@@ -130,27 +132,24 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     );
     var widest = 0.0;
     for (final opt in widget.options) {
-      final tp = TextPainter(
-        text: TextSpan(text: opt.label, style: style),
-        maxLines: 1,
+      final w = measureSingleLineWidth(
+        opt.label,
+        style,
         textDirection: dir,
         textScaler: scaler,
       );
-      try {
-        tp.layout();
-        final leadingW = opt.leading != null ? 22.0 : 0.0;
-        final rowW = tp.width + leadingW + 56.0;
-        if (rowW > widest) widest = rowW;
-      } finally {
-        tp.dispose();
-      }
+      widest = math.max(widest, w + (opt.leading != null ? 22.0 : 0.0) + 56.0);
     }
     final triggerBox = this.context.findRenderObject();
     final triggerW = triggerBox is RenderBox && triggerBox.hasSize
         ? triggerBox.size.width
         : 0.0;
     final preferred = math.max(widget.minMenuWidth, math.max(triggerW, widest));
-    return PopoverPlacement.popoverWidthFor(context, math.min(preferred, 280));
+    return PopoverPlacement.popoverWidthFor(
+      context,
+      math.min(preferred, textScaledWidth(context, 280)),
+      scaleWithText: false,
+    );
   }
 
   KeyEventResult _handleMenuKey(FocusNode node, KeyEvent event) {
@@ -275,6 +274,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       onDismiss: () => _closeMenu(restoreFocus: true),
       preferredWidth: width,
       minWidth: width,
+      scaleWidthWithText: false,
       preferredMaxHeight: 320,
       alignStart: widget.alignStart,
       preferAbove: widget.preferAbove,
@@ -287,26 +287,24 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         focusNode: _menuFocus,
         autofocus: true,
         onKeyEvent: _handleMenuKey,
-        child: ScrollEdgeFade(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < widget.options.length; i++)
-                  _DropdownOptionRow<T>(
-                    option: widget.options[i],
-                    selected: widget.options[i].value == widget.selected,
-                    highlighted: i == _highlightedIndex,
-                    onHover: (inside) {
-                      if (inside && _highlightedIndex != i) {
-                        setState(() => _highlightedIndex = i);
-                      }
-                    },
-                    onTap: () => _selectOption(widget.options[i]),
-                  ),
-              ],
-            ),
+        child: ScrollEdgeFade.singleChild(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < widget.options.length; i++)
+                _DropdownOptionRow<T>(
+                  option: widget.options[i],
+                  selected: widget.options[i].value == widget.selected,
+                  highlighted: i == _highlightedIndex,
+                  onHover: (inside) {
+                    if (inside && _highlightedIndex != i) {
+                      setState(() => _highlightedIndex = i);
+                    }
+                  },
+                  onTap: () => _selectOption(widget.options[i]),
+                ),
+            ],
           ),
         ),
       ),

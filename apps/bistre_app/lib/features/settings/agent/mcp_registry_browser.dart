@@ -98,7 +98,6 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
           InkText(
             l10n.t(L10nKey.settingsAgentMcpRegistryHint),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
           const SizedBox(height: BistreSpacing.s8),
           for (final e in _entries) ...[
@@ -176,7 +175,6 @@ class _RegistryRow extends StatelessWidget {
                 InkText(
                   l10n.isolate(target),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

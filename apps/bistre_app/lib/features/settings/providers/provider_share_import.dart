@@ -96,7 +96,6 @@ Widget buildProviderSidebarList({
           child: InkText(
             l10n.t(L10nKey.commonNoMatches),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         )
       else if (shown.isNotEmpty)
@@ -304,7 +303,6 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final hasKey = shareCodeIncludesApiKey(_code.text);
     return BistreSettingsSection(
@@ -350,7 +348,6 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                 InkText(
                   l10n.t(L10nKey.providerImportSecurityNote),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               if (_failed)
                 SettingsInlineError(

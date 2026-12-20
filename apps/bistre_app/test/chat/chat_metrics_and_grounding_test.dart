@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/settings/providers/usage_by_purpose_section.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +56,7 @@ List<String> _mockBrowser(WidgetTester tester, {required bool opens}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadBundledFonts);
 
   test('NodeUsageMeta, contextPercent, and webLink parse and bound safely', () {
     expect(
@@ -447,4 +450,85 @@ void main() {
     expect(opened, 'https://example.org/spec');
     await s.dispose();
   });
+
+  testWidgets(
+    'ContextGaugeRing popover scales on desktop 200% and stacks cleanly on 360dp phone 200%',
+    (tester) async {
+      Future<BistreLocalizationController> openAt(
+        Size size,
+        double scale,
+      ) async {
+        final l10n = await pumpFresh(
+          tester,
+          Align(
+            alignment: AlignmentDirectional.bottomEnd,
+            child: ContextGaugeRing(
+              usage: kSampleContextBreakdown,
+              limitTokens: 100000,
+              sessionSpendMicros: 4600,
+              onOpenPrices: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.tap(find.byType(ContextGaugeRing));
+        await tester.pumpAndSettle();
+        return l10n;
+      }
+
+      // Desktop 100%: keeps 360 px width and single-line tabular rows.
+      var l10n = await openAt(const Size(1280, 800), 1.0);
+      final surface100 = tester.getRect(find.byType(FolioSurface));
+      expect(surface100.width, closeTo(360, 0.5));
+      final msg100 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatMessages, {'count': 12})),
+      );
+      final tok100 = tester.getRect(
+        find.text(
+          l10n.t(L10nKey.chatContextTokens, {
+            'tokens': l10n.compactCount(39800),
+          }),
+        ),
+      );
+      expect(tok100.left, greaterThan(msg100.left));
+      expect(tok100.top, lessThan(msg100.bottom));
+
+      // Desktop 200%: widens to 1.6x (576 px) and keeps rows inline without clipping.
+      l10n = await openAt(const Size(1280, 800), 2.0);
+      final surface200 = tester.getRect(find.byType(FolioSurface));
+      expect(surface200.width, closeTo(576, 0.5));
+      final reserve200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tok200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tok200.left, greaterThan(reserve200.left));
+      expect(tester.takeException(), isNull);
+
+      // Phone 360 dp at 200%: clamps to 336 px, stacks rows uniformly, and drills into MCP cleanly.
+      l10n = await openAt(const Size(360, 740), 2.0);
+      final surfacePhone = tester.getRect(find.byType(FolioSurface));
+      expect(surfacePhone.width, closeTo(336, 0.5));
+      final reservePhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tokPhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tokPhone.top, greaterThanOrEqualTo(reservePhone.bottom - 1));
+      await tester.tap(
+        find.text(l10n.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 }

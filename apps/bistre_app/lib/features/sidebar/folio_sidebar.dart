@@ -141,13 +141,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
                 child: textScaleOf(context) >= 1.45
-                    ? ScrollEdgeFade(
+                    ? ScrollEdgeFade.singleChild(
                         axis: Axis.horizontal,
                         fadeColor: theme.bgSurface,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: _buildTabSwitch(ctrl, l10n, expand: false),
-                        ),
+                        child: _buildTabSwitch(ctrl, l10n, expand: false),
                       )
                     : _buildTabSwitch(ctrl, l10n, expand: true),
               ),
@@ -375,7 +372,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
             child: InkText(
               l10n.t(L10nKey.sidebarTabChat),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           ),
           PinnedSidebarHeader(isReplies: true) => Padding(
@@ -391,7 +387,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   child: InkText(
                     l10n.t(L10nKey.chatPinnedRepliesTitle),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 ),
                 EngravedButton(
@@ -480,7 +475,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
             InkText(
               emptyText,
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
               textAlign: TextAlign.center,
             ),
           ],
@@ -527,11 +521,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
               10,
               4,
             ),
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: InkText(l10n.t(labelKey), role: InkTextRole.captionMeta),
           ),
           ChatListProjectsHeader() => Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
@@ -541,7 +531,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   child: InkText(
                     l10n.t(L10nKey.settingsTabProjects),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 ),
                 BistreIconButton(

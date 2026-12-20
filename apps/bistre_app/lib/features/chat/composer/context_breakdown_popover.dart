@@ -6,12 +6,14 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'context_mcp_page.dart';
 
 /// Whole percent, the same on the ring and in this panel (40 for 39.8). A share that is
 /// not empty never reads 0, and one that is not full never reads 100.
@@ -126,7 +128,14 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       child: AnimatedSwitcher(
         duration: reduce ? Duration.zero : BistreMotion.arriving,
         child: _mcpPage
-            ? KeyedSubtree(key: const ValueKey('mcp'), child: _buildMcpPage())
+            ? KeyedSubtree(
+                key: const ValueKey('mcp'),
+                child: buildContextMcpPage(
+                  context,
+                  widget.breakdown,
+                  () => _setPage(false),
+                ),
+              )
             : KeyedSubtree(key: const ValueKey('main'), child: _buildMain()),
       ),
     );
@@ -142,112 +151,87 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
     final free = limit == null ? 0 : math.max(0, limit - used - reserve);
-    final reserveColor = theme.inkMuted;
     final hasDrill = b.mcp.isNotEmpty;
-    final bar = <(int, Color)>[
+    final bar = [
       for (final c in sent) (c.tokens, _colorFor(theme, c.kind)),
-      if (reserve > 0) (reserve, reserveColor),
+      if (reserve > 0) (reserve, theme.inkMuted),
       if (free > 0) (free, theme.bgSurface),
     ];
     final barTotal = bar.fold<int>(0, (sum, r) => sum + r.$1);
-    String pct(int tokens) => limit == null || limit <= 0
-        ? l10n.t(L10nKey.chatContextNoPercent)
-        : l10n.t(L10nKey.chatContextPercent, <String, Object?>{
-            'percent': contextPercent(tokens, limit),
+    final noPct = l10n.t(L10nKey.chatContextNoPercent);
+    String pct(int t) => limit == null || limit <= 0
+        ? noPct
+        : l10n.t(L10nKey.chatContextPercent, {
+            'percent': contextPercent(t, limit),
           });
-
-    Widget row(
-      String label,
-      int tokens,
-      Color dot, {
-      String? percent,
-      bool borderedDot = false,
-      VoidCallback? onTap,
-    }) {
-      final pctText = percent ?? pct(tokens);
-      final tokensText = _tokensLabel(l10n, tokens);
-      final content = Padding(
-        padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            SizedBox.square(
-              dimension: 8,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: dot,
-                  borderRadius: BistreRadius.tiny,
-                  border: borderedDot
-                      ? Border.all(color: theme.borderControl)
-                      : null,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: InkText(label, role: InkTextRole.bodyCompact)),
-            const SizedBox(width: 6),
-            _metaCell(tokensText, theme.inkMuted, minWidth: 56),
-            const SizedBox(width: 8),
-            _metaCell(pctText, theme.inkSecondary, minWidth: 42),
-            if (hasDrill)
-              SizedBox(
-                width: 15,
-                child: onTap == null
-                    ? null
-                    : Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: BistreIcon(
-                          BistreUiIcon.chevronEnd,
-                          size: 11,
-                          color: theme.inkMuted,
-                        ),
-                      ),
-              ),
-          ],
+    _Row mk(
+      String l,
+      int t,
+      Color d, {
+      String? p,
+      bool brd = false,
+      VoidCallback? tap,
+    }) => (
+      l: l,
+      t: _tokensLabel(l10n, t),
+      p: p ?? pct(t),
+      d: d,
+      brd: brd,
+      tap: tap,
+    );
+    final primary = [
+      for (final c in sent)
+        mk(
+          l10n.t(_labelFor(c.kind), {'count': c.count ?? 0}),
+          c.tokens,
+          _colorFor(theme, c.kind),
+          tap: c.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
         ),
-      );
-      return Semantics(
-        container: true,
-        excludeSemantics: true,
-        label: l10n.t(L10nKey.chatContextRowSemantics, {
-          'label': label,
-          'tokens': tokensText,
-          'percent': pctText,
-        }),
-        button: onTap != null,
-        child: onTap == null
-            ? content
-            : BistreInteractive(
-                onTap: onTap,
-                builder: (_, _, _) => ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  child: content,
-                ),
-              ),
-      );
-    }
+      if (reserve > 0)
+        mk(l10n.t(L10nKey.chatContextCatReserve), reserve, theme.inkMuted),
+      if (limit != null)
+        mk(
+          l10n.t(L10nKey.chatContextCatFree),
+          free,
+          theme.bgSurface,
+          brd: true,
+        ),
+    ];
+    final deferred = [
+      for (final c in notSent)
+        mk(
+          l10n.t(_labelFor(c.kind), {'count': c.count ?? 0}),
+          c.tokens,
+          theme.inkMuted,
+          p: noPct,
+          tap: hasDrill ? () => _setPage(true) : null,
+        ),
+    ];
+    final title = InkText(
+      l10n.t(L10nKey.chatContextTitle),
+      role: InkTextRole.labelStrong,
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: InkText(
-                l10n.t(L10nKey.chatContextTitle),
-                role: InkTextRole.labelStrong,
-              ),
+        if (limit != null && limit > 0)
+          LabelControlLayout(
+            gap: 8,
+            stackGap: 2,
+            minLabelWidth: 140,
+            label: title,
+            control: InkText(
+              l10n.t(L10nKey.chatContextPercentUsed, {
+                'percent': contextPercent(used, limit),
+              }),
+              role: InkTextRole.labelStrong,
+              color: theme.accentBrass,
             ),
-            if (limit != null && limit > 0)
-              InkText(
-                l10n.t(L10nKey.chatContextPercentUsed, <String, Object?>{
-                  'percent': contextPercent(used, limit),
-                }),
-                role: InkTextRole.labelStrong,
-                color: theme.accentBrass,
-              ),
-          ],
-        ),
+          )
+        else
+          title,
         const SizedBox(height: BistreSpacing.s8),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -263,7 +247,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final r in bar)
-                    if (r.$1 > 0 && barTotal > 0)
+                    if (r.$1 > 0)
                       Expanded(
                         flex: math.max(1, r.$1 * 1000 ~/ barTotal),
                         child: ColoredBox(color: r.$2),
@@ -276,64 +260,52 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         const SizedBox(height: 4),
         InkText(
           limit == null
-              ? l10n.t(L10nKey.chatContextTokens, <String, Object?>{
-                  'tokens': l10n.compactCount(used),
-                })
-              : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
+              ? _tokensLabel(l10n, used)
+              : l10n.t(L10nKey.chatContextGaugeOfLimit, {
                   'used': l10n.compactCount(used),
                   'limit': l10n.compactCount(limit),
                 }),
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
         ),
         const SizedBox(height: BistreSpacing.s8),
-        for (final c in sent)
-          row(
-            l10n.t(_labelFor(c.kind), <String, Object?>{'count': c.count ?? 0}),
-            c.tokens,
-            _colorFor(theme, c.kind),
-            onTap: c.kind == 'mcp_tools' && b.mcp.isNotEmpty
-                ? () => _setPage(true)
-                : null,
-          ),
-        if (reserve > 0)
-          row(l10n.t(L10nKey.chatContextCatReserve), reserve, reserveColor),
-        if (limit != null)
-          row(
-            l10n.t(L10nKey.chatContextCatFree),
-            free,
-            theme.bgSurface,
-            borderedDot: true,
-          ),
-        if (notSent.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          const FolioDivider(),
-          const SizedBox(height: 6),
-          InkText(
-            l10n.t(L10nKey.chatContextNotSent),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
-          for (final c in notSent)
-            row(
-              l10n.t(_labelFor(c.kind), <String, Object?>{
-                'count': c.count ?? 0,
-              }),
-              c.tokens,
-              theme.inkMuted,
-              percent: l10n.t(L10nKey.chatContextNoPercent),
-              onTap: b.mcp.isNotEmpty ? () => _setPage(true) : null,
-            ),
-        ],
+        LayoutBuilder(
+          builder: (ctx, c) {
+            final lo = _measureRows(
+              ctx,
+              theme,
+              [...primary, ...deferred],
+              c.maxWidth,
+              hasDrill,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final r in primary)
+                  _buildRow(theme, l10n, r, lo, hasDrill),
+                if (deferred.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  const FolioDivider(),
+                  const SizedBox(height: 6),
+                  InkText(
+                    l10n.t(L10nKey.chatContextNotSent),
+                    role: InkTextRole.captionMeta,
+                  ),
+                  for (final r in deferred)
+                    _buildRow(theme, l10n, r, lo, hasDrill),
+                ],
+              ],
+            );
+          },
+        ),
         if (widget.uploadedFilesCount > 0)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
             child: InkText(
-              l10n.t(L10nKey.chatContextFiles, <String, Object?>{
+              l10n.t(L10nKey.chatContextFiles, {
                 'count': widget.uploadedFilesCount,
               }),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           ),
         const SizedBox(height: BistreSpacing.s8),
@@ -342,12 +314,145 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
   }
 
+  _RowLayout _measureRows(
+    BuildContext context,
+    BistreThemeData theme,
+    List<_Row> rows,
+    double maxWidth,
+    bool hasDrill,
+  ) {
+    final dir = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final lblSt = BistreTypography.bodyCompact(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    final metaSt = BistreTypography.captionMeta(
+      theme.inkSecondary,
+      config: theme.typography,
+    );
+    double w(String s, TextStyle st) =>
+        measureSingleLineWidth(s, st, textDirection: dir, textScaler: scaler);
+    var tokW = 56.0;
+    var pctW = 42.0;
+    for (final r in rows) {
+      tokW = math.max(tokW, w(r.t, metaSt));
+      pctW = math.max(pctW, w(r.p, metaSt));
+    }
+    final minLbl = 100.0 * textScaleOf(context);
+    final meta = tokW + 8.0 + pctW + (hasDrill ? 15.0 : 0.0);
+    final stack =
+        maxWidth.isFinite &&
+        rows.any(
+          (r) => 22.0 + math.min(w(r.l, lblSt), minLbl) + meta > maxWidth,
+        );
+    return (stack: stack, tokW: tokW, pctW: pctW);
+  }
+
+  Widget _buildRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    _Row r,
+    _RowLayout lo,
+    bool hasDrill,
+  ) {
+    final chevron = SizedBox(
+      width: 15,
+      child: r.tap == null
+          ? null
+          : Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: BistreIcon(
+                BistreUiIcon.chevronEnd,
+                size: 11,
+                color: theme.inkMuted,
+              ),
+            ),
+    );
+    Widget meta(String text, Color color, double minW) {
+      final t = InkText(
+        text,
+        role: InkTextRole.captionMeta,
+        color: color,
+        textAlign: lo.stack ? TextAlign.start : TextAlign.end,
+        maxLines: lo.stack ? null : 1,
+        overflow: lo.stack ? null : TextOverflow.ellipsis,
+      );
+      return lo.stack
+          ? t
+          : ConstrainedBox(
+              constraints: BoxConstraints(minWidth: minW),
+              child: t,
+            );
+    }
+
+    final tokW = meta(r.t, theme.inkMuted, lo.tokW);
+    final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
+    final content = Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+      child: LabelControlLayout(
+        gap: 6,
+        stackGap: 2,
+        forceStacked: lo.stack,
+        label: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: r.d,
+                borderRadius: BistreRadius.tiny,
+                border: r.brd ? Border.all(color: theme.borderControl) : null,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: InkText(r.l, role: InkTextRole.bodyCompact)),
+            if (lo.stack && hasDrill && r.tap != null) chevron,
+          ],
+        ),
+        control: lo.stack
+            ? Padding(
+                padding: const EdgeInsetsDirectional.only(start: 16),
+                child: Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  tokW,
+                  const SizedBox(width: 8),
+                  pctW,
+                  if (hasDrill) chevron,
+                ],
+              ),
+      ),
+    );
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: l10n.t(L10nKey.chatContextRowSemantics, {
+        'label': r.l,
+        'tokens': r.t,
+        'percent': r.p,
+      }),
+      button: r.tap != null,
+      child: r.tap == null
+          ? content
+          : BistreInteractive(
+              onTap: r.tap,
+              builder: (_, _, _) => ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: content,
+              ),
+            ),
+    );
+  }
+
   List<Widget> _buildFooter(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineContextBreakdown b,
   ) {
-    Widget closeAndRun(L10nKey key, VoidCallback cb) => EngravedButton(
+    Widget button(L10nKey key, VoidCallback cb) => EngravedButton(
       label: l10n.t(key),
       compact: true,
       onPressed: () {
@@ -358,9 +463,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final showShorten =
         widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
     final estimate = InkText(
-      l10n.joinMeta(<String>[
+      l10n.joinMeta([
         if (widget.sessionSpendMicros > 0)
-          l10n.t(L10nKey.chatContextSessionCost, <String, Object?>{
+          l10n.t(L10nKey.chatContextSessionCost, {
             'cost': formatMicrosUsd(
               widget.sessionSpendMicros,
               showSubCent: true,
@@ -370,143 +475,37 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         l10n.t(L10nKey.chatContextEstimateHint),
       ]),
       role: InkTextRole.captionMeta,
-      color: theme.inkMuted,
     );
-    final actions = <Widget>[
-      if (showShorten)
-        closeAndRun(L10nKey.chatCompactAction, widget.onShorten!),
+    final actions = [
+      if (showShorten) button(L10nKey.chatCompactAction, widget.onShorten!),
       if (widget.onOpenPrices case final openPrices?)
-        closeAndRun(L10nKey.chatContextPrices, openPrices),
+        button(L10nKey.chatContextPrices, openPrices),
     ];
     if (!showShorten) {
-      return <Widget>[
-        Row(
-          children: [
-            Expanded(child: estimate),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              actions.first,
-            ],
-          ],
-        ),
+      return [
+        actions.isEmpty
+            ? estimate
+            : LabelControlLayout(
+                gap: 8,
+                label: estimate,
+                control: actions.first,
+              ),
       ];
     }
-    return <Widget>[
+    return [
       estimate,
       const SizedBox(height: BistreSpacing.s8),
       Wrap(spacing: 8, runSpacing: 6, children: actions),
     ];
   }
-
-  Widget _metaCell(String text, Color color, {required double minWidth}) =>
-      ConstrainedBox(
-        constraints: BoxConstraints(minWidth: minWidth),
-        child: InkText(
-          text,
-          role: InkTextRole.captionMeta,
-          color: color,
-          textAlign: TextAlign.end,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      );
-
-  Widget _tokenRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String label,
-    int tokens, {
-    bool header = false,
-    bool muted = false,
-  }) => Padding(
-    padding: header
-        ? const EdgeInsetsDirectional.only(top: 6)
-        : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(
-            label,
-            role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-            color: muted ? theme.inkMuted : null,
-          ),
-        ),
-        InkText(
-          _tokensLabel(l10n, tokens),
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-        ),
-      ],
-    ),
-  );
-
-  Widget _buildMcpPage() {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.chatContextBack),
-              compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.chevronStart,
-                size: 11,
-                color: theme.inkSecondary,
-              ),
-              onPressed: () => _setPage(false),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: InkText(
-                l10n.t(L10nKey.chatContextMcpPageTitle),
-                role: InkTextRole.labelStrong,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
-          child: ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final srv in widget.breakdown.mcp) ...[
-                    _tokenRow(theme, l10n, srv.label, srv.tokens, header: true),
-                    for (final tool in srv.tools)
-                      _tokenRow(
-                        theme,
-                        l10n,
-                        tool.deferred
-                            ? l10n.t(L10nKey.chatContextToolOnDemand, {
-                                'name': tool.name,
-                              })
-                            : tool.name,
-                        tool.tokens,
-                        muted: tool.deferred,
-                      ),
-                  ],
-                  if (widget.breakdown.mcpTruncated)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 6),
-                      child: InkText(
-                        l10n.t(L10nKey.chatContextMcpTruncated),
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }
+
+typedef _Row = ({
+  String l,
+  String t,
+  String p,
+  Color d,
+  bool brd,
+  VoidCallback? tap,
+});
+typedef _RowLayout = ({bool stack, double tokW, double pctW});

@@ -375,7 +375,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                       child: InkText(
                                         l10n.t(L10nKey.sidebarEmptyFiltered),
                                         role: InkTextRole.captionMeta,
-                                        color: theme.inkMuted,
                                       ),
                                     )
                                   : ConstrainedBox(

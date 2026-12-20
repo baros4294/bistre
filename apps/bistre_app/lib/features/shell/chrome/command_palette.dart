@@ -315,34 +315,32 @@ class _CommandPaletteState extends State<CommandPalette> {
                                   textAlign: TextAlign.center,
                                 ),
                               )
-                            : ScrollEdgeFade(
+                            : ScrollEdgeFade.singleChild(
                                 fadeColor: theme.bgElevated,
-                                child: SingleChildScrollView(
-                                  controller: _scrollCtrl,
-                                  padding: const EdgeInsetsDirectional.fromSTEB(
-                                    8,
-                                    6,
-                                    8,
-                                    10,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      for (
-                                        var index = 0;
-                                        index < entries.length;
-                                        index++
-                                      )
-                                        _buildPaletteRow(
-                                          theme,
-                                          entries,
-                                          index,
-                                          clampedIndex,
-                                        ),
-                                    ],
-                                  ),
+                                controller: _scrollCtrl,
+                                padding: const EdgeInsetsDirectional.fromSTEB(
+                                  8,
+                                  6,
+                                  8,
+                                  10,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (
+                                      var index = 0;
+                                      index < entries.length;
+                                      index++
+                                    )
+                                      _buildPaletteRow(
+                                        theme,
+                                        entries,
+                                        index,
+                                        clampedIndex,
+                                      ),
+                                  ],
                                 ),
                               ),
                       ),
@@ -404,11 +402,7 @@ class _CommandPaletteState extends State<CommandPalette> {
               10,
               4,
             ),
-            child: InkText(
-              entry.section,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: InkText(entry.section, role: InkTextRole.captionMeta),
           ),
         BistreInteractive(
           semanticsLabel: entry.label,
@@ -460,11 +454,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                     else if (entry.isKeyCombo)
                       _PaletteKeycaps(combo: entry.shortcut)
                     else
-                      InkText(
-                        entry.shortcut,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
+                      InkText(entry.shortcut, role: InkTextRole.captionMeta),
                   ],
                 ],
               ),

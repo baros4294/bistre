@@ -239,73 +239,71 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   )
                 else
                   Flexible(
-                    child: ScrollEdgeFade(
+                    child: ScrollEdgeFade.singleChild(
                       fadeColor: theme.bgElevated,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (
-                              var rowIndex = 0;
-                              rowIndex < rows.length;
-                              rowIndex++
-                            ) ...[
-                              if (rowIndex > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (
-                                    var c = 0;
-                                    c < rows[rowIndex].length;
-                                    c++
-                                  ) ...[
-                                    if (c > 0)
-                                      const SizedBox(width: BistreSpacing.s8),
-                                    Expanded(
-                                      child: _TabCard(
-                                        thread: rows[rowIndex][c],
-                                        assistantName:
-                                            ctrl.assistantNameFor(
-                                              rows[rowIndex][c].assistantId,
-                                            ) ??
-                                            l10n.t(L10nKey.shellRoleAssistant),
-                                        modelLabel: _modelLabelFor(
-                                          rows[rowIndex][c],
-                                          ctrl,
-                                        ),
-                                        selected:
-                                            rows[rowIndex][c].id == activeId,
-                                        streaming: ctrl.isThreadStreaming(
-                                          rows[rowIndex][c].id,
-                                        ),
-                                        reduceMotionOverride:
-                                            ctrl.reduceMotionOverride,
-                                        onSelect: () {
-                                          widget.onClose();
-                                          unawaited(
-                                            ctrl.selectThread(
-                                              rows[rowIndex][c].id,
-                                            ),
-                                          );
-                                        },
-                                        onClose: () => unawaited(
-                                          ctrl.closeTab(rows[rowIndex][c].id),
-                                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (
+                            var rowIndex = 0;
+                            rowIndex < rows.length;
+                            rowIndex++
+                          ) ...[
+                            if (rowIndex > 0)
+                              const SizedBox(height: BistreSpacing.s8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (
+                                  var c = 0;
+                                  c < rows[rowIndex].length;
+                                  c++
+                                ) ...[
+                                  if (c > 0)
+                                    const SizedBox(width: BistreSpacing.s8),
+                                  Expanded(
+                                    child: _TabCard(
+                                      thread: rows[rowIndex][c],
+                                      assistantName:
+                                          ctrl.assistantNameFor(
+                                            rows[rowIndex][c].assistantId,
+                                          ) ??
+                                          l10n.t(L10nKey.shellRoleAssistant),
+                                      modelLabel: _modelLabelFor(
+                                        rows[rowIndex][c],
+                                        ctrl,
+                                      ),
+                                      selected:
+                                          rows[rowIndex][c].id == activeId,
+                                      streaming: ctrl.isThreadStreaming(
+                                        rows[rowIndex][c].id,
+                                      ),
+                                      reduceMotionOverride:
+                                          ctrl.reduceMotionOverride,
+                                      onSelect: () {
+                                        widget.onClose();
+                                        unawaited(
+                                          ctrl.selectThread(
+                                            rows[rowIndex][c].id,
+                                          ),
+                                        );
+                                      },
+                                      onClose: () => unawaited(
+                                        ctrl.closeTab(rows[rowIndex][c].id),
                                       ),
                                     ),
-                                  ],
-                                  if (columns == 2 &&
-                                      rows[rowIndex].length == 1) ...[
-                                    const SizedBox(width: BistreSpacing.s8),
-                                    const Expanded(child: SizedBox.shrink()),
-                                  ],
+                                  ),
                                 ],
-                              ),
-                            ],
+                                if (columns == 2 &&
+                                    rows[rowIndex].length == 1) ...[
+                                  const SizedBox(width: BistreSpacing.s8),
+                                  const Expanded(child: SizedBox.shrink()),
+                                ],
+                              ],
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -415,7 +413,6 @@ class _TabCard extends StatelessWidget {
                   InkText(
                     modelLabel,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

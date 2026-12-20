@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -155,7 +154,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final turn = widget.turnUsage;
     final hasMulti = turn != null && turn.isMultiRequest;
@@ -169,90 +167,84 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       preferredMaxHeight: 360,
       minAboveBeforeFlip: 220,
       reduceMotionOverride: widget.reduceMotionOverride,
-      padding: EdgeInsetsDirectional.zero,
+      scrollable: true,
       borderRadius: 10,
       verticalGap: 6,
-      child: ScrollEdgeFade(
-        child: SingleChildScrollView(
-          padding: BistreAnchoredPopover.defaultPadding,
-          child: StatefulBuilder(
-            builder: (ctx, setPopoverState) {
-              final rtl = Directionality.of(ctx) == TextDirection.rtl;
-              final u = hasMulti && _showWholeTurn
-                  ? turn.asNodeMeta(base: widget.usage)
-                  : widget.usage;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: StatefulBuilder(
+        builder: (ctx, setPopoverState) {
+          final rtl = Directionality.of(ctx) == TextDirection.rtl;
+          final u = hasMulti && _showWholeTurn
+              ? turn.asNodeMeta(base: widget.usage)
+              : widget.usage;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkText(
-                          u.modelId.isNotEmpty
-                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                              : l10n.t(L10nKey.shellRoleAssistant),
-                          role: InkTextRole.labelStrong,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 11,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.shellClose),
-                        onPressed: _dismissPopover,
-                      ),
-                    ],
-                  ),
-                  if (u.providerName.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    InkText(
-                      rtl ? l10n.isolate(u.providerName) : u.providerName,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
+                  Expanded(
+                    child: InkText(
+                      u.modelId.isNotEmpty
+                          ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                          : l10n.t(L10nKey.shellRoleAssistant),
+                      role: InkTextRole.labelStrong,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                  if (hasMulti) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        InkChip(
-                          label: l10n.t(L10nKey.usageScopeLastRequest),
-                          selected: !_showWholeTurn,
-                          onSelected: () {
-                            _showWholeTurn = false;
-                            setPopoverState(() {});
-                          },
-                        ),
-                        InkChip(
-                          label: l10n.t(
-                            L10nKey.usageScopeWholeTurn,
-                            <String, Object?>{'count': turn.requestCount},
-                          ),
-                          selected: _showWholeTurn,
-                          onSelected: () {
-                            _showWholeTurn = true;
-                            setPopoverState(() {});
-                          },
-                        ),
-                      ],
+                  ),
+                  BistreIconButton(
+                    icon: BistreUiIcon.close,
+                    size: 11,
+                    dimension: 24,
+                    semanticsLabel: l10n.t(L10nKey.shellClose),
+                    onPressed: _dismissPopover,
+                  ),
+                ],
+              ),
+              if (u.providerName.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                InkText(
+                  rtl ? l10n.isolate(u.providerName) : u.providerName,
+                  role: InkTextRole.captionMeta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (hasMulti) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    InkChip(
+                      label: l10n.t(L10nKey.usageScopeLastRequest),
+                      selected: !_showWholeTurn,
+                      onSelected: () {
+                        _showWholeTurn = false;
+                        setPopoverState(() {});
+                      },
+                    ),
+                    InkChip(
+                      label: l10n.t(
+                        L10nKey.usageScopeWholeTurn,
+                        <String, Object?>{'count': turn.requestCount},
+                      ),
+                      selected: _showWholeTurn,
+                      onSelected: () {
+                        _showWholeTurn = true;
+                        setPopoverState(() {});
+                      },
                     ),
                   ],
-                  const SizedBox(height: 6),
-                  const FolioDivider(),
-                  const SizedBox(height: 6),
-                  UsageBreakdownRows(usage: u),
-                ],
-              );
-            },
-          ),
-        ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              const FolioDivider(),
+              const SizedBox(height: 6),
+              UsageBreakdownRows(usage: u),
+            ],
+          );
+        },
       ),
     );
   }
@@ -309,7 +301,6 @@ class UsageBreakdownRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     String ltr(String v) => isRtl ? l10n.isolateLtr(v) : v;
@@ -377,7 +368,6 @@ class UsageBreakdownRows extends StatelessWidget {
           InkText(
             l10n.t(L10nKey.usageEstimatedNote),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         ],
       ],

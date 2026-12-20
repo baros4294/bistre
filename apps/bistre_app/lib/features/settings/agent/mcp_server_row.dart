@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
@@ -56,7 +55,6 @@ class McpServerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
     return FolioSurface(
@@ -72,7 +70,6 @@ class McpServerRow extends StatelessWidget {
                 InkText(
                   _meta(l10n, server, report),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

@@ -119,20 +119,18 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                   padding: const EdgeInsetsDirectional.all(6),
                   borderRadius: 10,
                   boxShadow: theme.floatingShadow,
-                  child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (i, e) in widget.entries.indexed)
-                            _MenuRow(
-                              entry: e,
-                              autofocus: i == 0,
-                              onChosen: () => _chooseEntry(e),
-                            ),
-                        ],
-                      ),
+                  child: ScrollEdgeFade.singleChild(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, e) in widget.entries.indexed)
+                          _MenuRow(
+                            entry: e,
+                            autofocus: i == 0,
+                            onChosen: () => _chooseEntry(e),
+                          ),
+                      ],
                     ),
                   ),
                 ),

@@ -634,20 +634,13 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     );
     final cached = _widthCache[key];
     if (cached != null) return cached;
-    final tp = TextPainter(
-      text: TextSpan(text: opt.label, style: style),
-      maxLines: 1,
+    final textW = measureSingleLineWidth(
+      opt.label,
+      style,
       textDirection: dir,
       textScaler: scaler,
     );
-    late final double width;
-    try {
-      tp.layout();
-      final leadingW = hasLeading ? 20.0 : 0.0;
-      width = tp.width + leadingW + (_tilePadH * 2) + 2.0;
-    } finally {
-      tp.dispose();
-    }
+    final width = textW + (hasLeading ? 20.0 : 0.0) + (_tilePadH * 2) + 2.0;
     if (_widthCache.length >= _kMaxWidthCacheEntries) {
       _widthCache.remove(_widthCache.keys.first);
     }
@@ -711,19 +704,16 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               children: [for (final opt in options) tile(opt)],
             );
           } else {
-            content = ScrollEdgeFade(
+            content = ScrollEdgeFade.singleChild(
               axis: Axis.horizontal,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < options.length; i++) ...[
-                      if (i > 0) const SizedBox(width: _tileGap),
-                      tile(options[i]),
-                    ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < options.length; i++) ...[
+                    if (i > 0) const SizedBox(width: _tileGap),
+                    tile(options[i]),
                   ],
-                ),
+                ],
               ),
             );
           }

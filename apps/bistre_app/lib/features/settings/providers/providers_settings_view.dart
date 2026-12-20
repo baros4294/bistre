@@ -617,7 +617,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                         InkText(
                           p.baseUrl,
                           role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),

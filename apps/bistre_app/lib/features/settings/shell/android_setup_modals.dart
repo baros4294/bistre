@@ -69,23 +69,21 @@ Widget _buildSetupDialog(
     maxWidth: (media.width - 32).clamp(280.0, maxWidthCap),
     maxHeight: media.height * maxHeightFactor,
     reduceMotionOverride: controller.reduceMotionOverride,
-    child: ScrollEdgeFade(
+    child: ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ...body,
-            const SizedBox(height: BistreSpacing.s16),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              children: actions,
-            ),
-          ],
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...body,
+          const SizedBox(height: BistreSpacing.s16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s8,
+            children: actions,
+          ),
+        ],
       ),
     ),
   );

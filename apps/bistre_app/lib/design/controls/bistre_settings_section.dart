@@ -44,11 +44,7 @@ class BistreSettingsSection extends StatelessWidget {
             ),
             if (subtitle != null && subtitle!.isNotEmpty) ...[
               const SizedBox(height: 3),
-              InkText(
-                subtitle!,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
+              InkText(subtitle!, role: InkTextRole.captionMeta),
             ],
             const SizedBox(height: BistreSpacing.s12),
           ],
@@ -114,11 +110,7 @@ class SliverSettingsSection extends StatelessWidget {
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 3),
-                    InkText(
-                      subtitle!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    InkText(subtitle!, role: InkTextRole.captionMeta),
                   ],
                 ],
               ),
@@ -193,11 +185,7 @@ class BistreSettingRow extends StatelessWidget {
                   ),
                   if (description != null && description!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    InkText(description!, role: InkTextRole.captionMeta),
                   ],
                 ],
               );

@@ -244,7 +244,6 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               child: InkText(
                 l10n.t(L10nKey.settingsSearchEmpty),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
             )
           : ScrollEdgeFade(

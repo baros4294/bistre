@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -348,17 +349,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 theme.typography,
               );
               if (_permMeasureKey != measureKey) {
-                double measureText(String text, TextStyle style) {
-                  final tp = TextPainter(
-                    text: TextSpan(text: text, style: style),
-                    textDirection: textDirection,
-                    textScaler: scaler,
-                    maxLines: 1,
-                  )..layout();
-                  final w = tp.width;
-                  tp.dispose();
-                  return w;
-                }
+                double measureText(String text, TextStyle style) =>
+                    measureSingleLineWidth(
+                      text,
+                      style,
+                      textDirection: textDirection,
+                      textScaler: scaler,
+                    );
 
                 final labelStyle = BistreTypography.bodyCompact(
                   theme.inkPrimary,
