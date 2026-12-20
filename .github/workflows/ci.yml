@@ -1274,6 +1274,36 @@ jobs:
             tail -n 60 "$verify_log" > "$fail_log"
             exit "$rc"
           fi
+      - name: Run Android Kotlin unit tests
+        working-directory: apps/bistre_app/android
+        shell: bash
+        env:
+          BISTRE_ALLOW_DEBUG_SIGNING: "1"
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          t0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          echo "::group::./gradlew testDebugUnitTest"
+          set +e
+          ./gradlew testDebugUnitTest 2>&1 | tee "$log_tmp"
+          rc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          t1="$(date +%s)"
+          dur=$((t1 - t0))
+          if [ "$rc" -eq 0 ]; then
+            printf 'Android Kotlin Unit Tests\tpass\t%s\tjust test-android\tok\n' "$dur" >> "$gates_tsv"
+            rm -f "$log_tmp"
+          else
+            printf 'Android Kotlin Unit Tests\tfail\t%s\tjust test-android\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            rm -f "$log_tmp"
+            exit "$rc"
+          fi
       - name: Publish Android arm64 summary
         if: always()
         shell: bash

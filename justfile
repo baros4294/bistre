@@ -101,6 +101,29 @@ test-tools:
 [group('test')]
 test-dart: test-tools test-flutter
 
+# Run Android Kotlin/Robolectric unit tests (bootstraps Gradle wrapper if absent)
+[group('test')]
+[unix]
+[working-directory: 'apps/bistre_app']
+test-android:
+  @export BISTRE_ALLOW_DEBUG_SIGNING=1; \
+  if [ ! -x android/gradlew ] || [ ! -f android/gradle/wrapper/gradle-wrapper.jar ] || [ ! -f android/local.properties ]; then \
+    flutter build apk --config-only; \
+  fi; \
+  cd android && ./gradlew testDebugUnitTest
+
+# Run Android Kotlin/Robolectric unit tests (bootstraps Gradle wrapper if absent)
+[group('test')]
+[windows]
+[working-directory: 'apps/bistre_app']
+test-android:
+  @$env:BISTRE_ALLOW_DEBUG_SIGNING = "1"; \
+  if (-not (Test-Path 'android/gradlew.bat') -or -not (Test-Path 'android/gradle/wrapper/gradle-wrapper.jar') -or -not (Test-Path 'android/local.properties')) { \
+    flutter build apk --config-only; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } \
+  }; \
+  Push-Location android; \
+  try { & .\gradlew.bat testDebugUnitTest; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location }
+
 # Compare committed 1:1 Linux golden baselines via the gallery preset
 [group('test')]
 [unix]
