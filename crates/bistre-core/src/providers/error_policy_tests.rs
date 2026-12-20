@@ -454,3 +454,76 @@ fn parses_live_models_payloads_without_hardcoding() {
     let o = crate::providers::parse_models_payload(ProviderDialect::CustomOpenAi, &ollama);
     assert_eq!(o.first().map(|m| m.id.as_str()), Some(TEST_LOCAL_MODEL));
 }
+
+#[test]
+fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()> {
+    let composer_notice = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/bistre_app/lib/features/chat/composer/composer_notice.dart"),
+    )?;
+
+    let all_heals = [
+        Http400Heal::ConvertGeminiTurnsToSteps,
+        Http400Heal::ConvertGeminiStepsToTurns,
+        Http400Heal::StripOpaqueThoughtSignatures,
+        Http400Heal::StripContextManagement,
+        Http400Heal::StripReplyPrefill,
+        Http400Heal::DowngradeAnthropicTopLevelCacheToBlock,
+        Http400Heal::StripPromptCacheControl,
+        Http400Heal::StripGeminiApiRevision,
+        Http400Heal::StripInclude,
+        Http400Heal::FallbackInputFileToExtractedText,
+        Http400Heal::StripAnthropicThinkingDisplay,
+        Http400Heal::StripAnthropicAdaptiveThinking,
+        Http400Heal::GeminiThinkingLevelToBudget,
+        Http400Heal::StripStreamOptions,
+        Http400Heal::ToggleMaxTokensField,
+        Http400Heal::StripBuiltinTools,
+        Http400Heal::StripSamplingParams,
+        Http400Heal::StripServiceTier,
+        Http400Heal::DropReasoning,
+    ];
+
+    // Compile-time exhaustiveness guard when new Http400Heal variants are added.
+    let is_listed = |heal: Http400Heal| match heal {
+        Http400Heal::ConvertGeminiTurnsToSteps
+        | Http400Heal::ConvertGeminiStepsToTurns
+        | Http400Heal::StripOpaqueThoughtSignatures
+        | Http400Heal::StripContextManagement
+        | Http400Heal::StripReplyPrefill
+        | Http400Heal::DowngradeAnthropicTopLevelCacheToBlock
+        | Http400Heal::StripPromptCacheControl
+        | Http400Heal::StripGeminiApiRevision
+        | Http400Heal::StripInclude
+        | Http400Heal::FallbackInputFileToExtractedText
+        | Http400Heal::StripAnthropicThinkingDisplay
+        | Http400Heal::StripAnthropicAdaptiveThinking
+        | Http400Heal::GeminiThinkingLevelToBudget
+        | Http400Heal::StripStreamOptions
+        | Http400Heal::ToggleMaxTokensField
+        | Http400Heal::StripBuiltinTools
+        | Http400Heal::StripSamplingParams
+        | Http400Heal::StripServiceTier
+        | Http400Heal::DropReasoning => all_heals.contains(&heal),
+    };
+
+    let mut expected_codes: Vec<&str> = all_heals
+        .into_iter()
+        .filter(|heal| {
+            assert!(is_listed(*heal));
+            heal.is_user_visible()
+        })
+        .map(Http400Heal::code)
+        .collect();
+    expected_codes.extend(["heal_drop_reasoning_once", "heal_drop_server_chain"]);
+
+    let missing: Vec<&str> = expected_codes
+        .into_iter()
+        .filter(|code| !composer_notice.contains(&format!("'{code}'")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "user-visible heal codes missing from composer_notice.dart: {missing:?}"
+    );
+    Ok(())
+}

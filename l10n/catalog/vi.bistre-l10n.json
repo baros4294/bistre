@@ -3494,9 +3494,23 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_openrouter_zdr": {
-      "message": "Định tuyến không lưu dữ liệu nghiêm ngặt không khả dụng cho mô hình này.",
-      "context": "Specific amber notice when ZDR routing had to be dropped",
+    "notice.heal.strip_include": {
+      "message": "Đã bỏ qua các trường phản hồi bổ sung vì mô hình này không hỗ trợ.",
+      "context": "Specific amber notice when include fields had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_prompt_cache_control": {
+      "message": "Đã bỏ qua bộ nhớ đệm lời nhắc vì mô hình này không hỗ trợ.",
+      "context": "Specific amber notice when prompt cache_control had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_reply_prefill": {
+      "message": "Đã bỏ qua phần điền sẵn câu trả lời vì mô hình này không hỗ trợ.",
+      "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
@@ -3515,23 +3529,9 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_system_role": {
-      "message": "Hướng dẫn hệ thống đã được gộp vào tin nhắn đầu tiên cho mô hình này.",
-      "context": "Specific amber notice when system role was merged into user message",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "notice.heal.strip_temperature": {
-      "message": "Đã bỏ qua nhiệt độ cho mô hình này.",
-      "context": "Specific amber notice when temperature was omitted",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "notice.heal.thinking_budget_fallback": {
-      "message": "Suy nghĩ đã chuyển sang giới hạn token cho mô hình này.",
-      "context": "Specific amber notice when thinking level fell back to token budget",
+    "notice.heal.strip_thought_signatures": {
+      "message": "Đã bỏ qua chữ ký suy nghĩ trước đó cho mô hình này.",
+      "context": "Specific amber notice when opaque thought signatures had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
