@@ -4,7 +4,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 
 ## 1. Product Scope
 
-- Public, MIT, local-first, zero-telemetry AI client for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit ARM and x86/x86_64 Android ABIs are not shipped). macOS and iOS are unsupported in v2.5.0.
+- Public, MIT, local-first, zero-telemetry AI client for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit ARM and x86/x86_64 Android ABIs are not shipped). macOS and iOS are unsupported in v2.6.0.
 - One pure-Rust core (`crates/bistre-*`) and one thin Flutter UI on `package:flutter/widgets.dart` only (`apps/bistre_app`).
 - Specs describe the target; `docs/specs/00-architecture.md` §6 records live implementation status.
 
@@ -42,4 +42,4 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 - Budgets: `target/` <= 4 GiB, `apps/bistre_app/build/` <= 1 GiB (`just disk`; `just prune` keeps debug and Android caches). Never touch `%LOCALAPPDATA%\Bistre` or an installed build; debug uses `<repo>/.bistre-dev/`; tests use temp dirs.
 - CI: Actions pinned to 40-char SHAs, `persist-credentials: false`, least privilege, `timeout-minutes`, no `${{ }}` in `run:`.
 - Documentation owners (update in the same change): architecture/deps -> ADR, Spec 00, `README.md`, `AGENTS.md`, `docs/STACK.md`; domain -> owning spec; UI -> `docs/DESIGN.md`, Spec 08; strings/`DiagnosticKey` -> `l10n/catalog/`, Spec 09; commands/CI -> `justfile`, `README.md`, `CONTRIBUTING.md`; security -> `SECURITY.md`; notices -> `THIRD_PARTY_NOTICES.md`. Record session build/platform pitfalls in `CONTRIBUTING.md` Known Pitfalls.
-- Commands: `just guard`, `just check-fast`, `just check-all`, `just policy-rehash`, `just dead-code --strict`, `just ui-gallery`, `just perf`, `just status`, `just codegen-frb`, `just i18n-gen`, `just i18n-check`.
+- Commands: `just guard`, `just check-fast`, `just check-all`, `just check-cross-targets`, `just lint-rust`, `just lint-dart`, `just test-rust`, `just test-flutter`, `just test-goldens`, `just sync-goldens`, `just ui-gallery`, `just perf`, `just perf --app-memory`, `just dead-code --strict`, `just policy-rehash`, `just status`, `just codegen-frb`, `just i18n-gen`, `just i18n-check`.

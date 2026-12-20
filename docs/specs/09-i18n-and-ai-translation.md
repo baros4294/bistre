@@ -1,8 +1,8 @@
 # Spec 09: Multilingual i18n, Hot-Loadable Locale Packs & AI Translation
 
 ## 1. Zero Hardcoded UI Strings & Typed Rust Diagnostics
-- `tools/bistre_lints` (`bistre_forbid_hardcoded_ui_strings`) fails `flutter analyze` whenever a raw string literal (including inside ternaries or `+`/`??` expressions) is passed to `Text`, `InkText`, `TextSpan`, `Semantics`, `RawTooltip`, `Tooltip`, `WidgetsApp`, `EngravedButton`, `WaxSealBadge`, `InkChip`, `QuillInput`, or `EngravedIcon`.
-- Text the app sends to a model on the user's behalf and shows as the user's message (Writing Studio `story.request_*`: prose from beats, rewrite / expand / shorten / polish, continue, impersonate) is localized like any UI string; the UI resolves it and passes the finished text to `FolioController`.
+- `tools/bistre_lints` (`bistre_forbid_hardcoded_ui_strings`) fails `flutter analyze` whenever a raw string literal (including inside ternaries or `+`/`??` expressions, exempting pure Unicode BiDi/format control literals) is passed to `Text`, `InkText`, `TextSpan`, `Semantics`, `RawTooltip`, `Tooltip`, `WidgetsApp`, `EngravedButton`, `WaxSealBadge`, `InkChip`, `QuillInput`, or `EngravedIcon`.
+- Text the app sends to a model on the user's behalf and shows as a UI label is localized like any UI string; the UI resolves it from the active catalog and passes the finished text to `FolioController`.
 - Pure Rust crates never format English UI messages; they emit stable `DiagnosticKey` dot-keys (`diag.*`) resolved in Flutter against the active locale catalog, with Rust↔catalog parity verified by `tools/bistre_i18n check`.
 - Plain Everyday Language Rule: Every catalog message across `en`, `vi`, `ar`, and future locale packs must use plain, clear everyday words (`Send`, `New chat`, `You`, `Light`, `Dark`, `Document`, `Bubbles`, `Providers & Keys`, `Daily spending limit`) rather than thematic or internal jargon (`just i18n-check` enforces the banned-word list across every locale).
 
@@ -33,5 +33,5 @@ Standard Flutter `gen-l10n` compiles static Dart classes and cannot hot-load OTA
 - `apps/bistre_app/lib/l10n/` runs a pure-Dart ICU MessageFormat parser/evaluator (`{var}`, `{n, plural, =0{...} one{...} other{...}}`, `{v, select, ...}` + CLDR plural rules for `en`, `vi`, `ar`, etc.) inside `BistreLocalizations` (`InheritedNotifier`).
 - Switching locale (`en` ↔ `vi` ↔ `ar`) updates `Directionality` (`ltr`/`rtl`) and every visible string in 1 frame with zero restart. Track-A `minisign`-verified JSON locale packs hot-load directly into `BistreLocalizations.applyHotLocalePack(...)` without restarting.
 
-- `diag.tool.path_denied`: a path outside what a tool or import may use (a skill outside the workspace, a CHARX entry escaping its folder) has its own key; it reused the edit hash-mismatch key, which pointed the user at the wrong fix.
-- No orphan strings: 49 keys no code used (old shell headings, topics, welcome prompts, locale labels, retired badges) were removed from every locale. Kept for the settings they belong to: text scale, Send on Enter, the summary and translation model headings, `mode.translate`, and the two live-voice states.
+- `diag.tool.path_denied`: a path outside what a tool or import may use (a skill outside the workspace or an archive entry escaping its folder) has its own key rather than reusing the edit hash-mismatch key.
+- Zero orphan strings: `just dead-code --strict` and `just i18n-check` enforce exact key parity across all 3 shipped catalogs (`en`, `vi`, `ar`; `1,279` keys each in v2.6.0) with zero unused `L10nKey` entries.

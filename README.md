@@ -73,13 +73,14 @@ Bistre gives desktop and mobile users one fast, private AI workspace with zero c
 One pure-Rust core handles protocols, storage, budgeting, tools, and cryptography. The Flutter shell renders state and forwards intents over a 16 ms delta-coalesced FFI bridge.
 
 ```text
-apps/bistre_app        Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domain logic)
-crates/bistre-ffi      flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing
-crates/bistre-core     Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
-crates/bistre-storage  Single-writer SQLite WAL actor, Expand-Contract migrations, FTS5 search
-crates/bistre-crypto   Offline Ed25519 signature verification & OS secret vault traits
-crates/bistre-protocol Shared domain types, MoneyMicros, and typed DiagnosticKey codes
-crates/bistre-daemon   Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
+apps/bistre_app           Thin pure-Widgets Flutter UI (zero HTTP, SQL, or domain logic)
+crates/bistre-ffi         flutter_rust_bridge v2 DTO bridge & 16 ms delta coalescing (IPC-only on desktop)
+crates/bistre-ipc-client  Desktop Named Pipe / Unix domain socket mux client & daemon relaunch
+crates/bistre-core        Providers, SSE, tokenizer, compaction, tools, MCP, Wallet Shield
+crates/bistre-storage     Single-writer SQLite WAL actor, Expand-Contract migrations (v18), FTS5 search
+crates/bistre-crypto      Offline Ed25519 signature verification & OS secret vault traits
+crates/bistre-protocol    Shared domain types, MoneyMicros, and typed DiagnosticKey codes
+crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
 ```
 
 - Architecture and live implementation status: [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md)
