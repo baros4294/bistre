@@ -73,12 +73,18 @@ List<ChatListEntry> buildSidebarProjectEntries(
   final entries = <ChatListEntry>[
     if (!filtering) const ChatListProjectsHeader(),
   ];
-  for (final p in ctrl.projects) {
-    final chats = threads.where((t) => t.workspaceId == p.id).toList();
-    if (filtering && chats.isEmpty) continue;
+  final projects = ctrl.projects;
+  if (projects.isEmpty) return entries;
+  final byWorkspace = <String, List<EngineThread>>{};
+  for (final t in threads) {
+    (byWorkspace[t.workspaceId] ??= <EngineThread>[]).add(t);
+  }
+  for (final p in projects) {
+    final chats = byWorkspace[p.id];
+    if (filtering && (chats == null || chats.isEmpty)) continue;
     final isCollapsed = collapsed.contains(p.id) && !filtering;
     entries.add(ChatListProject(p, isCollapsed: isCollapsed));
-    if (!isCollapsed) {
+    if (!isCollapsed && chats != null) {
       for (final t in chats) {
         entries.add(ChatListThread(t, inProject: true));
       }
@@ -91,15 +97,8 @@ List<ChatListEntry> buildSidebarProjectEntries(
 /// hover/focus/streaming ticks never re-bucket 300+ threads redundantly.
 final class SidebarChatEntriesCache {
   List<EngineThread>? _threadsRef;
-  int _threadsLen = -1;
-  String _threadsHead = '';
   List<EngineProject>? _projectsRef;
-  int _projectsLen = -1;
-  String _collapsedSig = '';
-  bool _showDates = false;
-  bool _withProjects = false;
-  String _filter = '';
-  int _dayKey = -1;
+  Object? _sig;
   List<ChatListEntry> _entries = const <ChatListEntry>[];
 
   List<ChatListEntry> resolve({
@@ -109,37 +108,29 @@ final class SidebarChatEntriesCache {
     required bool withProjects,
   }) {
     final now = ctrl.now();
-    final dayKey = now.year * 10000 + now.month * 100 + now.day;
-    final head = threads.isEmpty
-        ? ''
-        : '${threads.first.id}:${threads.first.updatedAtMs}:${threads.last.id}';
-    final collapsedSig = collapsedProjects.isEmpty
-        ? ''
-        : (List<String>.of(collapsedProjects)..sort()).join('|');
     final showDates = ctrl.uiPrefs.showChatListDates;
-    final filter = ctrl.sidebarFilter;
+    final sig = (
+      threads.length,
+      threads.isEmpty
+          ? ''
+          : '${threads.first.id}:${threads.first.updatedAtMs}:${threads.last.id}',
+      ctrl.projects.length,
+      collapsedProjects.isEmpty
+          ? ''
+          : (List<String>.of(collapsedProjects)..sort()).join('|'),
+      showDates,
+      withProjects,
+      ctrl.sidebarFilter,
+      now.year * 10000 + now.month * 100 + now.day,
+    );
     if (identical(_threadsRef, threads) &&
-        _threadsLen == threads.length &&
-        _threadsHead == head &&
         identical(_projectsRef, ctrl.projects) &&
-        _projectsLen == ctrl.projects.length &&
-        _collapsedSig == collapsedSig &&
-        _showDates == showDates &&
-        _withProjects == withProjects &&
-        _filter == filter &&
-        _dayKey == dayKey) {
+        _sig == sig) {
       return _entries;
     }
     _threadsRef = threads;
-    _threadsLen = threads.length;
-    _threadsHead = head;
     _projectsRef = ctrl.projects;
-    _projectsLen = ctrl.projects.length;
-    _collapsedSig = collapsedSig;
-    _showDates = showDates;
-    _withProjects = withProjects;
-    _filter = filter;
-    _dayKey = dayKey;
+    _sig = sig;
     return _entries = _buildEntries(
       ctrl,
       threads,
@@ -171,15 +162,24 @@ final class SidebarChatEntriesCache {
     if (loose.isEmpty && projectEntries.isEmpty) {
       return const <ChatListEntry>[];
     }
-    final startToday = DateTime(now.year, now.month, now.day);
-    final startYesterday = startToday.subtract(const Duration(days: 1));
-    final startWeek = startToday.subtract(const Duration(days: 7));
+    if (!showDates) {
+      return <ChatListEntry>[
+        ...projectEntries,
+        for (final t in loose) ChatListThread(t),
+      ];
+    }
+    final todayMs = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).millisecondsSinceEpoch;
+    final yesterdayMs = todayMs - Duration.millisecondsPerDay;
+    final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
     L10nKey bucketFor(EngineThread t) {
-      if (t.updatedAtMs < 1000000000) return L10nKey.sidebarGroupToday;
-      final dt = DateTime.fromMillisecondsSinceEpoch(t.updatedAtMs);
-      if (!dt.isBefore(startToday)) return L10nKey.sidebarGroupToday;
-      if (!dt.isBefore(startYesterday)) return L10nKey.sidebarGroupYesterday;
-      if (!dt.isBefore(startWeek)) return L10nKey.sidebarGroupWeek;
+      final ms = t.updatedAtMs;
+      if (ms < 1000000000 || ms >= todayMs) return L10nKey.sidebarGroupToday;
+      if (ms >= yesterdayMs) return L10nKey.sidebarGroupYesterday;
+      if (ms >= weekMs) return L10nKey.sidebarGroupWeek;
       return L10nKey.sidebarGroupOlder;
     }
 
@@ -187,7 +187,7 @@ final class SidebarChatEntriesCache {
     L10nKey? lastBucket;
     for (final t in loose) {
       final bucket = bucketFor(t);
-      if (showDates && bucket != lastBucket) {
+      if (bucket != lastBucket) {
         lastBucket = bucket;
         entries.add(ChatListHeader(bucket, isFirst: entries.isEmpty));
       }

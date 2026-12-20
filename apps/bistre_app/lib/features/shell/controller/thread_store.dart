@@ -28,6 +28,44 @@ class ThreadStore extends ChangeNotifier {
   final Set<String> defaultTitles;
 
   List<EngineThread> threads = const <EngineThread>[];
+  ({List<EngineThread> src, int len, String q, List<EngineThread> list})?
+  _filteredCache;
+  ({List<EngineThread> src, int len, List<EngineThread> list})? _pinnedCache;
+
+  List<EngineThread> filteredThreadsFor(String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return threads;
+    final c = _filteredCache;
+    if (c != null &&
+        identical(c.src, threads) &&
+        c.len == threads.length &&
+        c.q == q) {
+      return c.list;
+    }
+    final list = <EngineThread>[
+      for (final t in threads)
+        if (t.title.toLowerCase().contains(q) ||
+            t.topic.toLowerCase().contains(q))
+          t,
+    ];
+    _filteredCache = (src: threads, len: threads.length, q: q, list: list);
+    return list;
+  }
+
+  List<EngineThread> pinnedThreadsFor(String rawQuery) {
+    final src = filteredThreadsFor(rawQuery);
+    final c = _pinnedCache;
+    if (c != null && identical(c.src, src) && c.len == src.length) {
+      return c.list;
+    }
+    final list = <EngineThread>[
+      for (final t in src)
+        if (t.isPinned) t,
+    ];
+    _pinnedCache = (src: src, len: src.length, list: list);
+    return list;
+  }
+
   EngineThread? activeThread;
   List<EngineNode> nodes = const <EngineNode>[];
   bool hasEarlierNodes = false;
@@ -265,22 +303,12 @@ class ThreadStore extends ChangeNotifier {
 
   List<EngineNode> get pinnedNodes {
     if (pinnedNodeIds.isEmpty) return const <EngineNode>[];
-    if (pinnedNodesCache.isNotEmpty) {
-      final cached = <EngineNode>[
-        for (final n in pinnedNodesCache)
-          if (pinnedNodeIds.contains(n.id)) n,
-      ];
-      final cachedIds = <String>{for (final n in cached) n.id};
-      for (final n in nodes) {
-        if (pinnedNodeIds.contains(n.id) && cachedIds.add(n.id)) {
-          cached.add(n);
-        }
-      }
-      return cached;
-    }
+    final seen = <String>{};
     return <EngineNode>[
+      for (final n in pinnedNodesCache)
+        if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
       for (final n in nodes)
-        if (pinnedNodeIds.contains(n.id)) n,
+        if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
     ];
   }
 
@@ -292,39 +320,13 @@ class ThreadStore extends ChangeNotifier {
     final existingIds = <String>{for (final n in existing) n.id};
     if (!trimmed.any((n) => existingIds.contains(n.id))) return trimmed;
     final existingFirst = existingIds.contains(trimmed.first.id);
-    final merged = <EngineNode>[];
     final seen = <String>{};
-    for (final n in existingFirst ? existing : trimmed) {
-      if (seen.add(n.id)) merged.add(n);
-    }
-    for (final n in existingFirst ? trimmed : existing) {
-      if (seen.add(n.id)) merged.add(n);
-    }
-    return merged;
-  }
-
-  /// Fetches lightweight thread summary counters for [tid] when still active.
-  Future<bool> loadThreadSummary(
-    EngineThreadGateway gateway,
-    String tid,
-    bool Function() isCurrent,
-  ) async {
-    final summary = await gateway.listThreadSummary(tid);
-    if (!isCurrent()) return false;
-    activeThreadSummary = summary;
-    return true;
-  }
-
-  /// Fetches lightweight session tree outline nodes for [tid] when still active.
-  Future<bool> loadTreeOutline(
-    EngineThreadGateway gateway,
-    String tid,
-    bool Function() isCurrent,
-  ) async {
-    final outline = await gateway.listTreeOutline(tid);
-    if (!isCurrent()) return false;
-    treeOutline = outline;
-    return true;
+    return <EngineNode>[
+      for (final n in existingFirst ? existing : trimmed)
+        if (seen.add(n.id)) n,
+      for (final n in existingFirst ? trimmed : existing)
+        if (seen.add(n.id)) n,
+    ];
   }
 
   @override

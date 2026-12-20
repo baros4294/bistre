@@ -251,20 +251,11 @@ class FolioController extends FolioControllerBase
     notifyListeners();
   }
 
-  List<EngineThread> get filteredThreads {
-    final q = prefs.sidebarFilterQuery.value.trim().toLowerCase();
-    return threadStore.threads
-        .where(
-          (t) =>
-              q.isEmpty ||
-              t.title.toLowerCase().contains(q) ||
-              t.topic.toLowerCase().contains(q),
-        )
-        .toList(growable: false);
-  }
+  List<EngineThread> get filteredThreads =>
+      threadStore.filteredThreadsFor(prefs.sidebarFilterQuery.value);
 
   List<EngineThread> get pinnedThreads =>
-      filteredThreads.where((t) => t.isPinned).toList(growable: false);
+      threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final parentKey = threadStore.parentKeyOf(node);
@@ -571,15 +562,19 @@ class FolioController extends FolioControllerBase
   @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
-  Future<void> _refreshActiveThreadMeta(
+  Future<void> _refreshActiveThreadMeta<T>(
     String tag,
-    Future<bool> Function(String tid, bool Function() isAlive) loader,
+    Future<T> Function(String tid) fetch,
+    void Function(T value) apply,
   ) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     try {
-      if (await loader(tid, () => isStillOn(tid, gen))) notify();
+      final value = await fetch(tid);
+      if (!isStillOn(tid, gen)) return;
+      apply(value);
+      notify();
     } catch (e) {
       noteNonFatal(tag, e);
     }
@@ -588,13 +583,15 @@ class FolioController extends FolioControllerBase
   @override
   Future<void> refreshThreadSummary() => _refreshActiveThreadMeta(
     'thread_summary',
-    (tid, alive) => threadStore.loadThreadSummary(gateway, tid, alive),
+    gateway.listThreadSummary,
+    (v) => threadStore.activeThreadSummary = v,
   );
 
   @override
   Future<void> refreshTreeOutline() => _refreshActiveThreadMeta(
     'tree_outline',
-    (tid, alive) => threadStore.loadTreeOutline(gateway, tid, alive),
+    gateway.listTreeOutline,
+    (v) => threadStore.treeOutline = v,
   );
 
   void _patchQuiet(EngineSettings Function(EngineSettings s) patch) =>
