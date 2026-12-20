@@ -165,84 +165,109 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ActivityRowTap(
-          semanticsLabel: target.isEmpty ? label : '$label $target',
-          toggled: canExpand ? _expanded : null,
-          onPressed: rowTap,
+        Semantics(
+          container: true,
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
             child: Row(
               children: [
-                BistreIcon(
-                  failed
-                      ? BistreUiIcon.info
-                      : awaiting
-                      ? BistreUiIcon.shield
-                      : toolIconFor(e.toolName),
-                  size: 12,
-                  color: iconColor,
-                ),
-                const SizedBox(width: 6),
-                if (mcpNs != null) ...[
-                  _compactPill(theme, mcpNs, theme.inkMuted),
-                  const SizedBox(width: 5),
-                ],
-                InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: failed ? theme.statusErr : theme.inkPrimary,
-                ),
-                if (target.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: InkText(
-                      target,
-                      role: InkTextRole.captionMeta,
-                      color: isWebFetch && !failed
-                          ? theme.accentBrass
-                          : theme.inkMuted,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: ActivityRowTap(
+                    semanticsLabel: target.isEmpty ? label : '$label $target',
+                    expanded: canExpand ? _expanded : null,
+                    onPressed: rowTap,
+                    child: Row(
+                      children: [
+                        BistreIcon(
+                          failed
+                              ? BistreUiIcon.info
+                              : awaiting
+                              ? BistreUiIcon.shield
+                              : toolIconFor(e.toolName),
+                          size: 12,
+                          color: iconColor,
+                        ),
+                        const SizedBox(width: 6),
+                        if (mcpNs != null) ...[
+                          _compactPill(theme, mcpNs, theme.inkMuted),
+                          const SizedBox(width: 5),
+                        ],
+                        InkText(
+                          label,
+                          role: InkTextRole.captionMeta,
+                          color: failed ? theme.statusErr : theme.inkPrimary,
+                        ),
+                        if (target.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: InkText(
+                              target,
+                              role: InkTextRole.captionMeta,
+                              color: isWebFetch && !failed
+                                  ? theme.accentBrass
+                                  : theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        if (matchCount != null) ...[
+                          const SizedBox(width: 6),
+                          _compactPill(
+                            theme,
+                            l10n.t(
+                              lower == 'grep'
+                                  ? L10nKey.chatActivityMatchesCount
+                                  : L10nKey.chatActivityFilesCount,
+                              <String, Object?>{'count': matchCount},
+                            ),
+                            theme.inkMuted,
+                          ),
+                        ],
+                        if (isWebSearch && searchHits.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          _compactPill(
+                            theme,
+                            l10n.t(
+                              L10nKey.chatActivityResultsCount,
+                              <String, Object?>{'count': searchHits.length},
+                            ),
+                            theme.inkMuted,
+                          ),
+                        ],
+                        if (diffCounts != null &&
+                            (diffCounts.added > 0 ||
+                                diffCounts.removed > 0)) ...[
+                          const SizedBox(width: 6),
+                          _diffCountBadges(theme, l10n, diffCounts),
+                        ],
+                        if (e.durationMs > 0) ...[
+                          const SizedBox(width: 6),
+                          InkText(
+                            l10n.formatDuration(
+                              e.durationMs,
+                              subSecondDecimals: true,
+                            ),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                        if (canExpand &&
+                            (!running || fullShellCmd.isNotEmpty)) ...[
+                          const SizedBox(width: 4),
+                          BistreIcon(
+                            _expanded
+                                ? BistreUiIcon.chevronDown
+                                : BistreUiIcon.chevronEnd,
+                            size: 11,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ] else
-                  const Spacer(),
-                if (matchCount != null) ...[
-                  const SizedBox(width: 6),
-                  _compactPill(
-                    theme,
-                    l10n.t(
-                      lower == 'grep'
-                          ? L10nKey.chatActivityMatchesCount
-                          : L10nKey.chatActivityFilesCount,
-                      <String, Object?>{'count': matchCount},
-                    ),
-                    theme.inkMuted,
-                  ),
-                ],
-                if (isWebSearch && searchHits.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  _compactPill(
-                    theme,
-                    l10n.t(L10nKey.chatActivityResultsCount, <String, Object?>{
-                      'count': searchHits.length,
-                    }),
-                    theme.inkMuted,
-                  ),
-                ],
-                if (diffCounts != null &&
-                    (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
-                  const SizedBox(width: 6),
-                  _diffCountBadges(theme, l10n, diffCounts),
-                ],
-                if (e.durationMs > 0) ...[
-                  const SizedBox(width: 6),
-                  InkText(
-                    l10n.formatDuration(e.durationMs, subSecondDecimals: true),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
-                ],
+                ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null) ...[
                   const SizedBox(width: 6),
@@ -250,16 +275,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     label: l10n.t(L10nKey.toolRewind),
                     compact: true,
                     onPressed: () => widget.onRewindCheckpoint!(cpId),
-                  ),
-                ],
-                if (canExpand && (!running || fullShellCmd.isNotEmpty)) ...[
-                  const SizedBox(width: 4),
-                  BistreIcon(
-                    _expanded
-                        ? BistreUiIcon.chevronDown
-                        : BistreUiIcon.chevronEnd,
-                    size: 11,
-                    color: theme.inkMuted,
                   ),
                 ],
               ],

@@ -247,6 +247,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
                       : L10nKey.settingsStorageAppLogShow,
                 ),
                 compact: true,
+                expanded: _expanded,
                 onPressed: () => unawaited(_toggle()),
               ),
             ],

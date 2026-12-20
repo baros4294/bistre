@@ -235,6 +235,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     final leading = widget.leadingOf?.call(item, selected);
     return PressableArea(
       label: label,
+      selected: selected,
       onPressed: () => widget.onSelected(item),
       child: DecoratedBox(
         decoration: BoxDecoration(

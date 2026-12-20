@@ -247,7 +247,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     });
     final row = ActivityRowTap(
       semanticsLabel: label,
-      toggled: open,
+      expanded: open,
       onPressed: _hasPendingApproval ? null : toggle,
       child: PressFeedback(
         pressScale: kRowPressScale,

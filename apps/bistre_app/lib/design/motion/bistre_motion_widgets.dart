@@ -555,12 +555,14 @@ class FolioProgressBar extends StatefulWidget {
     this.color,
     this.height = 2.5,
     this.reduceMotionOverride = false,
+    this.semanticsLabel,
   });
 
   final double? progress;
   final Color? color;
   final double height;
   final bool reduceMotionOverride;
+  final String? semanticsLabel;
 
   @override
   State<FolioProgressBar> createState() => _FolioProgressBarState();
@@ -645,49 +647,59 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     final theme = BistreTheme.of(context);
     final fill = widget.color ?? theme.accentBrass;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    return SizedBox(
-      height: widget.height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: theme.borderHairline),
-        child: ClipRect(
-          child: _isIndeterminate
-              ? (_reduceMotion
-                    ? Align(
-                        alignment: AlignmentDirectional.center,
-                        child: FractionallySizedBox(
-                          widthFactor: 0.35,
-                          heightFactor: 1.0,
-                          child: ColoredBox(color: fill),
-                        ),
-                      )
-                    : Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: AnimatedBuilder(
-                          animation: _controller,
-                          builder: (context, child) {
-                            // 30%-wide bar travels across the track purely via GPU transform.
-                            final travel = -1.0 + 4.333 * _controller.value;
-                            return FractionalTranslation(
-                              translation: Offset(isRtl ? -travel : travel, 0),
-                              child: child,
-                            );
-                          },
+    final String? semanticValue = _isIndeterminate
+        ? null
+        : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
+    return Semantics(
+      label: widget.semanticsLabel,
+      value: semanticValue,
+      child: SizedBox(
+        height: widget.height,
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: theme.borderHairline),
+          child: ClipRect(
+            child: _isIndeterminate
+                ? (_reduceMotion
+                      ? Align(
+                          alignment: AlignmentDirectional.center,
                           child: FractionallySizedBox(
-                            widthFactor: 0.30,
+                            widthFactor: 0.35,
                             heightFactor: 1.0,
                             child: ColoredBox(color: fill),
                           ),
-                        ),
-                      ))
-              : AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) => Transform.scale(
-                    scaleX: _currentDeterminate.clamp(0.0, 1.0),
-                    alignment: AlignmentDirectional.centerStart,
-                    child: child,
+                        )
+                      : Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, child) {
+                              // 30%-wide bar travels across the track purely via GPU transform.
+                              final travel = -1.0 + 4.333 * _controller.value;
+                              return FractionalTranslation(
+                                translation: Offset(
+                                  isRtl ? -travel : travel,
+                                  0,
+                                ),
+                                child: child,
+                              );
+                            },
+                            child: FractionallySizedBox(
+                              widthFactor: 0.30,
+                              heightFactor: 1.0,
+                              child: ColoredBox(color: fill),
+                            ),
+                          ),
+                        ))
+                : AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) => Transform.scale(
+                      scaleX: _currentDeterminate.clamp(0.0, 1.0),
+                      alignment: AlignmentDirectional.centerStart,
+                      child: child,
+                    ),
+                    child: SizedBox.expand(child: ColoredBox(color: fill)),
                   ),
-                  child: SizedBox.expand(child: ColoredBox(color: fill)),
-                ),
+          ),
         ),
       ),
     );

@@ -53,16 +53,22 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
       overlayBuilder: _buildPopover,
       child: CompositedTransformTarget(
         link: _link,
-        child: ComposerGhostChip(
-          label: widget.compact ? summary : full,
-          semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatMediaHint),
-          active: active,
-          leading: BistreIcon(
-            BistreUiIcon.sliders,
-            size: 13,
-            color: active ? theme.accentBrass : theme.inkSecondary,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _popover.openListenable,
+          builder: (_, isOpen, _) => ComposerGhostChip(
+            label: widget.compact ? summary : full,
+            semanticsLabel: widget.compact
+                ? full
+                : l10n.t(L10nKey.chatMediaHint),
+            active: active,
+            expanded: isOpen,
+            leading: BistreIcon(
+              BistreUiIcon.sliders,
+              size: 13,
+              color: active ? theme.accentBrass : theme.inkSecondary,
+            ),
+            onPressed: _popover.toggle,
           ),
-          onPressed: _popover.toggle,
         ),
       ),
     );

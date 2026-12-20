@@ -9,6 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -351,13 +352,34 @@ void main() {
         await withShell(tester, gw: gw2, (desk) async {
           await desk.controller.selectThread(chat.id);
           await tester.pumpAndSettle();
+          final selectedRow = find.ancestor(
+            of: find.text('Trip notes'),
+            matching: find.byType(ThreadListTile),
+          );
           expect(
-            iconButtonByLabel(desk.t(L10nKey.threadRename)),
+            find.descendant(
+              of: selectedRow,
+              matching: iconButtonByLabel(desk.t(L10nKey.threadRename)),
+            ),
             findsOneWidget,
           );
           expect(
-            iconButtonByLabel(desk.t(L10nKey.threadDelete)),
+            find.descendant(
+              of: selectedRow,
+              matching: iconButtonByLabel(desk.t(L10nKey.threadDelete)),
+            ),
             findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<RestAccessibleActions>(
+                  find.descendant(
+                    of: selectedRow,
+                    matching: find.byType(RestAccessibleActions),
+                  ),
+                )
+                .visible,
+            isTrue,
           );
 
           desk.controller.addAttachment(

@@ -694,31 +694,41 @@ class _FolioComposerState extends State<FolioComposer> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Flexible(
-                                          child: PressableArea(
-                                            label: att.name,
-                                            onPressed: () =>
-                                                ctrl.openAttachmentPreview(att),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                BistreIcon(
-                                                  BistreUiIcon.paperclip,
-                                                  size: 11,
-                                                  color: theme.accentBrass,
+                                          child: TapTargetExpander(
+                                            minSize: minTapTarget,
+                                            child: ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                minWidth: 24,
+                                                minHeight: 24,
+                                              ),
+                                              child: PressableArea(
+                                                label: att.name,
+                                                onPressed: () => ctrl
+                                                    .openAttachmentPreview(att),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    BistreIcon(
+                                                      BistreUiIcon.paperclip,
+                                                      size: 11,
+                                                      color: theme.accentBrass,
+                                                    ),
+                                                    const SizedBox(width: 5),
+                                                    Flexible(
+                                                      child: InkText(
+                                                        att.name,
+                                                        role: InkTextRole
+                                                            .captionMeta,
+                                                        color: theme.inkPrimary,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                const SizedBox(width: 5),
-                                                Flexible(
-                                                  child: InkText(
-                                                    att.name,
-                                                    role:
-                                                        InkTextRole.captionMeta,
-                                                    color: theme.inkPrimary,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ],
+                                              ),
                                             ),
                                           ),
                                         ),

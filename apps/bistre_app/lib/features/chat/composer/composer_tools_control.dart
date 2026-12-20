@@ -84,36 +84,40 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       overlayBuilder: _buildPopover,
       child: CompositedTransformTarget(
         link: _link,
-        child: ComposerGhostChip(
-          label: widget.compact ? '' : label,
-          semanticsLabel: label,
-          active: hasActiveTool,
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              BistreIcon(
-                BistreUiIcon.terminal,
-                size: 14,
-                color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
-              ),
-              if (hasActiveTool) ...[
-                const SizedBox(width: 4),
-                SizedBox.square(
-                  dimension: 6,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.accentBrass,
-                      shape: BoxShape.circle,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _popover.openListenable,
+          builder: (_, isOpen, _) => ComposerGhostChip(
+            label: widget.compact ? '' : label,
+            semanticsLabel: label,
+            active: hasActiveTool,
+            expanded: isOpen,
+            leading: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BistreIcon(
+                  BistreUiIcon.terminal,
+                  size: 14,
+                  color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
+                ),
+                if (hasActiveTool) ...[
+                  const SizedBox(width: 4),
+                  SizedBox.square(
+                    dimension: 6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.accentBrass,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
+            onPressed: () {
+              _prefillCtrl.text = ctrl.replyPrefill;
+              _popover.toggle();
+            },
           ),
-          onPressed: () {
-            _prefillCtrl.text = ctrl.replyPrefill;
-            _popover.toggle();
-          },
         ),
       ),
     );

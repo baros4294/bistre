@@ -131,6 +131,8 @@ class BistreIconButton extends StatefulWidget {
     this.dimension = 34,
     this.color,
     this.active = false,
+    this.expanded,
+    this.selected,
   });
 
   final BistreUiIcon icon;
@@ -140,6 +142,8 @@ class BistreIconButton extends StatefulWidget {
   final double dimension;
   final Color? color;
   final bool active;
+  final bool? expanded;
+  final bool? selected;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -192,6 +196,8 @@ class _BistreIconButtonState extends State<BistreIconButton> {
               button: true,
               enabled: enabled,
               label: widget.semanticsLabel,
+              expanded: widget.expanded,
+              selected: widget.selected,
               child: FocusableActionDetector(
                 enabled: enabled,
                 mouseCursor: enabled

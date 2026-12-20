@@ -219,7 +219,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               minSize: minTapTarget,
                               child: BistreInteractive(
                                 semanticsLabel: g.objective,
-                                toggled: _expanded,
+                                expanded: _expanded,
                                 pressScale: 1.0,
                                 onTap: () =>
                                     setState(() => _expanded = !_expanded),
@@ -406,6 +406,7 @@ class _StudioBackgroundTasksSectionState
         children: [
           PressableArea(
             label: title,
+            expanded: expanded,
             onPressed: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);
             }),
@@ -611,6 +612,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       child: run.partialTextBuffer.trim().isNotEmpty
           ? PressableArea(
               label: title,
+              expanded: expanded,
               onPressed: () => setState(() {
                 if (!_expandedIds.remove(run.id)) _expandedIds.add(run.id);
               }),

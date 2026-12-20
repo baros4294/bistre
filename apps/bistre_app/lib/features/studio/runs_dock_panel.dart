@@ -364,6 +364,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
       children: [
         PressableArea(
           label: title,
+          expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
           child: Padding(

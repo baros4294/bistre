@@ -79,6 +79,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
               child: PressFeedback(
                 child: PressableArea(
                   label: widget.semanticsLabel,
+                  expanded: _open,
                   borderRadius: const BorderRadius.all(Radius.circular(999)),
                   onPressed: _toggle,
                   child: SizedBox.square(
@@ -318,8 +319,37 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
+          slider: true,
           label: l10n.t(L10nKey.settingsAppearanceColorSv),
           value: _hsv.toHex(),
+          increasedValue: BistreHsv(
+            hue: _hsv.hue,
+            saturation: _hsv.saturation,
+            value: (_hsv.value + 0.05).clamp(0.0, 1.0),
+          ).toHex(),
+          decreasedValue: BistreHsv(
+            hue: _hsv.hue,
+            saturation: _hsv.saturation,
+            value: (_hsv.value - 0.05).clamp(0.0, 1.0),
+          ).toHex(),
+          onIncrease: () => _updateHsv(
+            BistreHsv(
+              hue: _hsv.hue,
+              saturation: _hsv.saturation,
+              value: _hsv.value + 0.05,
+            ),
+            coalesce: false,
+            commit: true,
+          ),
+          onDecrease: () => _updateHsv(
+            BistreHsv(
+              hue: _hsv.hue,
+              saturation: _hsv.saturation,
+              value: _hsv.value - 0.05,
+            ),
+            coalesce: false,
+            commit: true,
+          ),
           child: FocusableActionDetector(
             onShowFocusHighlight: (v) => setState(() => _svFocused = v),
             shortcuts: const <ShortcutActivator, Intent>{

@@ -14,6 +14,7 @@ import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
 
+export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
 export 'bistre_settings_section.dart';
 

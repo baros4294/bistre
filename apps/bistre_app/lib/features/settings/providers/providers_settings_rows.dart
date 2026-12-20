@@ -85,14 +85,16 @@ class SelectableModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return SettingsHoverTile(
-      label: model.id,
+    return BistreActionRow(
+      selected: selected,
       repaintBoundary: true,
-      onTap: onTap,
-      builder: (_, hovered) => DecoratedBox(
+      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected || hovered ? theme.hoverTint : null,
           borderRadius: BistreRadius.control,
+          border: hasFocusWithin
+              ? Border.all(color: theme.accentBrass, width: 1.5)
+              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -102,22 +104,35 @@ class SelectableModelRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: InkText(
-                  model.id,
-                  role: InkTextRole.captionMeta,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: BistreInteractive(
+                  semanticsLabel: model.id,
+                  selected: selected,
+                  onTap: onTap,
+                  builder: (_, _, _) => Row(
+                    children: [
+                      Expanded(
+                        child: InkText(
+                          model.id,
+                          role: InkTextRole.captionMeta,
+                          color: selected
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (selected) ...[
+                        BistreIcon(
+                          BistreUiIcon.check,
+                          size: 13,
+                          color: theme.accentBrass,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-              if (selected) ...[
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
-                const SizedBox(width: 4),
-              ],
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 12,

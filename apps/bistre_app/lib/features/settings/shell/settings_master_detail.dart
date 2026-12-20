@@ -283,6 +283,7 @@ class SettingsEntityTile extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return SettingsHoverTile(
       label: label,
+      selected: selected,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
       repaintBoundary: true,
       onTap: onTap,

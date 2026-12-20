@@ -168,7 +168,7 @@ class _DisclosureActivityRow extends StatelessWidget {
       children: [
         ActivityRowTap(
           semanticsLabel: label,
-          toggled: open,
+          expanded: open,
           onPressed: onToggle,
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 2),

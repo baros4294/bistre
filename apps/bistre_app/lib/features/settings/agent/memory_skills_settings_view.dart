@@ -386,6 +386,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         hoverScale: 1,
                         child: PressableArea(
                           label: sk.name,
+                          expanded: _expandedSkillPath == sk.path,
                           onPressed: () => unawaited(_toggleSkill(sk)),
                           child: Row(
                             children: [

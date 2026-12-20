@@ -293,16 +293,22 @@ class _ThinkingControlState extends State<ThinkingControl> {
     String full,
   ) {
     final active = isExplicitThinkingValue(widget.value);
-    return ComposerGhostChip(
-      label: widget.compact ? level : full,
-      semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatThinkingHint),
-      active: active,
-      leading: BistreIcon(
-        BistreUiIcon.think,
-        size: 14,
-        color: active ? theme.accentBrass : theme.inkSecondary,
+    return ValueListenableBuilder<bool>(
+      valueListenable: _popover.openListenable,
+      builder: (_, isOpen, _) => ComposerGhostChip(
+        label: widget.compact ? level : full,
+        semanticsLabel: widget.compact
+            ? full
+            : l10n.t(L10nKey.chatThinkingHint),
+        active: active,
+        expanded: isOpen,
+        leading: BistreIcon(
+          BistreUiIcon.think,
+          size: 14,
+          color: active ? theme.accentBrass : theme.inkSecondary,
+        ),
+        onPressed: _popover.toggle,
       ),
-      onPressed: _popover.toggle,
     );
   }
 

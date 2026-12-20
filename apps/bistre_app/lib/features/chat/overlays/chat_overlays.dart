@@ -293,6 +293,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                         ? BistreUiIcon.chevronUp
                         : BistreUiIcon.chevronDown,
                     size: 14,
+                    expanded: _showRaw,
                     semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
                     onPressed: () => setState(() => _showRaw = !_showRaw),
                   ),
