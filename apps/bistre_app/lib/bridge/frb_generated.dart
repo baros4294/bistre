@@ -105,6 +105,8 @@ abstract class BistreRustLibApi extends BaseApi {
 
   String crateApiProviderDialectDescriptorsJson();
 
+  String crateApiProviderPresetsJson();
+
   String crateApiResolveProviderEndpointJson({
     required String dialect,
     required String baseUrl,
@@ -344,6 +346,28 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
         debugName: "provider_dialect_descriptors_json",
         argNames: [],
       );
+
+  @override
+  String crateApiProviderPresetsJson() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiProviderPresetsJsonConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiProviderPresetsJsonConstMeta =>
+      const TaskConstMeta(debugName: "provider_presets_json", argNames: []);
 
   @override
   String crateApiResolveProviderEndpointJson({

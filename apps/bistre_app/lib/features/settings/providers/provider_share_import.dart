@@ -17,7 +17,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import 'provider_presets.dart';
 import 'providers_settings_rows.dart';
 
 /// Sidebar list of providers with search and "+ Add provider" / "Import" actions.
@@ -32,7 +31,7 @@ Widget buildProviderSidebarList({
   required String? selectedId,
   required bool phone,
   required VoidCallback onSearchChanged,
-  required void Function(ProviderPreset tpl) onOpenCreate,
+  required void Function(EngineProviderPreset? tpl) onOpenCreate,
   required VoidCallback onOpenImport,
   required ValueChanged<EngineProvider> onSelectProvider,
 }) {
@@ -49,7 +48,7 @@ Widget buildProviderSidebarList({
           ? theme.onAccentWax
           : theme.accentBrass,
     ),
-    onPressed: () => onOpenCreate(kProviderPresets.first),
+    onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
   );
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),

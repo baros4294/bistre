@@ -295,6 +295,7 @@ abstract interface class EngineCatalogGateway {
     required String bodyJson,
   });
   List<EngineDialectDescriptor> dialectDescriptors();
+  List<EngineProviderPreset> providerPresets();
   String defaultTitlePrompt();
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,

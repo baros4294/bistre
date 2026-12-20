@@ -6,8 +6,67 @@ use serde_json::{Value, json};
 
 use crate::api::{
     EventFrame, buffer_deltas_with, flush_pending_with, project_node_json, project_ui_response,
+    provider_presets_json,
 };
 use crate::state::ffi_err;
+
+#[test]
+fn provider_presets_json_and_provider_projection_expose_curated_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let presets: Value = serde_json::from_str(&provider_presets_json())?;
+    let list = presets.as_array().ok_or("presets must be JSON array")?;
+    assert_eq!(list.len(), 12);
+    let ollama = list
+        .iter()
+        .find(|p| p.get("name").and_then(Value::as_str) == Some("Ollama"))
+        .ok_or("missing Ollama preset")?;
+    assert_eq!(
+        ollama.get("default_base_url").and_then(Value::as_str),
+        Some("http://127.0.0.1:11434/v1")
+    );
+    assert_eq!(
+        ollama.get("requires_api_key").and_then(Value::as_bool),
+        Some(false)
+    );
+    let lm_studio = list
+        .iter()
+        .find(|p| p.get("name").and_then(Value::as_str) == Some("LM Studio"))
+        .ok_or("missing LM Studio preset")?;
+    assert_eq!(
+        lm_studio.get("default_base_url").and_then(Value::as_str),
+        Some("http://127.0.0.1:1234/v1")
+    );
+
+    let mut providers = json!([
+        {"id": "ds", "dialect": "custom_openai", "base_url": "https://api.deepseek.com/v1"},
+        {"id": "gq", "dialect": "custom_openai", "base_url": "https://api.groq.com/openai/v1"},
+        {"id": "ol", "dialect": "custom_openai", "base_url": "http://127.0.0.1:11434/v1"}
+    ]);
+    project_ui_response("list_providers", &mut providers);
+    assert_eq!(
+        providers
+            .pointer("/0/requires_api_key")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        providers
+            .pointer("/1/requires_api_key")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        providers
+            .pointer("/2/requires_api_key")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        providers.pointer("/2/is_local").and_then(Value::as_bool),
+        Some(true)
+    );
+    Ok(())
+}
 
 #[test]
 fn ffi_err_preserves_key_and_detail() {

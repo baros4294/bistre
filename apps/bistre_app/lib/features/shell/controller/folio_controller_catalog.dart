@@ -43,7 +43,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
       notify();
-      if (created.hasApiKey) {
+      if (created.hasApiKey || !created.requiresApiKey) {
         unawaited(_maybeAutoFetchModels(created.id));
       }
       return created;
@@ -79,7 +79,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastProviderAdded);
       notify();
-      if (created.hasApiKey) {
+      if (created.hasApiKey || !created.requiresApiKey) {
         unawaited(_maybeAutoFetchModels(created.id));
       }
       return created;

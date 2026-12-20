@@ -7110,6 +7110,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.providers.search_presets": {
+      "message": "البحث في القوالب",
+      "context": "Placeholder in add-provider preset fuzzy search box",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.providers.search_providers": {
       "message": "البحث في المزودين",
       "context": "Placeholder in provider sidebar fuzzy search box",

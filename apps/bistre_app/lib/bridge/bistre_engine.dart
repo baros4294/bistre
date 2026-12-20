@@ -725,14 +725,13 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     workspaceRoot,
   ], EngineWorkspaceHooksStatus.fromJson);
   @override
-  List<EngineDialectDescriptor> dialectDescriptors() {
-    final raw =
-        jsonDecode(frb.providerDialectDescriptorsJson()) as List<Object?>;
-    return [
-      for (final e in raw)
-        EngineDialectDescriptor.fromJson(e! as Map<String, Object?>),
-    ];
-  }
+  List<EngineDialectDescriptor> dialectDescriptors() =>
+      EngineDialectDescriptor.listFromJson(
+        frb.providerDialectDescriptorsJson(),
+      );
+  @override
+  List<EngineProviderPreset> providerPresets() =>
+      EngineProviderPreset.listFromJson(frb.providerPresetsJson());
 
   @override
   String defaultTitlePrompt() => frb.defaultTitlePrompt();

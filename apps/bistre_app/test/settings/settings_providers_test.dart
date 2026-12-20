@@ -7,6 +7,7 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -471,6 +472,197 @@ void main() {
       expect(confirmBtn, findsOneWidget);
       await _tap(t, confirmBtn);
       expect(gw.callsTo('importProviderShareCode'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Preset picker searches by name, dialect, and icon slug and prefills editable loopback URLs',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_test');
+
+      final slugs = LabIconCatalog.all.map((e) => e.slug).toSet();
+      for (final p in ctrl.gateway.providerPresets()) {
+        if (p.iconSlug != 'server') expect(slugs.contains(p.iconSlug), isTrue);
+      }
+
+      final l = await pumpFresh(
+        t,
+        ProvidersSettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(gw.callsTo('fetchProviderModels'), isEmpty);
+
+      await _tap(t, find.text(l.t(L10nKey.providerAddButton)));
+      final panel = find.byType(ProviderCreatePanel);
+      final search = find.descendant(
+        of: find.byKey(const ValueKey<String>('provider_preset_search')),
+        matching: find.byType(EditableText),
+      );
+
+      await t.enterText(search, 'google_gemini');
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: panel, matching: find.text('Google Gemini')),
+        findsOneWidget,
+      );
+
+      await t.enterText(search, 'Ollama');
+      await t.pumpAndSettle();
+      await _tap(
+        t,
+        find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Ollama',
+          ),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('http://127.0.0.1:11434/v1'),
+        ),
+        findsOneWidget,
+      );
+
+      await t.enterText(search, 'lmstudio');
+      await t.pumpAndSettle();
+      await _tap(
+        t,
+        find.descendant(of: panel, matching: find.text('LM Studio')),
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('http://127.0.0.1:1234/v1'),
+        ),
+        findsOneWidget,
+      );
+
+      final urlEditable = find.descendant(
+        of: panel,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is EditableText &&
+              w.controller.text == 'http://127.0.0.1:1234/v1',
+        ),
+      );
+      await t.enterText(urlEditable, 'http://127.0.0.1:4321/v1');
+      await t.pump();
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('http://127.0.0.1:4321/v1'),
+        ),
+        findsOneWidget,
+      );
+      expect(gw.callsTo('fetchProviderModels'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Keyless local providers auto-fetch models while cloud presets require an API key first',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<List<EngineProviderModel>>(
+        'fetchProviderModels',
+        (_) => const <EngineProviderModel>[
+          EngineProviderModel(id: kTestLocalModel, displayName: 'Local Model'),
+        ],
+      );
+      gw.on<EngineProvider>('importProviderShareCode', (_) {
+        const imported = EngineProvider(
+          id: 'imported-lmstudio',
+          name: 'LM Studio',
+          dialect: 'custom_openai',
+          baseUrl: 'http://127.0.0.1:1234/v1',
+          defaultModel: '',
+          keyHint: '',
+          isLocal: true,
+          requiresApiKey: false,
+          hasApiKey: false,
+          isEnabled: true,
+          isBuiltin: false,
+          useServerStateCache: false,
+          iconSlug: 'lmstudio',
+          createdAtMs: 20,
+          updatedAtMs: 20,
+        );
+        gw.providers.add(imported);
+        return imported;
+      });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_test');
+
+      final ollama = await ctrl.createProvider(
+        name: 'Ollama',
+        dialect: 'custom_openai',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        defaultModel: '',
+        iconSlug: 'ollama',
+      );
+      final imported = await ctrl.importProviderShareCode('bistre1:local');
+      final deepseek = await ctrl.createProvider(
+        name: 'DeepSeek',
+        dialect: 'custom_openai',
+        baseUrl: 'https://api.deepseek.com/v1',
+        defaultModel: '',
+        iconSlug: 'deepseek',
+      );
+      final groq = await ctrl.createProvider(
+        name: 'Groq',
+        dialect: 'custom_openai',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        defaultModel: '',
+        iconSlug: 'groq',
+      );
+      await t.pump();
+
+      expect(ctrl.modelsForProvider(ollama!.id).map((m) => m.id), [
+        kTestLocalModel,
+      ]);
+      expect(ctrl.modelsForProvider(imported!.id).map((m) => m.id), [
+        kTestLocalModel,
+      ]);
+      expect(deepseek!.requiresApiKey, isTrue);
+      expect(deepseek.isReady, isFalse);
+      expect(groq!.requiresApiKey, isTrue);
+      expect(groq.isReady, isFalse);
+      expect(gw.callsTo('fetchProviderModels'), hasLength(2));
+
+      final l = await pumpFresh(
+        t,
+        ProvidersSettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      await _tap(t, find.text('DeepSeek').first);
+      final testBtn = t.widget<EngravedButton>(
+        find.widgetWithText(
+          EngravedButton,
+          l.t(L10nKey.settingsProviderTestAction),
+        ),
+      );
+      expect(testBtn.onPressed, isNull);
+
+      await ctrl.saveProviderApiKey(deepseek.id, 'sk-deepseek-test-1234');
+      await t.pumpAndSettle();
+      expect(
+        ctrl.providers.firstWhere((p) => p.id == deepseek.id).isReady,
+        isTrue,
+      );
+      expect(gw.callsTo('fetchProviderModels'), hasLength(3));
     },
   );
 }

@@ -61,6 +61,10 @@ Stream<EventFrame> subscribeEvents() =>
 String providerDialectDescriptorsJson() =>
     BistreRustLib.instance.api.crateApiProviderDialectDescriptorsJson();
 
+/// Curated static provider presets with canonical URLs, API-key flags, and offline icon slugs.
+String providerPresetsJson() =>
+    BistreRustLib.instance.api.crateApiProviderPresetsJson();
+
 /// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
 String resolveProviderEndpointJson({
   required String dialect,
