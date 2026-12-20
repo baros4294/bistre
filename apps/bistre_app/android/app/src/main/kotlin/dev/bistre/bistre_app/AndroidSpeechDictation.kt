@@ -11,7 +11,6 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
@@ -24,7 +23,7 @@ import java.util.Locale
  */
 class AndroidSpeechDictation(
     private val activity: Activity,
-    private val requestCode: Int,
+    private val requestAudioPermission: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -57,11 +56,7 @@ class AndroidSpeechDictation(
             ) == PackageManager.PERMISSION_GRANTED
             if (!hasMic) {
                 waitingForPermission = true
-                ActivityCompat.requestPermissions(
-                    activity,
-                    arrayOf(Manifest.permission.RECORD_AUDIO),
-                    requestCode,
-                )
+                requestAudioPermission()
                 return@post
             }
             beginListening(useOnDevice = false, myGen = sessionGeneration)
