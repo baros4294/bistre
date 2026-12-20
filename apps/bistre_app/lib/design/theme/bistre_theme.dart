@@ -141,20 +141,16 @@ class BistreAccentOption {
     ),
   ];
 
-  static BistreAccentOption byId(String id) {
-    for (final p in presets) {
-      if (p.id == id) return p;
-    }
-    return presets.first;
-  }
+  static BistreAccentOption byId(String id) =>
+      presets.firstWhere((p) => p.id == id, orElse: () => presets.first);
 
   /// Parses `#RRGGBB` or `RRGGBB` into a `Color`, returning `null` when invalid.
   static Color? tryParseHex(String raw) {
     final cleaned = raw.trim().replaceFirst('#', '');
-    if (cleaned.length != 6) return null;
-    final parsed = int.tryParse(cleaned, radix: 16);
-    if (parsed == null) return null;
-    return Color(0xFF000000 | parsed);
+    final parsed = cleaned.length == 6
+        ? int.tryParse(cleaned, radix: 16)
+        : null;
+    return parsed == null ? null : Color(0xFF000000 | parsed);
   }
 
   /// `onFillInk`: selects warm ivory or dark ink on filled accent pills enforcing WCAG >= 4.5.
@@ -329,7 +325,13 @@ class BistreThemeData {
       borderHairline = borderHairline.withValues(alpha: 0.65);
     }
 
-    final defaultSyntaxId = preset?.id == 'dark_slate' ? 'slate_dark' : '';
+    final defaultSyntaxId = customCanvas != null && effectiveDark != base.isDark
+        ? ''
+        : switch (preset?.id) {
+            'dark_slate' || 'night_blue' => 'slate_dark',
+            'clean_paper' || 'blue_cream' => 'github_light',
+            _ => '',
+          };
     final effectiveReducedEffects = reducedEffects || highContrast;
     final hasCustomSurface =
         customCanvas != null || customTheme.inkPrimary != null;
@@ -772,24 +774,16 @@ class BistreThemePreset {
     ),
   ];
 
-  static BistreThemePreset? tryById(String id) {
-    for (final preset in presets) {
-      if (preset.id == id) return preset;
-    }
-    return null;
-  }
+  static BistreThemePreset? tryById(String id) =>
+      presets.where((p) => p.id == id).firstOrNull;
 
-  static bool isDarkFor(String themeId, {required bool systemIsDark}) {
-    if (themeId == 'system') return systemIsDark;
-    if (themeId == 'night') return true;
-    if (themeId == 'day') return false;
-    return tryById(themeId)?.theme.isDark ?? systemIsDark;
-  }
+  static bool isDarkFor(String themeId, {required bool systemIsDark}) =>
+      themeId == 'system'
+      ? systemIsDark
+      : (tryById(themeId)?.theme.isDark ?? systemIsDark);
 
-  static String activePresetId(String themeId, {required bool isDark}) {
-    if (themeId == 'system') return isDark ? 'night' : 'day';
-    return tryById(themeId)?.id ?? (isDark ? 'night' : 'day');
-  }
+  static String activePresetId(String themeId, {required bool isDark}) =>
+      tryById(themeId)?.id ?? (isDark ? 'night' : 'day');
 }
 
 /// Distinct WCAG-checked syntax highlighting token palettes (`sepia_warm`, `github_light`,

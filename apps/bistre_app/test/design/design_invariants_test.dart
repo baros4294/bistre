@@ -7,6 +7,7 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -430,6 +431,123 @@ void main() {
         ),
       );
       expect(width, 300 - 2 * PopoverPlacement.margin);
+    });
+  });
+
+  group('automatic syntax theme preset matching', () {
+    test(
+      'UiDisplayPrefs defaults to automatic and migrates legacy defaults',
+      () {
+        const fresh = UiDisplayPrefs();
+        expect(
+          (fresh.codeSyntaxThemeLight, fresh.codeSyntaxThemeDark),
+          ('', ''),
+        );
+
+        final emptyJson = UiDisplayPrefs.fromJson(const <String, Object?>{});
+        expect(
+          (emptyJson.codeSyntaxThemeLight, emptyJson.codeSyntaxThemeDark),
+          ('', ''),
+        );
+
+        final legacyUnmodified = UiDisplayPrefs.fromJson(
+          const <String, Object?>{
+            'codeSyntaxThemeLight': 'sepia_warm',
+            'codeSyntaxThemeDark': 'espresso_amber',
+            'showUserTimestamp': true,
+          },
+        );
+        expect(
+          (
+            legacyUnmodified.codeSyntaxThemeLight,
+            legacyUnmodified.codeSyntaxThemeDark,
+            legacyUnmodified.showUserTimestamp,
+          ),
+          ('', '', true),
+        );
+
+        final legacyCustom = UiDisplayPrefs.fromJson(const <String, Object?>{
+          'codeSyntaxThemeLight': 'github_light',
+          'codeSyntaxThemeDark': 'espresso_amber',
+        });
+        expect(
+          (legacyCustom.codeSyntaxThemeLight, legacyCustom.codeSyntaxThemeDark),
+          ('github_light', 'espresso_amber'),
+        );
+
+        const explicitWarm = UiDisplayPrefs(
+          codeSyntaxThemeLight: 'sepia_warm',
+          codeSyntaxThemeDark: 'espresso_amber',
+        );
+        final roundTrip = UiDisplayPrefs.fromJson(explicitWarm.toJson());
+        expect(
+          (roundTrip.codeSyntaxThemeLight, roundTrip.codeSyntaxThemeDark),
+          ('sepia_warm', 'espresso_amber'),
+        );
+      },
+    );
+
+    test(
+      'cool and warm presets resolve harmonized code surfaces and palettes',
+      () {
+        const cases = <(String, bool, String, int)>[
+          ('dark_slate', true, 'slate_dark', 0xFF151619),
+          ('night_blue', true, 'slate_dark', 0xFF151820),
+          ('clean_paper', false, 'github_light', 0xFFECECEA),
+          ('blue_cream', false, 'github_light', 0xFFE4E3D9),
+          ('day', false, '', 0xFFEBE4D8),
+          ('night', true, '', 0xFF201914),
+          ('pure_black', true, '', 0xFF11100F),
+        ];
+        for (final (id, isDark, expectedSyntax, expectedSurface) in cases) {
+          final resolved = BistreThemeData.resolve(isDark: isDark, themeId: id);
+          expect(
+            (
+              resolved.effectiveSyntaxThemeId,
+              resolved.codeCardSurface.toARGB32(),
+            ),
+            (expectedSyntax, expectedSurface),
+          );
+        }
+
+        final explicit = BistreThemeData.resolve(
+          isDark: true,
+          themeId: 'dark_slate',
+          syntaxThemeId: 'espresso_amber',
+        );
+        expect(
+          (explicit.effectiveSyntaxThemeId, explicit.codeCardSurface),
+          ('espresso_amber', BistreSyntaxPalette.espressoAmber.background),
+        );
+      },
+    );
+
+    test('highlightCodeSpans resolves empty override to preset palette on codeCardSurface', () {
+      final nightBlue = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'night_blue',
+      );
+      final autoSpan = highlightCodeSpans(
+        'fn main() {}',
+        nightBlue,
+        syntaxThemeIdOverride: '',
+        cacheResult: false,
+      );
+      final expectedAuto = BistreSyntaxPalette.slateDark.resolvedOn(
+        nightBlue.codeCardSurface,
+      );
+      expect(autoSpan.style?.color, expectedAuto.base);
+
+      final explicitSpan = highlightCodeSpans(
+        'fn main() {}',
+        nightBlue,
+        syntaxThemeIdOverride: 'espresso_amber',
+        cacheResult: false,
+      );
+      final expectedExplicit = BistreSyntaxPalette.espressoAmber.resolvedOn(
+        BistreSyntaxPalette.espressoAmber.background,
+      );
+      expect(explicitSpan.style?.color, expectedExplicit.base);
     });
   });
 }

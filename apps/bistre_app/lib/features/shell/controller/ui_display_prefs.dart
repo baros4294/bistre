@@ -25,8 +25,8 @@ class UiDisplayPrefs {
     this.confirmBeforeDeletingChat = false,
     this.confirmBeforeRegenerating = false,
     this.showChatListDates = true,
-    this.codeSyntaxThemeLight = 'sepia_warm',
-    this.codeSyntaxThemeDark = 'espresso_amber',
+    this.codeSyntaxThemeLight = '',
+    this.codeSyntaxThemeDark = '',
     this.desktopNotifyOnComplete = true,
     this.desktopNotifySound = false,
     this.runOnStartup = false,
@@ -178,6 +178,7 @@ class UiDisplayPrefs {
     'showChatListDates': showChatListDates,
     'codeSyntaxThemeLight': codeSyntaxThemeLight,
     'codeSyntaxThemeDark': codeSyntaxThemeDark,
+    'syntaxThemeAutoMigrated': true,
     'desktopNotifyOnComplete': desktopNotifyOnComplete,
     'desktopNotifySound': desktopNotifySound,
     'runOnStartup': runOnStartup,
@@ -192,40 +193,48 @@ class UiDisplayPrefs {
       'customTheme': customTheme.toJson(),
   };
 
-  static UiDisplayPrefs fromJson(Map<String, Object?> m) => UiDisplayPrefs(
-    messageNavVisibility:
-        m['messageNavVisibility'] as String? ?? 'while_scrolling',
-    showUserAvatar: m['showUserAvatar'] as bool? ?? true,
-    showUserName: m['showUserName'] as bool? ?? true,
-    showUserTimestamp: m['showUserTimestamp'] as bool? ?? false,
-    showModelIcon: m['showModelIcon'] as bool? ?? true,
-    showModelName: m['showModelName'] as bool? ?? true,
-    showProviderAfterModel: m['showProviderAfterModel'] as bool? ?? true,
-    showThinkingCards: m['showThinkingCards'] as bool? ?? true,
-    showToolCards: m['showToolCards'] as bool? ?? true,
-    showSentFiles: m['showSentFiles'] as bool? ?? true,
-    renderUserMarkdown: m['renderUserMarkdown'] as bool? ?? true,
-    renderMathFormulas: m['renderMathFormulas'] as bool? ?? true,
-    autoCollapseCodeBlocks: m['autoCollapseCodeBlocks'] as bool? ?? false,
-    autoCollapseThinking: m['autoCollapseThinking'] as bool? ?? true,
-    collapseLongMessages: m['collapseLongMessages'] as bool? ?? false,
-    confirmBeforeDeletingChat: m['confirmBeforeDeletingChat'] as bool? ?? false,
-    confirmBeforeRegenerating: m['confirmBeforeRegenerating'] as bool? ?? false,
-    showChatListDates: m['showChatListDates'] as bool? ?? true,
-    codeSyntaxThemeLight: m['codeSyntaxThemeLight'] as String? ?? 'sepia_warm',
-    codeSyntaxThemeDark:
-        m['codeSyntaxThemeDark'] as String? ?? 'espresso_amber',
-    desktopNotifyOnComplete: m['desktopNotifyOnComplete'] as bool? ?? true,
-    desktopNotifySound: m['desktopNotifySound'] as bool? ?? false,
-    runOnStartup: m['runOnStartup'] as bool? ?? false,
-    systemTrayEnabled: m['systemTrayEnabled'] as bool? ?? false,
-    quickEntryShortcut:
-        m['quickEntryShortcut'] as String? ?? kDefaultQuickEntryShortcut,
-    computerUseEnabled: m['computerUseEnabled'] as bool? ?? false,
-    newChatOnLaunch: m['newChatOnLaunch'] as bool? ?? false,
-    newChatOnAssistantSwitch: m['newChatOnAssistantSwitch'] as bool? ?? false,
-    newChatAfterDelete: m['newChatAfterDelete'] as bool? ?? false,
-    followWhileStreaming: m['followWhileStreaming'] as bool? ?? true,
-    customTheme: BistreCustomThemeOverrides.fromJson(m['customTheme']),
-  );
+  static UiDisplayPrefs fromJson(Map<String, Object?> m) {
+    bool b(String k, bool d) => m[k] as bool? ?? d;
+    final light = m['codeSyntaxThemeLight'] as String? ?? '';
+    final dark = m['codeSyntaxThemeDark'] as String? ?? '';
+    final legacy =
+        m['syntaxThemeAutoMigrated'] != true &&
+        light == 'sepia_warm' &&
+        dark == 'espresso_amber';
+    return UiDisplayPrefs(
+      messageNavVisibility:
+          m['messageNavVisibility'] as String? ?? 'while_scrolling',
+      showUserAvatar: b('showUserAvatar', true),
+      showUserName: b('showUserName', true),
+      showUserTimestamp: b('showUserTimestamp', false),
+      showModelIcon: b('showModelIcon', true),
+      showModelName: b('showModelName', true),
+      showProviderAfterModel: b('showProviderAfterModel', true),
+      showThinkingCards: b('showThinkingCards', true),
+      showToolCards: b('showToolCards', true),
+      showSentFiles: b('showSentFiles', true),
+      renderUserMarkdown: b('renderUserMarkdown', true),
+      renderMathFormulas: b('renderMathFormulas', true),
+      autoCollapseCodeBlocks: b('autoCollapseCodeBlocks', false),
+      autoCollapseThinking: b('autoCollapseThinking', true),
+      collapseLongMessages: b('collapseLongMessages', false),
+      confirmBeforeDeletingChat: b('confirmBeforeDeletingChat', false),
+      confirmBeforeRegenerating: b('confirmBeforeRegenerating', false),
+      showChatListDates: b('showChatListDates', true),
+      codeSyntaxThemeLight: legacy ? '' : light,
+      codeSyntaxThemeDark: legacy ? '' : dark,
+      desktopNotifyOnComplete: b('desktopNotifyOnComplete', true),
+      desktopNotifySound: b('desktopNotifySound', false),
+      runOnStartup: b('runOnStartup', false),
+      systemTrayEnabled: b('systemTrayEnabled', false),
+      quickEntryShortcut:
+          m['quickEntryShortcut'] as String? ?? kDefaultQuickEntryShortcut,
+      computerUseEnabled: b('computerUseEnabled', false),
+      newChatOnLaunch: b('newChatOnLaunch', false),
+      newChatOnAssistantSwitch: b('newChatOnAssistantSwitch', false),
+      newChatAfterDelete: b('newChatAfterDelete', false),
+      followWhileStreaming: b('followWhileStreaming', true),
+      customTheme: BistreCustomThemeOverrides.fromJson(m['customTheme']),
+    );
+  }
 }
