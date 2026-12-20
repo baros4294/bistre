@@ -61,6 +61,18 @@ pub(crate) fn check_monotonic_ratchets(
     findings: &mut Vec<Finding>,
     infos: &mut Vec<String>,
 ) {
+    check_monotonic_ratchets_filtered(files, lock, metrics, None, findings, infos);
+}
+
+/// Enforces monotonic ratchets, optionally restricting per-file SLOC/splinter checks to `only_files`.
+pub(crate) fn check_monotonic_ratchets_filtered(
+    files: &[String],
+    lock: Option<&PolicyLockData>,
+    metrics: &BTreeMap<String, FileRatchetMetrics>,
+    only_files: Option<&BTreeSet<&str>>,
+    findings: &mut Vec<Finding>,
+    infos: &mut Vec<String>,
+) {
     for rel in files {
         if !rel.contains('/') && has_ext_ci(rel, "md") && !ROOT_MD_ALLOWLIST.contains(&rel.as_str())
         {
@@ -74,8 +86,12 @@ pub(crate) fn check_monotonic_ratchets(
         }
     }
     check_dir_file_counts(files, lock, findings);
-    check_file_sloc_ratchets(files, lock, metrics, findings, infos);
-    check_subsystem_and_splinter_ratchets(files, lock, metrics, findings);
+    check_file_sloc_ratchets(files, lock, metrics, only_files, findings, infos);
+    if only_files.is_none() {
+        check_subsystem_and_splinter_ratchets(files, lock, metrics, findings);
+    } else if let Some(filter) = only_files {
+        check_staged_splinters(files, lock, metrics, filter, findings);
+    }
 }
 
 fn check_dir_file_counts(
@@ -138,11 +154,17 @@ fn check_file_sloc_ratchets(
     files: &[String],
     lock: Option<&PolicyLockData>,
     metrics: &BTreeMap<String, FileRatchetMetrics>,
+    only_files: Option<&BTreeSet<&str>>,
     findings: &mut Vec<Finding>,
     infos: &mut Vec<String>,
 ) {
     let present: BTreeSet<&str> = files.iter().map(String::as_str).collect();
     for rel in files {
+        if let Some(filter) = only_files
+            && !filter.contains(rel.as_str())
+        {
+            continue;
+        }
         if (!has_ext_ci(rel, "rs") && !has_ext_ci(rel, "dart"))
             || EXACT_GENERATED_FILES.contains(&rel.as_str())
         {
@@ -178,7 +200,9 @@ fn check_file_sloc_ratchets(
             Some(_) => {}
         }
     }
-    if let Some(lock) = lock {
+    if let Some(lock) = lock
+        && only_files.is_none()
+    {
         for rel in lock.file_lines_allowlist.keys() {
             if !present.contains(rel.as_str()) {
                 findings.push(Finding::error(
@@ -202,6 +226,47 @@ fn check_file_sloc_ratchets(
                     "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 allowlisted `{rel}` shrank to {sloc} <= {limit} SLOC; prune during next policy update."
                 ));
             }
+        }
+    }
+}
+
+fn check_staged_splinters(
+    files: &[String],
+    lock: Option<&PolicyLockData>,
+    metrics: &BTreeMap<String, FileRatchetMetrics>,
+    filter: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    for rel in files {
+        if !filter.contains(rel.as_str()) {
+            continue;
+        }
+        let is_rs = has_ext_ci(rel, "rs");
+        let is_dart = has_ext_ci(rel, "dart");
+        if (!is_rs && !is_dart) || EXACT_GENERATED_FILES.contains(&rel.as_str()) {
+            continue;
+        }
+        let Some(m) = metrics.get(rel) else { continue };
+        let is_prod_src = !is_test_source_path(rel)
+            && (rel.starts_with("crates/")
+                || rel.starts_with("apps/bistre_app/lib/")
+                || (rel.starts_with("tools/") && (rel.contains("/lib/") || rel.contains("/src/"))));
+        if is_prod_src
+            && !m.is_barrel
+            && let Some(sloc) = m.sloc
+            && sloc > 0
+            && sloc < MIN_SPLINTER_SLOC
+            && !lock.is_some_and(|l| l.splinter_file_allowlist.contains(rel))
+        {
+            findings.push(Finding::error(
+                rel,
+                1,
+                "splinter-file",
+                format!(
+                    "has only {sloc} executable SLOC (< {MIN_SPLINTER_SLOC} minimum for non-barrel source files)."
+                ),
+                "Merge this <30-SLOC pass-through splinter into its owning cohesive domain module.",
+            ));
         }
     }
 }

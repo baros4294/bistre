@@ -1,8 +1,188 @@
 import 'dart:io';
 
-import 'bistre_guard.dart' show workspaceFiles;
-import 'generated_files.dart';
-import 'static_gates.dart' show isRustTestModule, rustProdPart;
+import 'ledger.dart' show workspaceFiles;
+
+const Set<String> _exactGeneratedFiles = <String>{
+  'apps/bistre_app/lib/l10n/l10n_keys.g.dart',
+  'apps/bistre_app/lib/bridge/frb_generated.dart',
+  'apps/bistre_app/lib/bridge/frb_generated.io.dart',
+  'apps/bistre_app/lib/bridge/frb_generated.web.dart',
+  'apps/bistre_app/lib/bridge/api.dart',
+  'crates/bistre-ffi/src/frb_generated.rs',
+};
+
+bool isExactGeneratedFile(String rel) => _exactGeneratedFiles.contains(rel);
+
+bool isRustTestModule(Directory root, String rel) {
+  final decl = RegExp(r'#\[cfg\(test\)\]\s*mod tests;');
+  final testsIdx = rel.indexOf('/src/tests/');
+  if (testsIdx >= 0) {
+    final lib = File('${root.path}/${rel.substring(0, testsIdx)}/src/lib.rs');
+    if (lib.existsSync() && decl.hasMatch(lib.readAsStringSync())) return true;
+  }
+  if (rel.endsWith('_tests.rs')) {
+    final slash = rel.lastIndexOf('/');
+    final base = rel.substring(slash + 1);
+    final dir = Directory('${root.path}/${rel.substring(0, slash)}');
+    return dir.existsSync() &&
+        dir.listSync().whereType<File>().any((f) {
+          if (!f.path.endsWith('.rs')) return false;
+          final name = f.uri.pathSegments.last;
+          return name != base &&
+              f.readAsStringSync().contains('#[path = "$base"]');
+        });
+  }
+  if (!rel.endsWith('/tests.rs')) return false;
+  final dir = rel.substring(0, rel.length - 'tests.rs'.length);
+  return <String>['lib.rs', 'main.rs', 'mod.rs'].any((p) {
+    final f = File('${root.path}/$dir$p');
+    return f.existsSync() && decl.hasMatch(f.readAsStringSync());
+  });
+}
+
+/// Strips inline `#[cfg(test)]` items while preserving line numbers.
+String rustProdPart(String content) {
+  final out = List<int>.from(content.codeUnits);
+  final len = content.length;
+  var i = 0;
+  while (i < len) {
+    final skip = _skipRustNonCode(content, i);
+    if (skip > i) {
+      i = skip;
+      continue;
+    }
+    if (content.codeUnitAt(i) == 0x23 &&
+        i + 1 < len &&
+        content.codeUnitAt(i + 1) == 0x5B) {
+      final attrEnd = _matchBalancedRust(content, i + 1, 0x5B, 0x5D);
+      if (attrEnd > i + 1 && _isCfgTestAttr(content.substring(i, attrEnd))) {
+        final itemEnd = _findAnnotatedRustItemEnd(content, attrEnd);
+        for (var k = i; k < itemEnd && k < out.length; k++) {
+          if (out[k] != 0x0A && out[k] != 0x0D) out[k] = 0x20;
+        }
+        i = itemEnd;
+        continue;
+      }
+    }
+    i++;
+  }
+  return String.fromCharCodes(out);
+}
+
+bool _isCfgTestAttr(String attrText) {
+  final inner = attrText.replaceAll(RegExp(r'\s+'), '');
+  return inner == '#[cfg(test)]' ||
+      (inner.startsWith('#[cfg(all(') &&
+          RegExp(r'(?:^|[(,])test(?:[,)]|$)').hasMatch(inner));
+}
+
+int _findAnnotatedRustItemEnd(String s, int start) {
+  final len = s.length;
+  var i = start;
+  var parenDepth = 0;
+  var bracketDepth = 0;
+  while (i < len) {
+    final skip = _skipRustNonCode(s, i);
+    if (skip > i) {
+      i = skip;
+      continue;
+    }
+    final cu = s.codeUnitAt(i);
+    if (cu == 0x28) {
+      parenDepth++;
+    } else if (cu == 0x29 && parenDepth > 0) {
+      parenDepth--;
+    } else if (cu == 0x5B) {
+      bracketDepth++;
+    } else if (cu == 0x5D && bracketDepth > 0) {
+      bracketDepth--;
+    } else if (parenDepth == 0 && bracketDepth == 0) {
+      if (cu == 0x3B) return i + 1;
+      if (cu == 0x7B) {
+        final end = _matchBalancedRust(s, i, 0x7B, 0x7D);
+        var j = end;
+        while (j < len &&
+            (s.codeUnitAt(j) == 0x20 ||
+                s.codeUnitAt(j) == 0x09 ||
+                s.codeUnitAt(j) == 0x0A ||
+                s.codeUnitAt(j) == 0x0D)) {
+          j++;
+        }
+        return (j < len && s.codeUnitAt(j) == 0x3B) ? j + 1 : end;
+      }
+    }
+    i++;
+  }
+  return len;
+}
+
+int _matchBalancedRust(String s, int openIdx, int openCu, int closeCu) {
+  final len = s.length;
+  var depth = 0;
+  var i = openIdx;
+  while (i < len) {
+    final skip = _skipRustNonCode(s, i);
+    if (skip > i) {
+      i = skip;
+      continue;
+    }
+    final cu = s.codeUnitAt(i);
+    if (cu == openCu) {
+      depth++;
+    } else if (cu == closeCu) {
+      depth--;
+      if (depth == 0) return i + 1;
+    }
+    i++;
+  }
+  return len;
+}
+
+int _skipRustNonCode(String s, int i) {
+  final len = s.length;
+  if (i >= len) return i;
+  final cu = s.codeUnitAt(i);
+  if (cu == 0x2F && i + 1 < len && s.codeUnitAt(i + 1) == 0x2F) {
+    var j = i + 2;
+    while (j < len && s.codeUnitAt(j) != 0x0A) {
+      j++;
+    }
+    return j;
+  }
+  if (cu == 0x2F && i + 1 < len && s.codeUnitAt(i + 1) == 0x2A) {
+    var depth = 1;
+    var j = i + 2;
+    while (j < len && depth > 0) {
+      if (s.codeUnitAt(j) == 0x2F &&
+          j + 1 < len &&
+          s.codeUnitAt(j + 1) == 0x2A) {
+        depth++;
+        j += 2;
+      } else if (s.codeUnitAt(j) == 0x2A &&
+          j + 1 < len &&
+          s.codeUnitAt(j + 1) == 0x2F) {
+        depth--;
+        j += 2;
+      } else {
+        j++;
+      }
+    }
+    return j;
+  }
+  if (cu == 0x22) {
+    var j = i + 1;
+    while (j < len) {
+      if (s.codeUnitAt(j) == 0x5C) {
+        j += 2;
+        continue;
+      }
+      if (s.codeUnitAt(j) == 0x22) return j + 1;
+      j++;
+    }
+    return len;
+  }
+  return i;
+}
 
 /// One public symbol, production Dart file, or localization key with zero non-test callers.
 class DeadSymbol {

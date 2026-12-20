@@ -1,0 +1,462 @@
+//! Unit tests for native `--pre-commit`, `--policy-rehash`, and static-gate rules
+//! consolidated into `bistre-lint-ast`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use crate::guard::fs_util::{atomic_write_bytes, run_cli_command, sha256_hex};
+use crate::guard::gates::code_gates::{
+    check_error_silencing_file, check_process_spawn_and_mmap_file, check_rust_ffi_and_sqlite_file,
+};
+use crate::guard::gates::doc_links::check_doc_budgets;
+use crate::guard::gates::manifest_gates::check_renderer_security_and_handoffs;
+use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
+use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
+use crate::guard::gates::test_retry_gates::check_test_retries_tautologies_and_shortcuts_file;
+use crate::guard::policy_lock::{
+    POLICY_LOCK_REL_PATH, PolicyLockData, check_generated_file_headers, compiled_numeric_ratchets,
+    load_policy_lock, run_sloc_report,
+};
+use crate::guard::policy_rehash::{
+    CONFIRMATION_PHRASE, RehashIo, build_policy_lock_payload, run_interactive_policy_rehash_with,
+};
+use crate::guard::pre_commit::run_pre_commit_on_staged;
+use crate::guard::ratchets::{
+    FileRatchetMetrics, check_monotonic_ratchets, compute_file_sloc_fields,
+};
+use crate::workspace_scan::scan_single_file_bytes;
+use crate::workspace_text_rules::TextPatterns;
+
+fn make_tmp_dir(tag: &str) -> Result<PathBuf, String> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/bistre_guard_reg_tmp")
+        .join(format!("{tag}_{}", std::process::id()));
+    if fs::remove_dir_all(&dir).is_err() {
+        // Directory may not exist yet.
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("create_dir_all failed: {e}"))?;
+    Ok(dir)
+}
+
+fn rm_dir(dir: &Path) {
+    if fs::remove_dir_all(dir).is_err() {
+        // Best-effort cleanup.
+    }
+}
+
+fn git_ok(dir: &Path, args: &[&str]) -> Result<(), String> {
+    let out = run_cli_command("git", args, dir)?;
+    if !out.status.success() {
+        return Err(format!(
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(())
+}
+
+fn init_git_repo(dir: &Path) -> Result<(), String> {
+    git_ok(dir, &["init", "-q"])?;
+    git_ok(dir, &["config", "user.email", "test@bistre.local"])?;
+    git_ok(dir, &["config", "user.name", "Bistre Test"])?;
+    Ok(())
+}
+
+#[test]
+fn pre_commit_validates_staged_blobs_and_ignores_dirty_worktree() -> Result<(), String> {
+    let tmp = make_tmp_dir("pre_commit_ok_and_dirty")?;
+    init_git_repo(&tmp)?;
+    let just_bytes = b"default:\n\techo hi\n";
+    let rs_src = "pub mod alpha;\npub use alpha::Item;\n";
+    atomic_write_bytes(&tmp.join("justfile"), just_bytes)?;
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/lib.rs"),
+        rs_src.as_bytes(),
+    )?;
+    let payload = build_policy_lock_payload(
+        &tmp,
+        &[
+            "justfile".to_owned(),
+            "crates/bistre-core/src/lib.rs".to_owned(),
+        ],
+        None,
+    )?;
+    let lock_json = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+    );
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), lock_json.as_bytes())?;
+    git_ok(&tmp, &["add", "."])?;
+    git_ok(&tmp, &["commit", "-q", "-m", "init"])?;
+
+    let updated = "pub mod alpha;\npub mod beta;\npub use alpha::Item;\n";
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/lib.rs"),
+        updated.as_bytes(),
+    )?;
+    git_ok(&tmp, &["add", "crates/bistre-core/src/lib.rs"])?;
+    // Dirty working-tree file has bad formatting and error silencing, but staged blob is clean.
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/lib.rs"),
+        b"pub fn add(a:i32,b:i32)->i32{let _ = a;a+b}\n",
+    )?;
+    let findings = run_pre_commit_on_staged(&tmp, &["crates/bistre-core/src/lib.rs".to_owned()])?;
+    assert!(
+        findings.is_empty(),
+        "dirty working tree must not fail clean staged blob: {findings:?}"
+    );
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn pre_commit_rejects_staged_policy_tamper_ratchet_hygiene_and_fmt() -> Result<(), String> {
+    let tmp = make_tmp_dir("pre_commit_reject")?;
+    init_git_repo(&tmp)?;
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo hi\n")?;
+    let payload = build_policy_lock_payload(&tmp, &["justfile".to_owned()], None)?;
+    let lock_json = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
+    );
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), lock_json.as_bytes())?;
+    git_ok(&tmp, &["add", "."])?;
+    git_ok(&tmp, &["commit", "-q", "-m", "init"])?;
+
+    // Stage: (1) tampered policy file, (2) unlisted root .md, (3) unformatted + BOM/marker .rs
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo tampered\n")?;
+    atomic_write_bytes(&tmp.join("NOTES.md"), b"# Unlisted root doc\n")?;
+    let bad_rs = "\u{feff}// TO\x44O: fix\r\npub fn bad(x:i32)->i32{x+1}\n";
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/bad.rs"),
+        bad_rs.as_bytes(),
+    )?;
+    git_ok(
+        &tmp,
+        &[
+            "add",
+            "justfile",
+            "NOTES.md",
+            "crates/bistre-core/src/bad.rs",
+        ],
+    )?;
+
+    let staged = vec![
+        "NOTES.md".to_owned(),
+        "crates/bistre-core/src/bad.rs".to_owned(),
+        "justfile".to_owned(),
+    ];
+    let findings = run_pre_commit_on_staged(&tmp, &staged)?;
+    let rules: BTreeSet<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
+    assert!(rules.contains("policy-lock"), "{findings:?}");
+    assert!(rules.contains("ratchet-root-md"), "{findings:?}");
+    assert!(rules.contains("fmt"), "{findings:?}");
+    assert!(
+        rules.contains("encoding") || rules.contains("eol-hygiene"),
+        "{findings:?}"
+    );
+    assert!(rules.contains("code-slop"), "{findings:?}");
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(), String> {
+    let tmp = make_tmp_dir("policy_rehash")?;
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo ok\n")?;
+    atomic_write_bytes(
+        &tmp.join("crates/bistre-core/src/small.rs"),
+        b"pub fn ok() -> u32 {\n    1\n}\n",
+    )?;
+    let files = vec![
+        "crates/bistre-core/src/small.rs".to_owned(),
+        "justfile".to_owned(),
+    ];
+    let initial = r#"{
+  "schema_version": 1,
+  "ratchets": {},
+  "splinter_file_allowlist": ["crates/bistre-core/src/deleted.rs"],
+  "file_lines_allowlist": {"crates/bistre-core/src/small.rs": 500},
+  "legacy_hygiene_allowlist": {"crates/bistre-core/src/small.rs::rust-regex-outside-lazylock": 2},
+  "clippy_complexity_baseline": {"bistre-core": 3},
+  "files": {"justfile": "0000000000000000000000000000000000000000000000000000000000000000"}
+}
+"#;
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), initial.as_bytes())?;
+
+    // Non-TTY stdin or stdout must fail closed without touching policy.lock.json.
+    let mut r1 = Cursor::new(format!("{CONFIRMATION_PHRASE}\n"));
+    let (mut out1, mut err1) = (Vec::new(), Vec::new());
+    let mut io1 = RehashIo {
+        stdin_is_tty: false,
+        stdout_is_tty: true,
+        reader: &mut r1,
+        out: &mut out1,
+        err: &mut err1,
+    };
+    assert_eq!(
+        run_interactive_policy_rehash_with(&tmp, &files, &mut io1)?,
+        1
+    );
+    assert!(String::from_utf8_lossy(&err1).contains("interactive human TTY"));
+
+    // Wrong confirmation phrase must abort without modifying lockfile.
+    let mut r2 = Cursor::new("YES\n");
+    let (mut out2, mut err2) = (Vec::new(), Vec::new());
+    let mut io2 = RehashIo {
+        stdin_is_tty: true,
+        stdout_is_tty: true,
+        reader: &mut r2,
+        out: &mut out2,
+        err: &mut err2,
+    };
+    assert_eq!(
+        run_interactive_policy_rehash_with(&tmp, &files, &mut io2)?,
+        1
+    );
+    assert!(String::from_utf8_lossy(&err2).contains("ABORTED"));
+
+    // Exact phrase writes updated lockfile, prunes graduated entries, keeps clippy baseline.
+    let mut r3 = Cursor::new(format!("{CONFIRMATION_PHRASE}\n"));
+    let (mut out3, mut err3) = (Vec::new(), Vec::new());
+    let mut io3 = RehashIo {
+        stdin_is_tty: true,
+        stdout_is_tty: true,
+        reader: &mut r3,
+        out: &mut out3,
+        err: &mut err3,
+    };
+    assert_eq!(
+        run_interactive_policy_rehash_with(&tmp, &files, &mut io3)?,
+        0
+    );
+    let (updated, _) = load_policy_lock(&tmp);
+    let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
+    assert_eq!(
+        lock.files.get("justfile").map(String::as_str),
+        Some(sha256_hex(b"default:\n\techo ok\n").as_str())
+    );
+    assert!(lock.file_lines_allowlist.is_empty());
+    assert!(lock.legacy_hygiene_allowlist.is_empty());
+    assert!(lock.splinter_file_allowlist.is_empty());
+    assert_eq!(lock.clippy_complexity_baseline.get("bistre-core"), Some(&3));
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn code_gates_catch_process_spawn_mmap_silencing_and_sqlite_cast() {
+    let mut findings = Vec::new();
+    let mut prod_silencing = Vec::new();
+    let rust_src = "\
+pub fn bad() {
+    let _c = std::process::Command::new(\"sh\");
+    let _ = storage.save().unwrap_or(false);
+    let _code = ErrorCode::DatabaseFull as i32;
+    let _err = ffi::Error::new(ErrorCode::ReadOnly);
+}
+";
+    check_process_spawn_and_mmap_file("crates/bistre-core/src/bad.rs", rust_src, &mut findings);
+    check_process_spawn_and_mmap_file(
+        "crates/bistre-core/Cargo.toml",
+        "[dependencies]\nmemmap2 = \"0.9\"\n",
+        &mut findings,
+    );
+    check_error_silencing_file(
+        "crates/bistre-core/src/bad.rs",
+        rust_src,
+        rust_src,
+        &mut findings,
+        &mut prod_silencing,
+    );
+    findings.extend(prod_silencing);
+    check_rust_ffi_and_sqlite_file(
+        "crates/bistre-core/src/bad.rs",
+        rust_src,
+        rust_src,
+        &mut findings,
+    );
+
+    let spawn_hit = findings.iter().find(|f| f.rule == "process-spawn");
+    assert!(spawn_hit.is_some(), "{findings:?}");
+    if let Some(hit) = spawn_hit {
+        assert!(hit.fix_hint.contains("no_window_command"));
+        assert!(hit.fix_hint.contains("spawn_contained"));
+    }
+    assert!(findings.iter().any(|f| f.rule == "mmap-ban"));
+    assert!(findings.iter().any(|f| f.rule == "error-silencing"));
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|f| f.rule == "rust-sqlite-errorcode-cast")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn encoding_secrets_and_generated_headers_reject_violations() -> Result<(), String> {
+    let patterns = TextPatterns::new();
+    let mut findings = Vec::new();
+    scan_single_file_bytes(
+        "crates/a/src/a.rs",
+        Some(b"\xef\xbb\xbfpub fn a() {}\n"),
+        17,
+        &patterns,
+        &mut findings,
+    );
+    scan_single_file_bytes(
+        "crates/a/src/b.rs",
+        Some(b"pub fn b() {}\r\n"),
+        15,
+        &patterns,
+        &mut findings,
+    );
+    scan_single_file_bytes(
+        "apps/bistre_app/windows/runner/Runner.rc",
+        Some(b"1 ICON \"app.ico\"\n"),
+        17,
+        &patterns,
+        &mut findings,
+    );
+    scan_single_file_bytes("secrets/prod.keystore", None, 128, &patterns, &mut findings);
+    scan_single_file_bytes("bin/native.dll", None, 128, &patterns, &mut findings);
+    assert!(findings.iter().any(|f| f.rule == "encoding"));
+    assert!(findings.iter().any(|f| f.rule == "eol-hygiene"));
+    assert!(findings.iter().any(|f| f.rule == "secrets"));
+    assert!(findings.iter().any(|f| f.rule == "artifact"));
+
+    let tmp = make_tmp_dir("gen_hdr")?;
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/lib/bridge/api.dart"),
+        b"// Hand-written disguised file\nvoid fake() {}\n",
+    )?;
+    let mut gen_findings = Vec::new();
+    check_generated_file_headers(
+        &tmp,
+        &["apps/bistre_app/lib/bridge/api.dart".to_owned()],
+        &mut gen_findings,
+    );
+    assert!(gen_findings.iter().any(|f| f.rule == "generated-integrity"));
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn ratchets_enforce_splinter_floor_info_downgrade_and_sloc_report() -> Result<(), String> {
+    let tmp = make_tmp_dir("ratchet_sloc")?;
+    let small_rs = "pub fn helper() -> u32 {\n    42\n}\n";
+    let barrel_rs = "pub mod alpha;\npub use alpha::Item;\n";
+    atomic_write_bytes(
+        &tmp.join("crates/demo/src/splinter.rs"),
+        small_rs.as_bytes(),
+    )?;
+    atomic_write_bytes(&tmp.join("crates/demo/src/lib.rs"), barrel_rs.as_bytes())?;
+    let files = vec![
+        "crates/demo/src/lib.rs".to_owned(),
+        "crates/demo/src/splinter.rs".to_owned(),
+    ];
+    let mut metrics = BTreeMap::new();
+    for (rel, text) in [
+        ("crates/demo/src/splinter.rs", small_rs),
+        ("crates/demo/src/lib.rs", barrel_rs),
+    ] {
+        let (sloc, prod_sloc, is_barrel) = compute_file_sloc_fields(rel, text);
+        metrics.insert(
+            rel.to_owned(),
+            FileRatchetMetrics {
+                sha256: None,
+                sloc: Some(sloc),
+                prod_sloc,
+                is_barrel,
+            },
+        );
+    }
+    let mut lock = PolicyLockData::default();
+    for (k, v) in compiled_numeric_ratchets() {
+        lock.ratchets.insert(k.to_owned(), v);
+    }
+    lock.file_lines_allowlist
+        .insert("crates/demo/src/splinter.rs".to_owned(), 500);
+    let mut findings = Vec::new();
+    let mut infos = Vec::new();
+    check_monotonic_ratchets(&files, Some(&lock), &metrics, &mut findings, &mut infos);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "splinter-file" && f.file.ends_with("splinter.rs"))
+    );
+    assert!(!findings.iter().any(|f| f.file.ends_with("lib.rs")));
+    assert!(infos.iter().any(|i| i.contains("shrank to")));
+
+    let (lines, any_bad) = run_sloc_report(&tmp, &["crates/demo/src/splinter.rs".to_owned()]);
+    assert!(!any_bad);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("OK  ") && l.contains("headroom"))
+    );
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn doc_budgets_manifest_handoffs_and_test_shards_catch_violations() -> Result<(), String> {
+    let tmp = make_tmp_dir("docs_shards")?;
+    let oversized_agents = "Line\n".repeat(75);
+    atomic_write_bytes(&tmp.join("AGENTS.md"), oversized_agents.as_bytes())?;
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/android/app/src/main/AndroidManifest.xml"),
+        b"<manifest><application /></manifest>\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("packaging/windows/bistre.iss"),
+        b"[Setup]\nAppName=Bistre\n",
+    )?;
+    let files = vec![
+        "AGENTS.md".to_owned(),
+        "apps/bistre_app/android/app/src/main/AndroidManifest.xml".to_owned(),
+        "packaging/windows/bistre.iss".to_owned(),
+        "apps/bistre_app/test/shards/shard_1_test.dart".to_owned(),
+        "apps/bistre_app/test/shards/shard_2_test.dart".to_owned(),
+        "apps/bistre_app/test/shards/shard_3_test.dart".to_owned(),
+        "apps/bistre_app/test/shards/shard_4_test.dart".to_owned(),
+        "apps/bistre_app/test/ffi_roundtrip_test.dart".to_owned(),
+        "apps/bistre_app/test/missing_test.dart".to_owned(),
+    ];
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/test/shards/shard_1_test.dart"),
+        b"final s = [ShardSuite('ffi_roundtrip_test.dart', () {})];\n",
+    )?;
+    for idx in 2..=4 {
+        atomic_write_bytes(
+            &tmp.join(format!("apps/bistre_app/test/shards/shard_{idx}_test.dart")),
+            b"final s = [ShardSuite('orphan_test.dart', () {})];\n",
+        )?;
+    }
+
+    let mut findings = Vec::new();
+    check_doc_budgets(&tmp, &files, None, &mut findings);
+    check_renderer_security_and_handoffs(&tmp, &files, &mut findings);
+    check_flutter_pyramid_and_shards(&tmp, &files, &mut findings);
+    let mut raw = BTreeMap::new();
+    let tautology = "void main() { test('bad', () { expect(1, 1); }, retry: 2); }\n";
+    check_test_retries_tautologies_and_shortcuts_file(
+        "apps/bistre_app/test/bad_test.dart",
+        tautology,
+        &mut findings,
+    );
+    scan_test_hygiene_file("apps/bistre_app/test/bad_test.dart", tautology, &mut raw);
+
+    let rules: BTreeSet<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
+    assert!(rules.contains("doc-budget"), "{findings:?}");
+    assert!(rules.contains("manifest-handoff"), "{findings:?}");
+    assert!(rules.contains("test-shard-coverage"), "{findings:?}");
+    assert!(rules.contains("test-retry"), "{findings:?}");
+    assert!(rules.contains("vacuous-test"), "{findings:?}");
+    rm_dir(&tmp);
+    Ok(())
+}

@@ -10,6 +10,9 @@ pub(crate) mod cli;
 pub(crate) mod fs_util;
 pub(crate) mod gates;
 pub(crate) mod policy_lock;
+pub(crate) mod policy_rehash;
+pub(crate) mod pre_commit;
+pub(crate) mod pre_commit_checks;
 pub(crate) mod ratchets;
 pub(crate) mod scanner;
 pub(crate) mod sloc;
@@ -18,6 +21,8 @@ pub(crate) mod terminal_cards;
 pub(crate) mod terminal_tokens;
 pub(crate) mod terminal_ui;
 
+#[cfg(test)]
+mod guard_precommit_tests;
 #[cfg(test)]
 mod guard_tests;
 
@@ -67,6 +72,8 @@ pub(crate) const FLAG_TIMINGS: u16 = 1 << 8;
 pub(crate) const FLAG_VERBOSE: u16 = 1 << 9;
 pub(crate) const FLAG_POLICY_VERIFY_ONLY: u16 = 1 << 10;
 pub(crate) const FLAG_I18N_ONLY: u16 = 1 << 11;
+pub(crate) const FLAG_PRE_COMMIT: u16 = 1 << 12;
+pub(crate) const FLAG_POLICY_REHASH: u16 = 1 << 13;
 
 /// Configuration for running native repository guards.
 #[derive(Debug, Clone)]

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:bistre_guard/bistre_guard.dart' show workspaceFiles;
 import 'package:bistre_guard/check_all.dart';
 import 'package:bistre_guard/elf_verify.dart';
 import 'package:bistre_guard/gates/clippy_gate.dart';
@@ -9,12 +8,10 @@ import 'package:bistre_guard/gates/plan_path_verifier.dart';
 import 'package:bistre_guard/gates/test_quality_gates.dart';
 import 'package:bistre_guard/git_hooks.dart';
 import 'package:bistre_guard/ledger.dart';
-import 'package:bistre_guard/policy_lock.dart';
 import 'package:bistre_guard/runner/cli_runner.dart';
 import 'package:bistre_guard/runner/flutter_test_runner.dart';
 import 'package:bistre_guard/runner/guard_cli_report.dart';
 import 'package:bistre_guard/runner/workspace_cli_report.dart';
-import 'package:bistre_guard/sloc_report.dart';
 import 'package:bistre_guard/storage_qc.dart';
 import 'package:bistre_i18n/bistre_i18n.dart';
 import 'package:bistre_i18n/cli_ui.dart';
@@ -55,16 +52,10 @@ Future<void> main(List<String> args) async {
   final command = args.isEmpty || args.first.startsWith('--') ? '' : args.first;
   switch (command) {
     case '':
-      final slocIdx = args.indexOf('--sloc');
-      if (slocIdx != -1) {
-        final paths = <String>[
-          for (final a in args.sublist(slocIdx + 1))
-            if (!a.startsWith('--')) a,
-        ];
-        exitCode = runSlocReportCli(repoRoot, paths);
-        return;
-      }
-      exitCode = runGuardsCli(repoRoot, args);
+      exitCode = await runNativeGuardDelegated(repoRoot, <String>[
+        '--guard',
+        ...args,
+      ]);
     case 'check-all':
       exitCode = args.contains('--fast')
           ? await runFastGate(repoRoot)
@@ -76,7 +67,11 @@ Future<void> main(List<String> args) async {
     case 'run-flutter-tests':
       exitCode = await runFlutterTestsCli(repoRoot, args);
     case 'i18n-check':
-      exitCode = runI18nCheckCli(repoRoot, args);
+      exitCode = await runNativeGuardDelegated(repoRoot, <String>[
+        '--guard',
+        '--i18n-check',
+        ...args.sublist(1),
+      ]);
     case 'i18n-gen':
       final sw = Stopwatch()..start();
       generateL10nArtifacts(
@@ -96,13 +91,23 @@ Future<void> main(List<String> args) async {
         ),
       );
     case 'policy-verify':
-      exitCode = runPolicyVerifyCli(repoRoot, args);
+      exitCode = await runNativeGuardDelegated(repoRoot, <String>[
+        '--guard',
+        '--policy-verify',
+        ...args.sublist(1),
+      ]);
     case 'policy-rehash':
-      exitCode = runInteractivePolicyRehash(repoRoot, workspaceFiles(repoRoot));
+      exitCode = await runNativeGuardDelegated(repoRoot, <String>[
+        '--policy-rehash',
+        ...args.sublist(1),
+      ]);
     case 'assertion-delta':
       exitCode = runAssertionDeltaCli(repoRoot, args, jsonl: options.jsonl);
     case 'pre-commit':
-      exitCode = await runPreCommit(repoRoot, jsonl: options.jsonl);
+      exitCode = await runNativeGuardDelegated(repoRoot, <String>[
+        '--pre-commit',
+        ...args.sublist(1),
+      ]);
     case 'pre-push':
       final refLines = <String>[];
       if (!stdin.hasTerminal) {

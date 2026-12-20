@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../ledger.dart';
-import '../policy_lock.dart';
 import '../runner/workspace_cli_report.dart'
     show emitClippyReport, emitFfiIsolationReport;
 import '../storage_qc.dart';
