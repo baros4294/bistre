@@ -585,5 +585,24 @@ class ScriptHygieneTests(unittest.TestCase):
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
 
+class PolicyGateWorkflowContractTests(unittest.TestCase):
+    def test_policy_gate_publishes_sha_bound_status_and_automerge_enforces_it(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        policy_wf = (workflows_dir / "policy-gate.yml").read_text(encoding="utf-8")
+        automerge_wf = (workflows_dir / "dependabot-automerge.yml").read_text(encoding="utf-8")
+
+        self.assertNotIn("actions/checkout", policy_wf)
+        self.assertNotIn("actions/checkout", automerge_wf)
+        self.assertIn("statuses: write", policy_wf)
+        self.assertIn("types: [opened, synchronize, reopened, labeled, unlabeled]", policy_wf)
+        self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
+        self.assertIn('context="bistre/policy-gate"', policy_wf)
+
+        self.assertIn('select(.context == "bistre/dependabot-metadata")', automerge_wf)
+        self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
+        self.assertNotIn("pubspec.lock", automerge_wf)
+        self.assertNotIn(".github/workflows/*", automerge_wf)
+
+
 if __name__ == "__main__":
     unittest.main()
