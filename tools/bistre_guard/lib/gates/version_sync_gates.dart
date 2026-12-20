@@ -130,7 +130,6 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
   final cargo = File('${root.path}/Cargo.toml');
   final pubspec = File('${root.path}/apps/bistre_app/pubspec.yaml');
   final rc = File('${root.path}/apps/bistre_app/windows/runner/runner.rc');
-  final mcp = File('${root.path}/crates/bistre-core/src/mcp/client.rs');
   if (!cargo.existsSync() || !pubspec.existsSync()) return;
   final workspacePkg = RegExp(r'\[workspace\.package\]([\s\S]*?)(?:\n\[|$)')
       .firstMatch(cargo.readAsStringSync())
@@ -171,18 +170,36 @@ void checkSingleVersionSource(Directory root, List<String> errors) {
       }
     }
   }
-  if (mcp.existsSync()) {
-    final text = mcp.readAsStringSync();
-    if (!text.contains('"version": crate::CORE_VERSION')) {
+  const mcpHandshakeFiles = <String>[
+    'crates/bistre-core/src/mcp/client.rs',
+    'crates/bistre-core/src/mcp/http_session.rs',
+    'crates/bistre-core/src/mcp/mcp_era.rs',
+    'crates/bistre-core/src/mcp/mcp_stdio.rs',
+  ];
+  var sawMcpFile = false;
+  var mcpUsesCoreVersion = false;
+  for (final rel in mcpHandshakeFiles) {
+    final file = File('${root.path}/$rel');
+    if (!file.existsSync()) continue;
+    sawMcpFile = true;
+    final prodText = file.readAsStringSync().split('#[cfg(test)]').first;
+    final hasCoreVersion = prodText.contains('"version": crate::CORE_VERSION');
+    if (hasCoreVersion) {
+      mcpUsesCoreVersion = true;
+    }
+    if (prodText.contains('clientInfo') && !hasCoreVersion) {
       errors.add(
-        '[version-sync] MCP clientInfo.version must use crate::CORE_VERSION.',
+        '[version-sync] $rel MCP clientInfo.version must use crate::CORE_VERSION.',
       );
     }
-    if (RegExp(r'"version"\s*:\s*"[0-9]').hasMatch(text)) {
-      errors.add(
-        '[version-sync] crates/bistre-core/src/mcp/client.rs hardcodes a version literal.',
-      );
+    if (RegExp(r'"version"\s*:\s*"[0-9]').hasMatch(prodText)) {
+      errors.add('[version-sync] $rel hardcodes a version literal.');
     }
+  }
+  if (sawMcpFile && !mcpUsesCoreVersion) {
+    errors.add(
+      '[version-sync] MCP clientInfo.version must use crate::CORE_VERSION.',
+    );
   }
   final readme = File('${root.path}/README.md');
   if (readme.existsSync()) {

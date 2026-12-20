@@ -47,6 +47,9 @@ class BistreDesktopHost {
   static VoidCallback? _onHostPaste;
   static bool _channelHandlerAttached = false;
   static File? _chimeTempFile;
+  static const String _kChimeTempPrefix = 'bistre_chime_';
+  static const int _kMaxStaleChimeSweep = 32;
+  static const int _kMaxTempDirScan = 512;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
@@ -147,10 +150,7 @@ class BistreDesktopHost {
         '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
       );
       return fallback;
-    } on MissingPluginException catch (e) {
-      debugPrint(
-        '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
-      );
+    } on MissingPluginException {
       return fallback;
     }
   }
@@ -206,20 +206,13 @@ class BistreDesktopHost {
   /// nothing is registered.
   static Future<void> setQuickEntryHotkey(String combo) async {
     if (!Platform.isWindows) return;
-    try {
-      final ok = await _channel.invokeMethod<bool>(
-        'setQuickEntryHotkey',
-        <String, Object?>{'combo': combo},
-      );
-      // Only the host's `false` means another app holds the combo; the notice says so.
-      quickEntryRefused.value = combo.isNotEmpty && ok == false;
-    } on PlatformException catch (e) {
-      quickEntryRefused.value = false;
-      debugPrint('[bistre] non-fatal quick_entry_hotkey: $e');
-    } on MissingPluginException catch (e) {
-      quickEntryRefused.value = false;
-      debugPrint('[bistre] non-fatal quick_entry_hotkey: $e');
-    }
+    final ok = await _invoke<bool?>(
+      'setQuickEntryHotkey',
+      args: <String, Object?>{'combo': combo},
+      fallback: null,
+    );
+    // Only the host's `false` means another app holds the combo; the notice says so.
+    quickEntryRefused.value = combo.isNotEmpty && ok == false;
   }
 
   /// The files or the picture (PNG bytes, at most [kMaxPastedImageBytes]) copied to the
@@ -290,18 +283,16 @@ class BistreDesktopHost {
     required Color borderColor,
   }) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
-    try {
-      await _channel.invokeMethod<bool>('setWindowTheme', <String, Object?>{
+    await _invoke<bool>(
+      'setWindowTheme',
+      args: <String, Object?>{
         'isDark': isDark,
         'captionRgb': captionColor.toARGB32() & 0x00FFFFFF,
         'textRgb': textColor.toARGB32() & 0x00FFFFFF,
         'borderRgb': borderColor.toARGB32() & 0x00FFFFFF,
-      });
-    } on PlatformException {
-      // Safe fallback in headless tests or older Windows hosts.
-    } on MissingPluginException {
-      // Safe fallback in widget tests.
-    }
+      },
+      fallback: false,
+    );
   }
 
   /// Sets the native window caption (`<chat title> - Bistre`, live run progress included).
@@ -309,27 +300,17 @@ class BistreDesktopHost {
     if ((!Platform.isWindows && !Platform.isLinux) || title.trim().isEmpty) {
       return;
     }
-    try {
-      await _channel.invokeMethod<bool>('setWindowTitle', <String, Object?>{
-        'title': title,
-      });
-    } on PlatformException {
-      // Headless tests or hosts without the runner channel.
-    } on MissingPluginException {
-      // Widget tests.
-    }
+    await _invoke<bool>(
+      'setWindowTitle',
+      args: <String, Object?>{'title': title},
+      fallback: false,
+    );
   }
 
   /// Total physical memory in bytes on Windows (`0` when unknown).
   static Future<int> totalMemoryBytes() async {
     if (!Platform.isWindows) return 0;
-    try {
-      return await _channel.invokeMethod<int>('getTotalMemoryBytes') ?? 0;
-    } on PlatformException {
-      return 0;
-    } on MissingPluginException {
-      return 0;
-    }
+    return _invoke<int>('getTotalMemoryBytes', fallback: 0);
   }
 
   /// Whether this platform has the native open and save file dialogs (Windows
@@ -344,38 +325,27 @@ class BistreDesktopHost {
     required String filterSpec,
   }) async {
     if (!canSaveFiles) return null;
-    try {
-      return await _channel.invokeMethod<String>(
-        'pickLocalFile',
-        <String, Object?>{
-          'title': title,
-          'filterLabel': filterLabel,
-          'filterSpec': filterSpec,
-        },
-      );
-    } on PlatformException {
-      return null;
-    } on MissingPluginException {
-      return null;
-    }
+    return _invoke<String?>(
+      'pickLocalFile',
+      args: <String, Object?>{
+        'title': title,
+        'filterLabel': filterLabel,
+        'filterSpec': filterSpec,
+      },
+      fallback: null,
+    );
   }
 
   /// Opens a native OS folder picker (Windows `IFileOpenDialog` `FOS_PICKFOLDERS`,
   /// Android `ACTION_OPEN_DOCUMENT_TREE`, Linux `zenity`/`kdialog`).
   static Future<String?> pickLocalFolder({required String title}) async {
     if (Platform.isWindows || Platform.isAndroid) {
-      try {
-        final chosen = await _channel.invokeMethod<String>(
-          'pickLocalFolder',
-          <String, Object?>{'title': title},
-        );
-        if (chosen == null || chosen.trim().isEmpty) return null;
-        return chosen.trim();
-      } on PlatformException {
-        return null;
-      } on MissingPluginException {
-        return null;
-      }
+      final chosen = await _invoke<String?>(
+        'pickLocalFolder',
+        args: <String, Object?>{'title': title},
+        fallback: null,
+      );
+      return chosen != null && chosen.trim().isNotEmpty ? chosen.trim() : null;
     }
     if (Platform.isLinux) {
       // Core runs zenity/kdialog contained, like every other child process.
@@ -400,13 +370,7 @@ class BistreDesktopHost {
       final state = WidgetsBinding.instance.lifecycleState;
       return state == null || state == AppLifecycleState.resumed;
     }
-    try {
-      return await _channel.invokeMethod<bool>('isWindowFocused') ?? true;
-    } on PlatformException {
-      return true;
-    } on MissingPluginException {
-      return true;
-    }
+    return _invoke<bool>('isWindowFocused', fallback: true);
   }
 
   /// Sends a native OS desktop notification (Windows tray balloon / Linux `notify-send`).
@@ -452,13 +416,32 @@ class BistreDesktopHost {
     }
   }
 
+  /// Resolves the Linux autostart executable path, preferring a validated absolute
+  /// `APPIMAGE` path over `Platform.resolvedExecutable` so AppImage installs never
+  /// record ephemeral `/tmp/.mount_*` paths.
+  static String resolveLinuxAutostartExecutable({
+    Map<String, String>? environment,
+    String? resolvedExecutable,
+  }) {
+    final env = environment ?? Platform.environment;
+    final appImage = (env['APPIMAGE'] ?? '').trim();
+    if (appImage.isNotEmpty &&
+        appImage.startsWith('/') &&
+        !appImage.startsWith('/tmp/.mount_') &&
+        !RegExp(r'[\r\n\x00]').hasMatch(appImage)) {
+      return appImage;
+    }
+    return resolvedExecutable ?? Platform.resolvedExecutable;
+  }
+
   /// Registers or unregisters run-on-startup (`HKCU\...\Run` on Windows, an XDG
   /// `~/.config/autostart/bistre.desktop` entry on Linux).
   static Future<bool> setAutoStart(bool enabled) async {
     if (Platform.isLinux) {
-      final config =
-          Platform.environment['XDG_CONFIG_HOME'] ??
-          '${Platform.environment['HOME'] ?? ''}/.config';
+      final xdg = (Platform.environment['XDG_CONFIG_HOME'] ?? '').trim();
+      final config = xdg.isNotEmpty
+          ? xdg
+          : '${Platform.environment['HOME'] ?? ''}/.config';
       final entry = File('$config/autostart/bistre.desktop');
       try {
         if (!enabled) {
@@ -467,7 +450,7 @@ class BistreDesktopHost {
         }
         entry.parent.createSync(recursive: true);
         entry.writeAsStringSync(
-          linuxAutostartEntry(Platform.resolvedExecutable),
+          linuxAutostartEntry(resolveLinuxAutostartExecutable()),
         );
         return true;
       } on FileSystemException {
@@ -475,17 +458,11 @@ class BistreDesktopHost {
       }
     }
     if (!Platform.isWindows) return false;
-    try {
-      return await _channel.invokeMethod<bool>(
-            'setAutoStart',
-            <String, Object?>{'enabled': enabled},
-          ) ??
-          false;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
+    return _invoke<bool>(
+      'setAutoStart',
+      args: <String, Object?>{'enabled': enabled},
+      fallback: false,
+    );
   }
 
   /// The XDG autostart entry that starts [executable] at sign-in.
@@ -512,57 +489,41 @@ class BistreDesktopHost {
       return;
     }
     if (!Platform.isWindows) return;
-    try {
-      await _channel.invokeMethod<bool>('setTrayLabels', <String, Object?>{
-        'open': open,
-        'quit': quit,
-      });
-    } on PlatformException {
-      return;
-    } on MissingPluginException {
-      return;
-    }
+    await _invoke<bool>(
+      'setTrayLabels',
+      args: <String, Object?>{'open': open, 'quit': quit},
+      fallback: false,
+    );
   }
 
   /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).
   static Future<void> presentWindow({String? activationToken}) async {
     if (!Platform.isLinux) return;
-    try {
-      await _channel.invokeMethod<bool>('presentWindow', <String, Object?>{
+    await _invoke<bool>(
+      'presentWindow',
+      args: <String, Object?>{
         if (activationToken != null && activationToken.isNotEmpty)
           'activationToken': activationToken,
-      });
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal present_window: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal present_window: $e');
-    }
+      },
+      fallback: false,
+    );
   }
 
   /// Requests a clean exit of the Linux GTK application window (triggered by tray Quit).
   static Future<void> quitWindow() async {
     if (!Platform.isLinux) return;
-    try {
-      await _channel.invokeMethod<bool>('quitWindow');
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal quit_window: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal quit_window: $e');
-    }
+    cleanupChimeTempFiles();
+    await _invoke<bool>('quitWindow', fallback: false);
   }
 
   /// Enables or disables the native system tray icon.
   static Future<void> setTrayEnabled(bool enabled) async {
     if (!Platform.isWindows) return;
-    try {
-      await _channel.invokeMethod<bool>('setTrayEnabled', <String, Object?>{
-        'enabled': enabled,
-      });
-    } on PlatformException {
-      return;
-    } on MissingPluginException {
-      return;
-    }
+    await _invoke<bool>(
+      'setTrayEnabled',
+      args: <String, Object?>{'enabled': enabled},
+      fallback: false,
+    );
   }
 
   /// Opens a native OS save-file dialog (for SQLite backups or Markdown/JSON chat export).
@@ -573,21 +534,16 @@ class BistreDesktopHost {
     required String filterSpec,
   }) async {
     if (!canSaveFiles) return null;
-    try {
-      return await _channel.invokeMethod<String>(
-        'saveLocalFile',
-        <String, Object?>{
-          'title': title,
-          'defaultName': defaultName,
-          'filterLabel': filterLabel,
-          'filterSpec': filterSpec,
-        },
-      );
-    } on PlatformException {
-      return null;
-    } on MissingPluginException {
-      return null;
-    }
+    return _invoke<String?>(
+      'saveLocalFile',
+      args: <String, Object?>{
+        'title': title,
+        'defaultName': defaultName,
+        'filterLabel': filterLabel,
+        'filterSpec': filterSpec,
+      },
+      fallback: null,
+    );
   }
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
@@ -615,17 +571,19 @@ class BistreDesktopHost {
     return false;
   }
 
-  static String? _resolveSafeLocalFolder(String rawPath) {
+  static String? _resolveSafeLocalEntity(
+    String rawPath, {
+    required bool isDir,
+  }) {
     final path = rawPath.trim();
-    if (path.isEmpty || _isUncOrBlocked(path)) return null;
-    if (!FileSystemEntity.isDirectorySync(path)) return null;
+    bool matches(String p) => isDir
+        ? FileSystemEntity.isDirectorySync(p)
+        : FileSystemEntity.isFileSync(p);
+    if (path.isEmpty || _isUncOrBlocked(path) || !matches(path)) return null;
     try {
-      final resolved = Directory(path).resolveSymbolicLinksSync();
-      if (_isUncOrBlocked(resolved) ||
-          !FileSystemEntity.isDirectorySync(resolved)) {
-        return null;
-      }
-      return resolved;
+      final resolved = (isDir ? Directory(path) : File(path))
+          .resolveSymbolicLinksSync();
+      return _isUncOrBlocked(resolved) || !matches(resolved) ? null : resolved;
     } on FileSystemException {
       return null;
     }
@@ -634,48 +592,24 @@ class BistreDesktopHost {
   /// `true` only for an existing local directory that is neither a Windows UNC network path
   /// (probing one sends SMB credentials) nor named like an executable or shortcut.
   static bool isSafeLocalFolder(String rawPath) =>
-      _resolveSafeLocalFolder(rawPath) != null;
+      _resolveSafeLocalEntity(rawPath, isDir: true) != null;
 
   /// Opens `dirPath` in the native OS file explorer (safe local folders only).
   static Future<void> openFolder(String dirPath) async {
-    final safePath = _resolveSafeLocalFolder(dirPath);
+    final safePath = _resolveSafeLocalEntity(dirPath, isDir: true);
     if (safePath == null) return;
     if (Platform.isWindows) {
-      try {
-        await _channel.invokeMethod<bool>('openFolder', <String, Object?>{
-          'path': safePath,
-        });
-        return;
-      } on PlatformException {
-        return;
-      } on MissingPluginException {
-        return;
-      }
+      await _invoke<bool>(
+        'openFolder',
+        args: <String, Object?>{'path': safePath},
+        fallback: false,
+      );
+      return;
     }
     if (Platform.isLinux) {
-      try {
-        await core.linuxHostCall(
-          action: 'open_folder',
-          argsJson: jsonEncode(<String, Object?>{'path': safePath}),
-        );
-      } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_open_folder: $e');
-      }
-    }
-  }
-
-  static String? _resolveSafeLocalFile(String rawPath) {
-    final path = rawPath.trim();
-    if (path.isEmpty || _isUncOrBlocked(path)) return null;
-    if (!FileSystemEntity.isFileSync(path)) return null;
-    try {
-      final resolved = File(path).resolveSymbolicLinksSync();
-      if (_isUncOrBlocked(resolved) || !FileSystemEntity.isFileSync(resolved)) {
-        return null;
-      }
-      return resolved;
-    } on FileSystemException {
-      return null;
+      await _invokeHostOrLinux('openFolder', 'open_folder', <String, Object?>{
+        'path': safePath,
+      });
     }
   }
 
@@ -683,7 +617,7 @@ class BistreDesktopHost {
   /// like an executable, script, or shortcut (after stripping trailing dots/spaces and
   /// resolving symlinks).
   static bool isSafeLocalFile(String rawPath) =>
-      _resolveSafeLocalFile(rawPath) != null;
+      _resolveSafeLocalEntity(rawPath, isDir: false) != null;
 
   /// Whether this platform can hand a file to its default app (on Android, the app the
   /// user picks).
@@ -716,15 +650,17 @@ class BistreDesktopHost {
   /// when it did not open.
   static Future<bool> installUpdate(String apkPath) async {
     if (!Platform.isAndroid) return false;
-    return _invokeBool('installUpdate', 'install_update', <String, Object?>{
-      'path': apkPath,
-    });
+    return _invoke<bool>(
+      'installUpdate',
+      args: <String, Object?>{'path': apkPath},
+      fallback: false,
+    );
   }
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
   /// opened.
   static Future<bool> openFile(String filePath) async {
-    final safePath = _resolveSafeLocalFile(filePath);
+    final safePath = _resolveSafeLocalEntity(filePath, isDir: false);
     if (safePath == null) return false;
     return _invokeHostOrLinux('openFile', 'open_file', <String, Object?>{
       'path': safePath,
@@ -737,7 +673,7 @@ class BistreDesktopHost {
     Map<String, Object?> args,
   ) async {
     if (Platform.isWindows || Platform.isAndroid) {
-      return _invokeBool(method, action, args);
+      return _invoke<bool>(method, args: args, fallback: false);
     }
     if (Platform.isLinux) {
       try {
@@ -763,9 +699,11 @@ class BistreDesktopHost {
   static Future<bool> copyPicture(String filePath) async {
     if (!isSafeLocalFile(filePath) || !canCopyPictures) return false;
     if (Platform.isAndroid) {
-      return _invokeBool('copyPicture', 'copy_picture', <String, Object?>{
-        'path': filePath,
-      });
+      return _invoke<bool>(
+        'copyPicture',
+        args: <String, Object?>{'path': filePath},
+        fallback: false,
+      );
     }
     final file = File(filePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
@@ -818,30 +756,19 @@ class BistreDesktopHost {
           ? await image.toByteData(format: ui.ImageByteFormat.png)
           : null;
       if (rgba == null) return false;
-      return await _invokeBool('copyPicture', 'copy_picture', <String, Object?>{
-        'rgba': rgba.buffer.asUint8List(),
-        'width': image.width,
-        'height': image.height,
-        if (png != null) 'png': png.buffer.asUint8List(),
-      });
+      return await _invoke<bool>(
+        'copyPicture',
+        args: <String, Object?>{
+          'rgba': rgba.buffer.asUint8List(),
+          'width': image.width,
+          'height': image.height,
+          if (png != null) 'png': png.buffer.asUint8List(),
+        },
+        fallback: false,
+      );
     } finally {
       image.dispose();
     }
-  }
-
-  static Future<bool> _invokeBool(
-    String method,
-    String tag,
-    Map<String, Object?> args,
-  ) async {
-    try {
-      return await _channel.invokeMethod<bool>(method, args) ?? false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal $tag: $e');
-    } on MissingPluginException catch (e) {
-      debugPrint('[bistre] non-fatal $tag: $e');
-    }
-    return false;
   }
 
   static Future<DesktopWindowBounds?> readWindowBounds() async {
@@ -873,18 +800,61 @@ class BistreDesktopHost {
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
-    try {
-      await _channel.invokeMethod<bool>('setWindowBounds', <String, Object?>{
+    await _invoke<bool>(
+      'setWindowBounds',
+      args: <String, Object?>{
         'x': bounds.x,
         'y': bounds.y,
         'width': bounds.width,
         'height': bounds.height,
         'maximized': bounds.maximized,
-      });
-    } on PlatformException {
-      // Non-fatal.
-    } on MissingPluginException {
-      // Non-fatal.
+      },
+      fallback: false,
+    );
+  }
+
+  /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory.
+  static void cleanupChimeTempFiles() {
+    final file = _chimeTempFile;
+    _chimeTempFile = null;
+    if (file == null) return;
+    _deleteChimeDirQuietly(file.parent);
+  }
+
+  static void _deleteChimeDirQuietly(Directory dir) {
+    try {
+      if (dir.existsSync() && !FileSystemEntity.isLinkSync(dir.path)) {
+        dir.deleteSync(recursive: true);
+      }
+    } on FileSystemException catch (e) {
+      debugPrint(
+        '[bistre] non-fatal chime_cleanup: ${CrashRecorder.redactSecrets('$e')}',
+      );
+    }
+  }
+
+  static void _sweepStaleChimeDirs() {
+    try {
+      var scanned = 0;
+      var swept = 0;
+      for (final entity in Directory.systemTemp.listSync(followLinks: false)) {
+        if (++scanned > _kMaxTempDirScan || swept >= _kMaxStaleChimeSweep) {
+          break;
+        }
+        if (entity is! Directory || FileSystemEntity.isLinkSync(entity.path)) {
+          continue;
+        }
+        final name = entity.uri.pathSegments
+            .where((s) => s.isNotEmpty)
+            .lastOrNull;
+        if (name == null || !name.startsWith(_kChimeTempPrefix)) continue;
+        swept++;
+        _deleteChimeDirQuietly(entity);
+      }
+    } on FileSystemException catch (e) {
+      debugPrint(
+        '[bistre] non-fatal chime_sweep: ${CrashRecorder.redactSecrets('$e')}',
+      );
     }
   }
 
@@ -906,19 +876,28 @@ class BistreDesktopHost {
       // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
       try {
         var chimeFile = _chimeTempFile;
+        if (chimeFile != null && !chimeFile.existsSync()) {
+          cleanupChimeTempFiles();
+          chimeFile = null;
+        }
         if (chimeFile == null) {
+          _sweepStaleChimeDirs();
           final chimeDir = await Directory.systemTemp.createTemp(
-            'bistre_chime_',
+            _kChimeTempPrefix,
           );
           chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;
         }
-        await _channel.invokeMethod<bool>('playMediaFile', <String, Object?>{
-          'path': chimeFile.path,
-          'title': 'Bistre',
-          'video': false,
-        });
+        await _invoke<bool>(
+          'playMediaFile',
+          args: <String, Object?>{
+            'path': chimeFile.path,
+            'title': 'Bistre',
+            'video': false,
+          },
+          fallback: false,
+        );
       } on Object catch (e) {
         debugPrint(
           '[bistre] non-fatal linux_chime_fallback: ${CrashRecorder.redactSecrets('$e')}',
@@ -927,22 +906,20 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays WAV audio bytes natively (Win32 `PlaySoundW` / Android `MediaPlayer`).
+  /// Plays WAV audio bytes natively (Win32 `waveOut` / Android `MediaPlayer`).
   static Future<void> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
   }) async {
     if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) return;
-    try {
-      await _channel.invokeMethod<bool>('playWavBytes', <String, Object?>{
+    await _invoke<bool>(
+      'playWavBytes',
+      args: <String, Object?>{
         'bytes': Uint8List.fromList(wavBytes),
         'waitForCompletion': waitForCompletion,
-      });
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] playWavBytes failed: ${e.code}');
-    } on MissingPluginException {
-      // Headless test runner without platform channel.
-    }
+      },
+      fallback: false,
+    );
   }
 
   /// Stops any playing sound or video, and OS speech synthesis.
@@ -958,8 +935,8 @@ class BistreDesktopHost {
     _onMicPcmChunk = null;
   }
 
-  /// Live Voice needs the host's microphone stream, which only the Windows runner has.
-  static bool get canCaptureMic => Platform.isWindows;
+  /// Live Voice needs the host's microphone stream (Windows and Linux desktop runners).
+  static bool get canCaptureMic => Platform.isWindows || Platform.isLinux;
 
   /// Whether the host platform implements OS speech-to-text dictation.
   static bool get canDictate => Platform.isWindows || Platform.isAndroid;
@@ -976,7 +953,7 @@ class BistreDesktopHost {
     await invokeVoiceChannel<bool>(
       _channel,
       'stopMicCapture',
-      supported: Platform.isWindows,
+      supported: canCaptureMic,
     );
   }
 

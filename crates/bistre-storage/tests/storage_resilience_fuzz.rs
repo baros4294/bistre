@@ -327,46 +327,22 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
     let storage = StorageHandle::open(&db_path)?;
     assert_eq!(storage.health()?.schema_version, 18);
 
-    storage.upsert_tool_execution_intent(
-        "r1".to_owned(),
-        "c_shell".to_owned(),
-        "k1".to_owned(),
-        false,
-        ToolIntentState::Executing,
-        100,
-    )?;
-    storage.upsert_tool_execution_intent(
-        "r1".to_owned(),
-        "c_edit".to_owned(),
-        "k2".to_owned(),
-        false,
-        ToolIntentState::Pending,
-        101,
-    )?;
-    storage.upsert_tool_execution_intent(
-        "r1".to_owned(),
-        "c_read".to_owned(),
-        "k3".to_owned(),
-        true,
-        ToolIntentState::Executing,
-        102,
-    )?;
-    storage.upsert_tool_execution_intent(
-        "r1".to_owned(),
-        "c_grep".to_owned(),
-        "k4".to_owned(),
-        true,
-        ToolIntentState::Pending,
-        103,
-    )?;
-    storage.upsert_tool_execution_intent(
-        "r1".to_owned(),
-        "c_done".to_owned(),
-        "k5".to_owned(),
-        false,
-        ToolIntentState::Completed,
-        104,
-    )?;
+    for (call_id, key, replay_safe, state, ts) in [
+        ("c_shell", "k1", false, ToolIntentState::Executing, 100),
+        ("c_edit", "k2", false, ToolIntentState::Pending, 101),
+        ("c_read", "k3", true, ToolIntentState::Executing, 102),
+        ("c_grep", "k4", true, ToolIntentState::Pending, 103),
+        ("c_done", "k5", false, ToolIntentState::Completed, 104),
+    ] {
+        storage.upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
+            run_id: "r1".to_owned(),
+            tool_call_id: call_id.to_owned(),
+            idempotency_key: key.to_owned(),
+            replay_safe,
+            state,
+            updated_at_ms: ts,
+        })?;
+    }
 
     assert!(storage.transition_tool_execution_intent(
         "r1".to_owned(),
@@ -391,7 +367,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
             .all(|i| i.replay_safe && i.state == ToolIntentState::Pending)
     );
 
-    let intents = storage.list_tool_execution_intents("r1".to_owned())?;
+    let intents = storage.list_tool_execution_intents("r1")?;
     let state_of = |call_id: &str| {
         intents
             .iter()
@@ -412,11 +388,9 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
     Ok(())
 }
 
-/// Verifies single-transaction assistant commit + WAL clear and manual continue in-place vs sibling branch.
-#[test]
-fn atomic_assistant_commit_and_manual_continue_clear_wal_chunks() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
+fn seed_atomic_commit_run(
+    storage: &StorageHandle,
+) -> Result<(String, String, String), Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Atomic", ThreadMode::Act, None, None)?;
     let user = storage.append_node(
         thread.id.clone(),
@@ -440,40 +414,49 @@ fn atomic_assistant_commit_and_manual_continue_clear_wal_chunks() -> TestResult 
         seq: 0,
         payload: "partial ".to_owned(),
     }])?;
+    Ok((thread.id, user.id, run.id))
+}
 
-    let committed = storage.commit_assistant_node_and_clear_wal(
-        run.id.clone(),
-        thread.id.clone(),
-        Some(user.id.clone()),
-        "partial answer".to_owned(),
-        Some(r#"{"truncated":true}"#.to_owned()),
-        1_000,
-    )?;
+/// Verifies single-transaction assistant commit + WAL clear and in-place manual continue on a leaf.
+#[test]
+fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
+    let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
+
+    let committed =
+        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            content: "partial answer".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+            created_at_ms: 1_000,
+        })?;
     assert_eq!(
         storage
-            .get_thread(&thread.id)?
+            .get_thread(&thread_id)?
             .and_then(|t| t.active_head_node_id),
         Some(committed.id.clone())
     );
     assert_eq!(
         storage
-            .get_agent_run(&run.id)?
+            .get_agent_run(&run_id)?
             .map(|r| r.partial_text_buffer),
         Some(String::new())
     );
 
-    // Leaf with zero children updates in place and clears WAL chunks atomically.
     storage.append_agent_run_chunks(vec![StagedChunkWrite {
-        run_id: run.id.clone(),
+        run_id: run_id.clone(),
         kind: ChunkKind::Text,
         seq: 1,
         payload: "more".to_owned(),
     }])?;
     let in_place = storage.commit_manual_continue_atomic(
-        run.id.clone(),
-        thread.id.clone(),
+        run_id.clone(),
+        thread_id,
         committed.id.clone(),
-        user.id.clone(),
+        user_id,
         "partial answer more".to_owned(),
         Some(r#"{"truncated":false}"#.to_owned()),
         2_000,
@@ -482,45 +465,62 @@ fn atomic_assistant_commit_and_manual_continue_clear_wal_chunks() -> TestResult 
     assert_eq!(in_place.content, "partial answer more");
     assert_eq!(
         storage
-            .get_agent_run(&run.id)?
+            .get_agent_run(&run_id)?
             .map(|r| r.partial_text_buffer),
         Some(String::new())
     );
+    let _stats = storage.shutdown()?;
+    Ok(())
+}
 
-    // Once a child exists, manual continue inserts a sibling assistant node and advances head.
+/// Verifies manual continue inserts a sibling assistant branch and clears WAL when a child exists.
+#[test]
+fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
+    let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
+    let committed =
+        storage.commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            content: "partial answer".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+            created_at_ms: 1_000,
+        })?;
     let _child = storage.append_node(
-        thread.id.clone(),
+        thread_id.clone(),
         Some(committed.id.clone()),
         NodeRole::User,
         "next".to_owned(),
         None,
     )?;
     storage.append_agent_run_chunks(vec![StagedChunkWrite {
-        run_id: run.id.clone(),
+        run_id: run_id.clone(),
         kind: ChunkKind::Text,
         seq: 2,
         payload: "branch".to_owned(),
     }])?;
     let sibling = storage.commit_manual_continue_atomic(
-        run.id.clone(),
-        thread.id.clone(),
+        run_id.clone(),
+        thread_id.clone(),
         committed.id.clone(),
-        user.id.clone(),
+        user_id.clone(),
         "branched continuation".to_owned(),
         None,
         3_000,
     )?;
     assert_ne!(sibling.id, committed.id);
-    assert_eq!(sibling.parent_id.as_deref(), Some(user.id.as_str()));
+    assert_eq!(sibling.parent_id.as_deref(), Some(user_id.as_str()));
     assert_eq!(
         storage
-            .get_thread(&thread.id)?
+            .get_thread(&thread_id)?
             .and_then(|t| t.active_head_node_id),
         Some(sibling.id)
     );
     assert_eq!(
         storage
-            .get_agent_run(&run.id)?
+            .get_agent_run(&run_id)?
             .map(|r| r.partial_text_buffer),
         Some(String::new())
     );

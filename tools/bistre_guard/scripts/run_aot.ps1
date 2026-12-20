@@ -1,9 +1,13 @@
-param(
-  [Parameter(Mandatory = $true)][string]$Tool,
-  [Parameter(ValueFromRemainingArguments = $true)][string[]]$ToolArgs
-)
-
 $ErrorActionPreference = 'Stop'
+if ($args.Count -lt 1) {
+  [Console]::Error.WriteLine('ERROR: missing AOT tool name')
+  exit 64
+}
+$Tool = [string]$args[0]
+[string[]]$ToolArgs = @()
+if ($args.Count -gt 1) {
+  [string[]]$ToolArgs = @($args[1..($args.Count - 1)])
+}
 
 $entryMap = @{
   'bistre_guard'   = 'tools/bistre_guard/bin/bistre_guard.dart'

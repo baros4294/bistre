@@ -70,6 +70,7 @@ pub use harness_recovery::InterruptedRecoveryBatch;
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
+pub use thread_commit::AtomicAssistantCommit;
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };

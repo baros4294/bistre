@@ -45,7 +45,7 @@ fn both_source_shapes_parse_and_earlier_sources_win() {
 
     let a = table.lookup(ANY, "vendor/model-a");
     assert_eq!(
-        a.map(|r| r.input_per_mtok),
+        a.as_ref().map(|r| r.input_per_mtok),
         Some(1_000_000),
         "OpenRouter must win over LiteLLM"
     );
@@ -78,7 +78,7 @@ fn a_resellers_entry_never_prices_the_makers_model() {
         "https://api.openai.com/v1",
     ));
     let native = table.lookup(&openai, "gpt-x");
-    assert_eq!(native.map(|r| r.input_per_mtok), Some(1_250_000));
+    assert_eq!(native.as_ref().map(|r| r.input_per_mtok), Some(1_250_000));
     assert_eq!(native.and_then(|r| r.context_tokens), Some(272_000));
     assert_eq!(
         table.lookup(ANY, "gpt-x").map(|r| r.input_per_mtok),
@@ -170,7 +170,7 @@ fn media_models_carry_their_modalities_and_units() {
     table.merge_gaps(parse("litellm", &litellm));
 
     let painter = table.lookup(ANY, "maker/painter");
-    assert_eq!(painter.map(|r| r.writes_text()), Some(false));
+    assert_eq!(painter.as_ref().map(ModelRates::writes_text), Some(false));
     assert_eq!(
         painter
             .and_then(|r| r.image_cost(2))
@@ -178,9 +178,13 @@ fn media_models_carry_their_modalities_and_units() {
         Some(80_000)
     );
     let chat_painter = table.lookup(ANY, "maker/chat-painter");
-    assert_eq!(chat_painter.map(|r| r.writes_text()), Some(true));
+    assert_eq!(
+        chat_painter.as_ref().map(ModelRates::writes_text),
+        Some(true)
+    );
     assert_eq!(
         chat_painter
+            .as_ref()
             .and_then(|r| r.output_modalities)
             .map(|m| m.contains(Modality::Image)),
         Some(true)
@@ -189,10 +193,10 @@ fn media_models_carry_their_modalities_and_units() {
 
     let filmer = table.lookup(ANY, "maker/filmer");
     assert_eq!(
-        filmer.and_then(|r| r.per_video_second_micros),
+        filmer.as_ref().and_then(|r| r.per_video_second_micros),
         Some(300_000)
     );
-    assert_eq!(filmer.and_then(|r| r.max_video_seconds), Some(12));
+    assert_eq!(filmer.as_ref().and_then(|r| r.max_video_seconds), Some(12));
     assert_eq!(
         filmer
             .and_then(|r| r.video_cost_for(None))
@@ -207,7 +211,10 @@ fn media_models_carry_their_modalities_and_units() {
         "cents per second are converted to dollars"
     );
     let seed = table.lookup(ANY, "seed-video");
-    assert_eq!(seed.and_then(|r| r.per_video_second_micros), Some(120_000));
+    assert_eq!(
+        seed.as_ref().and_then(|r| r.per_video_second_micros),
+        Some(120_000)
+    );
     assert_eq!(
         seed.and_then(|r| r.input_modalities)
             .map(|m| m.contains(Modality::Image)),
@@ -217,6 +224,7 @@ fn media_models_carry_their_modalities_and_units() {
     let speaker = table.lookup(ANY, "maker/speaker");
     assert_eq!(
         speaker
+            .as_ref()
             .and_then(|r| r.output_modalities)
             .map(|m| m.contains(Modality::Audio)),
         Some(true)
@@ -238,6 +246,7 @@ fn media_models_carry_their_modalities_and_units() {
     let audio_chat = table.lookup(ANY, "audio-chat");
     assert_eq!(
         audio_chat
+            .as_ref()
             .and_then(|r| r.output_modalities)
             .map(|m| (m.contains(Modality::Text), m.contains(Modality::Audio))),
         Some((true, true))
@@ -491,8 +500,8 @@ fn reasoning_capability_comes_from_each_source_shape() {
     registry.publish(parse("openrouter", &json!({"data": [{"id": "x/m", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}]})));
     registry.publish(parse("litellm", &json!({"m": {"input_cost_per_token": 9e-6, "output_cost_per_token": 9e-6, "supports_reasoning": true, "max_input_tokens": 1000}})));
     let merged = registry.snapshot().lookup(ANY, "x/m");
-    assert_eq!(merged.map(|r| r.input_per_mtok), Some(1_000_000));
-    assert_eq!(merged.and_then(|r| r.reasoning), Some(true));
+    assert_eq!(merged.as_ref().map(|r| r.input_per_mtok), Some(1_000_000));
+    assert_eq!(merged.as_ref().and_then(|r| r.reasoning), Some(true));
     assert_eq!(merged.and_then(|r| r.context_tokens), Some(1000));
 }
 
@@ -558,7 +567,7 @@ fn anthropic_one_hour_cache_writes_use_their_own_rate_or_fail_closed() {
     // rate so a partial catalog entry never zeroes out turn settlement.
     let no_1h_rate = ModelRates {
         cache_write_1h_per_mtok: None,
-        ..rates
+        ..rates.clone()
     };
     assert_eq!(
         no_1h_rate
@@ -569,7 +578,7 @@ fn anthropic_one_hour_cache_writes_use_their_own_rate_or_fail_closed() {
     let no_write_rates = ModelRates {
         cache_write_per_mtok: None,
         cache_write_1h_per_mtok: None,
-        ..rates
+        ..rates.clone()
     };
     assert_eq!(
         no_write_rates
@@ -670,6 +679,7 @@ fn media_models_list_their_choices_and_a_chosen_length_sets_the_price() {
     let rates = table.lookup(ANY, "maker/filmer");
     assert_eq!(
         rates
+            .as_ref()
             .and_then(|r| r.video_cost_for(Some(4)))
             .map(MoneyMicros::as_micros),
         Some(400_000)
@@ -688,7 +698,9 @@ fn media_models_list_their_choices_and_a_chosen_length_sets_the_price() {
 fn picture_and_sound_tokens_in_a_reply_use_their_own_rates() {
     let doc = json!({"img-model": {"input_cost_per_token": 0, "output_cost_per_token": 1e-6,
         "output_cost_per_image_token": 3e-5, "output_cost_per_audio_token": 2e-5}});
-    let rates = parse("litellm", &doc).first().map_or_default(|e| e.rates);
+    let rates = parse("litellm", &doc)
+        .first()
+        .map_or_default(|e| e.rates.clone());
     assert_eq!(rates.image_output_per_mtok, Some(30_000_000));
     let mut usage = bistre_protocol::UsageMetrics::default();
     crate::wire_parse::merge_sse_usage(

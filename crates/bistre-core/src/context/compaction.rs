@@ -520,9 +520,11 @@ pub(crate) fn create_reversible_compaction(
         kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
         split_group = g_idx;
     }
-    let split_idx = (split_group > 0)
-        .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
-        .unwrap_or(0);
+    let split_idx = if split_group > 0 {
+        groups.get(split_group).map_or(0, |&(s, _)| s)
+    } else {
+        0
+    };
     let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
         .then(|| regular.split_at_checked(split_idx))
         .flatten()

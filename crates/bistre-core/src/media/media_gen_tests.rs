@@ -505,7 +505,7 @@ async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded()
     Ok(())
 }
 
-/// OpenAI `/audio/transcriptions` honors configured STT model, `KeyRing` 401 failover, custom
+/// `OpenAI` `/audio/transcriptions` honors configured STT model, `KeyRing` 401 failover, custom
 /// headers, and Wallet Shield audio-duration billing (settles on success, releases at `$0` on
 /// HTTP 500, and fails closed when unpriced under a daily ceiling).
 #[tokio::test]
@@ -548,11 +548,11 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     // 1. Success path: 401 rotates to second key, sends configured model & header, settles spend.
     let text = crate::media_fallback::transcribe_ephemeral_wav(
         &chat.engine.storage,
-        http,
+        &http,
         &prof,
         &ring,
         "test-stt-model",
-        Some(rates),
+        Some(rates.clone()),
         &wav,
     )
     .await?;
@@ -563,7 +563,7 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     // 2. Provider 500 error releases reservation cleanly (spend unchanged).
     let err = crate::media_fallback::transcribe_ephemeral_wav(
         &chat.engine.storage,
-        http,
+        &http,
         &prof,
         &ring,
         "test-stt-model",
@@ -581,7 +581,7 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
     let unpriced = crate::media_fallback::transcribe_ephemeral_wav(
         &chat.engine.storage,
-        http,
+        &http,
         &prof,
         &ring,
         "test-stt-model",

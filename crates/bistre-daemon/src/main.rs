@@ -10,7 +10,7 @@
 
 mod housekeeping;
 mod ipc_server;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod power_linux;
 #[cfg(windows)]
 mod power_win32;
@@ -195,6 +195,12 @@ async fn bootstrap_daemon(
         ExitCode::FAILURE
     })?;
     engine.power_coordinator().set_daemon_connected(true);
+    if let Err(err) = bistre_protocol::atomic_write_bytes_private(
+        &cli.data_dir.join("daemon.pid"),
+        std::process::id().to_string().as_bytes(),
+    ) {
+        tracing::debug!(error = %err, "writing daemon.pid skipped");
+    }
     Ok((cli, lock, engine))
 }
 
@@ -302,6 +308,56 @@ async fn main() -> ExitCode {
     run_resident_daemon(cli, lock, engine).await
 }
 
+fn spawn_resident_tasks(
+    cli: &DaemonCli,
+    engine: &Arc<InProcessEngine>,
+    endpoint: &str,
+    shutdown_notify: &Arc<Notify>,
+) -> ResidentTasks {
+    let power_task = spawn_power_event_task(Arc::clone(engine));
+    let apps = Arc::new(AttachedApps::default());
+    let tray_active = Arc::new(AtomicBool::new(false));
+    #[cfg(target_os = "linux")]
+    let tray_stop = Arc::new(Notify::new());
+    #[cfg(target_os = "linux")]
+    let tray_task = tray_linux::spawn_linux_tray_task(
+        Arc::clone(engine),
+        Arc::clone(&apps),
+        Arc::clone(shutdown_notify),
+        Arc::clone(&tray_stop),
+        Arc::clone(&tray_active),
+    );
+    let idle_task = spawn_idle_and_cron_task(
+        Arc::clone(engine),
+        cli.data_dir.clone(),
+        Arc::clone(shutdown_notify),
+        Arc::clone(&apps),
+        cli.active_scoped,
+        Arc::clone(&tray_active),
+    );
+    let (ipc_stop_tx, ipc_task) = spawn_ipc_server_task(
+        Arc::clone(engine),
+        endpoint.to_owned(),
+        apps,
+        Arc::clone(shutdown_notify),
+    );
+    #[cfg(target_os = "linux")]
+    let sleep_task =
+        power_linux::spawn_linux_sleep_watcher(engine.power_coordinator(), ipc_stop_tx.subscribe());
+    ResidentTasks {
+        ipc_stop_tx,
+        ipc_task,
+        idle_task,
+        power_task,
+        #[cfg(target_os = "linux")]
+        tray_stop,
+        #[cfg(target_os = "linux")]
+        tray_task,
+        #[cfg(target_os = "linux")]
+        sleep_task,
+    }
+}
+
 async fn run_resident_daemon(
     cli: DaemonCli,
     lock: WriterLock,
@@ -327,34 +383,8 @@ async fn run_resident_daemon(
     let _win32_session =
         power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_notify));
 
-    let power_task = spawn_power_event_task(Arc::clone(&engine));
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let apps = Arc::new(AttachedApps::default());
-    let tray_active = Arc::new(AtomicBool::new(false));
-    #[cfg(target_os = "linux")]
-    let tray_stop = Arc::new(Notify::new());
-    #[cfg(target_os = "linux")]
-    let tray_task = tray_linux::spawn_linux_tray_task(
-        Arc::clone(&engine),
-        Arc::clone(&apps),
-        Arc::clone(&shutdown_notify),
-        Arc::clone(&tray_stop),
-        Arc::clone(&tray_active),
-    );
-    let idle_task = spawn_idle_and_cron_task(
-        Arc::clone(&engine),
-        Arc::clone(&shutdown_notify),
-        Arc::clone(&apps),
-        cli.active_scoped,
-        Arc::clone(&tray_active),
-    );
-
-    let (ipc_stop_tx, ipc_task) = spawn_ipc_server_task(
-        Arc::clone(&engine),
-        endpoint.clone(),
-        apps,
-        Arc::clone(&shutdown_notify),
-    );
+    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_notify);
 
     tracing::info!(
         data_dir = %cli.data_dir.display(),
@@ -377,16 +407,7 @@ async fn run_resident_daemon(
         &endpoint,
         &engine,
         lock,
-        ResidentTasks {
-            ipc_stop_tx,
-            ipc_task,
-            idle_task,
-            power_task,
-            #[cfg(target_os = "linux")]
-            tray_stop,
-            #[cfg(target_os = "linux")]
-            tray_task,
-        },
+        tasks,
     )
     .await;
     ExitCode::SUCCESS
@@ -401,6 +422,8 @@ struct ResidentTasks {
     tray_stop: Arc<Notify>,
     #[cfg(target_os = "linux")]
     tray_task: tokio::task::JoinHandle<()>,
+    #[cfg(target_os = "linux")]
+    sleep_task: tokio::task::JoinHandle<()>,
 }
 
 async fn drain_and_shutdown_daemon(
@@ -426,6 +449,12 @@ async fn drain_and_shutdown_daemon(
             .is_err()
         {
             tracing::warn!("Linux tray shutdown timed out");
+        }
+        if tokio::time::timeout(Duration::from_secs(1), tasks.sleep_task)
+            .await
+            .is_err()
+        {
+            tracing::warn!("Linux sleep watcher shutdown timed out");
         }
     }
     tasks.idle_task.abort();
@@ -483,86 +512,4 @@ fn default_data_dir() -> BistreResult<PathBuf> {
         DiagnosticKey::InvalidInput,
         "daemon_data_dir_unresolved",
     ))
-}
-
-#[cfg(test)]
-mod housekeeping_tests {
-    use super::housekeeping::{
-        IDLE_EXIT_GRACE, MAX_SCHEDULE_SLEEP, MIN_SCHEDULE_SLEEP, housekeeping_wait, is_idle,
-        unix_now_ms, wakes_housekeeping,
-    };
-    use super::*;
-    use bistre_protocol::EngineEvent;
-
-    #[test]
-    fn housekeeping_waits_within_its_bounds() {
-        let hr = Duration::from_secs(3600);
-        assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
-        assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
-        assert_eq!(
-            housekeeping_wait(hr, true),
-            MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
-        );
-    }
-
-    #[test]
-    fn keep_alive_off_lets_a_closed_window_end_live_work() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let dir = tempfile::tempdir()?;
-        let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
-        let storage = engine.storage();
-        storage.upsert_cron_job(bistre_protocol::CronJobRecord {
-            id: String::new(),
-            name: "Nightly".to_owned(),
-            workspace_id: "default".to_owned(),
-            assistant_id: "default_assistant".to_owned(),
-            schedule_expr: "0 3 * * *".to_owned(),
-            prompt: "x".to_owned(),
-            mode: ThreadMode::Act,
-            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
-            use_worktree: false,
-            enabled: true,
-            next_run_ms: unix_now_ms() + 3_600_000,
-            last_run_id: None,
-            last_status: "idle".to_owned(),
-        })?;
-        let apps = AttachedApps::default();
-        assert!(!is_idle(&engine, &apps, true, false));
-        let mut settings = storage.load_settings()?;
-        settings.daemon_keep_alive_when_active = false;
-        storage.save_settings(settings)?;
-        assert!(is_idle(&engine, &apps, true, false));
-        assert!(!is_idle(&engine, &apps, true, true));
-        assert!(!is_idle(&engine, &apps, false, false));
-        Ok(())
-    }
-
-    #[test]
-    fn only_run_state_events_wake_the_housekeeping() {
-        assert!(!wakes_housekeeping(&EngineEvent::DeltaBatch {
-            thread_id: "t".to_owned(),
-            chunks: Vec::new(),
-        }));
-        assert!(wakes_housekeeping(&EngineEvent::RunFinished {
-            thread_id: "t".to_owned(),
-            node_id: "n".to_owned(),
-            cancelled: false,
-        }));
-    }
-
-    #[tokio::test]
-    async fn power_reconcile_does_not_loop_back_into_coordinator()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
-        let mut rx = engine.power_coordinator().subscribe();
-        engine
-            .power_coordinator()
-            .notify_system_event(SystemPowerEvent::DidResume);
-        let first = rx.try_recv()?;
-        assert_eq!(first, SystemPowerEvent::DidResume);
-        engine.reconcile_power_event(first)?;
-        assert!(rx.try_recv().is_err());
-        Ok(())
-    }
 }

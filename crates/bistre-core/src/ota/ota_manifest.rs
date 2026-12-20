@@ -6,12 +6,15 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 
 /// The only manifest format this build reads and writes.
 pub(crate) const MANIFEST_FORMAT: u32 = 2;
+/// Default signed manifest validity window (`90` days) emitted by release builds (`A-104`).
+pub(crate) const DEFAULT_MANIFEST_TTL_MS: i64 = 90 * 86_400_000;
 
 /// A platform build that can update itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -27,8 +30,8 @@ pub(crate) enum OtaTarget {
 
 /// Where the Linux `.deb` and `.rpm` install the app.
 pub(crate) const LINUX_PACKAGE_DIR: &str = "/opt/bistre";
-/// The file list dpkg keeps for an installed `bistre` package.
-const DPKG_FILE_LIST: &str = "/var/lib/dpkg/info/bistre.list";
+/// Directory where Debian/Ubuntu dpkg stores installed package file lists.
+const DPKG_INFO_DIR: &str = "/var/lib/dpkg/info";
 
 impl OtaTarget {
     pub(crate) const ALL: [Self; 5] = [
@@ -69,7 +72,7 @@ impl OtaTarget {
             return None;
         }
         Some(
-            if std::fs::metadata(DPKG_FILE_LIST).is_ok_and(|m| m.is_file()) {
+            if crate::ota::linux_pkg::detect_dpkg_installed_in(Path::new(DPKG_INFO_DIR)) {
                 Self::LinuxX64Deb
             } else {
                 Self::LinuxX64Rpm
@@ -152,9 +155,42 @@ pub(crate) struct OtaManifestV2 {
     pub(crate) track: String,
     #[serde(default)]
     pub(crate) release_notes: String,
+    /// Signed expiry timestamp (Unix milliseconds, or RFC 3339 UTC via `expires_at` alias) (`A-104`).
+    #[serde(
+        default,
+        alias = "expires_at",
+        deserialize_with = "deserialize_optional_expiry_ms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) expires_at_unix_ms: Option<i64>,
     /// A target this build does not know is skipped, so a later release may add one.
     #[serde(deserialize_with = "known_targets")]
     pub(crate) targets: BTreeMap<OtaTarget, OtaAsset>,
+}
+
+fn deserialize_optional_expiry_ms<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<i64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum RawExpiry {
+        UnixMs(i64),
+        Rfc3339(String),
+    }
+    match Option::<RawExpiry>::deserialize(de)? {
+        None => Ok(None),
+        Some(RawExpiry::UnixMs(ms)) => Ok(Some(ms)),
+        Some(RawExpiry::Rfc3339(text)) => super::semver_util::parse_rfc3339_utc_ms(&text)
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("invalid RFC 3339 expires_at")),
+    }
+}
+
+fn manifest_now_unix_ms() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(dur) => i64::try_from(dur.as_millis()).unwrap_or(0),
+        Err(_) => 0,
+    }
 }
 
 fn known_targets<'de, D: serde::Deserializer<'de>>(
@@ -184,13 +220,39 @@ impl OtaManifestV2 {
         let manifest: Self = serde_json::from_value(probe).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_fields")
         })?;
-        if manifest.semver.trim().is_empty() {
+        if crate::ota::semver_util::parse_semver_strict(&manifest.semver).is_none() {
             return Err(BistreError::with_detail(
                 DiagnosticKey::OtaCheckFailed,
                 "manifest_semver",
             ));
         }
         Ok(manifest)
+    }
+
+    /// Fails closed when the signed manifest has expired (or omits expiry when `require_expiry`
+    /// is true) (`A-104`).
+    pub(crate) fn validate_freshness(
+        &self,
+        now_unix_ms: i64,
+        require_expiry: bool,
+    ) -> BistreResult<()> {
+        if now_unix_ms <= 0 {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::OtaIntegrityFailed,
+                "ota_clock_invalid",
+            ));
+        }
+        match self.expires_at_unix_ms {
+            Some(exp) if exp <= 0 || now_unix_ms >= exp => Err(BistreError::with_detail(
+                DiagnosticKey::OtaIntegrityFailed,
+                "ota_manifest_expired",
+            )),
+            None if require_expiry => Err(BistreError::with_detail(
+                DiagnosticKey::OtaIntegrityFailed,
+                "ota_manifest_expiry_missing",
+            )),
+            Some(_) | None => Ok(()),
+        }
     }
 
     /// The asset for `target`, or `diag.ota.no_asset_for_platform`.
@@ -229,7 +291,7 @@ pub(crate) fn build_release_manifest(
     release_notes: &str,
 ) -> BistreResult<OtaManifestV2> {
     let semver = tag.strip_prefix('v').unwrap_or(tag).to_owned();
-    if semver != built_version {
+    if semver != built_version || crate::ota::semver_util::parse_semver_strict(&semver).is_none() {
         return Err(BistreError::with_detail(
             DiagnosticKey::OtaCheckFailed,
             "tag_version_mismatch",
@@ -252,18 +314,20 @@ pub(crate) fn build_release_manifest(
             },
         );
     }
+    let expires_at_unix_ms = Some(manifest_now_unix_ms().saturating_add(DEFAULT_MANIFEST_TTL_MS));
     Ok(OtaManifestV2 {
         format: MANIFEST_FORMAT,
         semver,
         track: "track_b".to_owned(),
         release_notes: release_notes.to_owned(),
+        expires_at_unix_ms,
         targets,
     })
 }
 
 /// Release side (`src/bin/ota_manifest.rs verify`), run before publishing (fail closed): the
-/// signature verifies with `public_key_b64`, the app's own parser accepts the manifest, every
-/// target has an asset, and each listed file in `dist` matches its digest and size.
+/// signature verifies with `public_key_b64`, the app's own parser accepts the manifest, expiry
+/// is present and unexpired, every target has an asset, and each listed file matches digest/size.
 pub(crate) fn verify_release_dir(
     dist: &Path,
     manifest_bytes: &[u8],
@@ -272,6 +336,7 @@ pub(crate) fn verify_release_dir(
 ) -> BistreResult<OtaManifestV2> {
     bistre_crypto::verify_minisign_bytes(public_key_b64, manifest_bytes, signature_text)?;
     let manifest = OtaManifestV2::parse(manifest_bytes)?;
+    manifest.validate_freshness(manifest_now_unix_ms(), true)?;
     for target in OtaTarget::ALL {
         let asset = manifest.asset_for(Some(target))?;
         let name = asset.url.rsplit('/').next().unwrap_or_default();
@@ -426,6 +491,28 @@ mod tests {
             m.targets.keys().copied().collect::<Vec<_>>(),
             vec![OtaTarget::LinuxX64Deb]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_parses_rfc3339_expiry_and_enforces_freshness_and_strict_semver()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = format!(
+            r#"{{"format":2,"semver":"1.2.3","track":"track_b","expires_at":"2030-06-15T12:00:00Z","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        );
+        let m = OtaManifestV2::parse(raw.as_bytes())?;
+        let exp = m.expires_at_unix_ms.ok_or("expected parsed expiry")?;
+        assert!(m.validate_freshness(exp - 1_000, true).is_ok());
+        assert_eq!(
+            m.validate_freshness(exp, true)
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("ota_manifest_expired".to_owned())
+        );
+        let bad_ver = format!(
+            r#"{{"format":2,"semver":"1.2.3garbage","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        );
+        assert!(OtaManifestV2::parse(bad_ver.as_bytes()).is_err());
         Ok(())
     }
 }

@@ -1,0 +1,383 @@
+//! Unit & async tests for `agent/cron.rs`, `cron/schedule.rs`, and `cron/worktree.rs`
+//! (`3B D4-6`, `D4-7`, `A-137`).
+
+use bistre_protocol::{
+    BistreError, CronJobRecord, DiagnosticKey, RunStatus, ThreadMode, UnattendedPolicy,
+};
+use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
+use tempfile::tempdir;
+
+use super::tz::days_from_civil;
+use super::*;
+use crate::test_support::{MockServer, Scripted};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn utc(y: i64, mo: u32, d: u32, h: i64, mi: i64) -> i64 {
+    (days_from_civil(y, mo, d) * 1440 + h * 60 + mi) * 60_000
+}
+
+fn sample_job(name: &str, schedule_expr: &str, prompt: &str, next_run_ms: i64) -> CronJobRecord {
+    CronJobRecord {
+        id: String::new(),
+        name: name.to_owned(),
+        workspace_id: "default".to_owned(),
+        assistant_id: "default_assistant".to_owned(),
+        schedule_expr: schedule_expr.to_owned(),
+        prompt: prompt.to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        use_worktree: false,
+        enabled: true,
+        next_run_ms,
+        last_run_id: None,
+        last_status: "idle".to_owned(),
+    }
+}
+
+#[test]
+fn all_five_cron_fields_and_slash_one_dom_dow_semantics_are_honoured() -> TestResult {
+    // Saturday 2026-11-28 10:00 UTC.
+    let sat = utc(2026, 11, 28, 10, 0);
+    assert_eq!(
+        compute_next_run_unix_ms("30 9 * * 1-5", sat)?,
+        utc(2026, 11, 30, 9, 30)
+    );
+    assert_eq!(
+        compute_next_run_unix_ms("0 0 1 * *", sat)?,
+        utc(2026, 12, 1, 0, 0)
+    );
+    assert_eq!(
+        compute_next_run_unix_ms("0 12 29 2 *", sat)?,
+        utc(2028, 2, 29, 12, 0)
+    );
+    // Restricted DOM + restricted DOW: 13th OR Friday (Friday 2026-12-04 comes first).
+    assert_eq!(
+        compute_next_run_unix_ms("0 0 13 * 5", sat)?,
+        utc(2026, 12, 4, 0, 0)
+    );
+    // `*/1` DOM is unrestricted: `0 9 */1 * 1` runs ONLY on Mondays (2026-11-30), NOT Sunday!
+    assert_eq!(
+        compute_next_run_unix_ms("0 9 */1 * 1", sat)?,
+        utc(2026, 11, 30, 9, 0)
+    );
+    // `*/1` DOW is unrestricted: `0 9 13 * */1` runs ONLY on the 13th (2026-12-13), NOT Sunday!
+    assert_eq!(
+        compute_next_run_unix_ms("0 9 13 * */1", sat)?,
+        utc(2026, 12, 13, 9, 0)
+    );
+    assert_eq!(
+        compute_next_run_unix_ms("15,45 8-18/2 * * 7", sat)?,
+        utc(2026, 11, 29, 8, 15)
+    );
+    for bad in [
+        "61 * * * *",
+        "* * 32 * *",
+        "* * * 13 *",
+        "5-1 * * * *",
+        "* * * * * *",
+    ] {
+        assert!(compute_next_run_unix_ms(bad, sat).is_err(), "{bad}");
+    }
+    Ok(())
+}
+
+#[test]
+fn cron_timezone_handles_iana_offsets_spring_forward_and_fall_back_dst() -> TestResult {
+    // Winter vs summer in Europe/Berlin (+01:00 in Jan, +02:00 in Jul).
+    let jan = utc(2026, 1, 10, 7, 0);
+    assert_eq!(
+        compute_next_run_unix_ms("TZ=Europe/Berlin 0 9 * * *", jan)?,
+        utc(2026, 1, 10, 8, 0)
+    );
+    let jul = utc(2026, 7, 10, 6, 0);
+    assert_eq!(
+        compute_next_run_unix_ms("CRON_TZ=Europe/Berlin 0 9 * * *", jul)?,
+        utc(2026, 7, 10, 7, 0)
+    );
+    // Fixed UTC+05:30 offset.
+    assert_eq!(
+        compute_next_run_unix_ms("TZ=UTC+05:30 30 9 * * *", jan)?,
+        utc(2026, 1, 11, 4, 0)
+    );
+    // Spring-forward in America/New_York: 2026-03-08 02:00 EST -> 03:00 EDT (07:00 UTC).
+    // 02:30 local does not exist; runs once at 07:00 UTC (03:00 EDT), next day 06:30 UTC (02:30 EDT).
+    let before_spring = utc(2026, 3, 8, 6, 30);
+    let spring_run = compute_next_run_unix_ms("TZ=America/New_York 30 2 * * *", before_spring)?;
+    assert_eq!(spring_run, utc(2026, 3, 8, 7, 0));
+    assert_eq!(
+        compute_next_run_unix_ms("TZ=America/New_York 30 2 * * *", spring_run)?,
+        utc(2026, 3, 9, 6, 30)
+    );
+    // Fall-back in America/New_York: 2026-11-01 01:30 occurs at 05:30 UTC (EDT) & 06:30 UTC (EST).
+    // Fires ONCE on the first occurrence (05:30 UTC), then advances to 2026-11-02 06:30 UTC!
+    let before_fall = utc(2026, 11, 1, 5, 0);
+    let fall_run = compute_next_run_unix_ms("TZ=America/New_York 30 1 * * *", before_fall)?;
+    assert_eq!(fall_run, utc(2026, 11, 1, 5, 30));
+    assert_eq!(
+        compute_next_run_unix_ms("TZ=America/New_York 30 1 * * *", fall_run)?,
+        utc(2026, 11, 2, 6, 30)
+    );
+    // Unknown timezone fails closed.
+    assert!(compute_next_run_unix_ms("TZ=Mars/Olympus 0 9 * * *", jan).is_err());
+    Ok(())
+}
+
+#[test]
+fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let t0 = utc(2026, 6, 1, 8, 0);
+    // Job overdue by 10 hours (600 missed 1-minute slots after overnight sleep).
+    let saved = storage.upsert_cron_job(sample_job(
+        "Slow job",
+        "every 1m",
+        "Check",
+        t0 - 10 * 3_600_000,
+    ))?;
+
+    let first = poll_due_cron_jobs(&storage, t0)?;
+    assert_eq!(first.len(), 1, "10 hours of missed slots coalesce to 1 run");
+    let claimed = first.first().ok_or("claimed job")?;
+    assert_eq!(claimed.last_status, "started");
+    assert_eq!(claimed.next_run_ms, t0 + 60_000);
+
+    // 1 minute later while still running (in-memory claim + durable active run): MUST NOT overlap!
+    let thread = storage.create_thread(None, "Slow job", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 5,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_cron_job_run_state(
+        saved.id.clone(),
+        Some(thread.id.clone()),
+        "started".to_owned(),
+    )?;
+
+    let t1 = t0 + 60_000;
+    assert_eq!(poll_due_cron_jobs(&storage, t1)?.len(), 0);
+    let mid = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert_eq!(mid.next_run_ms, t1 + 60_000);
+    assert_eq!(mid.last_status, "started");
+
+    // Once the run transitions to Failed, reconciliation moves job out of "started" -> "failed:*".
+    storage.update_agent_run(
+        run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::Failed),
+            error_key: Some(Some(
+                DiagnosticKey::ProviderRequestFailed.as_key().to_owned(),
+            )),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    assert_eq!(reconcile_cron_job_statuses(&storage)?, 1);
+    let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert_eq!(settled.last_status, "failed:diag.provider.request_failed");
+    Ok(())
+}
+
+#[test]
+fn skip_if_stale_misfire_policy_advances_without_firing() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let now = utc(2026, 6, 1, 12, 0);
+    storage.upsert_cron_job(sample_job("Stale", "every 5m", "Check", now - 3_600_000))?;
+    let due = poll_due_cron_jobs_with_misfire(
+        &storage,
+        now,
+        MisfirePolicy::SkipIfStale {
+            max_lateness_ms: 60_000,
+        },
+    )?;
+    assert_eq!(due.len(), 0);
+    let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert_eq!(job.next_run_ms, now + 5 * 60_000);
+    assert_eq!(job.last_status, "idle");
+    Ok(())
+}
+
+#[test]
+fn a_bad_schedule_turns_its_job_off() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let now = 1_700_000_000_000_i64;
+    storage.upsert_cron_job(sample_job("Broken", "99 * * * *", "x", now - 1))?;
+    assert_eq!(poll_due_cron_jobs(&storage, now)?.len(), 0);
+    let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert!(!job.enabled && job.last_status == "invalid_schedule");
+    Ok(())
+}
+
+#[tokio::test]
+async fn positive_cron_worktree_pruning_never_touches_manual_or_active_worktrees() -> TestResult {
+    let data = tempdir()?;
+    let src = tempdir()?;
+    bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
+    let storage = StorageHandle::open(data.path().join("cron.sqlite"))?;
+
+    // Create 3 registered cron worktrees: #0 completed (oldest), #1 active run, #2 completed (newest).
+    let active_thread = storage.create_thread(None, "Active cron", ThreadMode::Act, None, None)?;
+    let wt0 =
+        create_isolated_cron_worktree(&storage, data.path(), src.path(), "j0", "t-old").await?;
+    let wt1 =
+        create_isolated_cron_worktree(&storage, data.path(), src.path(), "j1", &active_thread.id)
+            .await?;
+    let wt2 =
+        create_isolated_cron_worktree(&storage, data.path(), src.path(), "j2", "t-new").await?;
+    storage.create_agent_run(CreateAgentRunParams {
+        thread_id: active_thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 5,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: Some(wt1.display().to_string()),
+    })?;
+
+    let root = cron_worktrees_root(data.path());
+    // Unregistered manual/subagent folders MUST NEVER be touched (even with bistre-cron- prefix!).
+    let manual_dir = data
+        .path()
+        .join("scheduled_worktrees")
+        .join("manual-user-wt");
+    let subagent_dir = root.join("wt-subagent-1");
+    let unregistered_prefixed = root.join("bistre-cron-unregistered-manual");
+    for d in [&manual_dir, &subagent_dir, &unregistered_prefixed] {
+        std::fs::create_dir_all(d)?;
+    }
+
+    assert!(is_positive_cron_worktree_path(&wt0, &root));
+    assert!(!is_positive_cron_worktree_path(&subagent_dir, &root));
+    assert!(!is_positive_cron_worktree_path(&manual_dir, &root));
+
+    let removed = prune_completed_cron_worktrees(&storage, data.path(), 1).await?;
+    assert_eq!(
+        removed, 1,
+        "only the oldest completed registered cron worktree is pruned"
+    );
+    assert!(std::fs::symlink_metadata(&wt0).is_err());
+    assert!(
+        std::fs::symlink_metadata(&wt1).is_ok(),
+        "active run worktree kept"
+    );
+    assert!(
+        std::fs::symlink_metadata(&wt2).is_ok(),
+        "newest completed kept"
+    );
+    assert!(
+        std::fs::symlink_metadata(&manual_dir).is_ok(),
+        "manual worktree untouched"
+    );
+    assert!(
+        std::fs::symlink_metadata(&subagent_dir).is_ok(),
+        "subagent worktree untouched"
+    );
+    assert!(
+        std::fs::symlink_metadata(&unregistered_prefixed).is_ok(),
+        "unregistered folder untouched"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_of_started()
+-> TestResult {
+    let dir = tempdir()?;
+    // 1. Fail-closed worktree creation when no workspace root is configured (`A-137`).
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let storage = engine.storage();
+    let mut job = sample_job("Isolated fail", "every 5m", "Do work", 0);
+    job.use_worktree = true;
+    let saved = storage.upsert_cron_job(job)?;
+    let err = engine
+        .start_scheduled_run(saved.clone())
+        .await
+        .err()
+        .ok_or("missing workspace root must fail closed when use_worktree=true")?;
+    assert_eq!(err.key, DiagnosticKey::StorageNotFound);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("cron_workspace_root_missing")
+    );
+    let after_fail = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    assert!(
+        after_fail.last_status.starts_with("failed:"),
+        "failed start must not remain started: {}",
+        after_fail.last_status
+    );
+
+    // 2. Async provider failure (HTTP 401) transitions job cleanly out of "started" -> "failed:*".
+    let server = MockServer::start(vec![Scripted::status(401)]).await?;
+    let prov = engine
+        .create_provider(
+            "Local".to_owned(),
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            format!("{}/v1", server.base()),
+            "test-chat-model".to_owned(),
+            String::new(),
+            String::new(),
+            Some("k".to_owned()),
+        )
+        .await?;
+    let mut settings = storage.load_settings()?;
+    settings.active_provider_id = prov.id;
+    "test-chat-model".clone_into(&mut settings.active_model_id);
+    storage.save_settings(settings)?;
+
+    let mut async_job = sample_job("Async fail", "every 5m", "Trigger 401", 0);
+    async_job.use_worktree = false;
+    let saved_async = storage.upsert_cron_job(async_job)?;
+    let mut rx = engine.subscribe_events();
+    let tid = engine.start_scheduled_run(saved_async.clone()).await?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        let Ok(ev) = tokio::time::timeout(std::time::Duration::from_millis(200), rx.recv()).await
+        else {
+            continue;
+        };
+        if matches!(ev, Ok(bistre_protocol::EngineEvent::RunFinished { ref thread_id, .. }) if thread_id == &tid)
+        {
+            break;
+        }
+    }
+    // Wait briefly for the watcher task to persist the terminal cron status.
+    for _ in 0..20 {
+        let row = storage
+            .list_cron_jobs()?
+            .into_iter()
+            .find(|j| j.id == saved_async.id)
+            .ok_or("async job")?;
+        if row.last_status != "started" {
+            assert!(
+                row.last_status.starts_with("failed:"),
+                "expected failed terminal status, got {}",
+                row.last_status
+            );
+            drop(server.finish().await);
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    Err(BistreError::with_detail(DiagnosticKey::InternalError, "cron_stuck_started").into())
+}
+
+#[tokio::test]
+async fn notify_cron_scheduler_wakes_waiter_immediately() {
+    let wake = cron_wake_notify();
+    let fut = wake.notified();
+    tokio::pin!(fut);
+    fut.as_mut().enable();
+    notify_cron_scheduler();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), fut)
+            .await
+            .is_ok()
+    );
+}

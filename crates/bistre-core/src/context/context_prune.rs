@@ -391,11 +391,9 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn mask_supports_tool_nodes_preserving_call_id_and_reports_rejected()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("mask.sqlite"))?;
+    fn seed_tool_mask_thread(
+        storage: &StorageHandle,
+    ) -> Result<(String, NodeRecord, NodeRecord), Box<dyn std::error::Error>> {
         let thread = storage.create_thread(None, "mask", ThreadMode::Act, None, None)?;
         let u = storage.append_node(
             thread.id.clone(),
@@ -442,9 +440,18 @@ mod tests {
             "Summary".to_owned(),
             None,
         )?;
+        Ok((thread.id, tool, summary))
+    }
+
+    #[test]
+    fn mask_supports_tool_nodes_preserving_call_id_and_reports_rejected()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("mask.sqlite"))?;
+        let (thread_id, tool, summary) = seed_tool_mask_thread(&storage)?;
         let out = dispatch(
             &storage,
-            &thread.id,
+            &thread_id,
             &json!({ "action": "mask", "node_ids": [tool.id, "missing-node", summary.id] }),
         )?;
         assert!(out.ok);
@@ -456,25 +463,21 @@ mod tests {
             .and_then(Value::as_array)
             .ok_or("missing rejected")?;
         assert_eq!(rejected.len(), 2);
-        assert!(
-            rejected
-                .iter()
-                .any(|r| r.get("id") == Some(&json!("missing-node"))
-                    && r.get("reason") == Some(&json!("not_found")))
-        );
-        assert!(
-            rejected
-                .iter()
-                .any(|r| r.get("id") == Some(&json!(summary.id))
-                    && r.get("reason") == Some(&json!("unsupported_role")))
-        );
-        let stored_nodes = storage.list_nodes(&thread.id)?;
+        assert!(rejected.iter().any(|r| {
+            r.get("id") == Some(&json!("missing-node"))
+                && r.get("reason") == Some(&json!("not_found"))
+        }));
+        assert!(rejected.iter().any(|r| {
+            r.get("id") == Some(&json!(summary.id))
+                && r.get("reason") == Some(&json!("unsupported_role"))
+        }));
+        let stored_nodes = storage.list_nodes(&thread_id)?;
         let stored_tool = stored_nodes
             .iter()
             .find(|n| n.id == tool.id)
             .ok_or("stored tool")?;
         assert!(stored_tool.content.starts_with("large file body"));
-        let masked_set = load_masked_tools(&storage, &thread.id)?;
+        let masked_set = load_masked_tools(&storage, &thread_id)?;
         let no_hint = apply_masked_tools(stored_nodes.clone(), &masked_set, false);
         let masked_no_hint = no_hint
             .iter()
@@ -488,7 +491,7 @@ mod tests {
         let tr = parsed_meta.tool_result.ok_or("preserved tool_result")?;
         assert_eq!(tr.call_id, "call-read-1");
         assert_eq!(tr.name, "read");
-        assert!(tr.media_attachments.is_empty());
+        assert_eq!(tr.media_attachments.len(), 0);
         let with_hint = apply_masked_tools(stored_nodes, &masked_set, true);
         let masked_with_hint = with_hint
             .iter()

@@ -1,11 +1,13 @@
 //! The only place that builds `reqwest` clients (`clippy.toml` bans the builders elsewhere).
 //!
-//! Four policies exist, each built once per engine:
-//! - **provider**: the shared provider client (OS verifier, keepalive, 300 s first-token read).
+//! Four policies exist, each built lazily per engine:
+//! - **provider**: the shared provider client (OS verifier, keepalive, 300 s first-token read),
+//!   wrapped in a generation-tracked [`SwappableHttpPool`] so OS sleep/wake evicts stale sockets.
 //!   It follows **no** redirects: a cross-host redirect would carry `x-api-key` /
 //!   `x-goog-api-key` and, for 307/308, the request body.
-//! - **OTA**: update feeds and artifacts; credential-free, so it follows at most
-//!   [`MAX_OTA_REDIRECTS`] redirects, each to `https` (or a loopback test host).
+//! - **OTA**: update feeds and artifacts; credential-free, `.no_proxy()`, public-only DNS
+//!   resolution, and at most [`MAX_OTA_REDIRECTS`] redirects rejecting HTTPS->HTTP downgrades,
+//!   loopback, and RFC1918 / non-public targets (`A-079`).
 //! - **loopback**: local MCP servers and local-server discovery (no proxy, no redirects).
 //! - **public web**: model-directed fetches through `PublicWebTransport` (public-IP pinning).
 #![expect(
@@ -13,17 +15,113 @@
     reason = "the single sanctioned module for constructing reqwest clients"
 )]
 
-use std::sync::Arc;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 use crate::providers::ensure_tls_provider;
 use crate::sse::INITIAL_LINE_TIMEOUT;
 
 const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 
-/// Builds the shared provider client. The socket read timeout equals the 300 s first-token
+/// Hard global ceiling on bodies read through [`read_body_capped`] (`A-135`).
+pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Monotonic generation bumped on OS wake / network restoration so idle TCP/HTTP2 pools drop.
+static HTTP_POOL_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Process-wide swappable provider pool cleared immediately on OS sleep/wake (`D5-4`).
+static SHARED_PROVIDER_POOL: LazyLock<SwappableHttpPool> =
+    LazyLock::new(|| SwappableHttpPool::with_optional_client(None, provider_client));
+
+/// Returns the current HTTP keepalive pool generation counter.
+pub(crate) fn http_pool_generation() -> u64 {
+    HTTP_POOL_GENERATION.load(Ordering::Acquire)
+}
+
+/// Evicts idle HTTP keepalive pools by bumping the global pool generation and dropping the
+/// cached default provider client so post-wake requests open fresh sockets (`D5-4`).
+pub(crate) fn evict_idle_http_pools() -> u64 {
+    let next = HTTP_POOL_GENERATION
+        .fetch_add(1, Ordering::AcqRel)
+        .wrapping_add(1);
+    SHARED_PROVIDER_POOL.evict();
+    next
+}
+
+/// Generation-tracked lazy HTTP client holder that rebuilds its `reqwest::Client` whenever
+/// [`evict_idle_http_pools`] advances the generation. Pre-seeded clients stay pinned.
+pub(crate) struct SwappableHttpPool {
+    builder: fn() -> BistreResult<reqwest::Client>,
+    pinned: bool,
+    slot: Mutex<Option<(u64, reqwest::Client)>>,
+}
+
+impl std::fmt::Debug for SwappableHttpPool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SwappableHttpPool")
+            .field("pinned", &self.pinned)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SwappableHttpPool {
+    /// Creates a lazy pool; when `preseeded` is `Some`, that client stays pinned across wakes.
+    pub(crate) fn with_optional_client(
+        preseeded: Option<reqwest::Client>,
+        builder: fn() -> BistreResult<reqwest::Client>,
+    ) -> Self {
+        let pinned = preseeded.is_some();
+        let initial = preseeded.map(|c| (http_pool_generation(), c));
+        Self {
+            builder,
+            pinned,
+            slot: Mutex::new(initial),
+        }
+    }
+
+    /// Returns a live `reqwest::Client` for the current wake generation, rebuilding on demand.
+    pub(crate) fn get(&self) -> BistreResult<reqwest::Client> {
+        let current_gen = http_pool_generation();
+        {
+            let guard = lock_or_recover(&self.slot, "http_pool");
+            if let Some((cached_gen, client)) = guard.as_ref()
+                && (self.pinned || *cached_gen == current_gen)
+            {
+                return Ok(client.clone());
+            }
+        }
+        let fresh = (self.builder)()?;
+        let mut guard = lock_or_recover(&self.slot, "http_pool");
+        if let Some((cached_gen, existing)) = guard.as_ref()
+            && (self.pinned || *cached_gen == current_gen)
+        {
+            return Ok(existing.clone());
+        }
+        *guard = Some((current_gen, fresh.clone()));
+        Ok(fresh)
+    }
+
+    /// Drops any cached unpinned client so idle sockets close immediately.
+    pub(crate) fn evict(&self) {
+        if self.pinned {
+            return;
+        }
+        let dropped = lock_or_recover(&self.slot, "http_pool").take();
+        drop(dropped);
+    }
+}
+
+/// Returns the shared generation-tracked provider client, freshly rebuilt after OS wake.
+pub(crate) fn shared_provider_client() -> BistreResult<reqwest::Client> {
+    SHARED_PROVIDER_POOL.get()
+}
+
+/// Builds a fresh provider client. The socket read timeout equals the 300 s first-token
 /// budget; the tighter 90 s idle budget between chunks is enforced by the stream loop.
 pub(crate) fn provider_client() -> BistreResult<reqwest::Client> {
     provider_client_builder()
@@ -36,7 +134,7 @@ pub(crate) fn provider_client() -> BistreResult<reqwest::Client> {
 #[cfg(test)]
 pub(crate) fn provider_client_resolving(
     host: &str,
-    addr: std::net::SocketAddr,
+    addr: SocketAddr,
 ) -> BistreResult<reqwest::Client> {
     provider_client_builder()
         .resolve(host, addr)
@@ -61,26 +159,140 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
 /// Most redirects an OTA feed or artifact request follows.
 pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 
-/// Builds the OTA client: no credentials ever ride on it, so it may follow GitHub's release
-/// redirects, but only [`MAX_OTA_REDIRECTS`] of them and only to `https` (a loopback `http`
-/// host is allowed for local feeds, decided by `net::is_loopback_url`).
+/// Public-only DNS resolver attached to [`ota_client`] (`A-079`).
+#[derive(Debug, Clone, Copy)]
+struct OtaPublicDnsResolver;
+
+impl Resolve for OtaPublicDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let blocked = |detail: &'static str| -> Box<dyn std::error::Error + Send + Sync> {
+                Box::new(BistreError::with_detail(
+                    DiagnosticKey::NetworkDestinationBlocked,
+                    detail,
+                ))
+            };
+            let lower = host.trim_end_matches('.').to_ascii_lowercase();
+            if lower == "localhost" || lower.ends_with(".localhost") {
+                return Err(blocked("ota_localhost"));
+            }
+            let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .filter(|addr| crate::ssrf::is_public_ip(addr.ip()))
+                .collect();
+            if resolved.is_empty() {
+                return Err(blocked("ota_no_public_address"));
+            }
+            Ok(Box::new(resolved.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// Checks that `url` has no embedded credentials, no scoped IPv6 zone, is not `localhost`, and
+/// when an IP literal, is globally routable (`crate::ssrf::is_public_ip`).
+fn is_public_ota_host(url: &reqwest::Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if host.is_empty() || host.contains('%') {
+        return false;
+    }
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower == "localhost" || lower.ends_with(".localhost") {
+        return false;
+    }
+    let literal = lower.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = literal.parse::<IpAddr>() {
+        return crate::ssrf::is_public_ip(ip);
+    }
+    true
+}
+
+/// Validates an initial OTA feed or artifact URL before issuing a request (`A-079`).
+/// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
+/// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
+pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'static str> {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("ota_embedded_credentials");
+    }
+    match url.scheme() {
+        "https" => {
+            if is_public_ota_host(url) {
+                Ok(())
+            } else {
+                Err("ota_non_public_host")
+            }
+        }
+        "http" => {
+            if crate::net::is_loopback_url(url.as_str()) {
+                Ok(())
+            } else {
+                Err("ota_insecure_http")
+            }
+        }
+        _ => Err("ota_invalid_scheme"),
+    }
+}
+
+/// Validates one OTA redirect hop from `origin` to `target` (`A-079`).
+///
+/// - Rejects hop counts at or above [`MAX_OTA_REDIRECTS`].
+/// - Rejects any HTTPS->HTTP downgrade unconditionally.
+/// - Rejects loopback, `localhost`, RFC1918, link-local, ULA, and embedded-credential targets
+///   for all `https://` origins.
+/// - Permits `http://` loopback -> `http://` loopback strictly for local loopback test feeds
+///   while still rejecting RFC1918 and plain-HTTP public hosts.
+pub(crate) fn validate_ota_redirect(
+    origin: &reqwest::Url,
+    target: &reqwest::Url,
+    hop_count: usize,
+) -> Result<(), &'static str> {
+    if hop_count >= MAX_OTA_REDIRECTS {
+        return Err("too many OTA redirects");
+    }
+    if !target.username().is_empty() || target.password().is_some() {
+        return Err("ota redirect credentials refused");
+    }
+    if origin.scheme() == "https" {
+        if target.scheme() != "https" {
+            return Err("ota https downgrade refused");
+        }
+        if !is_public_ota_host(target) {
+            return Err("ota non-public redirect refused");
+        }
+        return Ok(());
+    }
+    if origin.scheme() == "http" && crate::net::is_loopback_url(origin.as_str()) {
+        if target.scheme() == "https" && is_public_ota_host(target) {
+            return Ok(());
+        }
+        if target.scheme() == "http" && crate::net::is_loopback_url(target.as_str()) {
+            return Ok(());
+        }
+    }
+    Err("insecure OTA redirect")
+}
+
+/// Builds the hardened OTA client: credential-free, `.no_proxy()`, public-only DNS resolver,
+/// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets (`A-079`).
 pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
     ensure_tls_provider();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .no_proxy()
+        .dns_resolver(Arc::new(OtaPublicDnsResolver))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            let started_loopback = attempt
-                .previous()
-                .first()
-                .is_some_and(|u| crate::net::is_loopback_url(u.as_str()));
-            let secure = attempt.url().scheme() == "https"
-                || (started_loopback && crate::net::is_loopback_url(attempt.url().as_str()));
-            if attempt.previous().len() >= MAX_OTA_REDIRECTS {
-                attempt.error("too many OTA redirects")
-            } else if !secure {
-                attempt.error("insecure OTA redirect")
-            } else {
-                attempt.follow()
+            let Some(origin) = attempt.previous().first() else {
+                return attempt.error("missing OTA redirect origin");
+            };
+            match validate_ota_redirect(origin, attempt.url(), attempt.previous().len()) {
+                Ok(()) => attempt.follow(),
+                Err(reason) => attempt.error(reason),
             }
         }))
         .connect_timeout(Duration::from_secs(15))
@@ -106,7 +318,7 @@ pub(crate) fn loopback_client(
 
 /// The public-web rules: a DNS resolver that admits only public addresses, no proxy, no
 /// redirects, and a 10 s connect timeout.
-fn public_builder(resolver: Arc<dyn reqwest::dns::Resolve>) -> reqwest::ClientBuilder {
+fn public_builder(resolver: Arc<dyn Resolve>) -> reqwest::ClientBuilder {
     ensure_tls_provider();
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
@@ -118,7 +330,7 @@ fn public_builder(resolver: Arc<dyn reqwest::dns::Resolve>) -> reqwest::ClientBu
 
 /// Builds the public-web client: 30 s per read and 60 s per request.
 pub(crate) fn public_web_client(
-    resolver: Arc<dyn reqwest::dns::Resolve>,
+    resolver: Arc<dyn Resolve>,
 ) -> Result<reqwest::Client, reqwest::Error> {
     public_builder(resolver)
         .read_timeout(Duration::from_secs(30))
@@ -129,24 +341,39 @@ pub(crate) fn public_web_client(
 /// Builds the public-web client for streams that may stay silent: no read timeout, so each
 /// request sets its own total timeout.
 pub(crate) fn public_stream_client(
-    resolver: Arc<dyn reqwest::dns::Resolve>,
+    resolver: Arc<dyn Resolve>,
 ) -> Result<reqwest::Client, reqwest::Error> {
     public_builder(resolver).build()
 }
 
-/// Reads the whole body of `resp`, at most `max_bytes`: `broken` when the stream fails,
-/// `too_large` as soon as the body would pass the cap.
+/// Reads the post-decompression body of `resp` up to `min(max_bytes, MAX_CAPPED_BODY_BYTES)`:
+/// returns `broken` on I/O error and `too_large` as soon as the decompressed stream exceeds cap (`A-135`).
 pub(crate) async fn read_body_capped(
     mut resp: reqwest::Response,
     max_bytes: usize,
     broken: BistreError,
     too_large: BistreError,
 ) -> BistreResult<Vec<u8>> {
-    let mut body = Vec::new();
+    let cap = max_bytes.min(MAX_CAPPED_BODY_BYTES);
+    let encoded = resp
+        .headers()
+        .contains_key(reqwest::header::CONTENT_ENCODING);
+    if !encoded
+        && resp
+            .content_length()
+            .is_some_and(|len| len > u64::try_from(cap).unwrap_or(u64::MAX))
+    {
+        return Err(too_large);
+    }
+    let prealloc = match resp.content_length().map(usize::try_from) {
+        Some(Ok(len)) => len.min(cap).min(64 * 1024),
+        Some(Err(_)) | None => 0,
+    };
+    let mut body = Vec::with_capacity(prealloc);
     loop {
         match resp.chunk().await {
             Ok(Some(chunk)) => {
-                if body.len().saturating_add(chunk.len()) > max_bytes {
+                if body.len().saturating_add(chunk.len()) > cap {
                     return Err(too_large);
                 }
                 body.extend_from_slice(&chunk);
@@ -162,24 +389,136 @@ pub(crate) async fn read_body_capped(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::test_support::{MockServer, Scripted};
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     /// The OTA client follows redirects (GitHub release links) but never to plain `http` on a
-    /// public host.
+    /// public host or RFC1918 targets.
     #[tokio::test]
-    async fn ota_redirects_only_to_https_or_loopback() -> Result<(), Box<dyn std::error::Error>> {
+    async fn ota_redirects_only_to_https_or_loopback() -> TestResult {
         let target = MockServer::start(vec![Scripted::status(200)]).await?;
         let origin = MockServer::start(vec![
             Scripted::status(302).with_header("Location", &format!("{}/asset", target.base())),
             Scripted::status(302).with_header("Location", "http://example.com/asset"),
+            Scripted::status(302).with_header("Location", "https://10.0.0.1/asset"),
+            Scripted::status(302).with_header("Location", "https://192.168.1.5/asset"),
         ])
         .await?;
-        let client = super::ota_client()?;
+        let client = ota_client()?;
         let followed = client.get(format!("{}/feed", origin.base())).send().await?;
         assert_eq!(followed.status(), 200, "loopback redirect is followed");
-        let insecure = client.get(format!("{}/feed", origin.base())).send().await;
-        assert!(insecure.is_err(), "plain http on a public host is refused");
+        assert!(
+            client
+                .get(format!("{}/feed", origin.base()))
+                .send()
+                .await
+                .is_err(),
+            "plain http on a public host is refused"
+        );
+        assert!(
+            client
+                .get(format!("{}/feed", origin.base()))
+                .send()
+                .await
+                .is_err(),
+            "RFC1918 10/8 redirect is refused"
+        );
+        assert!(
+            client
+                .get(format!("{}/feed", origin.base()))
+                .send()
+                .await
+                .is_err(),
+            "RFC1918 192.168/16 redirect is refused"
+        );
         drop((origin.finish().await, target.finish().await));
+        Ok(())
+    }
+
+    #[test]
+    fn ota_redirect_policy_blocks_downgrade_loopback_and_rfc1918() -> TestResult {
+        let origin = reqwest::Url::parse("https://github.com/baros4294/bistre/releases/latest")?;
+        let public_ok = reqwest::Url::parse("https://objects.githubusercontent.com/pkg.AppImage")?;
+        assert!(validate_ota_redirect(&origin, &public_ok, 1).is_ok());
+        assert!(validate_ota_redirect(&origin, &public_ok, MAX_OTA_REDIRECTS).is_err());
+        for blocked in [
+            "http://objects.githubusercontent.com/pkg.AppImage",
+            "http://127.0.0.1:8080/pkg",
+            "https://127.0.0.1/pkg",
+            "https://[::1]/pkg",
+            "https://localhost/pkg",
+            "https://sub.localhost/pkg",
+            "https://10.0.0.1/pkg",
+            "https://172.16.4.2/pkg",
+            "https://192.168.1.1/pkg",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::ffff:127.0.0.1]/pkg",
+            "https://user:pass@example.com/pkg",
+        ] {
+            let url = reqwest::Url::parse(blocked)?;
+            assert!(
+                validate_ota_redirect(&origin, &url, 1).is_err(),
+                "{blocked} must be refused"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn read_body_capped_enforces_post_decompression_ceiling() -> TestResult {
+        // 40-byte valid RFC 1952 gzip payload that expands to 4096 bytes of 'a'.
+        const GZIP_4096_A: [u8; 40] = [
+            31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 237, 193, 1, 13, 0, 0, 0, 194, 160, 172, 239, 95,
+            194, 30, 14, 40, 0, 0, 0, 224, 221, 0, 115, 220, 153, 156, 0, 16, 0, 0,
+        ];
+        let server = MockServer::start(vec![
+            Scripted::bytes(&GZIP_4096_A).with_header("Content-Encoding", "gzip"),
+            Scripted::bytes(&GZIP_4096_A).with_header("Content-Encoding", "gzip"),
+        ])
+        .await?;
+        let client = loopback_client(Duration::from_secs(5), Duration::from_secs(5))?;
+        let broken = BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "broken");
+        let too_large = BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "too_large");
+
+        let resp1 = client.get(format!("{}/bomb", server.base())).send().await?;
+        let err = read_body_capped(resp1, 512, broken.clone(), too_large.clone())
+            .await
+            .err()
+            .ok_or("decompressed overflow must fail")?;
+        assert_eq!(err.detail_code.as_deref(), Some("too_large"));
+
+        let resp2 = client.get(format!("{}/ok", server.base())).send().await?;
+        let body = read_body_capped(resp2, 4096, broken, too_large).await?;
+        assert_eq!(body.len(), 4096);
+        assert!(body.iter().all(|&b| b == b'a'));
+        drop(server.finish().await);
+        Ok(())
+    }
+
+    #[test]
+    fn evict_idle_http_pools_rotates_swappable_pool_and_preserves_pinned() -> TestResult {
+        let dynamic = SwappableHttpPool::with_optional_client(None, provider_client);
+        let pinned_client = provider_client()?;
+        let pinned = SwappableHttpPool::with_optional_client(Some(pinned_client), provider_client);
+
+        let before_gen = http_pool_generation();
+        let _c1 = dynamic.get()?;
+        let _p1 = pinned.get()?;
+
+        let after_gen = evict_idle_http_pools();
+        assert!(after_gen > before_gen);
+        assert!(http_pool_generation() >= after_gen);
+
+        let _c2 = dynamic.get()?;
+        let cached_gen = lock_or_recover(&dynamic.slot, "http_pool")
+            .as_ref()
+            .map(|(g, _)| *g);
+        assert!(cached_gen.is_some_and(|g| g >= after_gen));
+
+        pinned.evict();
+        assert!(lock_or_recover(&pinned.slot, "http_pool").is_some());
         Ok(())
     }
 }

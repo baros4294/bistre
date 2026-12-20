@@ -58,7 +58,7 @@ pub(crate) fn voice_or_default(dialect: ProviderDialect, voice: &str) -> &str {
 /// or audio-output duration rates (`audio_output_per_mtok`), never plain text-input tokens alone.
 pub(crate) fn estimate_tts_cost_micros(
     dialect: ProviderDialect,
-    rates: ModelRates,
+    rates: &ModelRates,
     text: &str,
 ) -> Option<MoneyMicros> {
     let chars =
@@ -88,7 +88,7 @@ pub(crate) fn estimate_tts_cost_micros(
 /// `per_mchar_micros` when character-billed or parsed audio duration when audio-token-billed.
 pub(crate) fn settle_tts_cost_micros(
     dialect: ProviderDialect,
-    rates: ModelRates,
+    rates: &ModelRates,
     text: &str,
     audio_bytes: &[u8],
 ) -> Option<(MoneyMicros, u64, u64)> {

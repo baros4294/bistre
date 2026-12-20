@@ -217,7 +217,8 @@ fn apply_snapshot_body<F, T>(
     }
     state.out.background_in_progress = false;
     let mut snap = StreamState::default();
-    snap.allowed_tool_names = state.allowed_tool_names.clone();
+    snap.allowed_tool_names
+        .clone_from(&state.allowed_tool_names);
     snap.handle_payload(dialect, body_text, &mut |_| {}, &mut |_| {});
     let snap_tail = snap.text_norm.finish();
     if !snap_tail.is_empty() {

@@ -223,10 +223,25 @@ impl PowerCoordinator {
             .store(battery_unrestricted, Ordering::SeqCst);
     }
 
+    /// Whether `event` invalidates pre-sleep TCP/HTTP2 keepalive pools and wakes cron timers.
+    #[must_use]
+    pub const fn invalidates_idle_connections(event: SystemPowerEvent) -> bool {
+        matches!(
+            event,
+            SystemPowerEvent::DidResume | SystemPowerEvent::NetworkRestored
+        )
+    }
+
     /// Updates local coordinator state for an observed OS power event without broadcasting.
+    /// On OS wake or network restoration, evicts idle HTTP keepalive pools (`D5-4`) and
+    /// immediately wakes the cron scheduler (`D4-7`).
     pub fn record_system_event(&self, event: SystemPowerEvent) {
         if let SystemPowerEvent::PowerSourceChanged { on_ac } = event {
             self.on_ac_power.store(on_ac, Ordering::SeqCst);
+        }
+        if Self::invalidates_idle_connections(event) {
+            let _pool_gen = crate::providers::evict_provider_http_pools();
+            crate::cron::notify_cron_scheduler();
         }
     }
 
@@ -340,5 +355,36 @@ mod tests {
         assert!(coord.status().keep_awake_active);
         drop(lease);
         assert!(!coord.status().keep_awake_active);
+    }
+
+    #[tokio::test]
+    async fn did_resume_evicts_http_pools_and_wakes_cron_scheduler() {
+        let coord = PowerCoordinator::new(Arc::new(NoopPowerGuardBackend));
+        let wake = crate::cron::cron_wake_notify();
+        let notified = wake.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+
+        let gen_before = crate::http_clients::http_pool_generation();
+        assert!(!PowerCoordinator::invalidates_idle_connections(
+            SystemPowerEvent::WillSuspend
+        ));
+        assert!(!PowerCoordinator::invalidates_idle_connections(
+            SystemPowerEvent::AppResumed
+        ));
+        assert!(PowerCoordinator::invalidates_idle_connections(
+            SystemPowerEvent::DidResume
+        ));
+        assert!(PowerCoordinator::invalidates_idle_connections(
+            SystemPowerEvent::NetworkRestored
+        ));
+
+        coord.record_system_event(SystemPowerEvent::DidResume);
+        assert!(crate::http_clients::http_pool_generation() > gen_before);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), notified)
+                .await
+                .is_ok()
+        );
     }
 }

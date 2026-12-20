@@ -17,7 +17,9 @@ import 'test_hygiene_gates.dart'
         maxFakeGatewayBytes,
         maxFlutterSupportFiles,
         maxFlutterTestFiles,
-        maxGoldenBaselines;
+        maxFlutterTestSuiteRuntimeMs,
+        maxGoldenBaselines,
+        minFlutterTestAssertionsPer100Sloc;
 import 'writing_gates.dart'
     show
         maxAgentsBytes,
@@ -100,6 +102,9 @@ Map<String, int> compiledNumericRatchets() => <String, int>{
   'max_docs_total_bytes': maxDocsTotalBytes,
   'max_flutter_test_files': maxFlutterTestFiles,
   'max_flutter_support_files': maxFlutterSupportFiles,
+  'max_flutter_test_suite_runtime_ms': maxFlutterTestSuiteRuntimeMs,
+  'min_flutter_test_assertions_per_100_sloc':
+      minFlutterTestAssertionsPer100Sloc,
   'max_fake_gateway_bytes': maxFakeGatewayBytes,
   'max_golden_baselines': maxGoldenBaselines,
   'max_tracked_file_bytes': maxTrackedFileBytes,

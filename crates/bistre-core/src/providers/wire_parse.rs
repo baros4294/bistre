@@ -363,15 +363,16 @@ fn extract_gemini_thinking_delta(val: &Value) -> Option<String> {
     if matches!(
         val.get("event_type").and_then(Value::as_str),
         Some("step.delta" | "content.delta")
-    ) && val
-        .get("delta")
-        .and_then(|d| d.get("type"))
-        .and_then(Value::as_str)
-        == Some("thought_summary")
-    {
+    ) && matches!(
+        val.get("delta")
+            .and_then(|d| d.get("type"))
+            .and_then(Value::as_str),
+        Some("thought_summary" | "thought")
+    ) {
         return val
             .pointer("/delta/content/text")
             .or_else(|| val.pointer("/delta/text"))
+            .or_else(|| val.pointer("/delta/thought"))
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
     }

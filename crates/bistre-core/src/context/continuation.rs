@@ -300,8 +300,7 @@ pub(crate) fn build_continuation_seed(
     };
     let usage = raw_meta
         .as_ref()
-        .map(parse_stored_usage_metrics)
-        .unwrap_or_default();
+        .map_or_else(UsageMetrics::default, parse_stored_usage_metrics);
     let store_enabled = parsed_meta
         .server_state
         .as_ref()

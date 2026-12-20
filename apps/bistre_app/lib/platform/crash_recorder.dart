@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'private_file_permissions.dart';
@@ -9,6 +10,7 @@ class CrashRecorder {
 
   static const int maxReportBytes = 16 * 1024;
   static const String _kFileName = 'last_crash_report.txt';
+  static const String _kTruncatedSuffix = '\n...[truncated]';
   static int _tmpSeq = 0;
 
   static final List<RegExp> _secretPatterns = <RegExp>[
@@ -69,8 +71,22 @@ class CrashRecorder {
   /// Path of the persisted crash report file inside [dataDir].
   static String reportPathFor(String dataDir) => _reportFile(dataDir).path;
 
-  /// Persists a redacted crash report bounded to [maxReportBytes] with private owner-only
-  /// permissions (`0600` on POSIX, protected owner-only DACL on Windows; refuses symlinks).
+  static List<int> _encodeBoundedUtf8(String text, int maxBytes) {
+    final raw = utf8.encode(text);
+    if (raw.length <= maxBytes) return raw;
+    final suffix = utf8.encode(_kTruncatedSuffix);
+    var end = maxBytes - suffix.length;
+    if (end <= 0) return suffix.sublist(0, maxBytes);
+    // Back up past UTF-8 continuation bytes so truncation never splits a multi-byte rune.
+    while (end > 0 && (raw[end] & 0xC0) == 0x80) {
+      end--;
+    }
+    return <int>[...raw.sublist(0, end), ...suffix];
+  }
+
+  /// Persists a redacted crash report bounded to [maxReportBytes] UTF-8 bytes atomically
+  /// via sibling temp file + rename with private owner-only permissions (`0600` on POSIX,
+  /// protected owner-only DACL on Windows; refuses symlinks).
   static void recordSync(String dataDir, Object error, StackTrace? stack) {
     if (dataDir.trim().isEmpty) return;
     final raw = StringBuffer()
@@ -79,10 +95,10 @@ class CrashRecorder {
     if (stack != null) {
       raw.writeln(stack.toString());
     }
-    var clean = redactSecrets(raw.toString());
-    if (clean.length > maxReportBytes) {
-      clean = '${clean.substring(0, maxReportBytes)}\n...[truncated]';
-    }
+    final bytes = _encodeBoundedUtf8(
+      redactSecrets(raw.toString()),
+      maxReportBytes,
+    );
     File? tmp;
     try {
       final file = _reportFile(dataDir);
@@ -93,10 +109,14 @@ class CrashRecorder {
       file.parent.createSync(recursive: true);
       restrictPathOwnerOnlySync(file.parent.path, isDir: true);
       final seq = ++_tmpSeq;
-      tmp = File(
+      final candidate = File(
         '${file.parent.path}${Platform.pathSeparator}.$_kFileName.$pid.$seq.tmp',
       );
-      tmp.writeAsStringSync(clean, flush: true);
+      if (FileSystemEntity.isLinkSync(candidate.path)) {
+        return;
+      }
+      tmp = candidate;
+      tmp.writeAsBytesSync(bytes, flush: true);
       restrictPathOwnerOnlySync(tmp.path, isDir: false);
       tmp.renameSync(file.path);
       tmp = null;
@@ -114,17 +134,56 @@ class CrashRecorder {
     }
   }
 
-  /// Reads any crash report left by the previous session and clears it once consumed.
-  static String? readAndClearPending(String dataDir) {
+  /// Reads any pending crash report without deleting it so callers can defer cleanup
+  /// until after the UI has presented it via [acknowledgeCrashReport].
+  static String? peekCrashReport(String dataDir) {
     if (dataDir.trim().isEmpty) return null;
     try {
       final file = _reportFile(dataDir);
-      if (!file.existsSync()) return null;
-      final text = file.readAsStringSync().trim();
-      file.deleteSync();
+      if (FileSystemEntity.isLinkSync(dataDir) ||
+          FileSystemEntity.isLinkSync(file.path) ||
+          !file.existsSync()) {
+        return null;
+      }
+      final raf = file.openSync();
+      final List<int> bytes;
+      try {
+        bytes = raf.readSync(maxReportBytes);
+      } finally {
+        raf.closeSync();
+      }
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
       return text.isEmpty ? null : text;
     } on FileSystemException {
       return null;
     }
+  }
+
+  /// Deletes the persisted crash report after the UI has presented or dismissed it.
+  static bool acknowledgeCrashReport(String dataDir) {
+    if (dataDir.trim().isEmpty) return true;
+    try {
+      final file = _reportFile(dataDir);
+      if (FileSystemEntity.isLinkSync(dataDir) ||
+          FileSystemEntity.isLinkSync(file.path)) {
+        return false;
+      }
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Reads any crash report left by the previous session and clears it once successfully
+  /// read. Prefer [peekCrashReport] + [acknowledgeCrashReport] when clearing must wait
+  /// until UI display completes.
+  static String? readAndClearPending(String dataDir) {
+    final report = peekCrashReport(dataDir);
+    if (report == null) return null;
+    acknowledgeCrashReport(dataDir);
+    return report;
   }
 }

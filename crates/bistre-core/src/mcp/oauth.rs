@@ -97,6 +97,8 @@ impl fmt::Debug for PendingOAuthFlow {
             .field("resource", &self.resource)
             .field("expected_issuer", &self.expected_issuer)
             .field("issuer_required", &self.issuer_required)
+            .field("token_endpoint", &self.token_endpoint)
+            .field("client_id", &self.client_id)
             .field("redirect_uri", &self.redirect_uri)
             .field("state", &"[REDACTED]")
             .field("pkce_verifier", &"[REDACTED]")

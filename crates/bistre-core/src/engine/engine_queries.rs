@@ -78,17 +78,11 @@ pub(crate) fn run_boot_housekeeping(
     Ok(pricing)
 }
 
-/// Initializes the lazily populated provider HTTP client slot, pre-seeding a test client if given.
+/// Initializes the lazily populated provider HTTP client pool, pre-seeding a test client if given.
 pub(crate) fn init_http_lock(
     preseeded: Option<reqwest::Client>,
-) -> std::sync::OnceLock<BistreResult<reqwest::Client>> {
-    let lock = std::sync::OnceLock::new();
-    if let Some(client) = preseeded
-        && lock.set(Ok(client)).is_err()
-    {
-        tracing::debug!("preseeded HTTP client lock already populated");
-    }
-    lock
+) -> http_clients::SwappableHttpPool {
+    http_clients::SwappableHttpPool::with_optional_client(preseeded, providers::build_http_client)
 }
 
 /// Runs interrupted-run recovery during engine open, logging any non-fatal failure.
@@ -105,26 +99,20 @@ pub(crate) fn recover_interrupted_on_boot(
 }
 
 impl InProcessEngine {
-    /// Lazily builds the primary provider HTTP client on first use (0 network clients at cold boot).
-    pub(crate) fn http_client(&self) -> BistreResult<&reqwest::Client> {
-        self.http
-            .get_or_init(providers::build_http_client)
-            .as_ref()
-            .map_err(Clone::clone)
+    /// Lazily builds the primary provider HTTP client on first use and evicts across OS wakes.
+    pub(crate) fn http_client(&self) -> BistreResult<reqwest::Client> {
+        self.http.get()
     }
 
-    /// Lazily builds the credential-free OTA HTTP client on first update check/stage.
-    pub(crate) fn ota_http_client(&self) -> BistreResult<&reqwest::Client> {
-        self.ota_http
-            .get_or_init(http_clients::ota_client)
-            .as_ref()
-            .map_err(Clone::clone)
+    /// Lazily builds the credential-free OTA HTTP client on first use and evicts across OS wakes.
+    pub(crate) fn ota_http_client(&self) -> BistreResult<reqwest::Client> {
+        self.ota_http.get()
     }
 
     /// The shared services one run's task needs, bound to that run's `wake` signal.
     pub(crate) fn stream_services(&self, wake: &Arc<Notify>) -> BistreResult<StreamServices> {
         Ok(StreamServices {
-            http: self.http_client()?.clone(),
+            http: self.http_client()?,
             web: self.web.clone(),
             mcp_http: self.mcp_http.clone(),
             vault: Arc::clone(&self.vault),

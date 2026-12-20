@@ -244,13 +244,12 @@ fn project_turn_history_with_mode(
         compaction::project_effective_history(&raw_history, pinned_start.as_deref()),
         &crate::context_exclusion::load(storage, thread_id)?,
     );
-    let history_open_available = match opts.history_open_available {
-        Some(flag) => flag,
-        None => {
-            let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
-            crate::history_recall::offer(&mut catalog, &projected);
-            catalog_has_tool(&catalog, crate::history_recall::OPEN)
-        }
+    let history_open_available = if let Some(flag) = opts.history_open_available {
+        flag
+    } else {
+        let mut catalog = resolve_turn_tool_catalog_strict(storage, thread_id, mode)?;
+        crate::history_recall::offer(&mut catalog, &projected);
+        catalog_has_tool(&catalog, crate::history_recall::OPEN)
     };
     let masked_tools = crate::context_prune::load_masked_tools(storage, thread_id)?;
     let effective = crate::history_limit::apply(

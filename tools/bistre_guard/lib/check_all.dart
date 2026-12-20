@@ -190,6 +190,7 @@ Future<int> runFastCheckAll(Directory repoRoot) async {
       repoRoot,
       _CheckTask('flutter-test', 'flutter', const <String>[
         'test',
+        'test/all_tests_runner.dart',
       ], workingDirectory: '${repoRoot.path}/apps/bistre_app'),
     );
     if (flutterCode != 0) return flutterCode;

@@ -202,7 +202,7 @@ pub(crate) fn is_safe_npm_package(raw: &str) -> bool {
         && RE_NPM_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
 }
 
-/// Validates a PEP 508 PyPI package name, rejecting path traversal and slashes (`A-136`).
+/// Validates a PEP 508 `PyPI` package name, rejecting path traversal and slashes (`A-136`).
 pub(crate) fn is_safe_pypi_package(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_PACKAGE_LEN

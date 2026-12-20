@@ -365,7 +365,8 @@ pub fn active_goal_reminder(
 /// Appends the active `[Goal for this chat]` block to a dynamic trailing reminder buffer (NEVER
 /// `frozen_system_prompt`), strictly gated on `ThreadMode::Act`, `trust_preset != Off`, and
 /// `"goal_complete"` actually being present in outbound `tools_wire`.
-pub fn append_prompt(
+#[cfg(test)]
+pub(crate) fn append_prompt(
     storage: &StorageHandle,
     thread_id: &str,
     mode: ThreadMode,

@@ -183,17 +183,18 @@ fn search_nodes_trigram_or_hybrid(
     let mut bind: Vec<Value> = vec![Value::Text(tri_query)];
     if let Some(tid) = thread_id {
         bind.push(Value::Text(tid.to_owned()));
-        sql.push_str(&format!(" AND n.thread_id = ?{}", bind.len()));
+        sql.push_str(" AND n.thread_id = ?");
+        sql.push_str(&bind.len().to_string());
     }
     for term in &short_terms {
         bind.push(Value::Text(escape_like_pattern(term)));
-        sql.push_str(&format!(" AND n.content LIKE ?{} ESCAPE '\\'", bind.len()));
+        sql.push_str(" AND n.content LIKE ?");
+        sql.push_str(&bind.len().to_string());
+        sql.push_str(" ESCAPE '\\'");
     }
     bind.push(Value::Integer(limit));
-    sql.push_str(&format!(
-        " ORDER BY bm25(nodes_fts_tri) LIMIT ?{}",
-        bind.len()
-    ));
+    sql.push_str(" ORDER BY bm25(nodes_fts_tri) LIMIT ?");
+    sql.push_str(&bind.len().to_string());
 
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
     let rows = stmt
@@ -248,14 +249,18 @@ fn search_nodes_by_scan(
     let mut bind: Vec<Value> = Vec::with_capacity(terms.len() + 2);
     for term in terms {
         bind.push(Value::Text(escape_like_pattern(term)));
-        sql.push_str(&format!(" AND content LIKE ?{} ESCAPE '\\'", bind.len()));
+        sql.push_str(" AND content LIKE ?");
+        sql.push_str(&bind.len().to_string());
+        sql.push_str(" ESCAPE '\\'");
     }
     if let Some(tid) = thread_id {
         bind.push(Value::Text(tid.to_owned()));
-        sql.push_str(&format!(" AND thread_id = ?{}", bind.len()));
+        sql.push_str(" AND thread_id = ?");
+        sql.push_str(&bind.len().to_string());
     }
     bind.push(Value::Integer(limit));
-    sql.push_str(&format!(" ORDER BY rowid DESC LIMIT ?{}", bind.len()));
+    sql.push_str(" ORDER BY rowid DESC LIMIT ?");
+    sql.push_str(&bind.len().to_string());
 
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
@@ -407,7 +412,7 @@ mod tests {
         assert_eq!(store.search_nodes("API設計", Some(&t.id), 10)?.len(), 1);
         assert_eq!(store.search_nodes("hello世界", Some(&t.id), 10)?.len(), 1);
         assert_eq!(store.search_nodes("AI設計", Some(&t.id), 10)?.len(), 1);
-        assert!(store.search_nodes("rust 設計", Some(&t.id), 10)?.is_empty());
+        assert_eq!(store.search_nodes("rust 設計", Some(&t.id), 10)?.len(), 0);
         Ok(())
     }
 }

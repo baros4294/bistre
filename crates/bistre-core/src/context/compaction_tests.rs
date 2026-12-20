@@ -381,12 +381,16 @@ fn cross_provider_reasoning_handoff_preserves_head_and_tail_within_8000_chars() 
 fn salience_compaction_retains_errors_and_gates_history_open_hint() {
     let mut text = String::new();
     for i in 0..80 {
-        text.push_str(&format!("info line {i}: ordinary status update\n"));
+        text.push_str("info line ");
+        text.push_str(&i.to_string());
+        text.push_str(": ordinary status update\n");
     }
     text.push_str("error[E0308]: mismatched types in crates/bistre-core/src/lib.rs:42\n");
     text.push_str("  --> crates/bistre-core/src/lib.rs:42:5\n");
     for i in 0..80 {
-        text.push_str(&format!("trailing chatter {i}: idle heartbeat\n"));
+        text.push_str("trailing chatter ");
+        text.push_str(&i.to_string());
+        text.push_str(": idle heartbeat\n");
     }
     let with_hint =
         crate::compaction_salience::compact_tool_salience_with_hint(&text, "node-42", 400, true);
@@ -405,10 +409,9 @@ fn salience_compaction_retains_errors_and_gates_history_open_hint() {
     assert!(!no_hint.contains("history_open"), "{no_hint}");
 }
 
-#[test]
-fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("pair.sqlite"))?;
+fn seed_pinned_tool_pair_thread(
+    storage: &StorageHandle,
+) -> Result<(String, NodeRecord), Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Pairs", ThreadMode::Act, None, None)?;
     let pinned = storage.append_node(
         thread.id.clone(),
@@ -431,22 +434,25 @@ fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> T
             None,
         )?;
         let call_id = format!("call-{i}");
+        let a_meta = json!({
+            "tool_calls": [{
+                "call_id": call_id,
+                "name": "read",
+                "arguments_json": format!("{{\"path\":\"src/module_{i}.rs\"}}")
+            }]
+        })
+        .to_string();
         let a = storage.append_node(
             thread.id.clone(),
             Some(u.id),
             NodeRole::Assistant,
             format!("Calling read on module_{i}.rs"),
-            Some(
-                json!({
-                    "tool_calls": [{
-                        "call_id": call_id,
-                        "name": "read",
-                        "arguments_json": format!("{{\"path\":\"src/module_{i}.rs\"}}")
-                    }]
-                })
-                .to_string(),
-            ),
+            Some(a_meta),
         )?;
+        let t_meta = json!({
+            "tool_result": { "call_id": call_id, "name": "read", "is_error": false }
+        })
+        .to_string();
         let t = storage.append_node(
             thread.id.clone(),
             Some(a.id),
@@ -455,16 +461,19 @@ fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> T
                 "# src/module_{i}.rs (lines 1..=5 of 5)\nfn step_{i}() {{}}\n{}",
                 "body ".repeat(40)
             ),
-            Some(
-                json!({
-                    "tool_result": { "call_id": call_id, "name": "read", "is_error": false }
-                })
-                .to_string(),
-            ),
+            Some(t_meta),
         )?;
         parent = Some(t.id);
     }
-    let branch = storage.list_nodes(&thread.id)?;
+    Ok((thread.id, pinned))
+}
+
+#[test]
+fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("pair.sqlite"))?;
+    let (thread_id, pinned) = seed_pinned_tool_pair_thread(&storage)?;
+    let branch = storage.list_nodes(&thread_id)?;
     let low_cache_policy = CompactionPolicy::for_cache_ratio(60, 2, 100);
     let high_cache_policy = CompactionPolicy::for_cache_ratio(60, 2, 500);
     assert!(
@@ -474,12 +483,12 @@ fn compaction_preserves_tool_pairs_fixed_start_pin_and_cache_suffix_floor() -> T
 
     let summary = create_hierarchical_compaction_with_policy(
         &storage,
-        &thread.id,
+        &thread_id,
         &branch,
         low_cache_policy,
         None,
     )?;
-    let with_summary = storage.list_nodes(&thread.id)?;
+    let with_summary = storage.list_nodes(&thread_id)?;
     let projected = project_effective_history(&with_summary, Some(&pinned.id));
     assert_eq!(
         projected.first().map(|n| n.id.as_str()),
@@ -597,7 +606,7 @@ fn elk_compaction_scales_linearly_at_1600_turns() {
             },
             content,
             provider_meta_json: None,
-            created_at_ms: i64::try_from(i).unwrap_or(0),
+            created_at_ms: i64::from(i),
         });
     }
     let refs: Vec<&NodeRecord> = nodes.iter().collect();

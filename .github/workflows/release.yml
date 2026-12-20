@@ -105,11 +105,10 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- pub-cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: ${{ runner.os == 'Linux' && github.event_name != 'workflow_dispatch' }}
-          cache-path: ${{ runner.os == 'Linux' && '/opt/hostedtoolcache/flutter/:channel:-:version:-:arch:' || '' }}
+          cache: false
           pub-cache: ${{ github.event_name != 'workflow_dispatch' }}
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
@@ -332,10 +331,11 @@ jobs:
           save-if: false
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- pub-cache disabled on unverified workflow_dispatch runs; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: ${{ github.event_name != 'workflow_dispatch' }}
+          cache: false
+          pub-cache: ${{ github.event_name != 'workflow_dispatch' }}
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache

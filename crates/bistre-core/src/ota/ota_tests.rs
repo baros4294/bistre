@@ -1,15 +1,97 @@
-//! Unit tests for `ota.rs`.
+//! Unit tests for `ota/updater.rs`, `ota/semver_util.rs`, and signed manifest expiry (`A-104`, `D5-8`).
+
+use bistre_crypto::Sha256Stream;
 
 use super::*;
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+// Test-only minisign fixtures: "ED" (prehashed) signatures made with a throwaway key that
+// exists only for these tests (never a release key). They offer 99.0.0, newer than any
+// release, so a version bump never makes the offered update the installed one.
+pub(crate) const FIXTURE_PK: &str = "RWRCGXoOUYgzzWh3DDTJbylIc1cT1uW62bore9haZ2yjNKPtNzmQLMkX";
+/// The checks below read the Windows asset, whatever host runs them.
+const WINDOWS: Option<crate::ota_manifest::OtaTarget> =
+    Some(crate::ota_manifest::OtaTarget::WindowsX64);
+
+pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","expires_at_unix_ms":4102444800000,"targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-deb":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.deb","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64-rpm":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.rpm","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+pub(crate) const FIXTURE_SIG: &str = "untrusted comment: bistre test fixture\n\
+RURCGXoOUYgzzWVaiNSfnQYJ7n9bdO7Qz/r6ZF342RSApfZ1xYxfUX1H3enmv6bW7ww2TNbf+CTmKwo13GA/gxKOw2w/i+9jTg8=\n\
+trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
+niIcQopEhyurblO2pm8nPAFe7uDwJ0HpK+rhehNivZwrSHJAPb84aM2qodCkHfwYaQnpa+6N4SSDWx7xIY7qDg==\n";
+
+/// The old (v1) shape, correctly signed.
+pub(crate) const FIXTURE_MANIFEST_V1: &str = r#"{"semver":"99.0.0","track":"track_b","assets":[]}"#;
+pub(crate) const FIXTURE_SIG_V1: &str = "untrusted comment: bistre test fixture\n\
+RURCGXoOUYgzzZz/RqiOmeOvC4xWq4Ijsl+sSY+u69jXzxR7UcC4ALqffri+QSZXCZG0e2lE8j8GiaEmvtfRI9sFMJVjQcUOhQg=\n\
+trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
+sd6Q1K9vb3UoS1cPAbLR1n3XPHk4wlVvKOVIi7ML7iZWOWoF8RMCWYFKOi1ii09cP5KjjsnmwJ/BIzQm2jqADg==\n";
+
+/// A v2 manifest with valid expiry and no targets.
+pub(crate) const FIXTURE_MANIFEST_NO_TARGETS: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"","expires_at_unix_ms":4102444800000,"targets":{}}"#;
+pub(crate) const FIXTURE_SIG_NO_TARGETS: &str = "untrusted comment: bistre test fixture\n\
+RURCGXoOUYgzzcMv2mmnGzE0Y+tp123HnE7p+Ec7onNeRFzl5yRPWrI3NBHR6noqDT4icYHwgiohwVlYJdHbTP9DQIk2zdvu2A8=\n\
+trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
++FD5QJiWuqTqkhjXmcD9rHZyNVUoVbgJCbGYGO4z7PUbP1gt40egSlviGg70MWhjaTPuHLU3LA47WHZn3h7lDA==\n";
+
+/// A validly signed manifest whose `expires_at_unix_ms` is in the past (`A-104`).
+const FIXTURE_MANIFEST_EXPIRED: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Expired manifest","expires_at_unix_ms":1000000000000,"targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+const FIXTURE_SIG_EXPIRED: &str = "untrusted comment: bistre test fixture\n\
+RURCGXoOUYgzzSYLvpw23Lw5W8siZsOggSVz99uYPyNaIO/hrdBop7VnEHbgSTNO87TqeDmh4++pGhm6fV+0aQHKQEAxxvE1tQo=\n\
+trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
+AOTacrYDUUWF57798cnL0o/hCgs7ZnajHvJ9D9BsksTaBCuW7pzsPdKRXtkE7HZFgQRc7K0AwkMZVgMg+Ha4DQ==\n";
+
+/// A validly signed manifest missing `expires_at_unix_ms` (`A-104`).
+const FIXTURE_MANIFEST_NO_EXPIRY: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"No expiry field","targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
+const FIXTURE_SIG_NO_EXPIRY: &str = "untrusted comment: bistre test fixture\n\
+RURCGXoOUYgzzZVq/+64ApeCGNoRPHhtvPg/cDlbkRnXsMPnTgBTsSSiZB+aG5WL3NcAHogfvumGMgR7txnvcY4cmA3/30TwTQ4=\n\
+trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
+tzama4TpfPnd0/QKL0CaekiY0MsQkneXR8ha40V7WT7qsjBS4PP2Lw1L8fmpOyXMu602DjuVj6K8CMY7qzddDg==\n";
+
+fn sample_verified(
+    version: &str,
+    track: &str,
+    ownership: &str,
+    url: String,
+    sha: String,
+    size: u64,
+) -> VerifiedManifest {
+    VerifiedManifest {
+        latest_version: version.to_owned(),
+        track: track.to_owned(),
+        ownership_mode: ownership.to_owned(),
+        download_url: url,
+        sha256_hex: sha,
+        download_size_bytes: size,
+        manifest_json: FIXTURE_MANIFEST.to_owned(),
+        manifest_sig: FIXTURE_SIG.to_owned(),
+    }
+}
+
 #[test]
-fn semver_anti_rollback_compares_triples_monotonically() {
+fn semver_anti_rollback_and_strict_parser_reject_garbage() {
     assert!(is_semver_newer("0.2.0", "0.1.0"));
     assert!(is_semver_newer("v1.0.1", "1.0.0"));
     assert!(!is_semver_newer("0.1.0", "0.1.0"));
     assert!(!is_semver_newer("0.0.9", "0.1.0"));
+    for malformed in [
+        "",
+        "1.2",
+        "1.2.3.4",
+        "1.2.3garbage",
+        "01.2.3",
+        "1.02.3",
+        "1.2.3-",
+        "1.2.3+",
+        "1.2.3-rc..1",
+        "1.2.3-01",
+        "1.2.3-rc_1",
+        "vv1.0.0",
+    ] {
+        assert!(parse_semver_strict(malformed).is_none(), "{malformed}");
+        assert!(!is_semver_newer(malformed, "0.1.0"), "{malformed}");
+        assert!(!is_same_semver(malformed, malformed), "{malformed}");
+    }
 }
 
 #[test]
@@ -24,7 +106,7 @@ fn semver_prerelease_precedence_follows_semver_2() {
 }
 
 #[test]
-fn digest_and_url_policy() {
+fn digest_url_and_minisig_query_string_policy() -> TestResult {
     let hex = "a".repeat(64);
     assert_eq!(
         normalize_sha256(&format!("sha256:{}", hex.to_uppercase())),
@@ -35,35 +117,83 @@ fn digest_and_url_policy() {
     assert_eq!(normalize_sha256("sha256:abc"), None);
     assert!(require_secure_url("https://example.com/m.json", "x").is_ok());
     assert!(require_secure_url("http://127.0.0.1:8080/m.json", "x").is_ok());
-    assert!(require_secure_url("http://example.com/m.json", "x").is_err());
-    assert!(require_secure_url("file:///m.json", "x").is_err());
-    // Loopback is decided by the parsed host, never a string prefix.
-    assert!(require_secure_url("http://localhost.evil.com/m.json", "x").is_err());
-    assert!(require_secure_url("http://127.0.0.1.evil.com/m.json", "x").is_err());
     assert!(require_secure_url("http://localhost:8080/m.json", "x").is_ok());
     assert!(require_secure_url("http://[::1]:9/m.json", "x").is_ok());
+    for bad in [
+        "http://example.com/m.json",
+        "file:///m.json",
+        "http://localhost.evil.com/m.json",
+        "http://127.0.0.1.evil.com/m.json",
+        "https://127.0.0.1/m.json",
+        "https://10.0.0.1/m.json",
+        "https://169.254.169.254/m.json",
+    ] {
+        assert!(require_secure_url(bad, "x").is_err(), "{bad}");
+    }
+    assert_eq!(
+        minisig_url_for("https://cdn.example/app/manifest.json?token=abc&sig=1")?,
+        "https://cdn.example/app/manifest.json.minisig?token=abc&sig=1"
+    );
+    assert_eq!(
+        minisig_url_for("https://example.com/manifest.json")?,
+        "https://example.com/manifest.json.minisig"
+    );
+    Ok(())
 }
 
-/// A signed manifest that is not strictly newer than the running version is never
-/// staged (replayed older manifests are downgrades).
 #[tokio::test]
-async fn staging_refuses_a_version_that_is_not_newer() -> TestResult {
+async fn staging_refuses_not_newer_and_enforces_guards_across_all_tracks() -> TestResult {
     let dir = tempfile::tempdir()?;
     let http = crate::http_clients::ota_client()?;
-    for version in ["0.1.2", "0.1.1", "0.1.2-rc.1"] {
-        let check = VerifiedManifest {
-            latest_version: version.to_owned(),
-            track: "track_a".to_owned(),
-            ownership_mode: "self_managed".to_owned(),
-            download_url: "https://example.invalid/payload.bin".to_owned(),
-            sha256_hex: "a".repeat(64),
-            download_size_bytes: 1,
-        };
+    for version in ["0.1.2", "0.1.1", "0.1.2-rc.1", "9.9.9garbage"] {
+        let check = sample_verified(
+            version,
+            "track_a",
+            "self_managed",
+            "https://example.invalid/payload.bin".to_owned(),
+            "a".repeat(64),
+            1,
+        );
         let staged = stage_update_artifact(&http, dir.path(), &check, "0.1.2", 0).await;
         assert_eq!(
             staged.err().and_then(|e| e.detail_code),
             Some("ota_not_newer".to_owned()),
             "{version}"
+        );
+    }
+    // Flatpak and active_runs guards must apply across ALL tracks (including track_a) (`A-104`).
+    for track in ["track_a", "track_b"] {
+        let flatpak = sample_verified(
+            "2.0.0",
+            track,
+            "flatpak",
+            "https://example.invalid/payload.bin".to_owned(),
+            "a".repeat(64),
+            1,
+        );
+        assert_eq!(
+            stage_update_artifact(&http, dir.path(), &flatpak, "1.0.0", 0)
+                .await
+                .err()
+                .map(|e| e.key),
+            Some(DiagnosticKey::OtaManagedExternally),
+            "{track}"
+        );
+        let busy = sample_verified(
+            "2.0.0",
+            track,
+            "self_managed",
+            "https://example.invalid/payload.bin".to_owned(),
+            "a".repeat(64),
+            1,
+        );
+        assert_eq!(
+            stage_update_artifact(&http, dir.path(), &busy, "1.0.0", 1)
+                .await
+                .err()
+                .map(|e| e.key),
+            Some(DiagnosticKey::OtaActiveRunsDeferred),
+            "{track}"
         );
     }
     Ok(())
@@ -74,14 +204,14 @@ async fn staging_requires_digest_and_rejects_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = crate::providers::build_http_client()?;
-    let mut check = VerifiedManifest {
-        latest_version: "0.2.0".to_owned(),
-        track: "track_a".to_owned(),
-        ownership_mode: "self_managed".to_owned(),
-        download_url: "https://example.invalid/payload.bin".to_owned(),
-        sha256_hex: String::new(),
-        download_size_bytes: 0,
-    };
+    let mut check = sample_verified(
+        "0.2.0",
+        "track_a",
+        "self_managed",
+        "https://example.invalid/payload.bin".to_owned(),
+        String::new(),
+        0,
+    );
     let missing = stage_update_artifact(&http, dir.path(), &check, "0.1.0", 0).await;
     assert_eq!(
         missing.err().and_then(|e| e.detail_code),
@@ -118,33 +248,6 @@ async fn staging_requires_digest_and_rejects_mismatch() -> TestResult {
     assert!(std::fs::symlink_metadata(slot.join("payload.bin.partial")).is_err());
     Ok(())
 }
-
-// Test-only minisign fixtures: "ED" (prehashed) signatures made with a throwaway key that
-// exists only for these tests (never a release key). They offer 99.0.0, newer than any
-// release, so a version bump never makes the offered update the installed one.
-pub(crate) const FIXTURE_PK: &str = "RWT7IrOCLc/O0aoKBhyVUd83g63ULp8gQabCBrFwRgSPIMa6w7TMOWVP";
-/// A v2 manifest with an asset for every target.
-/// The checks below read the Windows asset, whatever host runs them.
-const WINDOWS: Option<crate::ota_manifest::OtaTarget> =
-    Some(crate::ota_manifest::OtaTarget::WindowsX64);
-pub(crate) const FIXTURE_MANIFEST: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Faster startup","targets":{"android-arm64":{"url":"https://example.invalid/bistre-v99.0.0-android-arm64.apk","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"linux-x64":{"url":"https://example.invalid/bistre-v99.0.0-linux-x64.AppImage","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024},"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
-pub(crate) const FIXTURE_SIG: &str = "untrusted comment: bistre test fixture\n\
-RUT7IrOCLc/O0VmBhWBkOvW3BV2hFT5kUUzPdc7pRimVjy8PAHOIFsxmVupJ3dN261JY6VDj5/jVuyyTjtykOb99MQQo8RVJ4wE=\n\
-trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-AZFwmNfXINpllUnF4ucGp0iCNmp31j+tUDko4Oaix23neCx5qsDB28C/UNNmqAV6eX2OX847CM0sYoqbX4sxDg==\n";
-/// The old (v1) shape, correctly signed: a v0.1.2 feed.
-pub(crate) const FIXTURE_MANIFEST_V1: &str = r#"{"semver":"99.0.0","track":"track_b","assets":[]}"#;
-pub(crate) const FIXTURE_SIG_V1: &str = "untrusted comment: bistre test fixture\n\
-RUT7IrOCLc/O0ZGGki4DlWdOTpo341O3IB9GjQMrh2fVv7c1byjqvMslpEgB1aLpACU1iLN21TcmcyOiTcIDEeV9BiQfU3COagg=\n\
-trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-H/n8tE70kDTPHS2aWFR/PfJ3mGi1+CHgSDfxRb41+/eb888FEkmoEgVL+8jcpzrl6RslOsqOtjuWQ6N4XmpnAQ==\n";
-/// A v2 manifest with no targets at all.
-pub(crate) const FIXTURE_MANIFEST_NO_TARGETS: &str =
-    r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"","targets":{}}"#;
-pub(crate) const FIXTURE_SIG_NO_TARGETS: &str = "untrusted comment: bistre test fixture\n\
-RUT7IrOCLc/O0UVNLx9n5n1sJJWkZzdm9ZZJweoXqpXeMiKuhE7ul23jf99k2ppK5qBs1VsQR5sVOiusrEK3TfjzPD/eZ8SYGQY=\n\
-trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
-0kOkUCpICZCJehN5Zu0k2Xhx4bQaIWgB/hlpKfzu56zIgNZxGyBMkYtbB9EONFFoNEHAcWXhEUk27658ov82Cg==\n";
 
 /// Serves `manifest` at any path and `sig` (or 404 when `None`) at `*.minisig`, for up to
 /// `max_requests` connections.
@@ -188,14 +291,12 @@ pub(crate) async fn serve_feed(
 }
 
 #[tokio::test]
-async fn missing_release_key_disables_ota_before_any_request()
--> Result<(), Box<dyn std::error::Error>> {
+async fn missing_release_key_disables_ota_before_any_request() -> TestResult {
     assert_eq!(
         resolve_release_key_with(None, "").err().map(|e| e.key),
         Some(DiagnosticKey::OtaSigningKeyMissing)
     );
     let http = crate::providers::build_http_client()?;
-    // Port 9 (discard) is never contacted: the key check runs first.
     let res = check_for_updates(
         &http,
         "http://127.0.0.1:9/manifest.json",
@@ -213,8 +314,7 @@ async fn missing_release_key_disables_ota_before_any_request()
 }
 
 #[test]
-fn official_release_pubkey_verifies_minisign_012_signature_and_rejects_tampering()
--> Result<(), Box<dyn std::error::Error>> {
+fn official_release_pubkey_verifies_minisign_012_signature_and_rejects_tampering() -> TestResult {
     const SAMPLE_MANIFEST: &[u8] = br#"{"semver":"1.0.0","track":"track_b","assets":[]}"#;
     const SAMPLE_SIG: &str = "untrusted comment: signature from minisign secret key\n\
 RUSzNjkoCQGmhLJKWuxwCQ5EJuNVJQndPRi11XbQ61SbTH3mjth6e0ML+bNWiLjjargHeRPWWpsjccwlZgXdIUx7R6vs+3px5Qo=\n\
@@ -236,12 +336,12 @@ fgsYLnenA1gdfE3Qca40F0ZfGmgfjF6sYP6BkmoLf+vN0UwGF+ThF99aEy3Gk5XDViORhA2BwS4QcSXG
 }
 
 #[tokio::test]
-async fn signed_manifest_yields_verified_manifest() -> Result<(), Box<dyn std::error::Error>> {
+async fn signed_manifest_yields_verified_manifest_and_query_string_sig_works() -> TestResult {
     let http = crate::providers::build_http_client()?;
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let (summary, verified) = check_for_updates(
         &http,
-        &format!("http://{addr}/manifest.json"),
+        &format!("http://{addr}/manifest.json?token=xyz"),
         "0.1.0",
         0,
         Some(FIXTURE_PK),
@@ -256,8 +356,8 @@ async fn signed_manifest_yields_verified_manifest() -> Result<(), Box<dyn std::e
         verified.download_url,
         "https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe"
     );
+    assert_eq!(verified.manifest_json, FIXTURE_MANIFEST);
 
-    // An install Bistre cannot replace (no known package kind) is offered nothing.
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let res = check_for_updates(
         &http,
@@ -276,8 +376,40 @@ async fn signed_manifest_yields_verified_manifest() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-/// A correctly signed manifest in the old shape is "unsupported" (reinstall once),
-/// and a release without this platform says so, instead of "integrity failed".
+#[tokio::test]
+async fn expired_or_missing_expiry_manifests_are_rejected() -> TestResult {
+    let http = crate::providers::build_http_client()?;
+    for (manifest, sig, expected_detail) in [
+        (
+            FIXTURE_MANIFEST_EXPIRED,
+            FIXTURE_SIG_EXPIRED,
+            "ota_manifest_expired",
+        ),
+        (
+            FIXTURE_MANIFEST_NO_EXPIRY,
+            FIXTURE_SIG_NO_EXPIRY,
+            "ota_manifest_expiry_missing",
+        ),
+    ] {
+        let (addr, server) = serve_feed(manifest, Some(sig), 2).await?;
+        let err = check_for_updates(
+            &http,
+            &format!("http://{addr}/manifest.json"),
+            "0.1.0",
+            0,
+            Some(FIXTURE_PK),
+            WINDOWS,
+        )
+        .await
+        .err()
+        .ok_or("expired or missing-expiry manifest must fail closed")?;
+        server.await?;
+        assert_eq!(err.key, DiagnosticKey::OtaIntegrityFailed);
+        assert_eq!(err.detail_code.as_deref(), Some(expected_detail));
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult {
     let http = crate::providers::build_http_client()?;
@@ -310,7 +442,7 @@ async fn old_or_incomplete_manifests_fail_with_their_own_reason() -> TestResult 
 }
 
 #[tokio::test]
-async fn tampered_or_unsigned_manifest_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+async fn tampered_or_unsigned_manifest_is_rejected() -> TestResult {
     let http = crate::providers::build_http_client()?;
     let tampered: &'static str =
         r#"{"format":2,"semver":"9.9.9","track":"track_b","release_notes":"","targets":{}}"#;
@@ -365,7 +497,7 @@ fn stable_channel_skips_prerelease_updates_while_beta_accepts_them() {
 }
 
 #[tokio::test]
-async fn reinstall_allows_same_version_and_writes_receipt_but_refuses_downgrade() -> TestResult {
+async fn reinstall_allows_same_version_and_writes_signed_receipt() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = crate::providers::build_http_client()?;
@@ -387,20 +519,19 @@ async fn reinstall_allows_same_version_and_writes_receipt_but_refuses_downgrade(
                 payload.len()
             );
             if s.write_all(resp.as_bytes()).await.is_ok() {
-                let ok = s.write_all(payload).await.is_ok();
-                assert!(ok);
+                assert!(s.write_all(payload).await.is_ok());
             }
         }
     });
 
-    let downgrade = VerifiedManifest {
-        latest_version: "0.1.1".to_owned(),
-        track: "track_b".to_owned(),
-        ownership_mode: "self_managed".to_owned(),
-        download_url: format!("http://{addr}/payload.bin"),
-        sha256_hex: digest.clone(),
-        download_size_bytes: payload.len() as u64,
-    };
+    let downgrade = sample_verified(
+        "0.1.1",
+        "track_b",
+        "self_managed",
+        format!("http://{addr}/payload.bin"),
+        digest.clone(),
+        payload.len() as u64,
+    );
     let err = stage_update_artifact_with_mode(&http, dir.path(), &downgrade, "0.1.2", 0, true)
         .await
         .err()
@@ -421,6 +552,8 @@ async fn reinstall_allows_same_version_and_writes_receipt_but_refuses_downgrade(
     assert_eq!(receipt.version, "0.1.2");
     assert_eq!(receipt.sha256, digest);
     assert!(receipt.reinstall);
+    assert_eq!(receipt.manifest_json, FIXTURE_MANIFEST);
+    assert_eq!(receipt.manifest_sig, FIXTURE_SIG);
     Ok(())
 }
 
@@ -459,25 +592,28 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
         for _ in 0..2 {
             if let Ok((mut sock, _)) = listener.accept().await {
                 let mut buf = [0_u8; 2048];
-                let _read_res = sock.read(&mut buf).await;
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     payload_for_server.len()
                 );
-                let _w1 = sock.write_all(head.as_bytes()).await;
-                let _w2 = sock.write_all(&payload_for_server).await;
+                if sock.read(&mut buf).await.is_ok()
+                    && sock.write_all(head.as_bytes()).await.is_ok()
+                    && sock.write_all(&payload_for_server).await.is_err()
+                {
+                    tracing::debug!("mock payload write ended");
+                }
             }
         }
     });
 
-    let good = VerifiedManifest {
-        latest_version: "1.3.0".to_owned(),
-        track: "track_b".to_owned(),
-        ownership_mode: "self_managed".to_owned(),
-        download_url: format!("http://{addr}/payload.bin"),
-        sha256_hex: digest,
-        download_size_bytes: payload.len() as u64,
-    };
+    let good = sample_verified(
+        "1.3.0",
+        "track_b",
+        "self_managed",
+        format!("http://{addr}/payload.bin"),
+        digest,
+        payload.len() as u64,
+    );
     let mut events = Vec::new();
     let staged =
         stage_update_artifact_with_progress(&http, dir.path(), &good, "1.2.0", 0, false, |p| {

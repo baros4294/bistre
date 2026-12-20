@@ -480,7 +480,7 @@ impl crate::InProcessEngine {
         let wired = crate::media_gen::chat_wire_for(spoken, rates.as_ref());
         let overrides =
             crate::provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
-        let reads = rates.and_then(|r| r.input_modalities);
+        let reads = rates.as_ref().and_then(|r| r.input_modalities);
         let (history, effective_system_prompt, tool_catalog) = prepare_inspected_turn(
             &self.storage,
             &settings,
@@ -528,7 +528,7 @@ impl crate::InProcessEngine {
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
             media_out: prov_adv
-                .output_modalities(&model, rates)
+                .output_modalities(&model, rates.clone())
                 .unwrap_or_default(),
             reads,
             voice: media_pick

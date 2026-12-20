@@ -84,7 +84,7 @@ fn live_targets_encode_secrets_and_refuse_insecure_public_hosts() -> BistreResul
         query_mode.path_and_query,
         "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=a%2Bb%2Fc%26d"
     );
-    assert!(query_mode.headers.is_empty());
+    assert_eq!(query_mode.headers.len(), 0);
 
     let insecure = live_ws_target(
         ProviderDialect::GoogleGemini,
@@ -153,12 +153,12 @@ fn rfc6455_accept_csprng_key_and_masked_frame_roundtrip() -> TestResult {
         "AAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     );
     assert!(validate_ws_handshake_response(&bad_accept, "dGhlIHNhbXBsZSBub25jZQ==").is_err());
-    assert!(
+    assert_eq!(
         validate_ws_handshake_response("HTTP/1.1 401 Unauthorized\r\n\r\n", &k1)
             .err()
             .and_then(|e| e.detail_code)
-            .as_deref()
-            == Some("ws_http_401")
+            .as_deref(),
+        Some("ws_http_401")
     );
 
     let payload = b"hello live voice";
@@ -192,11 +192,9 @@ fn pcm16_resampler_16k_to_24k_and_wav_parsers() -> TestResult {
     }
     let up = resample_pcm16_16k_to_24k(&dc);
     assert_eq!(up.len(), 480);
-    for pair in up.chunks_exact(2) {
-        let [lo, hi] = pair else {
-            return Err("unexpected chunk".into());
-        };
-        assert_eq!(i16::from_le_bytes([*lo, *hi]), 1_234);
+    let (dc_pairs, _) = up.as_chunks::<2>();
+    for &pair in dc_pairs {
+        assert_eq!(i16::from_le_bytes(pair), 1_234);
     }
 
     let mut ramp = Vec::with_capacity(8);
@@ -204,12 +202,10 @@ fn pcm16_resampler_16k_to_24k_and_wav_parsers() -> TestResult {
         ramp.extend_from_slice(&s.to_le_bytes());
     }
     let up_ramp = resample_pcm16_16k_to_24k(&ramp);
-    let out_samples: Vec<i16> = up_ramp
-        .chunks_exact(2)
-        .filter_map(|p| match p {
-            [lo, hi] => Some(i16::from_le_bytes([*lo, *hi])),
-            _ => None,
-        })
+    let (ramp_pairs, _) = up_ramp.as_chunks::<2>();
+    let out_samples: Vec<i16> = ramp_pairs
+        .iter()
+        .map(|&pair| i16::from_le_bytes(pair))
         .collect();
     assert_eq!(out_samples, vec![0, 200, 400, 600, 800, 900]);
 
@@ -224,8 +220,8 @@ fn pcm16_resampler_16k_to_24k_and_wav_parsers() -> TestResult {
     Ok(())
 }
 
-/// Live audio streams incrementally in bounded chunks, supports OpenAI GA events & error frames,
-/// and clears buffered audio with barge-in interrupts on both OpenAI and Gemini.
+/// Live audio streams incrementally in bounded chunks, supports `OpenAI` GA events & error frames,
+/// and clears buffered audio with barge-in interrupts on `OpenAI`.
 #[test]
 fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
     let (tx, mut rx) = tokio::sync::broadcast::channel(32);
@@ -299,7 +295,13 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
         state.fatal_error.as_deref(),
         Some("live_error:rate_limit;reason=slow down")
     );
+    Ok(())
+}
 
+/// Gemini Live barge-in interrupt clears buffered PCM without emitting an `OpenAI` cancel frame.
+#[test]
+fn live_voice_gemini_barge_in_clears_buffered_audio() -> TestResult {
+    let (tx, mut rx) = tokio::sync::broadcast::channel(8);
     let mut gem_state = LiveStreamState::default();
     gem_state.push_audio("s2", &[0_u8; 400], 24_000, &tx, None);
     handle_gemini_live_json(
@@ -342,7 +344,7 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
             &allow,
             &prof,
             "test-live-model",
-            Some(rates),
+            Some(rates.clone()),
             "Be concise.",
         )?;
     }
@@ -381,11 +383,11 @@ fn tts_pricing_uses_character_and_audio_duration_rates() -> TestResult {
         ..ModelRates::default()
     };
     let text = "a".repeat(1_000);
-    let est_char = estimate_tts_cost_micros(ProviderDialect::OpenAi, char_rates, &text)
+    let est_char = estimate_tts_cost_micros(ProviderDialect::OpenAi, &char_rates, &text)
         .ok_or("char estimate")?;
     assert_eq!(est_char.as_micros(), 15_000);
     let (settled_char, units, audio_tok) =
-        settle_tts_cost_micros(ProviderDialect::OpenAi, char_rates, &text, b"")
+        settle_tts_cost_micros(ProviderDialect::OpenAi, &char_rates, &text, b"")
             .ok_or("char settle")?;
     assert_eq!(
         (settled_char.as_micros(), units, audio_tok),
@@ -400,11 +402,11 @@ fn tts_pricing_uses_character_and_audio_duration_rates() -> TestResult {
     };
     let two_sec_wav = wrap_pcm16_as_wav(&vec![0_u8; 96_000], 24_000);
     let est_dur =
-        estimate_tts_cost_micros(ProviderDialect::GoogleGemini, audio_rates, "Hello world")
+        estimate_tts_cost_micros(ProviderDialect::GoogleGemini, &audio_rates, "Hello world")
             .ok_or("duration estimate")?;
     let (settled_dur, _, out_audio_tok) = settle_tts_cost_micros(
         ProviderDialect::GoogleGemini,
-        audio_rates,
+        &audio_rates,
         "Hello world",
         &two_sec_wav,
     )

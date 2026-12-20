@@ -140,9 +140,9 @@ pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
     vault: Arc<LocalSecretVault>,
-    http: std::sync::OnceLock<BistreResult<reqwest::Client>>,
+    http: http_clients::SwappableHttpPool,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
-    ota_http: std::sync::OnceLock<BistreResult<reqwest::Client>>,
+    ota_http: http_clients::SwappableHttpPool,
     /// Hardened transport for every model-directed fetch (never the provider client).
     web: ssrf::PublicWebTransport,
     /// Loopback-or-public MCP HTTP transport (redirects refused, per-call timeout).
@@ -266,14 +266,16 @@ impl InProcessEngine {
             Arc::clone(&storage),
             events_tx.clone(),
         ));
-        let http_lock = engine::engine_queries::init_http_lock(preseeded_http);
+        let http_pool = engine::engine_queries::init_http_lock(preseeded_http);
+        let ota_pool =
+            http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
         let mcp_http = mcp::McpHttpTransport::with_public(web.clone());
         Ok(Arc::new(Self {
             data_dir: dir,
             storage,
             vault,
-            http: http_lock,
-            ota_http: std::sync::OnceLock::new(),
+            http: http_pool,
+            ota_http: ota_pool,
             web,
             mcp_http,
             pricing,
@@ -742,7 +744,7 @@ impl InProcessEngine {
         while tasks.try_join_next().is_some() {}
         tasks.spawn(async move {
             let lease_guard = power_lease;
-            let final_node_id = execute_durable_stream_loop(
+            let final_node_id = Box::pin(execute_durable_stream_loop(
                 &storage,
                 &services,
                 &events_tx,
@@ -759,7 +761,7 @@ impl InProcessEngine {
                 stateless_default,
                 max_steps,
                 continuation_seed,
-            )
+            ))
             .await;
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
             lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
@@ -822,8 +824,9 @@ impl InProcessEngine {
                 })?;
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
+            let ota_http = self.ota_http_client()?;
             ota::stage_update_artifact_with_progress(
-                self.ota_http_client()?,
+                &ota_http,
                 &self.data_dir,
                 &verified,
                 CORE_VERSION,

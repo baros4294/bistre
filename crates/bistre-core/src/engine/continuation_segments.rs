@@ -323,28 +323,25 @@ pub(crate) fn record_hop_segment_and_stitch(
     } else {
         None
     };
-    match acc_slot.take() {
-        Some(mut acc) => {
-            if acc.continuation_segments.is_empty() && hop_has_content(&acc) {
-                let prev_orig = acc.origin.clone();
-                acc.continuation_segments
-                    .push(raw_segment_from_outcome(&acc, prev_orig, now_ms));
-            }
-            if let Some(prev) = acc.continuation_segments.last_mut() {
-                stamp_plan_on_prev_segment(prev, plan);
-            }
-            if let Some(seg) = next_seg {
-                acc.continuation_segments.push(seg);
-            }
-            crate::continuation::stitch_outcome(&mut acc, res);
-            acc
+    if let Some(mut acc) = acc_slot.take() {
+        if acc.continuation_segments.is_empty() && hop_has_content(&acc) {
+            let prev_orig = acc.origin.clone();
+            acc.continuation_segments
+                .push(raw_segment_from_outcome(&acc, prev_orig, now_ms));
         }
-        None => {
-            if let Some(seg) = next_seg {
-                res.continuation_segments.push(seg);
-            }
-            res
+        if let Some(prev) = acc.continuation_segments.last_mut() {
+            stamp_plan_on_prev_segment(prev, plan);
         }
+        if let Some(seg) = next_seg {
+            acc.continuation_segments.push(seg);
+        }
+        crate::continuation::stitch_outcome(&mut acc, res);
+        acc
+    } else {
+        if let Some(seg) = next_seg {
+            res.continuation_segments.push(seg);
+        }
+        res
     }
 }
 

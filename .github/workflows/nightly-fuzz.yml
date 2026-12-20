@@ -13,6 +13,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
   PROPTEST_CASES: "256"
@@ -72,7 +73,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
       - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile

@@ -156,14 +156,15 @@ pub(crate) fn commit_assistant_reply(
             now_ms,
         )
     } else {
-        args.storage.commit_assistant_node_and_clear_wal(
-            args.run_id.to_owned(),
-            args.thread_id.to_owned(),
-            Some(args.parent_id.to_owned()),
-            final_text,
-            Some(meta),
-            now_ms,
-        )
+        args.storage
+            .commit_assistant_node_and_clear_wal(bistre_storage::AtomicAssistantCommit {
+                run_id: args.run_id.to_owned(),
+                thread_id: args.thread_id.to_owned(),
+                parent_id: Some(args.parent_id.to_owned()),
+                content: final_text,
+                provider_meta_json: Some(meta),
+                created_at_ms: now_ms,
+            })
     };
     match saved {
         Err(err) => {

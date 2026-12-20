@@ -1,524 +1,364 @@
 //! Pure-Rust cron & interval schedule evaluator and SQLite `cron_jobs` polling engine
 //! shared across desktop `bistre-daemon` and Android `WorkManager` recovery (Spec 04).
 
-use std::path::{Path, PathBuf};
+mod schedule;
+mod tz;
+mod worktree;
 
-use bistre_protocol::{BistreError, BistreResult, CronJobRecord, DiagnosticKey};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+
+use bistre_protocol::{
+    BistreError, BistreResult, CronJobRecord, DiagnosticKey, RunStatus, lock_or_recover,
+};
 use bistre_storage::StorageHandle;
+use tokio::sync::Notify;
 
 use crate::agent::RunApprovalPolicy;
-use crate::subagents::{SubagentSandbox, cleanup_worktree_sandbox, prepare_worktree_sandbox};
 use crate::{BoxFuture, InProcessEngine};
 
-/// Most scheduled-run worktrees kept under `<data dir>/scheduled_worktrees`; making one more
-/// removes the oldest, so a frequent job cannot fill the disk.
+pub use schedule::{
+    MisfireDecision, MisfirePolicy, compute_next_run_unix_ms, compute_next_run_unix_ms_in_tz,
+    evaluate_misfire,
+};
+pub use worktree::{
+    CRON_WORKTREE_DIR_PREFIX, CRON_WORKTREE_ROOT_NAME, CRON_WORKTREES_META_KEY,
+    RegisteredCronWorktree, create_isolated_cron_worktree, cron_worktrees_root,
+    is_positive_cron_worktree_path, load_registered_cron_worktrees, prune_completed_cron_worktrees,
+    register_cron_worktree, save_registered_cron_worktrees,
+};
+
+/// Most completed cron-owned worktrees retained under `<data_dir>/scheduled_worktrees/cron-worktrees`.
 pub const MAX_SCHEDULED_WORKTREES: usize = 8;
 
-/// Computes the next Unix millisecond trigger timestamp for `schedule_expr` after `from_unix_ms`.
-///
-/// Supported formats:
-/// - Interval shorthand: `every 30s`, `every 15m`, `every 2h`, `every 1d`
-/// - Standard 5-field UTC cron (`min hour dom month dow`), supporting `*`, `*/N`, and exact integers.
-pub fn compute_next_run_unix_ms(schedule_expr: &str, from_unix_ms: i64) -> BistreResult<i64> {
-    let trimmed = schedule_expr.trim().to_ascii_lowercase();
-    if trimmed.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_schedule",
-        ));
-    }
+/// Shared notification woken immediately on cron job upserts and OS power-resume events (`D4-7`).
+static CRON_WAKE_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+static CRON_WAKE_EPOCH: AtomicU64 = AtomicU64::new(0);
 
-    if let Some(rest) = trimmed.strip_prefix("every ") {
-        let step_ms = parse_interval_ms(rest.trim())?;
-        return Ok(from_unix_ms.saturating_add(step_ms));
-    }
+/// Process-wide atomic claim guard keyed by `(db_path, job_id)` preventing overlapping launches
+/// of a slow cron job (`3B D4-6`).
+static CRON_CLAIM_GUARD: LazyLock<Mutex<HashMap<(PathBuf, String), i64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
-    let spec = CronSpec::parse(&trimmed)?;
-    spec.next_after(from_unix_ms)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "cron_never_matches"))
+/// Returns the shared wake `Notify` observed by the daemon cron scheduler loop (`D4-7`).
+pub fn cron_wake_notify() -> Arc<Notify> {
+    Arc::clone(CRON_WAKE_NOTIFY.get_or_init(|| Arc::new(Notify::new())))
 }
 
-impl InProcessEngine {
-    /// Starts the run a due job asks for (jobs were only marked "triggered"): a new chat named
-    /// after the job, with its assistant and mode, sent the job's prompt under the job's
-    /// unattended policy. Returns the chat id. A job with `use_worktree` works in a new
-    /// worktree of the first workspace folder; with no folder, or when the worktree cannot be
-    /// made, it works without one, and Sandbox auto then waits for approvals.
-    pub fn start_scheduled_run(&self, job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let assistant = (!job.assistant_id.trim().is_empty()).then(|| job.assistant_id.clone());
-            // A job in a project starts its chat there, with the project's folder.
-            let project = self.storage.get_project(&job.workspace_id)?.map(|p| p.id);
-            let thread = self
-                .create_thread(project, job.name.clone(), job.mode, None, assistant)
-                .await?;
-            let sandbox = if job.use_worktree {
-                self.scheduled_worktree(&thread.id).await
-            } else {
-                None
-            };
-            self.refresh_stale_mcp_tools();
-            self.send_with_stored_attachments_inner(
-                thread.id.clone(),
-                None,
-                &job.prompt,
-                &[],
-                RunApprovalPolicy {
-                    policy: job.unattended_policy,
-                    sandbox,
-                },
-            )?;
-            Ok(thread.id)
-        })
-    }
+/// Monotonic wake counter incremented on every [`notify_cron_scheduler`] call so loops never lose
+/// a wake notification sent while running due jobs.
+pub fn cron_wake_epoch() -> u64 {
+    CRON_WAKE_EPOCH.load(Ordering::Acquire)
+}
 
-    async fn scheduled_worktree(&self, thread_id: &str) -> Option<PathBuf> {
-        let roots = match crate::projects::workspace_roots_for(&self.storage, Some(thread_id)) {
-            Ok(roots) => roots,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "chat folders unreadable; no worktree"
-                );
-                return None;
-            }
-        };
-        let root = roots.into_iter().next()?;
-        let scratch = self.data_dir.join("scheduled_worktrees");
-        prune_worktrees(&scratch, &root, MAX_SCHEDULED_WORKTREES - 1).await;
-        match prepare_worktree_sandbox(&root, &scratch).await {
-            Ok(sandbox) => Some(PathBuf::from(sandbox.sandbox_path)),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    detail = err.detail_code.as_deref().unwrap_or(""),
-                    "scheduled run worktree not made; the run works without one"
-                );
-                None
-            }
+/// Immediately wakes any waiting cron scheduler loop (call on job upsert/delete and OS resume).
+pub fn notify_cron_scheduler() {
+    CRON_WAKE_EPOCH.fetch_add(1, Ordering::AcqRel);
+    cron_wake_notify().notify_waiters();
+}
+
+/// Releases an in-memory overlap claim for `(storage, job_id)` after launch failure or completion.
+pub fn release_cron_claim(storage: &StorageHandle, job_id: &str) {
+    let key = (storage.db_path().to_path_buf(), job_id.to_owned());
+    let _removed = lock_or_recover(&CRON_CLAIM_GUARD, "cron_claim").remove(&key);
+}
+
+fn is_active_run_status(status: RunStatus) -> bool {
+    matches!(
+        status,
+        RunStatus::Running
+            | RunStatus::WaitingApproval
+            | RunStatus::WaitingForTasks
+            | RunStatus::BackoffWait
+            | RunStatus::SleepPaused
+            | RunStatus::IndeterminateHalt
+    )
+}
+
+fn terminal_cron_status_for_run(run: &bistre_protocol::AgentRunRecord) -> String {
+    match run.status {
+        RunStatus::Completed => "completed".to_owned(),
+        RunStatus::Cancelled => "cancelled".to_owned(),
+        RunStatus::Incomplete => "failed:incomplete".to_owned(),
+        RunStatus::Failed => match run
+            .error_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(key) => format!("failed:{key}"),
+            None => "failed".to_owned(),
+        },
+        _ => "started".to_owned(),
+    }
+}
+
+fn is_inflight_status(status: &str) -> bool {
+    matches!(status, "started" | "triggered")
+}
+
+/// Reconciles durable `cron_jobs` rows stuck in `"started"`/`"triggered"` once their backing
+/// `agent_runs` row has reached a terminal state (completed, failed, cancelled, or interrupted).
+pub fn reconcile_cron_job_statuses(storage: &StorageHandle) -> BistreResult<u32> {
+    let mut guard = lock_or_recover(&CRON_CLAIM_GUARD, "cron_claim");
+    reconcile_cron_job_statuses_locked(storage, &mut guard)
+}
+
+fn reconcile_cron_job_statuses_locked(
+    storage: &StorageHandle,
+    claims: &mut HashMap<(PathBuf, String), i64>,
+) -> BistreResult<u32> {
+    let db = storage.db_path().to_path_buf();
+    let jobs = storage.list_cron_jobs()?;
+    let mut transitioned = 0_u32;
+    for job in jobs {
+        if !is_inflight_status(&job.last_status) {
+            continue;
         }
-    }
-}
-
-/// Removes the oldest `wt-<uuid v7>` worktrees under `scratch` until at most `keep` remain.
-/// A failed removal is logged and left for the next run.
-async fn prune_worktrees(scratch: &Path, source_root: &Path, keep: usize) {
-    let dir = scratch.to_path_buf();
-    let git_marker = source_root.join(".git");
-    let listed = crate::off_worker::blocking(move || {
-        let used_git_worktree = std::fs::symlink_metadata(&git_marker).is_ok();
-        let mut found = Vec::new();
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((found, used_git_worktree));
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, "scheduled worktrees not listed");
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "worktree_list",
-                ));
-            }
-        };
-        for entry in entries {
-            match entry {
-                Ok(entry) if entry.file_name().to_string_lossy().starts_with("wt-") => {
-                    found.push(entry.path());
+        let key = (db.clone(), job.id.clone());
+        let next_status = match job.last_run_id.as_deref() {
+            Some(thread_id) => {
+                let latest = storage.list_agent_runs(Some(thread_id), false, 1)?;
+                match latest.first() {
+                    Some(run) if is_active_run_status(run.status) => None,
+                    Some(run) => Some(terminal_cron_status_for_run(run)),
+                    None if claims.contains_key(&key) => None,
+                    None => Some("failed:run_missing".to_owned()),
                 }
-                Ok(_) => {}
-                Err(err) => tracing::warn!(error = %err, "scheduled worktree entry unreadable"),
             }
+            None if claims.contains_key(&key) => None,
+            None => Some("failed:interrupted".to_owned()),
+        };
+        if let Some(status) = next_status {
+            storage.update_cron_job_run_state(job.id, job.last_run_id, status)?;
+            let _removed = claims.remove(&key);
+            transitioned = transitioned.saturating_add(1);
         }
-        Ok((found, used_git_worktree))
-    })
-    .await;
-    let (mut found, used_git_worktree) = match listed {
-        Ok(listed) => listed,
+    }
+    Ok(transitioned)
+}
+
+fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &str) {
+    let status = match storage.list_agent_runs(Some(thread_id), false, 1) {
+        Ok(runs) => match runs.first() {
+            Some(run) if !is_active_run_status(run.status) => terminal_cron_status_for_run(run),
+            Some(_) => "failed:run_did_not_settle".to_owned(),
+            None => "failed:run_missing".to_owned(),
+        },
         Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "old scheduled worktrees not pruned");
-            return;
+            tracing::warn!(key = err.key.as_key(), "could not read cron run outcome");
+            format!("failed:{}", err.key.as_key())
         }
     };
-    // Version 7 ids sort by creation time.
-    found.sort();
-    let excess = found.len().saturating_sub(keep);
-    for path in found.into_iter().take(excess) {
-        let sandbox = SubagentSandbox {
-            sandbox_id: String::new(),
-            source_root: source_root.display().to_string(),
-            sandbox_path: path.display().to_string(),
-            used_git_worktree,
-        };
-        if let Err(err) = cleanup_worktree_sandbox(&sandbox).await {
-            tracing::warn!(key = err.key.as_key(), "old scheduled worktree not removed");
-        }
+    if let Err(err) =
+        storage.update_cron_job_run_state(job_id.to_owned(), Some(thread_id.to_owned()), status)
+    {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "could not persist terminal cron status"
+        );
     }
+    release_cron_claim(storage, job_id);
 }
 
-/// Polls all enabled `cron_jobs` due at or before `now_unix_ms`, advancing their `next_run_ms`
-/// atomically in SQLite so daemon restarts never double-fire a due job.
+/// Polls and atomically claims all enabled `cron_jobs` due at or before `now_unix_ms` using
+/// [`MisfirePolicy::CoalesceOne`] and a strict non-overlap claim guard (`3B D4-6`, `D4-7`).
 pub fn poll_due_cron_jobs(
     storage: &StorageHandle,
     now_unix_ms: i64,
 ) -> BistreResult<Vec<CronJobRecord>> {
+    poll_due_cron_jobs_with_misfire(storage, now_unix_ms, MisfirePolicy::CoalesceOne)
+}
+
+/// Polls and atomically claims due cron jobs under an explicit [`MisfirePolicy`].
+/// A job whose prior run is still active or claimed NEVER launches an overlapping second run.
+pub fn poll_due_cron_jobs_with_misfire(
+    storage: &StorageHandle,
+    now_unix_ms: i64,
+    policy: MisfirePolicy,
+) -> BistreResult<Vec<CronJobRecord>> {
+    let mut claims = lock_or_recover(&CRON_CLAIM_GUARD, "cron_claim");
+    let _reconciled = reconcile_cron_job_statuses_locked(storage, &mut claims)?;
+
+    let db = storage.db_path().to_path_buf();
     let all = storage.list_cron_jobs()?;
     let mut due = Vec::new();
     for mut job in all {
-        if !job.enabled {
+        if !job.enabled || job.next_run_ms > now_unix_ms {
             continue;
         }
-        if job.next_run_ms <= now_unix_ms {
-            match compute_next_run_unix_ms(&job.schedule_expr, now_unix_ms) {
-                Ok(next_ms) => {
+        let claim_key = (db.clone(), job.id.clone());
+        let already_running =
+            claims.contains_key(&claim_key) || is_inflight_status(&job.last_status);
+        match evaluate_misfire(&job.schedule_expr, job.next_run_ms, now_unix_ms, policy) {
+            Ok(decision) => {
+                let next_ms = match decision {
+                    MisfireDecision::FireOnce { next_run_ms }
+                    | MisfireDecision::SkipAndAdvance { next_run_ms } => next_run_ms,
+                };
+                if already_running {
+                    // Never overlap a running job; advance next_run_ms past now cleanly.
                     job.next_run_ms = next_ms;
-                    "triggered".clone_into(&mut job.last_status);
-                    let updated = storage.upsert_cron_job(job)?;
-                    due.push(updated);
+                    let _updated = storage.upsert_cron_job(job)?;
+                    continue;
                 }
-                // A bad schedule is an error, never "every hour": the job is turned off
-                // and says why, and it does not fire.
-                Err(err) => {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        detail = err.detail_code.as_deref().unwrap_or(""),
-                        "cron job has an invalid schedule; turned off"
-                    );
-                    job.enabled = false;
-                    "invalid_schedule".clone_into(&mut job.last_status);
-                    storage.upsert_cron_job(job)?;
+                match decision {
+                    MisfireDecision::SkipAndAdvance { .. } => {
+                        job.next_run_ms = next_ms;
+                        let _updated = storage.upsert_cron_job(job)?;
+                    }
+                    MisfireDecision::FireOnce { .. } => {
+                        job.next_run_ms = next_ms;
+                        "started".clone_into(&mut job.last_status);
+                        let claimed = storage.upsert_cron_job(job)?;
+                        claims.insert(claim_key, now_unix_ms);
+                        due.push(claimed);
+                    }
                 }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    detail = err.detail_code.as_deref().unwrap_or(""),
+                    "cron job has an invalid schedule; turned off"
+                );
+                job.enabled = false;
+                "invalid_schedule".clone_into(&mut job.last_status);
+                let _disabled = storage.upsert_cron_job(job)?;
             }
         }
     }
     Ok(due)
 }
 
-fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
-    let Some((num_part, unit)) = spec
-        .len()
-        .checked_sub(1)
-        .filter(|&split| split > 0)
-        .and_then(|split| spec.split_at_checked(split))
-    else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_interval",
-        ));
-    };
-    let count: i64 = num_part.trim().parse().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_interval_num")
-    })?;
-    if count <= 0 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "interval_must_be_positive",
-        ));
-    }
-    let unit_ms = match unit {
-        "s" => 1_000_i64,
-        "m" => 60_000_i64,
-        "h" => 3_600_000_i64,
-        "d" => 86_400_000_i64,
-        _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_interval_unit",
-            ));
-        }
-    };
-    Ok(count.saturating_mul(unit_ms))
-}
-
-/// How far ahead a schedule is searched (four years covers every Feb 29).
-const MAX_SEARCH_DAYS: i64 = 4 * 366;
-
-/// A parsed 5-field UTC cron schedule (`min hour dom month dow`): each field is a set of
-/// allowed values from `*`, `*/N`, `a`, `a-b`, `a-b/N` and comma lists. Day of week takes
-/// 0-7 (0 and 7 are Sunday). When both day of month and day of week are restricted, a day
-/// matching either fires, as in standard cron.
-#[derive(Debug, Clone, Copy)]
-struct CronSpec {
-    minutes: u64,
-    hours: u64,
-    days: u64,
-    months: u64,
-    weekdays: u64,
-    days_restricted: bool,
-    weekdays_restricted: bool,
-}
-
-impl CronSpec {
-    fn parse(expr: &str) -> BistreResult<Self> {
-        let fields: Vec<&str> = expr.split_whitespace().collect();
-        let [min_f, hour_f, day_f, month_f, dow_f] = fields.as_slice() else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_cron_expr",
-            ));
-        };
-        let mut weekdays = parse_cron_field(dow_f, 0, 7)?;
-        if weekdays & (1 << 7) != 0 {
-            weekdays |= 1;
-        }
-        Ok(Self {
-            minutes: parse_cron_field(min_f, 0, 59)?,
-            hours: parse_cron_field(hour_f, 0, 23)?,
-            days: parse_cron_field(day_f, 1, 31)?,
-            months: parse_cron_field(month_f, 1, 12)?,
-            weekdays: weekdays & 0x7f,
-            days_restricted: *day_f != "*",
-            weekdays_restricted: *dow_f != "*",
+impl InProcessEngine {
+    /// Starts the run a due job asks for: creates a chat named after the job, prepares an
+    /// isolated fail-closed cron worktree when `job.use_worktree` is true (`A-137`), starts
+    /// the run, and ensures terminal async completion or failure always transitions `last_status`
+    /// out of `"started"` (`3B D4-6`).
+    pub fn start_scheduled_run(&self, job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            let outcome = self.start_scheduled_run_inner(&job).await;
+            match outcome {
+                Ok(thread_id) => Ok(thread_id),
+                Err(err) => {
+                    let failed_status = format!("failed:{}", err.key.as_key());
+                    if let Err(save_err) = self.storage.update_cron_job_run_state(
+                        job.id.clone(),
+                        job.last_run_id.clone(),
+                        failed_status,
+                    ) {
+                        tracing::warn!(
+                            key = save_err.key.as_key(),
+                            "could not record failed cron start status"
+                        );
+                    }
+                    release_cron_claim(&self.storage, &job.id);
+                    Err(err)
+                }
+            }
         })
     }
 
-    fn day_matches(&self, day: u32, weekday: u32) -> bool {
-        let dom = self.days & (1 << day) != 0;
-        let dow = self.weekdays & (1 << weekday) != 0;
-        match (self.days_restricted, self.weekdays_restricted) {
-            (true, true) => dom || dow,
-            (true, false) => dom,
-            (false, true) => dow,
-            (false, false) => true,
-        }
-    }
-
-    /// The first matching minute strictly after `from_unix_ms`, within [`MAX_SEARCH_DAYS`].
-    fn next_after(&self, from_unix_ms: i64) -> Option<i64> {
-        let first_min = from_unix_ms.div_euclid(60_000).saturating_add(1);
-        let start_day = first_min.div_euclid(1440);
-        for day_offset in 0..=MAX_SEARCH_DAYS {
-            let epoch_day = start_day.saturating_add(day_offset);
-            let (_, month, day) = civil_from_days(epoch_day);
-            // 1970-01-01 was a Thursday (weekday 4).
-            let Ok(weekday) = u32::try_from((epoch_day + 4).rem_euclid(7)) else {
-                return None;
-            };
-            if self.months & (1 << month) == 0 || !self.day_matches(day, weekday) {
-                continue;
-            }
-            let day_start_min = epoch_day.saturating_mul(1440);
-            let from_min_of_day = if day_offset == 0 {
-                first_min - day_start_min
-            } else {
-                0
-            };
-            for hour in 0..24_i64 {
-                if self.hours & (1 << hour) == 0 || (hour + 1) * 60 <= from_min_of_day {
-                    continue;
-                }
-                for minute in 0..60_i64 {
-                    let of_day = hour * 60 + minute;
-                    if of_day >= from_min_of_day && self.minutes & (1 << minute) != 0 {
-                        return Some(day_start_min.saturating_add(of_day).saturating_mul(60_000));
-                    }
-                }
-            }
-        }
-        None
-    }
-}
-
-/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's algorithm).
-#[cfg(test)]
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// The `(year, month, day)` of a day count since 1970-01-01 (inverse of [`days_from_civil`]).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
-    let month = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
-/// One cron field as a bit set of allowed values in `min..=max`.
-fn parse_cron_field(raw: &str, min: u32, max: u32) -> BistreResult<u64> {
-    let bad = |detail: &'static str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
-    let mut set = 0_u64;
-    for part in raw.split(',') {
-        let (range, step) = match part.split_once('/') {
-            Some((r, s)) => {
-                let step: u32 = s.parse().map_err(|_| bad("cron_step"))?;
-                if step == 0 || step > max {
-                    return Err(bad("cron_step_range"));
-                }
-                (r, step)
-            }
-            None => (part, 1),
-        };
-        let (lo, hi) = if range == "*" {
-            (min, max)
-        } else if let Some((a, b)) = range.split_once('-') {
-            let a: u32 = a.parse().map_err(|_| bad("cron_exact"))?;
-            let b: u32 = b.parse().map_err(|_| bad("cron_exact"))?;
-            (a, b)
+    async fn start_scheduled_run_inner(&self, job: &CronJobRecord) -> BistreResult<String> {
+        let assistant = (!job.assistant_id.trim().is_empty()).then(|| job.assistant_id.clone());
+        let project = self.storage.get_project(&job.workspace_id)?.map(|p| p.id);
+        let thread = self
+            .create_thread(project, job.name.clone(), job.mode, None, assistant)
+            .await?;
+        let sandbox = if job.use_worktree {
+            Some(self.prepare_cron_worktree(&job.id, &thread.id).await?)
         } else {
-            let v: u32 = range.parse().map_err(|_| bad("cron_exact"))?;
-            // `5/15` means "from 5 every 15"; a lone value is just that value.
-            (v, if part.contains('/') { max } else { v })
+            None
         };
-        if lo < min || hi > max || lo > hi {
-            return Err(bad("cron_value_range"));
+        self.refresh_stale_mcp_tools();
+        if let Err(err) = self.storage.update_cron_job_run_state(
+            job.id.clone(),
+            Some(thread.id.clone()),
+            "started".to_owned(),
+        ) {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "could not persist started cron run id"
+            );
         }
-        let mut v = lo;
-        while v <= hi {
-            set |= 1 << v;
-            v = v.saturating_add(step);
-        }
+        self.send_with_stored_attachments_inner(
+            thread.id.clone(),
+            None,
+            &job.prompt,
+            &[],
+            RunApprovalPolicy {
+                policy: job.unattended_policy,
+                sandbox,
+            },
+        )?;
+        self.spawn_cron_completion_watcher(job.id.clone(), thread.id.clone());
+        Ok(thread.id)
     }
-    Ok(set)
+
+    fn spawn_cron_completion_watcher(&self, job_id: String, thread_id: String) {
+        let done_rx = lock_or_recover(&self.run_done, "run_done")
+            .get(&thread_id)
+            .cloned();
+        let storage = Arc::clone(&self.storage);
+        let data_dir = self.data_dir.clone();
+        tokio::spawn(async move {
+            if let Some(mut rx) = done_rx
+                && rx.wait_for(|done| *done).await.is_err()
+            {
+                tracing::debug!("cron run_done watch sender dropped before completion signal");
+            }
+            let storage_for_status = Arc::clone(&storage);
+            let jid = job_id.clone();
+            let tid = thread_id.clone();
+            if tokio::task::spawn_blocking(move || {
+                reconcile_single_cron_job(&storage_for_status, &jid, &tid);
+            })
+            .await
+            .is_err()
+            {
+                tracing::warn!("cron completion status reconciliation task failed");
+                release_cron_claim(&storage, &job_id);
+            }
+            if let Err(err) =
+                prune_completed_cron_worktrees(&storage, &data_dir, MAX_SCHEDULED_WORKTREES).await
+            {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "completed cron worktree pruning failed"
+                );
+            }
+        });
+    }
+
+    /// Creates a fail-closed isolated cron worktree (`A-137`): missing workspace roots or git/copy
+    /// failure returns an error instead of falling back to the live user workspace.
+    async fn prepare_cron_worktree(&self, job_id: &str, thread_id: &str) -> BistreResult<PathBuf> {
+        let roots = crate::projects::workspace_roots_for(&self.storage, Some(thread_id))?;
+        let root = roots.into_iter().next().ok_or_else(|| {
+            BistreError::with_detail(
+                DiagnosticKey::StorageNotFound,
+                "cron_workspace_root_missing",
+            )
+        })?;
+        if let Err(err) = prune_completed_cron_worktrees(
+            &self.storage,
+            &self.data_dir,
+            MAX_SCHEDULED_WORKTREES.saturating_sub(1),
+        )
+        .await
+        {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "pre-run cron worktree pruning failed"
+            );
+        }
+        create_isolated_cron_worktree(&self.storage, &self.data_dir, &root, job_id, thread_id).await
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bistre_protocol::{ThreadMode, UnattendedPolicy};
-    use tempfile::tempdir;
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    /// Pruning keeps the newest worktrees (version 7 ids sort by time) and leaves other
-    /// folders alone.
-    #[tokio::test]
-    async fn old_scheduled_worktrees_are_removed_beyond_the_cap() -> TestResult {
-        let src = tempdir()?;
-        let scratch = tempdir()?;
-        let mut made = Vec::new();
-        for _ in 0..MAX_SCHEDULED_WORKTREES + 2 {
-            let path = scratch.path().join(format!("wt-{}", uuid::Uuid::now_v7()));
-            std::fs::create_dir_all(&path)?;
-            made.push(path);
-        }
-        std::fs::create_dir_all(scratch.path().join("keep-me"))?;
-        prune_worktrees(scratch.path(), src.path(), MAX_SCHEDULED_WORKTREES - 1).await;
-        let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
-        let exists = |p: &Path| std::fs::symlink_metadata(p).is_ok();
-        let left: Vec<_> = made.iter().filter(|p| is_dir(p)).collect();
-        assert_eq!(left.len(), MAX_SCHEDULED_WORKTREES - 1);
-        let [m0, _, m2, m3, ..] = made.as_slice() else {
-            return Err("expected at least 4 worktrees".into());
-        };
-        assert!(!exists(m0) && !exists(m2) && exists(m3));
-        assert!(is_dir(&scratch.path().join("keep-me")));
-        Ok(())
-    }
-
-    /// Unix ms of a UTC civil time (test helper).
-    fn utc(y: i64, mo: u32, d: u32, h: i64, mi: i64) -> i64 {
-        (days_from_civil(y, mo, d) * 1440 + h * 60 + mi) * 60_000
-    }
-
-    /// Every field of a 5-field schedule counts (day of month, month and day of week were
-    /// ignored), including ranges, lists and steps; day of month and day of week combine with
-    /// OR as in standard cron; leap days are found.
-    #[test]
-    fn all_five_cron_fields_are_honoured() -> TestResult {
-        // Saturday 2026-11-28 10:00 -> weekdays at 09:30 -> Monday 2026-11-30 09:30.
-        let sat = utc(2026, 11, 28, 10, 0);
-        assert_eq!(
-            compute_next_run_unix_ms("30 9 * * 1-5", sat)?,
-            utc(2026, 11, 30, 9, 30)
-        );
-        // Midnight on the first of each month.
-        assert_eq!(
-            compute_next_run_unix_ms("0 0 1 * *", sat)?,
-            utc(2026, 12, 1, 0, 0)
-        );
-        // Noon on Feb 29: the next leap day.
-        assert_eq!(
-            compute_next_run_unix_ms("0 12 29 2 *", sat)?,
-            utc(2028, 2, 29, 12, 0)
-        );
-        // The 13th OR a Friday (Friday 2026-12-04 comes first).
-        assert_eq!(
-            compute_next_run_unix_ms("0 0 13 * 5", sat)?,
-            utc(2026, 12, 4, 0, 0)
-        );
-        // Lists and stepped ranges; 7 is Sunday too.
-        assert_eq!(
-            compute_next_run_unix_ms("15,45 8-18/2 * * 7", sat)?,
-            utc(2026, 11, 29, 8, 15)
-        );
-        for bad in [
-            "61 * * * *",
-            "* * 32 * *",
-            "* * * 13 *",
-            "5-1 * * * *",
-            "* * * * * *",
-        ] {
-            assert!(compute_next_run_unix_ms(bad, sat).is_err(), "{bad}");
-        }
-        Ok(())
-    }
-
-    fn sample_job(
-        name: &str,
-        schedule_expr: &str,
-        prompt: &str,
-        next_run_ms: i64,
-    ) -> CronJobRecord {
-        CronJobRecord {
-            id: String::new(),
-            name: name.to_owned(),
-            workspace_id: "default".to_owned(),
-            assistant_id: "default_assistant".to_owned(),
-            schedule_expr: schedule_expr.to_owned(),
-            prompt: prompt.to_owned(),
-            mode: ThreadMode::Act,
-            unattended_policy: UnattendedPolicy::PauseAndNotify,
-            use_worktree: false,
-            enabled: true,
-            next_run_ms,
-            last_run_id: None,
-            last_status: "idle".to_owned(),
-        }
-    }
-
-    #[test]
-    fn a_bad_schedule_turns_its_job_off() -> TestResult {
-        let dir = tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
-        let now = 1_700_000_000_000_i64;
-        storage.upsert_cron_job(sample_job("Broken", "99 * * * *", "x", now - 1))?;
-        assert_eq!(poll_due_cron_jobs(&storage, now)?.len(), 0);
-        let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-        assert!(!job.enabled && job.last_status == "invalid_schedule");
-        Ok(())
-    }
-
-    #[test]
-    fn evaluates_intervals_and_five_field_cron_and_polls_due_jobs() -> TestResult {
-        let base_ms = 1_700_000_000_000_i64;
-        let next = compute_next_run_unix_ms("every 15m", base_ms)?;
-        assert_eq!(next, base_ms + 15 * 60_000);
-        let cron = compute_next_run_unix_ms("*/5 * * * *", base_ms)?;
-        assert!(cron > base_ms && (cron / 60_000) % 5 == 0);
-        assert!(compute_next_run_unix_ms("bad expr", base_ms).is_err());
-        let dir = tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
-        let job = sample_job("Morning digest", "every 30m", "Summarize", base_ms - 1_000);
-        assert!(storage.upsert_cron_job(job).is_ok());
-        let due = poll_due_cron_jobs(&storage, base_ms)?;
-        let [first] = due.as_slice() else {
-            return Err("expected 1 due job".into());
-        };
-        assert_eq!(first.next_run_ms, base_ms + 30 * 60_000);
-        assert_eq!(first.last_status, "triggered");
-        assert_eq!(poll_due_cron_jobs(&storage, base_ms)?.len(), 0);
-        Ok(())
-    }
-}
+#[path = "cron/cron_tests.rs"]
+mod tests;

@@ -130,9 +130,65 @@ impl<'a> FromIterator<&'a str> for ModalitySet {
     }
 }
 
+/// Optional service-tier and long-context pricing rates stored out-of-line on [`ModelRates`]
+/// so the common single-tier path stays compact on the stack and in the catalog table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct TierRates {
+    /// Catalog priority-tier rates (micro-USD per 1M tokens) when reported.
+    pub priority_input_per_mtok: Option<i64>,
+    pub priority_output_per_mtok: Option<i64>,
+    /// Catalog flex-tier rates (micro-USD per 1M tokens) when reported.
+    pub flex_input_per_mtok: Option<i64>,
+    pub flex_output_per_mtok: Option<i64>,
+    /// Catalog fast-mode multiplier in basis points (`10_000` = 1.0x), when defined.
+    pub fast_speed_bps: Option<u32>,
+    /// Long-context input token threshold (e.g. `200_000`) above which long-context rates apply.
+    pub long_context_threshold_tokens: Option<u64>,
+    /// Long-context rates above `long_context_threshold_tokens` (micro-USD per 1M tokens).
+    pub long_context_input_per_mtok: Option<i64>,
+    pub long_context_output_per_mtok: Option<i64>,
+    pub long_context_cached_input_per_mtok: Option<i64>,
+    pub long_context_cache_write_per_mtok: Option<i64>,
+}
+
+impl TierRates {
+    #[must_use]
+    pub(crate) fn into_boxed_non_empty(self) -> Option<Box<Self>> {
+        (self != Self::default()).then(|| Box::new(self))
+    }
+
+    fn fill_gaps(&mut self, other: &Self) {
+        self.priority_input_per_mtok = self
+            .priority_input_per_mtok
+            .or(other.priority_input_per_mtok);
+        self.priority_output_per_mtok = self
+            .priority_output_per_mtok
+            .or(other.priority_output_per_mtok);
+        self.flex_input_per_mtok = self.flex_input_per_mtok.or(other.flex_input_per_mtok);
+        self.flex_output_per_mtok = self.flex_output_per_mtok.or(other.flex_output_per_mtok);
+        self.fast_speed_bps = self.fast_speed_bps.or(other.fast_speed_bps);
+        self.long_context_threshold_tokens = self
+            .long_context_threshold_tokens
+            .or(other.long_context_threshold_tokens);
+        self.long_context_input_per_mtok = self
+            .long_context_input_per_mtok
+            .or(other.long_context_input_per_mtok);
+        self.long_context_output_per_mtok = self
+            .long_context_output_per_mtok
+            .or(other.long_context_output_per_mtok);
+        self.long_context_cached_input_per_mtok = self
+            .long_context_cached_input_per_mtok
+            .or(other.long_context_cached_input_per_mtok);
+        self.long_context_cache_write_per_mtok = self
+            .long_context_cache_write_per_mtok
+            .or(other.long_context_cache_write_per_mtok);
+    }
+}
+
 /// Integer rates in micro-USD (per one million tokens unless the field says otherwise),
 /// limits, and modalities of one model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(crate) struct ModelRates {
     pub input_per_mtok: i64,
@@ -174,21 +230,9 @@ pub(crate) struct ModelRates {
     pub per_search_micros: Option<i64>,
     /// Micro-USD per provider code session (`OpenAI` code interpreter container).
     pub per_code_session_micros: Option<i64>,
-    /// Catalog priority-tier rates (micro-USD per 1M tokens) when reported.
-    pub priority_input_per_mtok: Option<i64>,
-    pub priority_output_per_mtok: Option<i64>,
-    /// Catalog flex-tier rates (micro-USD per 1M tokens) when reported.
-    pub flex_input_per_mtok: Option<i64>,
-    pub flex_output_per_mtok: Option<i64>,
-    /// Catalog fast-mode multiplier in basis points (`10_000` = 1.0x), when defined.
-    pub fast_speed_bps: Option<u32>,
-    /// Long-context input token threshold (e.g. `200_000`) above which long-context rates apply.
-    pub long_context_threshold_tokens: Option<u64>,
-    /// Long-context rates above `long_context_threshold_tokens` (micro-USD per 1M tokens).
-    pub long_context_input_per_mtok: Option<i64>,
-    pub long_context_output_per_mtok: Option<i64>,
-    pub long_context_cached_input_per_mtok: Option<i64>,
-    pub long_context_cache_write_per_mtok: Option<i64>,
+    /// Optional out-of-line service-tier and long-context pricing rates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<Box<TierRates>>,
 }
 
 impl ModelRates {
@@ -218,30 +262,13 @@ impl ModelRates {
         self.per_code_session_micros = self
             .per_code_session_micros
             .or(other.per_code_session_micros);
-        self.priority_input_per_mtok = self
-            .priority_input_per_mtok
-            .or(other.priority_input_per_mtok);
-        self.priority_output_per_mtok = self
-            .priority_output_per_mtok
-            .or(other.priority_output_per_mtok);
-        self.flex_input_per_mtok = self.flex_input_per_mtok.or(other.flex_input_per_mtok);
-        self.flex_output_per_mtok = self.flex_output_per_mtok.or(other.flex_output_per_mtok);
-        self.fast_speed_bps = self.fast_speed_bps.or(other.fast_speed_bps);
-        self.long_context_threshold_tokens = self
-            .long_context_threshold_tokens
-            .or(other.long_context_threshold_tokens);
-        self.long_context_input_per_mtok = self
-            .long_context_input_per_mtok
-            .or(other.long_context_input_per_mtok);
-        self.long_context_output_per_mtok = self
-            .long_context_output_per_mtok
-            .or(other.long_context_output_per_mtok);
-        self.long_context_cached_input_per_mtok = self
-            .long_context_cached_input_per_mtok
-            .or(other.long_context_cached_input_per_mtok);
-        self.long_context_cache_write_per_mtok = self
-            .long_context_cache_write_per_mtok
-            .or(other.long_context_cache_write_per_mtok);
+        if let Some(other_tiers) = other.tiers.as_deref() {
+            if let Some(own_tiers) = self.tiers.as_deref_mut() {
+                own_tiers.fill_gaps(other_tiers);
+            } else {
+                self.tiers = Some(Box::new(*other_tiers));
+            }
+        }
     }
 
     /// Whether the model writes text (an unknown model is treated as a text model).
@@ -309,10 +336,14 @@ impl ModelRates {
     /// reservations under a requested service tier.
     #[must_use]
     pub(crate) fn tier_reserve_bps(&self, tier: bistre_protocol::ServiceTier) -> u64 {
+        let tiers = self.tiers.as_deref();
         match tier {
             bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Standard => 10_000,
             bistre_protocol::ServiceTier::Flex => {
-                if let (Some(fi), true) = (self.flex_input_per_mtok, self.input_per_mtok > 0) {
+                if let (Some(fi), true) = (
+                    tiers.and_then(|t| t.flex_input_per_mtok),
+                    self.input_per_mtok > 0,
+                ) {
                     u64::try_from((i128::from(fi) * 10_000) / i128::from(self.input_per_mtok))
                         .unwrap_or(5_000)
                         .max(1)
@@ -321,7 +352,10 @@ impl ModelRates {
                 }
             }
             bistre_protocol::ServiceTier::Priority => {
-                if let (Some(pi), true) = (self.priority_input_per_mtok, self.input_per_mtok > 0) {
+                if let (Some(pi), true) = (
+                    tiers.and_then(|t| t.priority_input_per_mtok),
+                    self.input_per_mtok > 0,
+                ) {
                     u64::try_from((i128::from(pi) * 10_000) / i128::from(self.input_per_mtok))
                         .unwrap_or(20_000)
                         .max(10_000)
@@ -330,7 +364,7 @@ impl ModelRates {
                 }
             }
             bistre_protocol::ServiceTier::Fast => {
-                u64::from(self.fast_speed_bps.unwrap_or(10_000)).max(10_000)
+                u64::from(tiers.and_then(|t| t.fast_speed_bps).unwrap_or(10_000)).max(10_000)
             }
         }
     }
@@ -340,6 +374,7 @@ impl ModelRates {
         dialect: ProviderDialect,
         usage: &bistre_protocol::UsageMetrics,
     ) -> (i64, i64, Option<i64>, Option<i64>, u128) {
+        let tiers = self.tiers.as_deref();
         let prompt_tokens = if dialect == ProviderDialect::Anthropic {
             usage
                 .input_tokens
@@ -348,51 +383,59 @@ impl ModelRates {
         } else {
             usage.input_tokens
         };
-        let long_ctx = self
-            .long_context_threshold_tokens
+        let long_ctx = tiers
+            .and_then(|t| t.long_context_threshold_tokens)
             .is_some_and(|thr| prompt_tokens > thr);
         let mut in_rate = if long_ctx {
-            self.long_context_input_per_mtok
+            tiers
+                .and_then(|t| t.long_context_input_per_mtok)
                 .unwrap_or(self.input_per_mtok)
         } else {
             self.input_per_mtok
         };
         let mut out_rate = if long_ctx {
-            self.long_context_output_per_mtok
+            tiers
+                .and_then(|t| t.long_context_output_per_mtok)
                 .unwrap_or(self.output_per_mtok)
         } else {
             self.output_per_mtok
         };
         let read_rate = if long_ctx {
-            self.long_context_cached_input_per_mtok
+            tiers
+                .and_then(|t| t.long_context_cached_input_per_mtok)
                 .or(self.cached_input_per_mtok)
         } else {
             self.cached_input_per_mtok
         };
         let write_rate = if long_ctx {
-            self.long_context_cache_write_per_mtok
+            tiers
+                .and_then(|t| t.long_context_cache_write_per_mtok)
                 .or(self.cache_write_per_mtok)
         } else {
             self.cache_write_per_mtok
         };
         let mut scale_bps: u128 = 10_000;
+        let prio_in = tiers.and_then(|t| t.priority_input_per_mtok);
+        let prio_out = tiers.and_then(|t| t.priority_output_per_mtok);
+        let flex_in = tiers.and_then(|t| t.flex_input_per_mtok);
+        let flex_out = tiers.and_then(|t| t.flex_output_per_mtok);
         if usage.priority_tier {
-            if self.priority_input_per_mtok.is_some() || self.priority_output_per_mtok.is_some() {
-                in_rate = self.priority_input_per_mtok.unwrap_or(in_rate);
-                out_rate = self.priority_output_per_mtok.unwrap_or(out_rate);
+            if prio_in.is_some() || prio_out.is_some() {
+                in_rate = prio_in.unwrap_or(in_rate);
+                out_rate = prio_out.unwrap_or(out_rate);
             } else {
                 scale_bps = 20_000;
             }
         } else if usage.flex_tier {
-            if self.flex_input_per_mtok.is_some() || self.flex_output_per_mtok.is_some() {
-                in_rate = self.flex_input_per_mtok.unwrap_or(in_rate);
-                out_rate = self.flex_output_per_mtok.unwrap_or(out_rate);
+            if flex_in.is_some() || flex_out.is_some() {
+                in_rate = flex_in.unwrap_or(in_rate);
+                out_rate = flex_out.unwrap_or(out_rate);
             } else {
                 scale_bps = 5_000;
             }
         }
         if usage.fast_speed
-            && let Some(bps) = self.fast_speed_bps
+            && let Some(bps) = tiers.and_then(|t| t.fast_speed_bps)
         {
             scale_bps = scale_bps.saturating_mul(u128::from(bps)) / 10_000;
         }
@@ -469,11 +512,16 @@ impl ModelRates {
                 + out_cost
         };
         let scaled_tokens = token_total.saturating_mul(scale_bps) / 10_000;
-        let search_fee =
-            u128::from(usage.web_searches) * rate(self.per_search_micros.unwrap_or(0)) * 1_000_000;
-        let code_fee = u128::from(usage.code_sessions)
-            * rate(self.per_code_session_micros.unwrap_or(0))
-            * 1_000_000;
+        let search_fee = if usage.web_searches > 0 {
+            u128::from(usage.web_searches) * rate(self.per_search_micros?) * 1_000_000
+        } else {
+            0
+        };
+        let code_fee = if usage.code_sessions > 0 {
+            u128::from(usage.code_sessions) * rate(self.per_code_session_micros?) * 1_000_000
+        } else {
+            0
+        };
         Some(MoneyMicros::from_micros(
             i64::try_from((scaled_tokens + search_fee + code_fee) / 1_000_000).unwrap_or(i64::MAX),
         ))
@@ -647,7 +695,7 @@ impl RateTable {
         self.rates
             .entry(key)
             .and_modify(|known| known.fill_gaps(rates))
-            .or_insert(*rates);
+            .or_insert_with(|| rates.clone());
     }
 
     /// Fills gaps only: a key already present keeps its earlier-source rate.
@@ -701,7 +749,7 @@ impl RateTable {
     pub(crate) fn refreshed_from(&self, fresh: &Self) -> Self {
         let mut next = fresh.clone();
         for (id, old) in &self.rates {
-            next.rates.entry(id.clone()).or_insert(*old);
+            next.rates.entry(id.clone()).or_insert_with(|| old.clone());
         }
         for (id, old) in &self.extras {
             next.extras.entry(id.clone()).or_insert_with(|| old.clone());
@@ -740,7 +788,7 @@ impl RateTable {
         keys.push(short.to_owned());
         keys.push(format!("{ANY_SHORT}{short}"));
         let mut found = keys.iter().filter_map(|k| self.rates.get(k));
-        let mut rates = *found.next()?;
+        let mut rates = found.next()?.clone();
         for other in found {
             rates.fill_gaps(other);
         }

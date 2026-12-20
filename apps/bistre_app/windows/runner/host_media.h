@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -25,7 +26,7 @@ class HostMedia {
  private:
   static LRESULT CALLBACK EventProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
   static LRESULT CALLBACK VideoProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
-  void OnEngineEvent(DWORD event);
+  void OnEngineEvent(DWORD event, uint32_t generation);
   void FitVideoWindow();
   void UpdateVideoRect();
 
@@ -34,6 +35,7 @@ class HostMedia {
   HWND video_window_ = nullptr;
   struct IMFMediaEngine* engine_ = nullptr;
   bool mf_started_ = false;
+  uint32_t generation_ = 0;
 };
 
 #endif  // RUNNER_HOST_MEDIA_H_

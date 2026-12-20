@@ -29,19 +29,18 @@ use crate::replay_policy::StoredToolCall;
 use crate::test_support::{MockServer, Scripted};
 use crate::wallet::estimate_preflight_tool_and_tier_surcharge;
 
-#[test]
-fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
+fn synthetic_tiered_catalog_rates() -> Option<ModelRates> {
     let raw = json!({
         "test-reasoning-model": {
             "litellm_provider": "openai",
-            "input_cost_per_token": 0.000002,
-            "output_cost_per_token": 0.000008,
-            "input_cost_per_token_priority": 0.000004,
-            "output_cost_per_token_priority": 0.000016,
-            "input_cost_per_token_flex": 0.000001,
-            "output_cost_per_token_flex": 0.000004,
-            "input_cost_per_token_above_200k_tokens": 0.000004,
-            "output_cost_per_token_above_200k_tokens": 0.000012
+            "input_cost_per_token": 0.000_002,
+            "output_cost_per_token": 0.000_008,
+            "input_cost_per_token_priority": 0.000_004,
+            "output_cost_per_token_priority": 0.000_016,
+            "input_cost_per_token_flex": 0.000_001,
+            "output_cost_per_token_flex": 0.000_004,
+            "input_cost_per_token_above_200k_tokens": 0.000_004,
+            "output_cost_per_token_above_200k_tokens": 0.000_012
         }
     });
     let registry = PricingRegistry::new();
@@ -51,7 +50,12 @@ fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
         ProviderDialect::OpenAi,
         "https://api.openai.com/v1",
     ));
-    let rates = snap.lookup(&scope, "test-reasoning-model");
+    snap.lookup(&scope, "test-reasoning-model")
+}
+
+#[test]
+fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
+    let rates = synthetic_tiered_catalog_rates();
     assert!(rates.is_some());
     if let Some(r) = rates {
         // Stay below the 200K long-context threshold for standard/priority/flex tier assertions.
@@ -323,7 +327,7 @@ fn durable_tool_intent_journal_records_lifecycle_and_safety_classification() -> 
         400,
     );
 
-    let intents = storage.list_tool_execution_intents(run.id)?;
+    let intents = storage.list_tool_execution_intents(&run.id)?;
     assert_eq!(intents.len(), 2);
     assert!(intents.iter().any(|i| i.tool_call_id == "c_read"
         && i.replay_safe

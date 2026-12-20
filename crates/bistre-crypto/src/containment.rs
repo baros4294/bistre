@@ -235,9 +235,7 @@ impl Drop for KillOnCloseJob {
 )]
 fn is_main_thread() -> bool {
     // SAFETY: `SYS_gettid` and `getpid` take no pointers and cannot fail.
-    let tid = unsafe { libc::syscall(libc::SYS_gettid) };
-    let pid = libc::c_long::from(unsafe { libc::getpid() });
-    tid == pid
+    unsafe { libc::syscall(libc::SYS_gettid) == libc::c_long::from(libc::getpid()) }
 }
 
 /// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` only when spawning from the process main thread;

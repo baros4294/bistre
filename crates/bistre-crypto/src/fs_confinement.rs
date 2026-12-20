@@ -67,18 +67,16 @@ pub fn normalize_windows_verbatim(path: PathBuf) -> PathBuf {
 /// directory junctions).
 pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
     let meta = std::fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() {
-        return Ok(true);
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        Ok((meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+        Ok(meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
     }
     #[cfg(not(windows))]
     {
-        Ok(false)
+        Ok(meta.file_type().is_symlink())
     }
 }
 
@@ -96,17 +94,16 @@ pub fn file_link_count(file: &File) -> io::Result<u64> {
 }
 
 /// Returns `true` when an opened handle itself refers to a Windows reparse point.
+#[cfg(windows)]
 pub fn is_handle_reparse_point(file: &File) -> io::Result<bool> {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-        Ok((win::handle_info(file)?.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
-    }
-    #[cfg(not(windows))]
-    {
-        let _unused = file;
-        Ok(false)
-    }
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    Ok((win::handle_info(file)?.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+}
+
+/// Returns `true` when an opened handle itself refers to a Windows reparse point.
+#[cfg(not(windows))]
+pub fn is_handle_reparse_point(_file: &File) -> io::Result<bool> {
+    Ok(false)
 }
 
 /// Queries the kernel's normalized canonical path for an already-opened `File` handle.

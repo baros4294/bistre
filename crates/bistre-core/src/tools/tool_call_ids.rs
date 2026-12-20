@@ -94,7 +94,7 @@ impl ToolIdPlan {
                 );
                 raw.get(..cap.min(raw.len())).unwrap_or(&raw).to_owned()
             };
-            let wire = ensure_unique_with_cap(candidate, &mut used_wire, cap);
+            let wire = ensure_unique_with_cap(&candidate, &mut used_wire, cap);
             plan.results.insert(*tool, wire.clone());
             plan.calls.insert((*asst, id.clone()), wire);
         }
@@ -125,14 +125,14 @@ fn is_wire_safe_len(id: &str, max_len: usize) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-fn ensure_unique_with_cap(base: String, used: &mut HashSet<String>, max_len: usize) -> String {
-    let mut id = base.clone();
+fn ensure_unique_with_cap(base: &str, used: &mut HashSet<String>, max_len: usize) -> String {
+    let mut id = base.to_owned();
     let mut n = 1_usize;
     while !used.insert(id.clone()) {
         n += 1;
         let suffix = format!("_{n}");
         let keep = max_len.saturating_sub(suffix.len()).min(base.len());
-        id = format!("{}{suffix}", base.get(..keep).unwrap_or(&base));
+        id = format!("{}{suffix}", base.get(..keep).unwrap_or(base));
     }
     id
 }
@@ -165,7 +165,7 @@ pub(crate) fn sanitize_tool_call_id<S: std::hash::BuildHasher>(
     id
 }
 
-/// Computes byte ranges covered by CommonMark Markdown fenced code blocks (`` ``` `` / `~~~`).
+/// Computes byte ranges covered by `CommonMark` Markdown fenced code blocks (`` ``` `` / `~~~`).
 fn fenced_code_byte_ranges(text: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     let mut open: Option<(char, usize, usize)> = None;

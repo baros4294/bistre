@@ -166,15 +166,7 @@ pub(crate) fn recover_tool_intents_in_tx(
 
 impl StorageHandle {
     /// Inserts or replaces a durable tool-execution intent keyed by `(run_id, tool_call_id)`.
-    pub fn upsert_tool_execution_intent(
-        &self,
-        run_id: String,
-        tool_call_id: String,
-        idempotency_key: String,
-        replay_safe: bool,
-        state: ToolIntentState,
-        now_ms: i64,
-    ) -> BistreResult<()> {
+    pub fn upsert_tool_execution_intent(&self, intent: ToolExecutionIntent) -> BistreResult<()> {
         self.write(move |conn| {
             conn.execute(
                 "INSERT INTO tool_execution_intents
@@ -186,12 +178,12 @@ impl StorageHandle {
                      state = excluded.state,
                      updated_at_ms = excluded.updated_at_ms",
                 params![
-                    run_id,
-                    tool_call_id,
-                    idempotency_key,
-                    i64::from(replay_safe),
-                    state.as_str(),
-                    now_ms,
+                    intent.run_id,
+                    intent.tool_call_id,
+                    intent.idempotency_key,
+                    i64::from(intent.replay_safe),
+                    intent.state.as_str(),
+                    intent.updated_at_ms,
                 ],
             )
             .map_err(map_sqlite_err)?;
@@ -224,7 +216,7 @@ impl StorageHandle {
     /// Lists all tool-execution intents belonging to `run_id`, ordered deterministically.
     pub fn list_tool_execution_intents(
         &self,
-        run_id: String,
+        run_id: &str,
     ) -> BistreResult<Vec<ToolExecutionIntent>> {
         let conn = self.open_reader()?;
         let mut stmt = conn
@@ -236,7 +228,7 @@ impl StorageHandle {
             )
             .map_err(map_sqlite_err)?;
         let rows = stmt
-            .query_map([&run_id], map_tool_intent_row)
+            .query_map([run_id], map_tool_intent_row)
             .map_err(map_sqlite_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }

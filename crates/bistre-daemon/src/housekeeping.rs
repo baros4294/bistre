@@ -1,6 +1,7 @@
-//! Event-driven daemon housekeeping: fires due cron jobs and handles idle shutdown
-//! without blocking the 2-worker Tokio runtime on SQLite I/O.
+//! Event-driven daemon housekeeping: fires due cron jobs, prunes completed cron-owned worktrees,
+//! and handles idle shutdown without blocking the 2-worker Tokio runtime on SQLite I/O.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -129,7 +130,7 @@ async fn is_idle_async(
     }
 }
 
-async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, now_ms: i64) {
+async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, data_dir: &Path, now_ms: i64) {
     let storage = engine.storage();
     let polled = tokio::task::spawn_blocking(move || {
         bistre_core::cron::poll_due_cron_jobs(&storage, now_ms)
@@ -146,39 +147,34 @@ async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, now_ms: i64) {
             return;
         }
     };
-    if due.is_empty() {
-        return;
-    }
-    tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
-    for job in due {
-        let (last_run_id, last_status) = match engine.start_scheduled_run(job.clone()).await {
-            Ok(thread_id) => (Some(thread_id), "started".to_owned()),
-            Err(err) => {
+    if !due.is_empty() {
+        tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
+        for job in due {
+            // `start_scheduled_run` persists `"started"` or `"failed:<key>"` atomically and spawns
+            // a completion watcher, so housekeeping never overwrites settled terminal states.
+            if let Err(err) = engine.start_scheduled_run(job).await {
                 tracing::warn!(key = err.key.as_key(), "scheduled run did not start");
-                (job.last_run_id.clone(), err.key.as_key().to_owned())
             }
-        };
-        let storage = engine.storage();
-        let job_id = job.id;
-        let saved = tokio::task::spawn_blocking(move || {
-            storage.update_cron_job_run_state(job_id, last_run_id, last_status)
-        })
-        .await;
-        match saved {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                tracing::warn!(key = err.key.as_key(), "saving the job's last run failed");
-            }
-            Err(err) => tracing::warn!(error = %err, "saving the job's last run task panicked"),
         }
+    }
+    // Positive-ownership pruning: only touches registered `cron-worktrees/bistre-cron-*` dirs.
+    if let Err(err) = bistre_core::cron::prune_completed_cron_worktrees(
+        &engine.storage(),
+        data_dir,
+        bistre_core::cron::MAX_SCHEDULED_WORKTREES,
+    )
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), "cron worktree pruning failed");
     }
 }
 
 /// Event-driven housekeeping: fires due cron jobs and exits an idle active-scoped daemon.
 /// Sleeps until the next cron deadline (at most [`MAX_SCHEDULE_SLEEP`]) and wakes early on
-/// engine events or an app attaching or leaving; it never polls on a short timer.
+/// engine events, cron schedule/resume notifications, or an app attaching or leaving.
 pub(crate) fn spawn_idle_and_cron_task(
     engine: Arc<InProcessEngine>,
+    data_dir: PathBuf,
     shutdown: Arc<Notify>,
     apps: Arc<AttachedApps>,
     active_scoped: bool,
@@ -187,9 +183,11 @@ pub(crate) fn spawn_idle_and_cron_task(
     tokio::spawn(async move {
         let mut events = engine.subscribe_events();
         let tray_changed = engine.tray_config_changed();
+        let cron_wake = bistre_core::cron::cron_wake_notify();
         loop {
+            let wake_epoch = bistre_core::cron::cron_wake_epoch();
             let now_ms = unix_now_ms();
-            run_due_cron_jobs(&engine, now_ms).await;
+            run_due_cron_jobs(&engine, &data_dir, now_ms).await;
             let until_cron = next_cron_due_ms_async(&engine)
                 .await
                 .map_or(MAX_SCHEDULE_SLEEP, |due| {
@@ -203,7 +201,15 @@ pub(crate) fn spawn_idle_and_cron_task(
             )
             .await;
             let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
-            let woke = wait_housekeeping_wake(deadline, &mut events, &apps, &tray_changed).await;
+            let woke = wait_housekeeping_wake(
+                deadline,
+                &mut events,
+                &apps,
+                &tray_changed,
+                &cron_wake,
+                wake_epoch,
+            )
+            .await;
             match woke {
                 Wake::Closed => break,
                 Wake::Deadline => {
@@ -239,7 +245,15 @@ async fn wait_housekeeping_wake(
     events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
     apps: &AttachedApps,
     tray_changed: &Notify,
+    cron_wake: &Notify,
+    wake_epoch: u64,
 ) -> Wake {
+    let cron_notified = cron_wake.notified();
+    tokio::pin!(cron_notified);
+    cron_notified.as_mut().enable();
+    if bistre_core::cron::cron_wake_epoch() != wake_epoch {
+        return Wake::Event;
+    }
     loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => return Wake::Deadline,
@@ -250,6 +264,85 @@ async fn wait_housekeeping_wake(
             },
             () = apps.changed().notified() => return Wake::Event,
             () = tray_changed.notified() => return Wake::Event,
+            () = &mut cron_notified => return Wake::Event,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bistre_protocol::{CronJobRecord, SystemPowerEvent, ThreadMode, UnattendedPolicy};
+
+    #[test]
+    fn housekeeping_waits_within_its_bounds() {
+        let hr = Duration::from_secs(3600);
+        assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
+        assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
+        assert_eq!(
+            housekeeping_wait(hr, true),
+            MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
+        );
+    }
+
+    #[test]
+    fn keep_alive_off_lets_a_closed_window_end_live_work() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+        let storage = engine.storage();
+        storage.upsert_cron_job(CronJobRecord {
+            id: String::new(),
+            name: "Nightly".to_owned(),
+            workspace_id: "default".to_owned(),
+            assistant_id: "default_assistant".to_owned(),
+            schedule_expr: "0 3 * * *".to_owned(),
+            prompt: "x".to_owned(),
+            mode: ThreadMode::Act,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            use_worktree: false,
+            enabled: true,
+            next_run_ms: unix_now_ms() + 3_600_000,
+            last_run_id: None,
+            last_status: "idle".to_owned(),
+        })?;
+        let apps = AttachedApps::default();
+        assert!(!is_idle(&engine, &apps, true, false));
+        let mut settings = storage.load_settings()?;
+        settings.daemon_keep_alive_when_active = false;
+        storage.save_settings(settings)?;
+        assert!(is_idle(&engine, &apps, true, false));
+        assert!(!is_idle(&engine, &apps, true, true));
+        assert!(!is_idle(&engine, &apps, false, false));
+        Ok(())
+    }
+
+    #[test]
+    fn only_run_state_events_wake_the_housekeeping() {
+        assert!(!wakes_housekeeping(&EngineEvent::DeltaBatch {
+            thread_id: "t".to_owned(),
+            chunks: Vec::new(),
+        }));
+        assert!(wakes_housekeeping(&EngineEvent::RunFinished {
+            thread_id: "t".to_owned(),
+            node_id: "n".to_owned(),
+            cancelled: false,
+        }));
+    }
+
+    #[tokio::test]
+    async fn power_reconcile_does_not_loop_back_into_coordinator()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+        let mut rx = engine.power_coordinator().subscribe();
+        engine
+            .power_coordinator()
+            .notify_system_event(SystemPowerEvent::DidResume);
+        let first = rx.try_recv()?;
+        assert_eq!(first, SystemPowerEvent::DidResume);
+        engine.reconcile_power_event(first)?;
+        assert!(rx.try_recv().is_err());
+        Ok(())
     }
 }

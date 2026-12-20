@@ -217,6 +217,34 @@ void main() {
     );
     expect(joined, contains('generator boilerplate'));
     expect(joined, contains('must use crate::CORE_VERSION'));
+
+    final splitGood = _repo(<String, Object>{
+      'Cargo.toml': '[workspace.package]\nversion = "1.2.3"\n',
+      'apps/bistre_app/pubspec.yaml': 'version: 1.2.3+4\n',
+      'crates/bistre-core/src/mcp/client.rs': 'pub struct McpClient;\n',
+      'crates/bistre-core/src/mcp/http_session.rs':
+          '"clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }',
+      'crates/bistre-core/src/mcp/mcp_stdio.rs':
+          '"clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }',
+    });
+    final splitGoodErrors = <String>[];
+    checkSingleVersionSource(splitGood.$1, splitGoodErrors);
+    expect(splitGoodErrors, isEmpty, reason: splitGoodErrors.join('\n'));
+
+    final splitBad = _repo(<String, Object>{
+      'Cargo.toml': '[workspace.package]\nversion = "1.2.3"\n',
+      'apps/bistre_app/pubspec.yaml': 'version: 1.2.3+4\n',
+      'crates/bistre-core/src/mcp/http_session.rs':
+          '"clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }',
+      'crates/bistre-core/src/mcp/mcp_stdio.rs':
+          '"clientInfo": { "name": "Bistre", "version": "1.2.3" }',
+    });
+    final splitBadErrors = <String>[];
+    checkSingleVersionSource(splitBad.$1, splitBadErrors);
+    expect(
+      splitBadErrors.join('\n'),
+      contains('mcp_stdio.rs hardcodes a version literal'),
+    );
   });
 
   test('heading slugs follow GitHub rules', () {

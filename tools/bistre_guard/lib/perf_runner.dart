@@ -119,12 +119,23 @@ int? captureDaemonRssBytes(String dataDirPath) {
         "(Get-CimInstance Win32_Process -Filter \"Name='bistre-daemon.exe'\" | "
         "Where-Object { \$_.CommandLine -like '*$escaped*' } | "
         'Select-Object -First 1 -ExpandProperty WorkingSetSize)';
-    final res = Process.runSync('powershell.exe', <String>[
-      '-NoLogo',
-      '-NoProfile',
-      '-Command',
-      cmd,
-    ]);
+    ProcessResult res;
+    try {
+      res = Process.runSync('pwsh', <String>[
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        cmd,
+      ]);
+    } on ProcessException {
+      res = Process.runSync('powershell.exe', <String>[
+        '-NoLogo',
+        '-NoProfile',
+        '-Command',
+        cmd,
+      ]);
+    }
     if (res.exitCode != 0) return null;
     return parseWindowsWorkingSetBytes('${res.stdout}');
   }

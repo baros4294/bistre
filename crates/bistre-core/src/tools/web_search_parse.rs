@@ -37,12 +37,12 @@ fn extract_jsonrpc_value(body: &[u8]) -> Option<Value> {
     }
     let text = String::from_utf8_lossy(body);
     text.lines()
+        .rev()
         .filter_map(|line| line.trim().strip_prefix("data:"))
-        .filter_map(|rest| match serde_json::from_str::<Value>(rest.trim()) {
+        .find_map(|rest| match serde_json::from_str::<Value>(rest.trim()) {
             Ok(v) => Some(v),
             Err(_) => None,
         })
-        .last()
 }
 
 pub(crate) fn parse_exa_mcp_response(body: &[u8], limit: usize) -> ExaParseResult {

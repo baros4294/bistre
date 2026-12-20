@@ -53,23 +53,23 @@ pub(crate) fn begin_tool_execution_intent(
     let replay_safe = classify_tool_replay_safety(tool_name) == ToolReplaySafety::ReplaySafe;
     let idem = format!("{run_id}:tool:{call_id}");
     let res = storage
-        .upsert_tool_execution_intent(
-            run_id.to_owned(),
-            call_id.to_owned(),
-            idem.clone(),
+        .upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
+            run_id: run_id.to_owned(),
+            tool_call_id: call_id.to_owned(),
+            idempotency_key: idem.clone(),
             replay_safe,
-            bistre_storage::ToolIntentState::Pending,
-            now_ms,
-        )
+            state: bistre_storage::ToolIntentState::Pending,
+            updated_at_ms: now_ms,
+        })
         .and_then(|()| {
-            storage.upsert_tool_execution_intent(
-                run_id.to_owned(),
-                call_id.to_owned(),
-                idem,
+            storage.upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
+                run_id: run_id.to_owned(),
+                tool_call_id: call_id.to_owned(),
+                idempotency_key: idem,
                 replay_safe,
-                bistre_storage::ToolIntentState::Executing,
-                now_ms,
-            )
+                state: bistre_storage::ToolIntentState::Executing,
+                updated_at_ms: now_ms,
+            })
         });
     match res {
         Ok(()) => Ok(replay_safe),

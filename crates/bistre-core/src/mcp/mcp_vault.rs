@@ -64,8 +64,11 @@ impl fmt::Debug for OAuthTokenSet {
             )
             .field("token_type", &self.token_type)
             .field("expires_at_unix_ms", &self.expires_at_unix_ms)
+            .field("scope", &self.scope)
             .field("resource", &self.resource)
             .field("issuer", &self.issuer)
+            .field("token_endpoint", &self.token_endpoint)
+            .field("client_id", &self.client_id)
             .finish()
     }
 }
@@ -183,10 +186,10 @@ pub(crate) fn resolve_stdio_env(
                     resolved.insert(key.to_owned(), val);
                 }
                 Ok(_) => {
-                    tracing::warn!(server = %server.id, key, "mcp env vault value contains nul")
+                    tracing::warn!(server = %server.id, key, "mcp env vault value contains nul");
                 }
                 Err(err) => {
-                    tracing::warn!(%err, server = %server.id, key, "mcp env vault utf8 decode failed")
+                    tracing::warn!(%err, server = %server.id, key, "mcp env vault utf8 decode failed");
                 }
             },
             Ok(None) => {}

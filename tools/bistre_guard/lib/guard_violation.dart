@@ -99,6 +99,8 @@ String fixHintForRule(String rule) {
     'error-silencing' => 'Propagate errors with `?` or log a typed `DiagnosticKey`; never silence with `let _ =`, `_ =`, `.ok()`, or `unwrap_or*`.',
     'sprawl' => 'Extract a standalone class/notifier instead of adding `part of`, and prune stale entries from `legacyPartOfAllowlist`.',
     'weak-test' || 'test-bounds' => 'Keep every test case between 1..20 real behavioral assertions and <= 100 SLOC; split multi-scenario mega-tests into focused domain tests and never write zero-assertion smoke tests or tautologies.',
+    'test-density' => 'Keep every Flutter domain test file at >= 3 assertions per 100 executable SLOC; extract bloated setup into `test/support/` fixtures or add real behavioral assertions.',
+    'test-runtime' => 'Keep every logical Flutter test file within the <= 10.0s execution budget; eliminate redundant pumps, oversized synthetic fixtures, or sleeps.',
     'record-matcher' => 'Assert each Record field with its own `expect(field, matcher)` or compare plain values; Dart `package:matcher` compares Records with `==` and never invokes nested Matchers.',
     'assertion-delta' => 'Restore dropped assertions or split tests without deleting coverage; net assertion drops > 10% require an explicit owner-approved refactor label.',
     'test-support-assertion' => 'Move `expect(`/`verify(` calls into `*_test.dart` test bodies instead of `apps/bistre_app/test/support/**` (only golden harness matchers are exempt).',

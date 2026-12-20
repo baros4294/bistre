@@ -387,8 +387,7 @@ fn continuation_plan_tier1d_threshold_budget_and_byte_identical_user_prefix() {
     );
 }
 
-#[test]
-fn continuation_segments_preserve_per_hop_signatures_and_expand_on_next_turn() {
+fn build_two_hop_anthropic_segments() -> (TurnOriginMeta, StreamOutcome) {
     let orig = synthetic_origin(ProviderDialect::Anthropic, "test-reasoning-model");
     let hop0 = StreamOutcome {
         full_text: "Part one ".to_owned(),
@@ -427,6 +426,12 @@ fn continuation_segments_preserve_per_hop_signatures_and_expand_on_next_turn() {
     };
     let merged =
         record_hop_segment_and_stitch(&mut acc_slot, hop1, orig.clone(), false, Some(&plan1), 200);
+    (orig, merged)
+}
+
+#[test]
+fn continuation_segments_preserve_per_hop_signatures_and_expand_on_next_turn() {
+    let (orig, merged) = build_two_hop_anthropic_segments();
     assert_eq!(merged.continuation_segments.len(), 2);
 
     let meta = json!({
@@ -525,7 +530,7 @@ fn tier1d_carryover_segments_prune_before_commit_and_empty_signed_thinking_is_si
         },
     ];
     prune_segments_for_commit(&mut segs);
-    assert!(segs.is_empty());
+    assert_eq!(segs.len(), 0);
 }
 
 #[test]

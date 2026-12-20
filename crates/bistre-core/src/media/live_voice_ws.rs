@@ -81,7 +81,8 @@ pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
         0x1032_5476,
         0xC3D2_E1F0,
     ];
-    for block in padded.chunks_exact(64) {
+    let (blocks, _) = padded.as_chunks::<64>();
+    for block in blocks {
         sha1_compress(&mut state, block);
     }
     let mut out = [0_u8; 20];
@@ -95,49 +96,50 @@ pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
     out
 }
 
-fn sha1_compress(state: &mut [u32; 5], block: &[u8]) {
-    let mut w = [0_u32; 80];
-    for (i, chunk) in block.chunks_exact(4).take(16).enumerate() {
-        if let ([a, b, c, d], Some(slot)) = (chunk, w.get_mut(i)) {
-            *slot = u32::from_be_bytes([*a, *b, *c, *d]);
+fn sha1_compress(state: &mut [u32; 5], block: &[u8; 64]) {
+    let mut words = [0_u32; 80];
+    let (word_bytes, _) = block.as_chunks::<4>();
+    for (idx, &quad) in word_bytes.iter().enumerate() {
+        if let Some(slot) = words.get_mut(idx) {
+            *slot = u32::from_be_bytes(quad);
         }
     }
-    for i in 16..80 {
-        let w3 = w.get(i - 3).copied().unwrap_or(0);
-        let w8 = w.get(i - 8).copied().unwrap_or(0);
-        let w14 = w.get(i - 14).copied().unwrap_or(0);
-        let w16 = w.get(i - 16).copied().unwrap_or(0);
-        if let Some(slot) = w.get_mut(i) {
+    for idx in 16..80 {
+        let w3 = words.get(idx - 3).copied().unwrap_or(0);
+        let w8 = words.get(idx - 8).copied().unwrap_or(0);
+        let w14 = words.get(idx - 14).copied().unwrap_or(0);
+        let w16 = words.get(idx - 16).copied().unwrap_or(0);
+        if let Some(slot) = words.get_mut(idx) {
             *slot = (w3 ^ w8 ^ w14 ^ w16).rotate_left(1);
         }
     }
-    let [mut a, mut b, mut c, mut d, mut e] = *state;
-    for (i, &wi) in w.iter().enumerate() {
-        let (f, k) = match i {
-            0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999_u32),
-            20..=39 => (b ^ c ^ d, 0x6ED9_EBA1_u32),
-            40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC_u32),
-            _ => (b ^ c ^ d, 0xCA62_C1D6_u32),
+    let [mut s0, mut s1, mut s2, mut s3, mut s4] = *state;
+    for (idx, &wi) in words.iter().enumerate() {
+        let (mix, round_k) = match idx {
+            0..=19 => ((s1 & s2) | ((!s1) & s3), 0x5A82_7999_u32),
+            20..=39 => (s1 ^ s2 ^ s3, 0x6ED9_EBA1_u32),
+            40..=59 => ((s1 & s2) | (s1 & s3) | (s2 & s3), 0x8F1B_BCDC_u32),
+            _ => (s1 ^ s2 ^ s3, 0xCA62_C1D6_u32),
         };
-        let temp = a
+        let temp = s0
             .rotate_left(5)
-            .wrapping_add(f)
-            .wrapping_add(e)
-            .wrapping_add(k)
+            .wrapping_add(mix)
+            .wrapping_add(s4)
+            .wrapping_add(round_k)
             .wrapping_add(wi);
-        e = d;
-        d = c;
-        c = b.rotate_left(30);
-        b = a;
-        a = temp;
+        s4 = s3;
+        s3 = s2;
+        s2 = s1.rotate_left(30);
+        s1 = s0;
+        s0 = temp;
     }
     let [h0, h1, h2, h3, h4] = *state;
     *state = [
-        h0.wrapping_add(a),
-        h1.wrapping_add(b),
-        h2.wrapping_add(c),
-        h3.wrapping_add(d),
-        h4.wrapping_add(e),
+        h0.wrapping_add(s0),
+        h1.wrapping_add(s1),
+        h2.wrapping_add(s2),
+        h3.wrapping_add(s3),
+        h4.wrapping_add(s4),
     ];
 }
 

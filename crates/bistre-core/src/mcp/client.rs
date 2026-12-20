@@ -248,7 +248,8 @@ pub(crate) struct McpCallRequest<'a> {
 }
 
 /// Unified MCP tool-call entrypoint dispatching `stdio` vs Streamable `http`.
-pub async fn call_mcp_tool_rich(
+#[cfg(test)]
+pub(crate) async fn call_mcp_tool_rich(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
     bearer_token: Option<&str>,

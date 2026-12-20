@@ -96,9 +96,9 @@ impl StreamState {
             return key;
         }
         if let Some(cid) = id {
-            let id_key = CallSlotKey::Id(cid.to_owned());
-            if self.gemini_calls_by_slot.contains_key(&id_key) {
-                return id_key;
+            let slot_key = CallSlotKey::Id(cid.to_owned());
+            if self.gemini_calls_by_slot.contains_key(&slot_key) {
+                return slot_key;
             }
             if let Some((existing_key, _)) = self
                 .gemini_calls_by_slot
@@ -107,7 +107,7 @@ impl StreamState {
             {
                 return existing_key.clone();
             }
-            return id_key;
+            return slot_key;
         }
         CallSlotKey::Index(0)
     }
@@ -255,10 +255,11 @@ impl StreamState {
         }
         let d_type = delta.get("type").and_then(Value::as_str).unwrap_or("");
         match d_type {
-            "thought_summary" => {
+            "thought_summary" | "thought" => {
                 if let Some(t) = delta
                     .pointer("/content/text")
                     .or_else(|| delta.get("text"))
+                    .or_else(|| delta.get("thought"))
                     .and_then(Value::as_str)
                 {
                     self.gemini_thought_buf.push_str(t);

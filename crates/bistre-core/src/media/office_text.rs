@@ -84,7 +84,9 @@ pub fn extract_pdf_text(bytes: &[u8]) -> BistreResult<String> {
     }
     let (streams, had_corrupt) = scan_pdf_streams(bytes)?;
     let mut cmap = HashMap::new();
-    streams.iter().for_each(|s| parse_pdf_cmap(s, &mut cmap));
+    for s in &streams {
+        parse_pdf_cmap(s, &mut cmap);
+    }
     let mut out = String::new();
     for s in &streams {
         if out.len() < OUTPUT_STOP_BUDGET && find_bytes(s, b"begincmap").is_none() {

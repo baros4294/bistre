@@ -64,9 +64,14 @@ pub(crate) fn ensure_tls_provider() {
     });
 }
 
-/// Builds the shared provider `reqwest::Client` (see [`crate::http_clients::provider_client`]).
+/// Builds or returns the shared wake-aware provider `reqwest::Client` (`D5-4`).
 pub(crate) fn build_http_client() -> BistreResult<reqwest::Client> {
-    crate::http_clients::provider_client()
+    crate::http_clients::shared_provider_client()
+}
+
+/// Evicts stale pre-sleep TCP/HTTP2 keepalive pools on OS wake or network change (`D5-4`).
+pub(crate) fn evict_provider_http_pools() -> u64 {
+    crate::http_clients::evict_idle_http_pools()
 }
 
 async fn read_error_body(mut resp: reqwest::Response) -> String {

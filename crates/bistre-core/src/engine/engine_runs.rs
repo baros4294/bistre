@@ -553,7 +553,7 @@ pub(crate) async fn execute_durable_stream_loop(
         &wired,
         keys,
         model,
-        model_rates,
+        model_rates.clone(),
     )
     .await
     {
@@ -582,11 +582,11 @@ pub(crate) async fn execute_durable_stream_loop(
         max_steps,
         is_local,
         scope,
-        model_rates,
         media_out: initial_adv
-            .output_modalities(model, model_rates)
+            .output_modalities(model, model_rates.clone())
             .unwrap_or_default(),
-        reads: model_rates.and_then(|r| r.input_modalities),
+        reads: model_rates.as_ref().and_then(|r| r.input_modalities),
+        model_rates,
         catalog_voice: services
             .pricing
             .snapshot()

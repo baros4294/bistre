@@ -218,8 +218,9 @@ impl InProcessEngine {
             let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
             let profile = adv.speaking(&self.hydrate_provider(raw));
             let keys = self.load_key_ring(&provider_id)?;
+            let http = self.http_client()?;
             fetch_models_with_auth(
-                self.http_client()?,
+                &http,
                 &profile,
                 &keys,
                 adv.auth_mode,
@@ -710,8 +711,9 @@ impl InProcessEngine {
                 .map(|u| u.trim().to_owned())
                 .filter(|u| !u.is_empty())
                 .unwrap_or(settings.ota_feed_url);
+            let ota_http = self.ota_http_client()?;
             let (summary, verified) = ota::check_for_updates_on_channel(
-                self.ota_http_client()?,
+                &ota_http,
                 &feed_url,
                 CORE_VERSION,
                 &settings.ota_channel,

@@ -629,6 +629,14 @@ impl StreamState {
                         self.capture_openai_output_item(item, None, true);
                     }
                 }
+                let pending = core::mem::take(&mut self.openai_calls_by_slot);
+                for (_, acc) in pending {
+                    if acc.name.trim().is_empty() {
+                        self.out.dropped_incomplete_tool_calls = true;
+                    } else {
+                        self.push_tool_call_ex(acc.call_id, acc.name, acc.arguments, None, false);
+                    }
+                }
             }
             _ => {
                 if let Some(outputs) = val.get("output").and_then(Value::as_array) {
@@ -806,10 +814,6 @@ impl StreamState {
         }
     }
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "All callers already own call_id Strings extracted from SSE JSON frames."
-    )]
     pub(crate) fn push_tool_call(
         &mut self,
         call_id: String,
@@ -824,6 +828,10 @@ impl StreamState {
     /// When `is_summary_replay` is `true` (e.g. `response.completed` / `interaction.completed`),
     /// an already-seen `call_id` is deduplicated; when `false` (distinct parallel streamed slots),
     /// colliding IDs synthesize a unique call ID rather than silently dropping the parallel call.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "All callers already own call_id Strings extracted from SSE JSON frames."
+    )]
     pub(crate) fn push_tool_call_ex(
         &mut self,
         call_id: String,

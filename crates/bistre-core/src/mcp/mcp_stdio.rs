@@ -316,6 +316,7 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
 }
 
 /// Calls a tool on a local `stdio` MCP server using `server.env`.
+#[cfg(test)]
 pub(crate) async fn call_stdio_mcp_tool(
     server: &McpServerConfig,
     tool_name: &str,

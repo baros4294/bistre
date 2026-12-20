@@ -43,7 +43,7 @@ impl InProcessEngine {
         let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
         let raw_rates = self.pricing.rates_for(&scope, clean).await;
         let rates = adv.resolve_rates(clean, raw_rates);
-        let out_override = adv.output_modalities(clean, rates);
+        let out_override = adv.output_modalities(clean, rates.clone());
         let snap = self.pricing.snapshot();
         let extras = snap.extras(clean).cloned().unwrap_or_default();
         let default_voice = snap.voice(clean).map(ToOwned::to_owned);
@@ -317,7 +317,7 @@ impl InProcessEngine {
             &self.unpriced_allowed,
             &profile,
             model_id,
-            rates,
+            rates.as_ref(),
             text,
         )?;
         let catalog_voice = self
@@ -329,17 +329,12 @@ impl InProcessEngine {
             .filter(|v| !v.trim().is_empty())
             .or(catalog_voice.as_deref());
         let opts = SpeechOptions::for_engine(&self.storage, provider_id, voice_name)?;
-        let audio = synthesize_speech_with_privacy(
-            self.http_client()?,
-            &profile,
-            &keys,
-            model_id,
-            text,
-            &opts,
-        )
-        .await?;
+        let http = self.http_client()?;
+        let audio =
+            synthesize_speech_with_privacy(&http, &profile, &keys, model_id, text, &opts).await?;
         if let Some((reservation, fallback_est)) = reservation {
             let (cost, in_units, out_tokens) = rates
+                .as_ref()
                 .and_then(|r| settle_tts_cost_micros(profile.dialect, r, text, &audio))
                 .unwrap_or((fallback_est, 0, 0));
             reservation.settle(cost, in_units, out_tokens, "estimated".to_owned())?;
@@ -546,9 +541,10 @@ impl InProcessEngine {
             .pricing
             .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
             .await;
+        let http = self.http_client()?;
         transcribe_ephemeral_wav(
             &self.storage,
-            self.http_client()?,
+            &http,
             &chosen,
             &keys,
             &model,

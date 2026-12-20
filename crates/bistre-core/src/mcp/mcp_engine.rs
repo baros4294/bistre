@@ -296,12 +296,14 @@ fn close_dropped_eras(
     }
 }
 
+type ServerOrigin = (String, String, Option<u16>);
+
 fn forget_dropped_server_tokens(
     previous: &[McpServerConfig],
     next: &[McpServerConfig],
     vault: &LocalSecretVault,
 ) {
-    let kept_origins: HashMap<&str, Option<(String, String, Option<u16>)>> = next
+    let kept_origins: HashMap<&str, Option<ServerOrigin>> = next
         .iter()
         .map(|s| (s.id.as_str(), url_origin(&s.url)))
         .collect();
@@ -395,8 +397,7 @@ pub(crate) fn list_mcp_env_keys(storage: &StorageHandle, server_id: &str) -> Vec
     read_stored_servers(storage)
         .into_iter()
         .find(|s| s.id == server_id)
-        .map(|s| s.env_secret_keys)
-        .unwrap_or_default()
+        .map_or_else(Vec::new, |s| s.env_secret_keys)
 }
 
 /// Merges imported MCP servers against currently enabled servers: strips plaintext `env` values
@@ -429,4 +430,50 @@ pub(crate) fn merge_imported_mcp_servers(
             srv
         })
         .collect()
+}
+
+impl crate::InProcessEngine {
+    /// Runs the interactive 2026 MCP OAuth 2.1 authorization flow (RFC 9728 + RFC 8707 +
+    /// RFC 9207 `iss` validation + PKCE `S256` + `127.0.0.1:0` loopback callback) and seals
+    /// the issued token set inside `LocalSecretVault` (`D2-5`, `A-001`).
+    pub async fn authorize_mcp_server<F>(
+        &self,
+        server: &McpServerConfig,
+        pre_registered_client_id: Option<&str>,
+        timeout: std::time::Duration,
+        on_authorize_url: F,
+    ) -> BistreResult<()>
+    where
+        F: FnOnce(&str) -> BistreResult<()>,
+    {
+        use crate::mcp::oauth::{
+            await_loopback_oauth_callback, bind_loopback_oauth_callback,
+            discover_authorization_server, discover_protected_resource,
+            exchange_authorization_code, resolve_client_id, save_oauth_tokens,
+            start_authorization_flow,
+        };
+        let prm = discover_protected_resource(&self.mcp_http, &server.url, None).await?;
+        let issuer = prm.authorization_servers.first().ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_oauth_prm_no_as")
+        })?;
+        let as_meta = discover_authorization_server(&self.mcp_http, issuer).await?;
+        let client_id = resolve_client_id(&as_meta, pre_registered_client_id, None)?;
+        let (listener, redirect_uri) = bind_loopback_oauth_callback().await?;
+        let scope = (!prm.scopes_supported.is_empty()).then(|| prm.scopes_supported.join(" "));
+        let (auth_url, flow) = start_authorization_flow(
+            &server.id,
+            &server.url,
+            &as_meta,
+            &client_id,
+            &redirect_uri,
+            scope.as_deref(),
+        )?;
+        on_authorize_url(&auth_url)?;
+        let code = await_loopback_oauth_callback(listener, &flow, timeout).await?;
+        let now_ms = crate::turn_context::utc_now_unix_ms();
+        let tokens = exchange_authorization_code(&self.mcp_http, &flow, &code, now_ms).await?;
+        save_oauth_tokens(&self.vault, &server.id, &tokens)?;
+        bump_auth_epoch(&server.id);
+        Ok(())
+    }
 }

@@ -16,6 +16,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   PROPTEST_CASES: "32"
   RUST_VERSION: "1.100.0"
   FLUTTER_VERSION: "3.50.1"
@@ -118,7 +119,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
       - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
@@ -186,6 +188,8 @@ jobs:
         os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for Rust tests and FFI round-trip checks
     steps:
@@ -193,6 +197,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Install mold fast linker on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
       - name: Ensure unzip shim on Windows runners
         if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip == 'true'
         shell: bash
@@ -202,7 +213,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: ${{ runner.os == 'Linux' }}
+          cache: false
           pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - name: Resolve Dart Pub Workspace (locked)
         if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
@@ -307,7 +318,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
       - name: Restore cached Arabic fallback font for gallery scenes
         id: arabic-font-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -329,7 +341,7 @@ jobs:
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Run pure-Dart unit, widget, a11y, RTL, contrast (<=10s/file budget), and gallery golden bijection checks
+      - name: Run pure-Dart unit, widget, a11y, RTL, contrast (single-isolate, <=10s/file budget), and gallery golden bijection checks
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -342,10 +354,10 @@ jobs:
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           report_json="$(mktemp)"
           trap 'rm -f .dart_tool/bistre_hook_mode.json "$report_json"' EXIT
-          flutter test --concurrency=2 --exclude-tags ffi --exclude-tags gallery --reporter json > "$report_json"
-          python3 - "$report_json" <<'PY'
+          if ! flutter test test/all_tests_runner.dart --reporter json > "$report_json"; then
+            python3 - "$report_json" <<'PY' >&2
           import json, sys
-          suites, start_ms, test_suite, suite_end = {}, {}, {}, {}
+          tests = {}
           with open(sys.argv[1], encoding="utf-8") as fh:
               for line in fh:
                   line = line.strip()
@@ -353,40 +365,14 @@ jobs:
                       continue
                   ev = json.loads(line)
                   t = ev.get("type")
-                  if t == "suite":
-                      s = ev["suite"]
-                      suites[s["id"]] = s.get("path", "")
-                  elif t == "testStart":
-                      test = ev["test"]
-                      # Exclude synthetic Dart frontend-compiler "loading <path>" pseudo-tests so the
-                      # 10s budget measures actual test execution instead of isolate compile queues.
-                      if test.get("name", "").startswith("loading "):
-                          continue
-                      sid = test["suiteID"]
-                      ms = ev["time"]
-                      test_suite[test["id"]] = sid
-                      if sid not in start_ms or ms < start_ms[sid]:
-                          start_ms[sid] = ms
-                  elif t == "testDone":
-                      sid = test_suite.get(ev["testID"])
-                      if sid is not None:
-                          suite_end[sid] = max(suite_end.get(sid, 0), ev["time"])
-          slow = []
-          for sid, path in sorted(suites.items()):
-              if sid in start_ms and sid in suite_end:
-                  dur_s = (suite_end[sid] - start_ms[sid]) / 1000.0
-                  if dur_s > 10.0:
-                      slow.append((path, dur_s))
-          if slow:
-              for p, d in slow:
-                  print(f"ERROR: non-gallery Flutter test file exceeded 10s runtime budget: {p} ({d:.2f}s)", file=sys.stderr)
-              sys.exit(1)
-          print(f"OK: all {len(suites)} non-gallery Flutter test files stayed within <= 10.0s budget.")
+                  if t == "testStart":
+                      tests[ev["test"]["id"]] = ev["test"].get("name", "")
+                  elif t == "error":
+                      print(f"FAIL {tests.get(ev['testID'], ev['testID'])}:\n{ev.get('error', '')}\n{ev.get('stackTrace', '')}")
           PY
-          # Explicit deterministic Dart parser scaling & diagram/SVG fuzz suites (Lane 1).
-          flutter test --concurrency=1 \
-            test/markdown/markdown_parser_scaling_test.dart \
-            test/markdown/diagram_and_svg_scaling_test.dart
+            exit 1
+          fi
+          dart run ../../tools/bistre_guard/bin/bistre_guard.dart check-test-runtimes "$report_json"
           BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
@@ -422,7 +408,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: ${{ runner.os == 'Linux' }}
+          cache: false
           pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
@@ -430,7 +416,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb mold
       - name: Resolve Dart Pub Workspace (locked)
         shell: bash
         run: bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
@@ -446,7 +432,7 @@ jobs:
       - name: Build release daemon and FFI library once, then smoke-test daemon
         shell: bash
         env:
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
+          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=mold', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
         run: |
           set -euo pipefail
           cargo build --locked --release -p bistre-daemon -p bistre-ffi
@@ -513,7 +499,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: true
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -641,3 +628,127 @@ jobs:
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-arm64-16kb "$PLAN_ANDROID" "$RES_ANDROID"
           echo "OK: all Bistre CI gates passed."
+
+  prune-caches:
+    name: prune-caches
+    needs: [ci-gate]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # prune superseded GitHub Actions caches after main push succeeds
+    steps:
+      - name: Prune superseded and legacy CI caches (target <= 2.2 GiB)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          caches_json="$(gh api "repos/${REPO}/actions/caches?per_page=100" --paginate --jq '.actions_caches')"
+          export CACHES_JSON="$caches_json"
+          plan_json="$(python3 - <<'PY'
+          import json, os, re
+          from datetime import datetime, timezone, timedelta
+
+          raw = os.environ.get("CACHES_JSON", "[]").strip()
+          caches = []
+          for line in raw.splitlines():
+              line = line.strip()
+              if not line:
+                  continue
+              chunk = json.loads(line)
+              if isinstance(chunk, list):
+                  caches.extend(chunk)
+
+          total_before = sum(int(c.get("size_in_bytes", 0)) for c in caches)
+          now = datetime.now(timezone.utc)
+          pr_cutoff = now - timedelta(days=3)
+
+          def family_for(key: str) -> str:
+              m = re.match(r"^(v\d+-rust-.+?)-[0-9a-f]{8}-[0-9a-f]{8}$", key)
+              if m:
+                  return re.sub(r"-v\d+", "", m.group(1))
+              m = re.match(r"^(setup-java-[^-]+-[^-]+-gradle)-", key)
+              if m:
+                  return m.group(1)
+              m = re.match(r"^(flutter-pub-[^-]+)-", key)
+              if m:
+                  return m.group(1)
+              m = re.match(r"^(android-sdk-v\d+-[^-]+)-", key)
+              if m:
+                  return m.group(1)
+              if key.startswith("noto-arabic-font-"):
+                  return "noto-arabic-font"
+              return ""
+
+          def is_legacy_flutter_sdk(c: dict) -> bool:
+              key = c.get("key", "")
+              size = int(c.get("size_in_bytes", 0))
+              if key.startswith(("flutter-desktop-", "flutter-pub-")):
+                  return False
+              return key.startswith("flutter-") and size >= 300_000_000
+
+          to_delete = {}
+          by_family = {}
+          for c in caches:
+              cid = c.get("id")
+              if cid is None:
+                  continue
+              key = c.get("key", "")
+              ref = c.get("ref", "")
+              if is_legacy_flutter_sdk(c):
+                  to_delete[cid] = c
+                  continue
+              if ref.startswith("refs/pull/"):
+                  created = datetime.fromisoformat(c.get("created_at", "1970-01-01T00:00:00Z").replace("Z", "+00:00"))
+                  if created < pr_cutoff:
+                      to_delete[cid] = c
+                  continue
+              fam = family_for(key)
+              if fam:
+                  by_family.setdefault((ref, fam), []).append(c)
+
+          for _, group in by_family.items():
+              group.sort(key=lambda c: c.get("created_at", ""), reverse=True)
+              for stale in group[1:]:
+                  to_delete[stale["id"]] = stale
+
+          kept = [c for c in caches if c.get("id") not in to_delete]
+          total_after = sum(int(c.get("size_in_bytes", 0)) for c in kept)
+          cap_bytes = int(2.2 * 1024 * 1024 * 1024)
+          if total_after > cap_bytes:
+              pr_kept = sorted(
+                  [c for c in kept if c.get("ref", "").startswith("refs/pull/")],
+                  key=lambda c: c.get("last_accessed_at", c.get("created_at", "")),
+              )
+              for c in pr_kept:
+                  if total_after <= cap_bytes:
+                      break
+                  to_delete[c["id"]] = c
+                  total_after -= int(c.get("size_in_bytes", 0))
+
+          print(json.dumps({
+              "delete_ids": sorted(to_delete.keys()),
+              "total_before": total_before,
+              "total_after": total_after,
+              "deleted_count": len(to_delete),
+          }))
+          PY
+          )"
+          export PLAN_JSON="$plan_json"
+          delete_ids="$(jq -r '.delete_ids[]' <<<"$PLAN_JSON")"
+          deleted=0
+          for cid in $delete_ids; do
+            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            fi
+          done
+          before_gib="$(jq -r '(.total_before / 1073741824 * 100 | round) / 100' <<<"$PLAN_JSON")"
+          after_gib="$(jq -r '(.total_after / 1073741824 * 100 | round) / 100' <<<"$PLAN_JSON")"
+          echo "OK: pruned ${deleted} superseded cache(s) (${before_gib} GiB -> ${after_gib} GiB)."
+          {
+            echo "### CI Cache Prune Summary"
+            echo "- Pruned caches: ${deleted}"
+            echo "- Estimated active cache usage: ${before_gib} GiB -> ${after_gib} GiB (target <= 2.2 GiB)"
+          } >> "$GITHUB_STEP_SUMMARY"

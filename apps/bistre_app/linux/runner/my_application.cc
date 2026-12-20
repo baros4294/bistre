@@ -131,6 +131,13 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     host_media_stop();
     g_autoptr(FlValue) stopped = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(stopped));
+  } else if (g_strcmp0(method, "startMicCapture") == 0) {
+    g_autoptr(FlValue) started = fl_value_new_bool(host_mic_start());
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(started));
+  } else if (g_strcmp0(method, "stopMicCapture") == 0) {
+    host_mic_stop();
+    g_autoptr(FlValue) stopped = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(stopped));
   } else if (has_map && g_strcmp0(method, "copyPicture") == 0) {
     g_autoptr(FlValue) copied = fl_value_new_bool(copy_picture(args));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(copied));
@@ -247,6 +254,22 @@ static void media_failed_cb(gpointer user_data) {
                                   nullptr, nullptr, nullptr, nullptr);
 }
 
+// 16 kHz mono 16-bit signed LE PCM chunk from Linux mic capture, encoded as Base64.
+static void mic_chunk_cb(const gchar* base64, gpointer user_data) {
+  if (base64 == nullptr || *base64 == '\0' || user_data == nullptr) return;
+  g_autoptr(FlValue) arg = fl_value_new_string(base64);
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data), "onMicPcmChunk",
+                                  arg, nullptr, nullptr, nullptr);
+}
+
+// Stop active capture and playback cleanly when the top-level window is destroyed.
+static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
+  (void)widget;
+  (void)user_data;
+  host_mic_stop();
+  host_media_stop();
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -255,6 +278,17 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  // Single-instance D-Bus activation: restore and focus the existing primary window.
+  GList* existing_windows =
+      gtk_application_get_windows(GTK_APPLICATION(application));
+  if (existing_windows != nullptr && existing_windows->data != nullptr) {
+    GtkWindow* existing = GTK_WINDOW(existing_windows->data);
+    gtk_widget_show(GTK_WIDGET(existing));
+    gtk_window_deiconify(existing);
+    gtk_window_present(existing);
+    return;
+  }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -312,6 +346,8 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(self->host_channel, host_method_cb, window,
                                             nullptr);
   host_media_init(media_failed_cb, self->host_channel);
+  host_mic_set_callback(mic_chunk_cb, self->host_channel);
+  g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -350,6 +386,8 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  host_mic_stop();
+  host_mic_set_callback(nullptr, nullptr);
   host_media_stop();
   host_media_init(nullptr, nullptr);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
@@ -375,7 +413,12 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+#if GLIB_CHECK_VERSION(2, 74, 0)
+  const GApplicationFlags flags = G_APPLICATION_DEFAULT_FLAGS;
+#else
+  const GApplicationFlags flags = G_APPLICATION_FLAGS_NONE;
+#endif
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     flags, nullptr));
 }

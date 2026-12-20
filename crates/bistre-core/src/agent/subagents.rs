@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
@@ -25,6 +26,7 @@ pub(crate) struct SubagentSandbox {
 /// Prepares an isolated sandbox directory for a background subagent under `scratch_parent`:
 /// - Uses `git worktree add --detach` when `source_root` is a valid Git repository and `git` is available.
 /// - Falls back deterministically to a clean filtered directory copy on non-git folders or Android.
+#[cfg(test)]
 pub(crate) async fn prepare_worktree_sandbox(
     source_root: &Path,
     scratch_parent: &Path,
@@ -108,11 +110,11 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     .await
 }
 
-fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
+pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
     if depth > 8 {
         return Ok(());
     }
-    std::fs::create_dir_all(dst)
+    bistre_protocol::ensure_private_dir(dst)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_mkdir"))?;
     let entries = std::fs::read_dir(src)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_readdir"))?;
@@ -126,14 +128,17 @@ fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResult<()> {
         ) {
             continue;
         }
-        let Ok(ft) = entry.file_type() else {
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
             continue;
         };
+        if meta.is_symlink() {
+            continue;
+        }
         let from = entry.path();
         let to = dst.join(&name);
-        if ft.is_dir() {
+        if meta.is_dir() {
             copy_dir_filtered(&from, &to, depth.saturating_add(1))?;
-        } else if !ft.is_symlink() {
+        } else if meta.is_file() {
             // Never copy secret files into scratch sandboxes.
             if crate::tools::is_forbidden_secret_path(&name_str) {
                 continue;

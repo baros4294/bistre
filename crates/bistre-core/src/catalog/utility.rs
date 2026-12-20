@@ -367,8 +367,14 @@ impl InProcessEngine {
                 .rates_for(&crate::registry::CatalogScope::of(&provider), &model)
                 .await,
         );
-        let reservation =
-            self.reserve_utility_spend(thread_id, &provider, &model, rates, est_input, slot)?;
+        let reservation = self.reserve_utility_spend(
+            thread_id,
+            &provider,
+            &model,
+            rates.clone(),
+            est_input,
+            slot,
+        )?;
 
         let gen_params = GenerationParams {
             temperature_milli: None,
@@ -395,7 +401,7 @@ impl InProcessEngine {
             disable_legacy_fallback: !adv.use_legacy_fallback,
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
-            model_supports_reasoning: rates.and_then(|r| r.reasoning),
+            model_supports_reasoning: rates.as_ref().and_then(|r| r.reasoning),
             cached_caps,
             disable_continuation: slot == UtilitySlot::Title,
             disable_prompt_cache: true,
@@ -403,8 +409,9 @@ impl InProcessEngine {
         };
         let cancel = AtomicBool::new(false);
         let partial_out = std::sync::Mutex::new(String::new());
+        let http = self.http_client()?;
         let stream_fut = providers::stream_completion_with_options(
-            self.http_client()?,
+            &http,
             &provider,
             &keys,
             &model,
@@ -429,7 +436,7 @@ impl InProcessEngine {
                         thread_id,
                         &provider,
                         &model,
-                        rates,
+                        rates.clone(),
                         est_input,
                         &partial,
                         is_local,

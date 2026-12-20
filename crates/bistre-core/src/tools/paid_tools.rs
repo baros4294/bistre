@@ -326,7 +326,7 @@ mod tests {
             "search_context_cost_per_query": {"search_context_size_low": 0.025, "search_context_size_high": 0.05},
             "code_interpreter_cost_per_session": 0.03}});
         let entries = crate::registry::parse_source("litellm", doc.to_string().as_bytes());
-        let rates = entries.first().map_or_default(|e| e.rates);
+        let rates = entries.first().map_or_default(|e| e.rates.clone());
         assert_eq!(
             rates.per_search_micros,
             Some(50_000),

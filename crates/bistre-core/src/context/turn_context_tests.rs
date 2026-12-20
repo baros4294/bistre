@@ -1,6 +1,8 @@
 use super::*;
-use bistre_protocol::{GoalStatus, ProviderDialect, TrustPreset};
 use serde_json::{Value, json};
+
+#[path = "goal_turn_tests.rs"]
+mod goal_tests;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -33,10 +35,9 @@ fn any_spending_limit_counts_and_an_unreadable_one_counts_too() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn tool_history_uncompacted_below_context_threshold() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("tool_hist.sqlite"))?;
+fn seed_twenty_tool_calls(
+    storage: &StorageHandle,
+) -> Result<(String, String), Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Tools", ThreadMode::Act, None, None)?;
     let mut parent = Some(
         storage
@@ -52,31 +53,31 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
     let payload = "line status ok: src/app.rs -> verified ".repeat(45);
     for i in 0..20 {
         let call_id = format!("call-{i}");
+        let a_meta = json!({
+            "tool_calls": [{
+                "call_id": call_id,
+                "name": "read",
+                "arguments_json": format!("{{\"path\":\"src/file_{i}.rs\"}}")
+            }]
+        })
+        .to_string();
         let a = storage.append_node(
             thread.id.clone(),
             parent,
             NodeRole::Assistant,
             String::new(),
-            Some(
-                json!({
-                    "tool_calls": [{
-                        "call_id": call_id,
-                        "name": "read",
-                        "arguments_json": format!("{{\"path\":\"src/file_{i}.rs\"}}")
-                    }]
-                })
-                .to_string(),
-            ),
+            Some(a_meta),
         )?;
+        let t_meta = json!({
+            "tool_result": { "call_id": call_id, "name": "read", "is_error": false }
+        })
+        .to_string();
         let t = storage.append_node(
             thread.id.clone(),
             Some(a.id),
             NodeRole::Tool,
             format!("step {i}: {payload}"),
-            Some(
-                json!({ "tool_result": { "call_id": call_id, "name": "read", "is_error": false } })
-                    .to_string(),
-            ),
+            Some(t_meta),
         )?;
         parent = Some(t.id);
     }
@@ -89,10 +90,18 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
             None,
         )?
         .id;
+    Ok((thread.id, leaf))
+}
+
+#[test]
+fn tool_history_uncompacted_below_context_threshold() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("tool_hist.sqlite"))?;
+    let (thread_id, leaf) = seed_twenty_tool_calls(&storage)?;
 
     let under_half = project_turn_history_with_options(
         &storage,
-        &thread.id,
+        &thread_id,
         &leaf,
         TurnHistoryOptions {
             ctx_window: Some(200_000),
@@ -119,7 +128,7 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
 
     let mid_continue = project_turn_history_with_options(
         &storage,
-        &thread.id,
+        &thread_id,
         &leaf,
         TurnHistoryOptions {
             ctx_window: Some(8_000),
@@ -138,7 +147,7 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
 
     let above_60 = project_turn_history_with_options(
         &storage,
-        &thread.id,
+        &thread_id,
         &leaf,
         TurnHistoryOptions {
             ctx_window: Some(8_000),
@@ -152,7 +161,7 @@ fn tool_history_uncompacted_below_context_threshold() -> TestResult {
         .iter()
         .filter(|n| n.role == NodeRole::Tool && n.content.contains("[tool output compacted"))
         .collect();
-    assert!(!compacted_tools.is_empty());
+    assert_ne!(compacted_tools.len(), 0);
     assert!(
         compacted_tools
             .iter()
@@ -219,493 +228,9 @@ fn context_prune_mask_in_turn_projection_preserves_tool_call_id() -> TestResult 
     Ok(())
 }
 
-#[test]
-fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_gate.sqlite"))?;
-    let wire_openai = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
-    let wire_custom =
-        vec![json!({ "type": "function", "function": { "name": crate::goal::GOAL_COMPLETE } })];
-    let wire_without = vec![json!({ "type": "function", "name": "read" })];
-    assert!(crate::goal::tools_wire_has_goal_complete(&wire_openai));
-    assert!(crate::goal::tools_wire_has_goal_complete(&wire_custom));
-    assert!(!crate::goal::tools_wire_has_goal_complete(&wire_without));
-
-    let plan_thread = storage.create_thread(None, "Plan", ThreadMode::Plan, None, None)?;
-    crate::goal::set_objective(&storage, &plan_thread.id, "Ship plan")?;
-    let p_u = storage.append_node(
-        plan_thread.id.clone(),
-        None,
-        NodeRole::User,
-        "Go".to_owned(),
-        Some(crate::goal::human_turn_meta()),
-    )?;
-    let p_a = storage.append_node(
-        plan_thread.id.clone(),
-        Some(p_u.id),
-        NodeRole::Assistant,
-        "Plan".to_owned(),
-        None,
-    )?;
-    let mut plan_cat = crate::agent_tools::ActiveToolCatalog {
-        trust_preset: TrustPreset::GuidedCraft,
-        ..Default::default()
-    };
-    crate::goal::offer(&mut plan_cat, &storage, &plan_thread.id, ThreadMode::Plan);
-    assert!(plan_cat.canonical_schemas.is_empty());
-    let mut buf = String::new();
-    assert!(!crate::goal::append_prompt(
-        &storage,
-        &plan_thread.id,
-        ThreadMode::Plan,
-        TrustPreset::GuidedCraft,
-        &wire_openai,
-        &mut buf
-    ));
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &plan_thread.id, &p_a.id, true, false, false)?,
-        None
-    );
-
-    let act = storage.create_thread(None, "Act", ThreadMode::Act, None, None)?;
-    crate::goal::set_objective(&storage, &act.id, "--checks 2 Finish")?;
-    assert!(!crate::goal::append_prompt(
-        &storage,
-        &act.id,
-        ThreadMode::Act,
-        TrustPreset::Off,
-        &wire_openai,
-        &mut buf
-    ));
-    assert!(!crate::goal::append_prompt(
-        &storage,
-        &act.id,
-        ThreadMode::Act,
-        TrustPreset::GuidedCraft,
-        &wire_without,
-        &mut buf
-    ));
-    let mut leaf = storage
-        .append_node(
-            act.id.clone(),
-            None,
-            NodeRole::User,
-            "Go".to_owned(),
-            Some(crate::goal::human_turn_meta()),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A1".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &act.id, &leaf, false, false, false)?,
-        None
-    );
-
-    let mut settings = storage.load_settings()?;
-    settings.trust_preset = TrustPreset::Off;
-    storage.save_settings(settings.clone())?;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &act.id, &leaf, true, false, false)?,
-        None
-    );
-    settings.trust_preset = TrustPreset::GuidedCraft;
-    storage.save_settings(settings)?;
-
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::User,
-            crate::goal::GOAL_CHECK_PROMPT.to_owned(),
-            Some(crate::goal::check_meta("r1")),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A2".to_owned(),
-            None,
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::User,
-            "[Background task done]".to_owned(),
-            Some(json!({ "bg_task_wakeup": true, "origin": "bg_task_wakeup" }).to_string()),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A3".to_owned(),
-            None,
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::User,
-            "Steer note".to_owned(),
-            Some(json!({ "steered_mid_run": true, "origin": "steering" }).to_string()),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A4".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &act.id, &leaf, true, false, false)?,
-        Some(2)
-    );
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::User,
-            crate::goal::GOAL_CHECK_PROMPT.to_owned(),
-            Some(crate::goal::check_meta("r1")),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A5".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &act.id, &leaf, true, false, false)?,
-        None
-    );
-
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::User,
-            "New human ask".to_owned(),
-            Some(crate::goal::human_turn_meta()),
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            act.id.clone(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "A6".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, &act.id, &leaf, true, false, false)?,
-        Some(1)
-    );
-
-    let (tx, _rx) = broadcast::channel::<EngineEvent>(8);
-    storage.set_kv_meta(
-        format!("{}{}", crate::goal::PERSISTENT_KEY_PREFIX, act.id),
-        "0".to_owned(),
-    )?;
-    let mut step_idx = 0_u32;
-    let st = take_steering(
-        &storage,
-        &tx,
-        &act.id,
-        "r1",
-        leaf,
-        &mut step_idx,
-        MoneyMicros::ZERO,
-        crate::goal::GoalCheckPolicy {
-            goal_complete_offered: true,
-            abnormal_stop: false,
-            has_active_tasks: false,
-            persistent_mode: true,
-        },
-    );
-    assert!(matches!(st, Steering::Done));
-    assert_eq!(
-        crate::goal::load(&storage, &act.id)?.map(|g| g.status),
-        Some(GoalStatus::Stopped)
-    );
-    Ok(())
-}
-
-#[test]
-fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_hash.sqlite"))?;
-    let thread = storage.create_thread(None, "Hash", ThreadMode::Act, None, None)?;
-    let u = storage.append_node(
-        thread.id.clone(),
-        None,
-        NodeRole::User,
-        "Build parser".to_owned(),
-        Some(crate::goal::human_turn_meta()),
-    )?;
-    let (_, _, prompt_none) = load_turn_context(&storage, &thread.id, &u.id, "Frozen base")?;
-    let hash_none = crate::replay_policy::ReplayContext::new(
-        ProviderDialect::OpenAi,
-        "p1",
-        "test-chat-model",
-        &prompt_none,
-        "",
-        Some(&thread.id),
-    )
-    .system_hash;
-
-    crate::goal::set_objective(&storage, &thread.id, "Goal A")?;
-    let (mut history, mode, prompt_a) =
-        load_turn_context(&storage, &thread.id, &u.id, "Frozen base")?;
-    assert!(!prompt_a.contains("[Goal for this chat]"));
-    let hash_a = crate::replay_policy::ReplayContext::new(
-        ProviderDialect::OpenAi,
-        "p1",
-        "test-chat-model",
-        &prompt_a,
-        "",
-        Some(&thread.id),
-    )
-    .system_hash;
-    assert_eq!(hash_none, hash_a);
-
-    let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
-    assert!(crate::goal::inject_goal_reminder(
-        &storage,
-        &thread.id,
-        mode,
-        TrustPreset::GuidedCraft,
-        &wire,
-        &mut history
-    ));
-    assert_eq!(history.len(), 2);
-    assert_eq!(
-        history.first().map(|n| n.content.as_str()),
-        Some("Build parser")
-    );
-    assert!(history.last().is_some_and(crate::goal::is_goal_reminder));
-    let alt = compaction::enforce_role_alternation_with(history, false);
-    assert_eq!(alt.len(), 2);
-    assert_eq!(
-        alt.first().map(|n| n.content.as_str()),
-        Some("Build parser")
-    );
-
-    let target = crate::replay_policy::ReplayContext::new(
-        ProviderDialect::OpenAi,
-        "p1",
-        "test-chat-model",
-        &prompt_a,
-        "",
-        Some(&thread.id),
-    );
-    let a_meta = json!({
-        "origin": {
-            "dialect": "openai", "provider_id": "p1", "model_id": "test-chat-model",
-            "system_hash": target.system_hash, "tools_hash": target.tools_hash
-        },
-        "server_state": { "response_id": "resp-1", "store_enabled": true }
-    });
-    let a = storage.append_node(
-        thread.id.clone(),
-        Some(u.id),
-        NodeRole::Assistant,
-        "Started".to_owned(),
-        Some(a_meta.to_string()),
-    )?;
-    let u2 = storage.append_node(
-        thread.id.clone(),
-        Some(a.id),
-        NodeRole::User,
-        "Continue".to_owned(),
-        Some(crate::goal::human_turn_meta()),
-    )?;
-    let (mut chain_hist, _, _) = load_turn_context(&storage, &thread.id, &u2.id, "Frozen base")?;
-    assert!(crate::goal::inject_goal_reminder(
-        &storage,
-        &thread.id,
-        ThreadMode::Act,
-        TrustPreset::GuidedCraft,
-        &wire,
-        &mut chain_hist
-    ));
-    let plan = crate::replay_policy::chain_plan_guarded(&chain_hist, &target, true, false)
-        .ok_or("chain plan")?;
-    let sent_tail = chain_hist.get(plan.first_new_index..).unwrap_or_default();
-    assert!(sent_tail.iter().any(crate::goal::is_goal_reminder));
-    assert!(crate::goal::has_goal_chain_drift(&storage, &thread.id, 0));
-    Ok(())
-}
-
-#[test]
-fn a_goal_opens_closes_with_its_summary_and_clears() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_life.sqlite"))?;
-    let set = crate::goal::set_objective(&storage, "t1", "  Ship the\u{7} parser \n")?;
-    assert_eq!(set.map(|g| g.objective), Some("Ship the parser".to_owned()));
-    assert!(crate::goal::dispatch(&storage, "t1", &json!({ "summary": "done" })).is_err());
-    let out = crate::goal::dispatch(
-        &storage,
-        "t1",
-        &json!({ "summary": "Parser shipped", "verification": "Tests pass" }),
-    )?;
-    assert!(out.ok);
-    let goal = crate::goal::load(&storage, "t1")?.ok_or("goal kept")?;
-    assert!(goal.completed);
-    assert_eq!(goal.summary, "Parser shipped\n\nTests pass");
-    assert!(
-        crate::goal::dispatch(
-            &storage,
-            "t1",
-            &json!({ "summary": "a", "verification": "b" })
-        )
-        .is_err()
-    );
-    assert_eq!(crate::goal::set_objective(&storage, "t1", " \n ")?, None);
-    assert_eq!(crate::goal::load(&storage, "t1")?, None);
-    let long = "x".repeat(crate::goal::MAX_GOAL_CHARS + 1);
-    assert!(crate::goal::set_objective(&storage, "t1", &long).is_err());
-    Ok(())
-}
-
-#[test]
-fn only_an_open_goal_reaches_the_prompt() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_prompt.sqlite"))?;
-    let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
-    crate::goal::set_objective(&storage, "t1", "Port the tests")?;
-    let mut prompt = "Base".to_owned();
-    assert!(crate::goal::append_prompt(
-        &storage,
-        "t1",
-        ThreadMode::Act,
-        TrustPreset::GuidedCraft,
-        &wire,
-        &mut prompt
-    ));
-    assert!(prompt.starts_with("Base\n\n[Goal for this chat]\nPort the tests\n"));
-    crate::goal::dispatch(
-        &storage,
-        "t1",
-        &json!({ "summary": "a", "verification": "b" }),
-    )?;
-    let mut closed = String::new();
-    assert!(!crate::goal::append_prompt(
-        &storage,
-        "t1",
-        ThreadMode::Act,
-        TrustPreset::GuidedCraft,
-        &wire,
-        &mut closed
-    ));
-    assert_eq!(closed, "");
-    assert_eq!(
-        crate::test_support::prompt_rule_breaks(crate::goal::GOAL_CHECK_PROMPT),
-        Vec::<String>::new()
-    );
-    Ok(())
-}
-
-#[test]
-fn work_checks_are_bounded_per_user_message() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("goal_bound.sqlite"))?;
-    let thread = storage.create_thread(None, "Goal", ThreadMode::Act, None, None)?;
-    let tid = thread.id.as_str();
-    let mut leaf = storage
-        .append_node(tid.to_owned(), None, NodeRole::User, "Go".to_owned(), None)?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, tid, &leaf, true, false, false)?,
-        None
-    );
-    crate::goal::set_objective(&storage, tid, "Finish")?;
-    for step in 1..=u32::try_from(crate::goal::MAX_GOAL_CHECKS).unwrap_or(3) {
-        leaf = storage
-            .append_node(
-                tid.to_owned(),
-                Some(leaf),
-                NodeRole::Assistant,
-                "Step".to_owned(),
-                None,
-            )?
-            .id;
-        assert_eq!(
-            crate::goal::check_due_with_policy(&storage, tid, &leaf, true, false, false)?,
-            Some(step)
-        );
-        leaf = storage
-            .append_node(
-                tid.to_owned(),
-                Some(leaf),
-                NodeRole::User,
-                crate::goal::GOAL_CHECK_PROMPT.to_owned(),
-                Some(crate::goal::check_meta("r1")),
-            )?
-            .id;
-    }
-    leaf = storage
-        .append_node(
-            tid.to_owned(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "Step".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, tid, &leaf, true, false, false)?,
-        None
-    );
-    leaf = storage
-        .append_node(
-            tid.to_owned(),
-            Some(leaf),
-            NodeRole::User,
-            "More".to_owned(),
-            None,
-        )?
-        .id;
-    leaf = storage
-        .append_node(
-            tid.to_owned(),
-            Some(leaf),
-            NodeRole::Assistant,
-            "Step".to_owned(),
-            None,
-        )?
-        .id;
-    assert_eq!(
-        crate::goal::check_due_with_policy(&storage, tid, &leaf, true, false, false)?,
-        Some(1)
-    );
-    Ok(())
-}
-
-#[test]
-fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("dag_io.sqlite"))?;
+fn seed_branching_export_thread(
+    storage: &StorageHandle,
+) -> Result<(String, String, String), Box<dyn std::error::Error>> {
     let thread = storage.create_thread(None, "Branches", ThreadMode::Act, None, None)?;
     let root = storage.append_node(
         thread.id.clone(),
@@ -731,19 +256,27 @@ fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> Te
     )?;
     let b2 = storage.append_node(
         thread.id.clone(),
-        Some(root.id.clone()),
+        Some(root.id),
         NodeRole::Assistant,
         "A2".to_owned(),
         None,
     )?;
     let leaf = storage.append_node(
         thread.id.clone(),
-        Some(b2.id.clone()),
+        Some(b2.id),
         NodeRole::User,
         "Follow".to_owned(),
         None,
     )?;
-    let single_json = storage.export_thread(&thread.id, "json")?;
+    Ok((thread.id, b1.id, leaf.id))
+}
+
+#[test]
+fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("dag_io.sqlite"))?;
+    let (thread_id, b1_id, leaf_id) = seed_branching_export_thread(&storage)?;
+    let single_json = storage.export_thread(&thread_id, "json")?;
     assert!(!single_json.contains("drop_seg_sig") && !single_json.contains("drop_resp"));
     assert!(!single_json.contains("drop_ss") && single_json.contains("continuation_segments"));
     let mut parsed: Value = serde_json::from_str(&single_json)?;
@@ -760,7 +293,7 @@ fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> Te
     let imported = storage
         .list_threads(None)?
         .into_iter()
-        .find(|t| t.id != thread.id)
+        .find(|t| t.id != thread_id)
         .ok_or("missing")?;
     let nodes = storage.list_nodes(&imported.id)?;
     assert_eq!(nodes.len(), 4);
@@ -781,7 +314,7 @@ fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> Te
             .unwrap_or("")
             .contains("part2")
     );
-    assert_ne!(b1.id, leaf.id);
+    assert_ne!(b1_id, leaf_id);
     let cyclic = json!({
         "title": "Cycle", "mode": "act", "nodes": [
             { "id": "a", "parent_id": "b", "role": "user", "content": "1" },

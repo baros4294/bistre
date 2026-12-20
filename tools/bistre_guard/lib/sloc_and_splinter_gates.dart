@@ -19,12 +19,14 @@ const int minSplinterSloc = 30;
 const double maxAssertionDropPercent = 10.0;
 
 /// Subsystem prefixes tracked by monotonic total-SLOC ratchets in `.guard/policy.lock.json`.
+/// `apps/bistre_app/test` is governed by structural test quality gates (`<= 650` SLOC/file,
+/// `<= 10.0s` runtime/file, zero non-zero `Future.delayed`, and assertion-bearing density)
+/// rather than a global test-SLOC ceiling.
 const List<String> ratchetedSubsystems = <String>[
   'crates/bistre-core',
   'crates/bistre-storage',
   'crates/bistre-daemon',
   'apps/bistre_app/lib',
-  'apps/bistre_app/test',
   'apps/bistre_app/test/support',
 ];
 
@@ -232,7 +234,8 @@ void checkSubsystemSlocRatchets(
   if (caps.isEmpty) return;
   final actual = measureSubsystemSloc(repoRoot, files, readBytes: readBytes);
   for (final entry in caps.entries) {
-    final measured = actual[entry.key] ?? 0;
+    if (!actual.containsKey(entry.key)) continue;
+    final measured = actual[entry.key]!;
     if (measured > entry.value) {
       errors.add(
         '[ratchet-subsystem-sloc] ${entry.key}:1 totals $measured SLOC (> ${entry.value} ratchet).',

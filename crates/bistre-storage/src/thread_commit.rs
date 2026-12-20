@@ -128,17 +128,23 @@ fn load_manual_continue_source(
     Ok((source_row.0, source_row.2, has_children))
 }
 
+/// Owned payload for [`StorageHandle::commit_assistant_node_and_clear_wal`].
+#[derive(Debug, Clone)]
+pub struct AtomicAssistantCommit {
+    pub run_id: String,
+    pub thread_id: String,
+    pub parent_id: Option<String>,
+    pub content: String,
+    pub provider_meta_json: Option<String>,
+    pub created_at_ms: i64,
+}
+
 impl StorageHandle {
     /// Atomically inserts an assistant node, advances `threads.active_head_node_id`/`updated_at_ms`,
     /// and clears staged `agent_run_chunks` for `run_id` inside ONE `BEGIN IMMEDIATE` transaction.
     pub fn commit_assistant_node_and_clear_wal(
         &self,
-        run_id: String,
-        thread_id: String,
-        parent_id: Option<String>,
-        content: String,
-        provider_meta_json: Option<String>,
-        created_at_ms: i64,
+        commit: AtomicAssistantCommit,
     ) -> BistreResult<NodeRecord> {
         let id = Uuid::now_v7().to_string();
         self.write_node_change(move |conn| {
@@ -149,23 +155,23 @@ impl StorageHandle {
                 &tx,
                 &AssistantInsert {
                     id: &id,
-                    thread_id: &thread_id,
-                    parent_id: parent_id.as_deref(),
-                    content: &content,
-                    provider_meta_json: provider_meta_json.as_deref(),
-                    created_at_ms,
+                    thread_id: &commit.thread_id,
+                    parent_id: commit.parent_id.as_deref(),
+                    content: &commit.content,
+                    provider_meta_json: commit.provider_meta_json.as_deref(),
+                    created_at_ms: commit.created_at_ms,
                 },
             )?;
-            clear_run_stream_chunks(&tx, &run_id)?;
+            clear_run_stream_chunks(&tx, &commit.run_id)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(NodeRecord {
                 id: id.clone(),
-                thread_id: thread_id.clone(),
-                parent_id: parent_id.clone(),
+                thread_id: commit.thread_id.clone(),
+                parent_id: commit.parent_id.clone(),
                 role: NodeRole::Assistant,
-                content: content.clone(),
-                provider_meta_json: provider_meta_json.clone(),
-                created_at_ms,
+                content: commit.content.clone(),
+                provider_meta_json: commit.provider_meta_json.clone(),
+                created_at_ms: commit.created_at_ms,
             })
         })
     }

@@ -21,7 +21,8 @@ constexpr int kMaxWorkAreaPercent = 80;
 // The engine's callback: forwards the events playback needs to the UI thread.
 class EngineNotify : public IMFMediaEngineNotify {
  public:
-  explicit EngineNotify(HWND target) : target_(target) {}
+  EngineNotify(HWND target, uint32_t generation)
+      : target_(target), generation_(generation) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -43,7 +44,7 @@ class EngineNotify : public IMFMediaEngineNotify {
   STDMETHODIMP EventNotify(DWORD event, DWORD_PTR, DWORD) override {
     if (event == MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA || event == MF_MEDIA_ENGINE_EVENT_ENDED ||
         event == MF_MEDIA_ENGINE_EVENT_ERROR) {
-      PostMessageW(target_, kEngineEventMessage, event, 0);
+      PostMessageW(target_, kEngineEventMessage, event, static_cast<LPARAM>(generation_));
     }
     return S_OK;
   }
@@ -51,6 +52,7 @@ class EngineNotify : public IMFMediaEngineNotify {
  private:
   virtual ~EngineNotify() = default;
   HWND target_;
+  uint32_t generation_;
   std::atomic<ULONG> refs_{1};
 };
 
@@ -94,7 +96,11 @@ HostMedia::HostMedia(std::function<void()> on_failed) : on_failed_(std::move(on_
 
 HostMedia::~HostMedia() {
   Stop();
-  if (event_window_ != nullptr) DestroyWindow(event_window_);
+  if (event_window_ != nullptr) {
+    SetWindowLongPtrW(event_window_, GWLP_USERDATA, 0);
+    DestroyWindow(event_window_);
+    event_window_ = nullptr;
+  }
   if (mf_started_) MFShutdown();
 }
 
@@ -106,9 +112,12 @@ bool HostMedia::Play(HWND owner, const std::wstring& path, const std::wstring& t
     if (FAILED(MFStartup(MF_VERSION))) return false;
     mf_started_ = true;
   }
+  const uint32_t gen = ++generation_;
   if (video) {
     RECT owner_rect{};
-    GetWindowRect(owner, &owner_rect);
+    if (owner == nullptr || !GetWindowRect(owner, &owner_rect)) {
+      SystemParametersInfoW(SPI_GETWORKAREA, 0, &owner_rect, 0);
+    }
     const int x = owner_rect.left + (owner_rect.right - owner_rect.left - kVideoWindowWidth) / 2;
     const int y = owner_rect.top + (owner_rect.bottom - owner_rect.top - kVideoWindowHeight) / 2;
     video_window_ = CreateWindowExW(0, kVideoWindowClass, title.c_str(),
@@ -120,7 +129,7 @@ bool HostMedia::Play(HWND owner, const std::wstring& path, const std::wstring& t
   }
   Released<IMFMediaEngineClassFactory> factory;
   Released<IMFAttributes> attributes;
-  Released<EngineNotify> notify{new EngineNotify(event_window_)};
+  Released<EngineNotify> notify{new EngineNotify(event_window_, gen)};
   HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(&factory.ptr));
   if (SUCCEEDED(hr)) hr = MFCreateAttributes(&attributes.ptr, 2);
@@ -145,6 +154,7 @@ bool HostMedia::Play(HWND owner, const std::wstring& path, const std::wstring& t
 }
 
 void HostMedia::Stop() {
+  ++generation_;
   if (engine_ != nullptr) {
     engine_->Shutdown();
     engine_->Release();
@@ -153,12 +163,13 @@ void HostMedia::Stop() {
   if (video_window_ != nullptr) {
     const HWND window = video_window_;
     video_window_ = nullptr;
+    SetWindowLongPtrW(window, GWLP_USERDATA, 0);
     DestroyWindow(window);
   }
 }
 
-void HostMedia::OnEngineEvent(DWORD event) {
-  if (engine_ == nullptr) return;
+void HostMedia::OnEngineEvent(DWORD event, uint32_t generation) {
+  if (engine_ == nullptr || generation != generation_) return;
   switch (event) {
     case MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA:
       FitVideoWindow();
@@ -210,7 +221,9 @@ void HostMedia::UpdateVideoRect() {
 
 LRESULT CALLBACK HostMedia::EventProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   if (message == kEngineEventMessage) {
-    if (HostMedia* self = FromWindow(hwnd)) self->OnEngineEvent(static_cast<DWORD>(wparam));
+    if (HostMedia* self = FromWindow(hwnd)) {
+      self->OnEngineEvent(static_cast<DWORD>(wparam), static_cast<uint32_t>(lparam));
+    }
     return 0;
   }
   return DefWindowProcW(hwnd, message, wparam, lparam);

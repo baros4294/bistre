@@ -29,7 +29,7 @@ const MAX_MCP_MEDIA_BLOB_BYTES: usize = 16 * 1024 * 1024;
 /// Upper bound on base64 input bytes before decoding (`16 MiB` decoded).
 const MAX_MCP_MEDIA_B64_BYTES: usize = (MAX_MCP_MEDIA_BLOB_BYTES / 3 + 2) * 4;
 
-/// JSON Schema keywords kept verbatim (when value shape is valid) across OpenAI, Anthropic, and
+/// JSON Schema keywords kept verbatim (when value shape is valid) across `OpenAI`, Anthropic, and
 /// Google Gemini function-calling dialects.
 const ALLOWED_SCALAR_KEYWORDS: &[&str] = &[
     "description",
@@ -497,7 +497,7 @@ mod tests {
             }),
             Some(dir.path()),
         );
-        assert!(spoofed.media_attachments.is_empty());
+        assert_eq!(spoofed.media_attachments.len(), 0);
 
         let many: Vec<Value> = (0..12)
             .map(|_| json!({ "type": "image", "mimeType": "image/png", "data": png_b64 }))

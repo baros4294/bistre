@@ -1,14 +1,47 @@
-//! Installs a staged update (Spec 10 §3). The payload's SHA-256 is checked again against its
-//! receipt, then the platform's own installer takes over: on Windows the per-user setup runs
-//! silently and reopens Bistre, an `AppImage` replaces itself and relaunches, and on Android
-//! the app hands the APK to the system installer. A desktop receipt is removed at hand-over,
-//! so an update is offered once.
+//! Installs a verified staged update (Spec 10 section 3).
+//!
+//! Security & handover invariants (`3B-P0-4`, `A-031`, `A-104`):
+//! - Delegates all pre-install signature, expiry, seal, and FD-pinned SHA-256 verification to
+//!   [`super::ota_verify::verify_staged_artifact`].
+//! - On Linux `AppImage`: writes `rollback.json`, keeps `$APPIMAGE.bak`, and launches a detached
+//!   handover helper waiting for old app + daemon PIDs (`SIGTERM` drain) with automatic rollback
+//!   on failed launch; `.bak` + receipts clear on first verified healthy boot.
+//! - On Linux `.deb`: stages into randomized `0700` dir -> `O_CREAT|O_EXCL` `0644` file ->
+//!   post-copy FD SHA-256 verification -> explicit `chmod 0755` for `_apt` traversal.
+//! - On Linux `.rpm`: supports both DNF4 and DNF5 without `--allow-unsigned-rpm` or `--force`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use bistre_crypto::fs_confinement::is_path_reparse_or_symlink;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-use crate::ota::{StagedUpdateReceipt, is_semver_newer, normalize_sha256};
+use crate::ota::linux_pkg::reconcile_rollback_on_boot;
+use crate::ota::semver_util::remove_dir_all_with_sharing_retry_sync;
+use crate::ota::{OFFICIAL_RELEASE_PUBKEY_B64, detect_ownership_mode};
+use crate::ota_manifest::OtaTarget;
+
+#[cfg(not(target_os = "android"))]
+use super::ota_verify::RECEIPT_FILE;
+pub(crate) use super::ota_verify::pending_staged_update;
+use super::ota_verify::{
+    VerifiedStagedArtifact, integrity, io_error, staging_dir, verify_staged_artifact,
+};
+
+#[cfg(not(target_os = "android"))]
+use crate::ota::semver_util::remove_file_with_sharing_retry_sync;
+#[cfg(any(windows, target_os = "android"))]
+use crate::ota::semver_util::rename_with_sharing_retry_sync;
+#[cfg(not(windows))]
+use crate::ota::write_staged_receipt_record;
+
+#[cfg(not(any(windows, target_os = "android")))]
+use crate::ota::linux_pkg::{
+    DnfFlavor, ROLLBACK_RECEIPT_FILE, RollbackReceipt, RollbackState, build_appimage_handover_args,
+    build_package_relaunch_handover_args, detect_dnf_flavor, package_command_for, sha256_open_file,
+    stage_deb_for_apt,
+};
+#[cfg(not(any(windows, target_os = "android")))]
+use std::path::PathBuf;
 
 /// What happens after core hands an update over.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -18,8 +51,6 @@ pub struct StagedInstall {
     /// where core already started the installer and the app quits.
     pub android_apk_path: String,
 }
-
-const RECEIPT: &str = "staged.json";
 
 #[cfg(windows)]
 /// The Windows installer's switches: no window or prompts, close Bistre if it still runs,
@@ -33,220 +64,377 @@ const WINDOWS_SETUP_ARGS: [&str; 5] = [
     "/RELAUNCH",
 ];
 
-fn staging_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("ota_staging")
-}
-
-fn integrity(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
-}
-
-fn io_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
-}
-
-/// Whether `receipt` still installs over `running`: a newer version, or the same version
-/// staged as a reinstall.
-fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {
-    let same =
-        !is_semver_newer(&receipt.version, running) && !is_semver_newer(running, &receipt.version);
-    is_semver_newer(&receipt.version, running) || (receipt.reinstall && same)
-}
-
-/// The staged update that still installs over `running`, if any.
-pub(crate) fn pending_staged_update(
-    data_dir: &Path,
-    running: &str,
-) -> BistreResult<Option<StagedUpdateReceipt>> {
-    let bytes = match std::fs::read(staging_dir(data_dir).join(RECEIPT)) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(io_error("ota_receipt_read")),
-    };
-    let receipt: StagedUpdateReceipt =
-        serde_json::from_slice(&bytes).map_err(|_| integrity("ota_receipt_invalid"))?;
-    Ok(applies(&receipt, running).then_some(receipt))
-}
-
-/// Removes staged files that will never install: everything when no receipt applies to
-/// `running` (an update that installed, or one handed over earlier).
+/// Removes staged files and `AppImage` `.bak` backups once the new version completes a verified
+/// healthy boot (`3B-P0-4`).
 pub(crate) fn clear_finished_updates(data_dir: &Path, running: &str) -> BistreResult<()> {
     let dir = staging_dir(data_dir);
+    if !reconcile_rollback_on_boot(&dir, running)? {
+        return Ok(());
+    }
     if pending_staged_update(data_dir, running)?.is_some() {
         return Ok(());
     }
-    match std::fs::remove_dir_all(&dir) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err(io_error("ota_staging_clear")),
-    }
+    remove_dir_all_with_sharing_retry_sync(&dir).map_err(|_| io_error("ota_staging_clear"))
 }
 
-fn sha256_file(path: &Path) -> BistreResult<String> {
-    bistre_crypto::sha256_file(path)
-        .map(|(hex, _)| hex)
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                integrity("ota_payload_missing")
-            } else {
-                io_error("ota_payload_read")
-            }
-        })
-}
-
-/// Checks the staged payload again and hands it to the platform installer. Blocking file
-/// work: call it off the async workers. Refused while any run is active.
+/// Checks the staged payload again (Ed25519 + expiry + FD-pinned SHA-256) and hands it to the
+/// platform installer. Blocking file work: call it off async workers. Refused while runs are active.
 pub(crate) fn install_staged_update(
     data_dir: &Path,
     running: &str,
     active_runs: u32,
 ) -> BistreResult<StagedInstall> {
+    if detect_ownership_mode() != "self_managed" {
+        return Err(BistreError::new(DiagnosticKey::OtaManagedExternally));
+    }
+    install_staged_update_with_key(
+        data_dir,
+        running,
+        active_runs,
+        OFFICIAL_RELEASE_PUBKEY_B64,
+        OtaTarget::current(),
+    )
+}
+
+pub(crate) fn install_staged_update_with_key(
+    data_dir: &Path,
+    running: &str,
+    active_runs: u32,
+    release_pubkey: &str,
+    target: Option<OtaTarget>,
+) -> BistreResult<StagedInstall> {
     if active_runs > 0 {
         return Err(BistreError::new(DiagnosticKey::OtaActiveRunsDeferred));
     }
-    let receipt =
-        pending_staged_update(data_dir, running)?.ok_or_else(|| integrity("ota_nothing_staged"))?;
-    let payload = PathBuf::from(&receipt.payload_path);
-    let dir = staging_dir(data_dir);
-    let meta = std::fs::symlink_metadata(&payload).map_err(|_| integrity("ota_payload_missing"))?;
-    if meta.is_symlink() || !meta.is_file() {
-        return Err(integrity("ota_payload_outside_staging"));
+    let verified = verify_staged_artifact(data_dir, running, release_pubkey, target)?;
+    #[cfg(target_os = "android")]
+    {
+        finish_android_install(data_dir, verified)
     }
-    let canon_dir =
-        std::fs::canonicalize(&dir).map_err(|_| integrity("ota_payload_outside_staging"))?;
-    let canon_payload =
-        std::fs::canonicalize(&payload).map_err(|_| integrity("ota_payload_missing"))?;
-    if !canon_payload.starts_with(&canon_dir) {
-        return Err(integrity("ota_payload_outside_staging"));
+    #[cfg(windows)]
+    {
+        finish_windows_install(data_dir, verified)
     }
-    let expected =
-        normalize_sha256(&receipt.sha256).ok_or_else(|| integrity("ota_sha256_missing"))?;
-    if sha256_file(&canon_payload)? != expected {
-        return Err(integrity("ota_payload_changed"));
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        finish_linux_install(data_dir, running, target, verified)
     }
-    let installer = canon_payload.with_file_name(installer_name());
-    std::fs::rename(&canon_payload, &installer).map_err(|_| io_error("ota_installer_rename"))?;
-    // On Android the app opens the system installer with the APK and Android asks the user
-    // to confirm, so core has nothing to start.
-    #[cfg(not(target_os = "android"))]
-    if let Err(err) = hand_over(&installer) {
-        // Put it back so a later Install update finds it again.
-        return match std::fs::rename(&installer, &canon_payload) {
-            Ok(()) => Err(err),
-            Err(_) => Err(io_error("ota_installer_restore")),
-        };
+}
+
+#[cfg(target_os = "android")]
+fn finish_android_install(
+    data_dir: &Path,
+    verified: VerifiedStagedArtifact,
+) -> BistreResult<StagedInstall> {
+    let VerifiedStagedArtifact {
+        mut receipt,
+        canon_payload,
+        file,
+        expected_sha,
+        ..
+    } = verified;
+    drop(file);
+    let installer = canon_payload.with_file_name("bistre.apk");
+    if matches!(is_path_reparse_or_symlink(&installer), Ok(true)) {
+        return Err(integrity("ota_installer_symlink"));
     }
-    let android_apk_path = if cfg!(target_os = "android") {
-        // Android's installer can be dismissed, so a newer version stays offered until it
-        // runs; the next start clears it. A reinstall is offered once.
-        let apk = installer.to_string_lossy().into_owned();
-        crate::ota::write_staged_receipt(data_dir, &receipt.version, &apk, expected, false)?;
-        apk
-    } else {
-        std::fs::remove_file(dir.join(RECEIPT)).map_err(|_| io_error("ota_receipt_remove"))?;
-        String::new()
-    };
+    rename_with_sharing_retry_sync(&canon_payload, &installer)
+        .map_err(|_| io_error("ota_installer_rename"))?;
+    let apk = installer.to_string_lossy().into_owned();
+    receipt.payload_path.clone_from(&apk);
+    receipt.sha256 = expected_sha;
+    receipt.reinstall = false;
+    write_staged_receipt_record(data_dir, &receipt)?;
     Ok(StagedInstall {
         version: receipt.version,
-        android_apk_path,
+        android_apk_path: apk,
     })
 }
 
-/// The installer's file name; apt and the package tools read the type from the extension.
-fn installer_name() -> &'static str {
-    use crate::ota_manifest::OtaTarget;
-    match OtaTarget::current() {
-        Some(OtaTarget::WindowsX64) => "bistre-setup.exe",
-        Some(OtaTarget::AndroidArm64) => "bistre.apk",
-        Some(OtaTarget::LinuxX64Deb) => "bistre.deb",
-        Some(OtaTarget::LinuxX64Rpm) => "bistre.rpm",
-        Some(OtaTarget::LinuxX64) | None => "bistre.AppImage",
-    }
-}
-
 #[cfg(windows)]
-fn hand_over(installer: &Path) -> BistreResult<()> {
+fn finish_windows_install(
+    data_dir: &Path,
+    verified: VerifiedStagedArtifact,
+) -> BistreResult<StagedInstall> {
+    let VerifiedStagedArtifact {
+        receipt,
+        canon_payload,
+        file,
+    } = verified;
+    drop(file);
+    let installer = canon_payload.with_file_name("bistre-setup.exe");
+    if matches!(is_path_reparse_or_symlink(&installer), Ok(true)) {
+        return Err(integrity("ota_installer_symlink"));
+    }
+    rename_with_sharing_retry_sync(&canon_payload, &installer)
+        .map_err(|_| io_error("ota_installer_rename"))?;
     let args: Vec<&std::ffi::OsStr> = WINDOWS_SETUP_ARGS
         .iter()
         .map(std::ffi::OsStr::new)
         .collect();
-    crate::process_util::spawn_detached(installer, &args)
+    if let Err(err) = crate::process_util::spawn_detached(&installer, &args)
         .map_err(|_| io_error("ota_installer_start"))
+    {
+        return match rename_with_sharing_retry_sync(&installer, &canon_payload) {
+            Ok(()) => Err(err),
+            Err(_) => Err(io_error("ota_installer_restore")),
+        };
+    }
+    remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
+        .map_err(|_| io_error("ota_receipt_remove"))?;
+    Ok(StagedInstall {
+        version: receipt.version,
+        android_apk_path: String::new(),
+    })
 }
 
-/// Installs the Linux update for how Bistre was installed, then starts the new build: the
-/// `AppImage` replaces itself through a same-folder rename; Bistre's `.deb` or `.rpm` goes
-/// through the system's password prompt (`pkexec`). A Flatpak, Snap, or the portable archive
-/// has no target, so nothing reaches here for it.
 #[cfg(not(any(windows, target_os = "android")))]
-fn hand_over(installer: &Path) -> BistreResult<()> {
-    use crate::ota_manifest::{LINUX_PACKAGE_DIR, OtaTarget};
-    match OtaTarget::current() {
-        Some(OtaTarget::LinuxX64) => replace_appimage(installer),
-        Some(target @ (OtaTarget::LinuxX64Deb | OtaTarget::LinuxX64Rpm)) => {
-            install_package(target, installer)?;
-            let app = Path::new(LINUX_PACKAGE_DIR).join("bistre_app");
-            crate::process_util::spawn_detached(&app, &[]).map_err(|_| io_error("ota_relaunch"))
+fn collect_handover_pids(data_dir: &Path) -> Vec<u32> {
+    let mut pids = vec![std::process::id()];
+    if let Ok(raw) = std::fs::read_to_string(data_dir.join("daemon.pid"))
+        && let Ok(pid) = raw.trim().parse::<u32>()
+        && pid > 1
+        && !pids.contains(&pid)
+    {
+        pids.push(pid);
+    }
+    pids
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn finish_linux_install(
+    data_dir: &Path,
+    running: &str,
+    target: Option<OtaTarget>,
+    mut verified: VerifiedStagedArtifact,
+) -> BistreResult<StagedInstall> {
+    use crate::ota_manifest::LINUX_PACKAGE_DIR;
+    let version = verified.receipt.version.clone();
+    match target {
+        Some(OtaTarget::LinuxX64) => {
+            handover_linux_appimage(data_dir, running, &mut verified)?;
+            Ok(StagedInstall {
+                version,
+                android_apk_path: String::new(),
+            })
+        }
+        Some(OtaTarget::LinuxX64Deb) => {
+            let staged_deb = stage_deb_for_apt(
+                &mut verified.file,
+                &verified.expected_sha,
+                verified.expected_size,
+                Path::new("/tmp"),
+            )?;
+            let install_res = install_package_pkexec(OtaTarget::LinuxX64Deb, staged_deb.deb_path());
+            drop(staged_deb);
+            install_res?;
+            remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
+                .map_err(|_| io_error("ota_receipt_remove"))?;
+            spawn_linux_package_relaunch(
+                data_dir,
+                &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"),
+            )?;
+            Ok(StagedInstall {
+                version,
+                android_apk_path: String::new(),
+            })
+        }
+        Some(OtaTarget::LinuxX64Rpm) => {
+            let staged_rpm = stage_sealed_rpm(data_dir, &mut verified)?;
+            let install_res = install_package_pkexec(OtaTarget::LinuxX64Rpm, &staged_rpm);
+            if let Some(parent) = staged_rpm.parent()
+                && remove_dir_all_with_sharing_retry_sync(parent).is_err()
+            {
+                tracing::debug!("could not clean up sealed rpm staging dir");
+            }
+            install_res?;
+            remove_file_with_sharing_retry_sync(&staging_dir(data_dir).join(RECEIPT_FILE))
+                .map_err(|_| io_error("ota_receipt_remove"))?;
+            spawn_linux_package_relaunch(
+                data_dir,
+                &Path::new(LINUX_PACKAGE_DIR).join("bistre_app"),
+            )?;
+            Ok(StagedInstall {
+                version,
+                android_apk_path: String::new(),
+            })
         }
         _ => Err(BistreError::new(DiagnosticKey::OtaManagedExternally)),
     }
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
-fn replace_appimage(installer: &Path) -> BistreResult<()> {
-    use std::os::unix::fs::PermissionsExt as _;
+fn copy_verified_fd_to_new(
+    src: &mut std::fs::File,
+    dst_path: &Path,
+    mode: u32,
+    expected_sha: &str,
+    expected_size: u64,
+) -> BistreResult<()> {
+    use std::io::{Read as _, Seek as _, Write as _};
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    if matches!(is_path_reparse_or_symlink(dst_path), Ok(true)) {
+        return Err(integrity("ota_target_symlink"));
+    }
+    if let Err(err) = remove_file_with_sharing_retry_sync(dst_path) {
+        tracing::debug!(error = %err, "could not clear previous staging target");
+    }
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(dst_path)
+        .map_err(|_| io_error("ota_copy_create"))?;
+    src.rewind().map_err(|_| io_error("ota_copy_read"))?;
+    let mut buf = vec![0_u8; 64 * 1024];
+    loop {
+        let n = src.read(&mut buf).map_err(|_| io_error("ota_copy_read"))?;
+        if n == 0 {
+            break;
+        }
+        if let Some(chunk) = buf.get(..n) {
+            dst.write_all(chunk)
+                .map_err(|_| io_error("ota_copy_write"))?;
+        }
+    }
+    dst.sync_all().map_err(|_| io_error("ota_copy_sync"))?;
+    drop(dst);
+    std::fs::set_permissions(dst_path, std::fs::Permissions::from_mode(mode))
+        .map_err(|_| io_error("ota_copy_mode"))?;
+    let mut check_fd = bistre_crypto::fs_confinement::open_file_nofollow(dst_path, false)
+        .map_err(|_| integrity("ota_copy_reopen"))?;
+    let (sha, size) = sha256_open_file(&mut check_fd)?;
+    if sha != expected_sha || size != expected_size {
+        return Err(integrity("ota_copy_digest"));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn handover_linux_appimage(
+    data_dir: &Path,
+    running: &str,
+    verified: &mut VerifiedStagedArtifact,
+) -> BistreResult<()> {
     let target = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
         .filter(|p| {
             p.is_absolute()
-                && std::fs::File::open(p)
-                    .and_then(|f| f.metadata())
-                    .is_ok_and(|m| m.is_file())
+                && matches!(is_path_reparse_or_symlink(p), Ok(false))
+                && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
         })
         .ok_or_else(|| BistreError::new(DiagnosticKey::OtaManagedExternally))?;
-    let mut next = target.clone().into_os_string();
-    next.push(".new");
-    let next = PathBuf::from(next);
-    std::fs::copy(installer, &next).map_err(|_| io_error("ota_appimage_copy"))?;
-    std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755))
-        .map_err(|_| io_error("ota_appimage_mode"))?;
-    std::fs::rename(&next, &target).map_err(|_| io_error("ota_appimage_replace"))?;
-    crate::process_util::spawn_detached(&target, &[]).map_err(|_| io_error("ota_relaunch"))
+    let mut next_os = target.clone().into_os_string();
+    next_os.push(".new");
+    let next = PathBuf::from(next_os);
+    let mut bak_os = target.clone().into_os_string();
+    bak_os.push(".bak");
+    let backup = PathBuf::from(bak_os);
+
+    copy_verified_fd_to_new(
+        &mut verified.file,
+        &next,
+        0o755,
+        &verified.expected_sha,
+        verified.expected_size,
+    )?;
+
+    let rollback_path = staging_dir(data_dir).join(ROLLBACK_RECEIPT_FILE);
+    let rollback = RollbackReceipt {
+        target_version: verified.receipt.version.clone(),
+        previous_version: running.to_owned(),
+        backup_path: backup.to_string_lossy().into_owned(),
+        live_path: target.to_string_lossy().into_owned(),
+        state: RollbackState::HandedOver,
+    };
+    let rollback_bytes =
+        serde_json::to_vec_pretty(&rollback).map_err(|_| io_error("ota_rollback_write"))?;
+    bistre_protocol::atomic_write_bytes_private(&rollback_path, &rollback_bytes)
+        .map_err(|_| io_error("ota_rollback_write"))?;
+
+    // Preserve staged.json (with reinstall=false) until first verified healthy boot.
+    let mut kept = verified.receipt.clone();
+    kept.reinstall = false;
+    write_staged_receipt_record(data_dir, &kept)?;
+
+    let sh = crate::process_util::resolve_trusted_system_exe("sh")
+        .unwrap_or_else(|| PathBuf::from("/bin/sh"));
+    let pids = collect_handover_pids(data_dir);
+    let owned_args = build_appimage_handover_args(&pids, &next, &target, &backup, &rollback_path);
+    let refs: Vec<&std::ffi::OsStr> = owned_args
+        .iter()
+        .map(std::ffi::OsString::as_os_str)
+        .collect();
+    crate::process_util::spawn_detached(&sh, &refs).map_err(|_| io_error("ota_relaunch"))
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn stage_sealed_rpm(
+    data_dir: &Path,
+    verified: &mut VerifiedStagedArtifact,
+) -> BistreResult<PathBuf> {
+    let rand = bistre_crypto::fs_confinement::random_hex(16)
+        .map_err(|_| io_error("ota_rpm_stage_rand"))?;
+    let dir = staging_dir(data_dir).join(format!("rpm-{rand}"));
+    bistre_protocol::ensure_private_dir(&dir).map_err(|_| io_error("ota_rpm_stage_dir"))?;
+    let rpm_path = dir.join("bistre.rpm");
+    copy_verified_fd_to_new(
+        &mut verified.file,
+        &rpm_path,
+        0o600,
+        &verified.expected_sha,
+        verified.expected_size,
+    )?;
+    Ok(rpm_path)
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn spawn_linux_package_relaunch(data_dir: &Path, app: &Path) -> BistreResult<()> {
+    let sh = crate::process_util::resolve_trusted_system_exe("sh")
+        .unwrap_or_else(|| PathBuf::from("/bin/sh"));
+    let pids = collect_handover_pids(data_dir);
+    let owned_args = build_package_relaunch_handover_args(&pids, app);
+    let refs: Vec<&std::ffi::OsStr> = owned_args
+        .iter()
+        .map(std::ffi::OsString::as_os_str)
+        .collect();
+    crate::process_util::spawn_detached(&sh, &refs).map_err(|_| io_error("ota_relaunch"))
 }
 
 /// How long the password prompt and the package install may take together.
 #[cfg(not(any(windows, target_os = "android")))]
 const PACKAGE_INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// The `pkexec` command for a package, by the first package tool found: apt for a `.deb`
-/// (it installs new dependencies too); dnf, then zypper, then plain rpm for a `.rpm`.
 #[cfg(not(any(windows, target_os = "android")))]
-fn package_command(
-    target: crate::ota_manifest::OtaTarget,
-    package: &Path,
-    has_tool: impl Fn(&str) -> bool,
-) -> Option<Vec<std::ffi::OsString>> {
-    use crate::ota_manifest::OtaTarget;
-    let os = |s: &str| std::ffi::OsString::from(s);
-    let tool: &[&str] = match target {
-        OtaTarget::LinuxX64Deb if has_tool("apt-get") => &["apt-get", "install", "-y"],
-        OtaTarget::LinuxX64Rpm if has_tool("dnf") => &["dnf", "install", "-y"],
-        OtaTarget::LinuxX64Rpm if has_tool("zypper") => &[
-            "zypper",
-            "--non-interactive",
-            "install",
-            "--allow-unsigned-rpm",
-        ],
-        OtaTarget::LinuxX64Rpm if has_tool("rpm") => &["rpm", "-U", "--force"],
-        _ => return None,
+fn probe_host_dnf_flavor(has_tool: impl Fn(&str) -> bool) -> Option<DnfFlavor> {
+    if !has_tool("dnf") {
+        return None;
+    }
+    let has_dnf5 = has_tool("dnf5");
+    let mut cmd = crate::process_util::no_window_command("dnf");
+    cmd.arg("--version");
+    let out = match tokio::runtime::Handle::try_current() {
+        Ok(handle) => handle.block_on(crate::process_util::run_bounded(
+            cmd,
+            std::time::Duration::from_secs(5),
+        )),
+        Err(_) => {
+            return Some(if has_dnf5 {
+                DnfFlavor::Dnf5
+            } else {
+                DnfFlavor::Dnf4
+            });
+        }
     };
-    let mut args: Vec<std::ffi::OsString> = tool.iter().map(|s| os(s)).collect();
-    args.push(package.as_os_str().to_owned());
-    Some(args)
+    let stdout = match out {
+        Ok(res) => String::from_utf8_lossy(&res.stdout).into_owned(),
+        Err(_) => String::new(),
+    };
+    Some(detect_dnf_flavor(&stdout, has_dnf5))
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
-fn install_package(target: crate::ota_manifest::OtaTarget, package: &Path) -> BistreResult<()> {
+fn install_package_pkexec(target: OtaTarget, package: &Path) -> BistreResult<()> {
     let has_tool = |name: &str| crate::process_util::find_on_path(name).is_some();
     if !has_tool("pkexec") {
         return Err(BistreError::with_detail(
@@ -254,7 +442,10 @@ fn install_package(target: crate::ota_manifest::OtaTarget, package: &Path) -> Bi
             "pkexec_missing",
         ));
     }
-    let args = package_command(target, package, has_tool).ok_or_else(|| {
+    let dnf_flavor = (target == OtaTarget::LinuxX64Rpm)
+        .then(|| probe_host_dnf_flavor(has_tool))
+        .flatten();
+    let args = package_command_for(target, package, has_tool, dnf_flavor).ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::OtaInstallFailed, "package_tool_missing")
     })?;
     let mut cmd = crate::process_util::desktop_host_command("pkexec");
@@ -280,118 +471,5 @@ fn install_package(target: crate::ota_manifest::OtaTarget, package: &Path) -> Bi
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-
-    fn stage(dir: &Path, version: &str, reinstall: bool, body: &[u8]) -> TestResult<PathBuf> {
-        let slot = staging_dir(dir).join(version);
-        std::fs::create_dir_all(&slot)?;
-        let payload = slot.join("payload.bin");
-        bistre_protocol::atomic_write_bytes(&payload, body)?;
-        let receipt = StagedUpdateReceipt {
-            version: version.to_owned(),
-            payload_path: payload.to_string_lossy().into_owned(),
-            sha256: bistre_crypto::sha256_hex(body),
-            reinstall,
-        };
-        bistre_protocol::atomic_write_bytes(
-            &staging_dir(dir).join(RECEIPT),
-            &serde_json::to_vec(&receipt)?,
-        )?;
-        Ok(payload)
-    }
-
-    #[test]
-    fn only_a_newer_or_reinstall_receipt_is_pending() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        assert_eq!(pending_staged_update(dir.path(), "1.0.0")?, None);
-        stage(dir.path(), "1.1.0", false, b"new")?;
-        assert!(pending_staged_update(dir.path(), "1.0.0")?.is_some());
-        assert_eq!(
-            pending_staged_update(dir.path(), "1.1.0")?,
-            None,
-            "already installed"
-        );
-        stage(dir.path(), "1.1.0", true, b"same")?;
-        assert!(
-            pending_staged_update(dir.path(), "1.1.0")?.is_some(),
-            "a reinstall"
-        );
-        clear_finished_updates(dir.path(), "1.2.0")?;
-        assert!(
-            std::fs::symlink_metadata(staging_dir(dir.path())).is_err(),
-            "an installed update is cleared"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_changed_payload_or_a_busy_app_never_installs() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let payload = stage(dir.path(), "2.0.0", false, b"signed bytes")?;
-        assert_eq!(
-            install_staged_update(dir.path(), "1.0.0", 1)
-                .err()
-                .map(|e| e.key),
-            Some(DiagnosticKey::OtaActiveRunsDeferred)
-        );
-        bistre_protocol::atomic_write_bytes(&payload, b"tampered")?;
-        let err = install_staged_update(dir.path(), "1.0.0", 0).err();
-        assert_eq!(
-            err.as_ref().map(|e| e.key),
-            Some(DiagnosticKey::OtaIntegrityFailed)
-        );
-        assert!(
-            std::fs::symlink_metadata(&payload).is_ok(),
-            "a refused payload stays for a fresh download"
-        );
-        assert!(pending_staged_update(dir.path(), "1.0.0")?.is_some());
-        Ok(())
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_ota_setup_args_opt_into_silent_relaunch() {
-        assert!(WINDOWS_SETUP_ARGS.contains(&"/VERYSILENT"));
-        assert!(WINDOWS_SETUP_ARGS.contains(&"/NORESTART"));
-        assert!(WINDOWS_SETUP_ARGS.contains(&"/RELAUNCH"));
-    }
-
-    #[cfg(not(any(windows, target_os = "android")))]
-    #[test]
-    fn each_package_goes_to_the_first_tool_found() -> TestResult {
-        use crate::ota_manifest::OtaTarget::{LinuxX64, LinuxX64Deb, LinuxX64Rpm};
-        let pkg = Path::new("/tmp/bistre.rpm");
-        let first = |target, tools: &[&str]| {
-            package_command(target, pkg, |t| tools.contains(&t))
-                .and_then(|a| a.first().map(|s| s.to_string_lossy().into_owned()))
-        };
-        assert_eq!(
-            first(LinuxX64Deb, &["apt-get", "rpm"]).as_deref(),
-            Some("apt-get")
-        );
-        assert_eq!(
-            first(LinuxX64Rpm, &["zypper", "rpm"]).as_deref(),
-            Some("zypper")
-        );
-        assert_eq!(
-            first(LinuxX64Rpm, &["dnf", "zypper"]).as_deref(),
-            Some("dnf")
-        );
-        assert_eq!(first(LinuxX64Rpm, &["apt-get"]), None);
-        assert_eq!(
-            first(LinuxX64, &["apt-get"]),
-            None,
-            "an AppImage has no package tool"
-        );
-        let args = package_command(LinuxX64Deb, pkg, |_| true).ok_or("no command")?;
-        assert_eq!(
-            args.last().map(std::ffi::OsString::as_os_str),
-            Some(pkg.as_os_str()),
-            "the package stays one argument"
-        );
-        Ok(())
-    }
-}
+#[path = "ota_install_tests.rs"]
+mod tests;

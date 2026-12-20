@@ -158,7 +158,6 @@ pub(crate) fn billable_usage(
 /// Computes the incremental pre-flight Wallet Shield surcharge beyond base history input tokens:
 /// tool schema input tokens, paid server-tool fees (search / code execution), and service-tier
 /// multiplier delta (priority / fast > 1x).
-#[must_use]
 pub(crate) fn estimate_preflight_tool_and_tier_surcharge(
     rates: &crate::registry::ModelRates,
     base_input_tokens: u64,

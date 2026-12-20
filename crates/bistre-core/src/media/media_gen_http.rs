@@ -67,7 +67,7 @@ pub(crate) fn build_media_url_and_headers(
     match (cfg.auth_mode, clean_key) {
         (AuthMode::Native, Some(k)) => apply_auth_header(cfg.dialect, k, headers)?,
         (AuthMode::Bearer, Some(k)) => {
-            apply_auth_header(ProviderDialect::CustomOpenAi, k, headers)?
+            apply_auth_header(ProviderDialect::CustomOpenAi, k, headers)?;
         }
         (AuthMode::Query, _) | (_, None) => {}
     }

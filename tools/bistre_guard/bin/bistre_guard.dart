@@ -9,6 +9,7 @@ import 'package:bistre_guard/dead_code_audit.dart';
 import 'package:bistre_guard/elf_verify.dart';
 import 'package:bistre_guard/gates/clippy_gate.dart';
 import 'package:bistre_guard/gates/plan_path_verifier.dart';
+import 'package:bistre_guard/gates/test_quality_gates.dart';
 import 'package:bistre_guard/git_hooks.dart';
 import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
@@ -40,6 +41,8 @@ Commands:
   clippy-check             Run Clippy complexity gate (`--features`, `-p`, `--target`, `--no-prune`)
   ffi-isolation            Verify desktop IPC-only `bistre-ffi` links zero core/SQLite/HTTP/regex crates
   smoke / verify-elf       Run daemon health smoke test or verify 16 KiB PT_LOAD ELF alignment
+  verify-plan [paths...]   Verify Markdown plan/ADR paths and justfile recipes
+  check-test-runtimes <f>  Verify `flutter test --reporter json` suites stay <= 10.0s
   perf [flags]             Streaming frame probe + 300-chat desktop & daemon idle RSS budgets
 ''';
 
@@ -203,6 +206,8 @@ Future<void> main(List<String> args) async {
       exitCode = await runFfiIsolationGate(repoRoot);
     case 'verify-plan':
       exitCode = runVerifyPlanCli(repoRoot, args);
+    case 'check-test-runtimes':
+      exitCode = runCheckTestRuntimesCli(args);
     case 'perf':
       final pkgIdx = args.indexOf('--package');
       final androidPkg = pkgIdx != -1 && pkgIdx + 1 < args.length

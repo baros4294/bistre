@@ -1,5 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
-set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
 
 # Build/refresh the syn bistre-lint-ast binary (release for <50ms scans) only when stale
 [unix]
@@ -27,7 +27,7 @@ _guard *args: _ensure-ast
 
 [windows]
 _guard *args: _ensure-ast
-  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard {{args}}
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard {{args}}
 
 # Invoke hash-cached AOT bistre_i18n in .dart_tool/bistre_tools/
 [unix]
@@ -36,7 +36,7 @@ _i18n *args:
 
 [windows]
 _i18n *args:
-  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_i18n {{args}}
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_i18n {{args}}
 
 # Format Rust and Dart codebases
 fmt:
@@ -55,7 +55,7 @@ version:
 
 [windows]
 version:
-  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version show
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version show
 
 # Raise the app version: patch, minor, major, or an exact X.Y.Z above the current one
 [unix]
@@ -64,7 +64,7 @@ bump part="patch":
 
 [windows]
 bump part="patch":
-  @& powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version bump {{part}}
+  @& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_version bump {{part}}
 
 # Run unified hash-cached AOT guard (policy lock, syn AST, i18n, SLOC/ratchets, test hygiene, anti-perf, doc-sync, CI security, formatting)
 guard *flags:
@@ -88,6 +88,33 @@ lint-rust:
   @just _guard clippy-check --no-prune -p bistre-ffi --features in-process-engine
   @just _guard ffi-isolation
   cargo deny --locked check
+
+# Cross-check pure-Rust #[cfg(unix)] and #[cfg(android)] crate arms from any host without C cross-compilers.
+# C-sys crates (`bistre-storage` rusqlite/cc, `bistre-core` and `bistre-daemon` ring/blake3/cc,
+# `bistre-ffi` dart-sys/cc) require native Linux/Android C toolchains and are checked in CI.
+[unix]
+check-cross-targets:
+  @installed="$(rustup target list --installed)"; \
+  for t in x86_64-unknown-linux-gnu aarch64-linux-android; do \
+    if ! printf '%s\n' "$installed" | grep -qx "$t"; then \
+      echo "ERROR: missing rustup target '$t'. Install with: rustup target add x86_64-unknown-linux-gnu aarch64-linux-android" >&2; \
+      exit 1; \
+    fi; \
+  done
+  @just _guard clippy-check --no-prune --target x86_64-unknown-linux-gnu -p bistre-protocol -p bistre-crypto -p bistre-ipc-client -p bistre-lint-ast
+  @just _guard clippy-check --no-prune --target aarch64-linux-android -p bistre-protocol -p bistre-crypto -p bistre-ipc-client
+
+[windows]
+check-cross-targets:
+  @$installed = & rustup target list --installed; \
+  foreach ($t in @('x86_64-unknown-linux-gnu', 'aarch64-linux-android')) { \
+    if ($installed -notcontains $t) { \
+      [Console]::Error.WriteLine("ERROR: missing rustup target '$t'. Install with: rustup target add x86_64-unknown-linux-gnu aarch64-linux-android"); \
+      exit 1 \
+    } \
+  }
+  @just _guard clippy-check --no-prune --target x86_64-unknown-linux-gnu -p bistre-protocol -p bistre-crypto -p bistre-ipc-client -p bistre-lint-ast
+  @just _guard clippy-check --no-prune --target aarch64-linux-android -p bistre-protocol -p bistre-crypto -p bistre-ipc-client
 
 # Verify Markdown plan/architecture documents reference only existing repo paths and justfile recipes (A-062)
 verify-plan *paths:
@@ -125,16 +152,16 @@ test-rust:
 test-tools:
   dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
 
-# Run Flutter non-gallery domain unit, widget, a11y, RTL, and contrast tests
+# Run Flutter non-gallery domain unit, widget, a11y, RTL, and contrast tests in a single isolate
 [unix]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked --no-prune bash -c "cd apps/bistre_app && flutter test --exclude-tags gallery"
+  @cd ../.. && bash tools/bistre_guard/scripts/run_aot.sh bistre_guard locked --no-prune bash -c "cd apps/bistre_app && flutter test test/all_tests_runner.dart"
 
 [windows]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked --no-prune powershell.exe -NoLogo -Command "Set-Location apps/bistre_app; flutter test --exclude-tags gallery"; $ec = $LASTEXITCODE; Pop-Location; exit $ec
+  @Push-Location ../..; & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard locked --no-prune pwsh -NoLogo -NoProfile -NonInteractive -Command 'Set-Location apps/bistre_app; flutter test test/all_tests_runner.dart; exit $LASTEXITCODE'; $ec = $LASTEXITCODE; Pop-Location; exit $ec
 
 # Compare committed 1:1 Linux golden baselines via the gallery preset
 [unix]
@@ -157,7 +184,7 @@ ui-gallery:
 [windows]
 [working-directory: 'apps/bistre_app']
 ui-gallery:
-  @Push-Location ../..; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard clean-gallery; $ec = $LASTEXITCODE; Pop-Location; if ($ec -ne 0) { exit $ec }
+  @Push-Location ../..; & pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/bistre_guard/scripts/run_aot.ps1 bistre_guard clean-gallery; $ec = $LASTEXITCODE; Pop-Location; if ($ec -ne 0) { exit $ec }
   $env:BISTRE_GOLDENS = "compare"; $env:BISTRE_CAPTURE_GALLERY = "1"; flutter test -P gallery test/gallery_test.dart
 
 # Run all Dart & Flutter tests (cross-platform safe on Windows PowerShell and Linux bash)

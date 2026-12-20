@@ -41,10 +41,14 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 CloseApplicationsFilter=bistre_app.exe,bistre-daemon.exe
+; RestartApplications stays disabled so silent/CI installs never auto-relaunch a GUI;
+; interactive upgrades relaunch via [Run] and silent OTA passes /RELAUNCH.
 RestartApplications=no
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\data"
+; Remove obsolete Android JNI bridge left by older Windows builds.
+Type: files; Name: "{app}\dartjni.dll"
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

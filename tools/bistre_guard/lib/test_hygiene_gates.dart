@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'gates/test_quality_gates.dart';
 import 'gates/version_sync_gates.dart' show checkPlatformManifestHandoffs;
 import 'generated_files.dart';
 import 'sloc_and_splinter_gates.dart'
@@ -16,6 +17,7 @@ import 'source_scanner.dart'
         extractRustTestBlocks;
 import 'static_gates.dart' show readCachedTextOrNull;
 
+export 'gates/test_quality_gates.dart';
 export 'sloc_and_splinter_gates.dart' show findDartRecordMatcherLines;
 
 /// Flutter test pyramid & hygiene budgets locked post-50b9195.
@@ -83,6 +85,7 @@ void checkTestHygiene(
   }
 
   _checkFlutterTestPyramidAndGoldens(root, files, errors);
+  checkAllTestsRunnerCoverage(root, files, errors);
   checkPlatformManifestHandoffs(root, files, errors);
 
   final pumpSleepRe = RegExp(
@@ -262,6 +265,7 @@ void _scanFlutterTestFile(
   }
   if (rel.endsWith('_test.dart')) {
     _checkDartSingleTestBounds(rel, content, record);
+    checkFlutterTestAssertionDensity(rel, content, record);
   }
 }
 

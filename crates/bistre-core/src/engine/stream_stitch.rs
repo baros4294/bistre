@@ -16,7 +16,7 @@ const PREFIX_TAIL_CHARS: usize = MAX_STITCH_OVERLAP_CHARS * 2;
 /// Maximum rolling window entries retained for tool-call cycle detection.
 pub(crate) const TOOL_CYCLE_WINDOW: usize = 16;
 
-/// An unclosed CommonMark fenced code block active at the end of a partial reply.
+/// An unclosed `CommonMark` fenced code block active at the end of a partial reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OpenFence {
     pub(crate) marker: char,
@@ -39,7 +39,7 @@ fn parse_fence_line(line: &str) -> Option<(char, usize, &str)> {
     Some((marker, len, rest))
 }
 
-/// Computes whether `text` ends inside an unclosed CommonMark fenced code block.
+/// Computes whether `text` ends inside an unclosed `CommonMark` fenced code block.
 /// Properly tracks nested 4+ backtick fences (a 3-backtick fence cannot close a 4-backtick block)
 /// and tilde (`~~~`) fences.
 #[must_use]
@@ -297,7 +297,7 @@ fn canonicalize_json(val: &Value) -> Value {
     match val {
         Value::Object(map) => {
             let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            entries.sort_by_key(|&(k, _)| k);
             let mut out = serde_json::Map::with_capacity(entries.len());
             for (k, v) in entries {
                 out.insert(k.clone(), canonicalize_json(v));

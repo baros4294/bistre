@@ -44,7 +44,9 @@ void main() {
         );
         expect(
           iconButtonByLabel(shell.t(L10nKey.composerLiveVoicePill)),
-          Platform.isWindows ? findsWidgets : findsNothing,
+          (Platform.isWindows || Platform.isLinux)
+              ? findsWidgets
+              : findsNothing,
         );
         await ctrl.speakAssistantMessage('n1', '**Bold** and `code` reply');
         if (Platform.isWindows || Platform.isAndroid)
@@ -101,7 +103,7 @@ void main() {
       expect(s.gateway.callsTo('stopLiveVoiceSession'), isNotEmpty);
       await c.stopLiveVoice();
       expect(c.liveVoiceError, isNull);
-      if (Platform.isWindows) {
+      if (Platform.isWindows || Platform.isLinux) {
         micStarts = true;
         await c.toggleLiveVoiceSession();
         await t.pump();
@@ -410,7 +412,7 @@ void main() {
           ],
           [d, d, false, p, p, p, false, d],
         );
-        if (Platform.isWindows) {
+        if (Platform.isWindows || Platform.isLinux) {
           final dir = Directory.systemTemp.createTempSync('bistre_play_');
           addTearDown(() => dir.deleteSync(recursive: true));
           final p = '${dir.path}${Platform.pathSeparator}song.mp3';

@@ -49,12 +49,10 @@ pub(crate) fn resample_pcm16_mono(pcm16_le: &[u8], src_hz: u32, dst_hz: u32) -> 
     if src_hz == 0 || dst_hz == 0 || src_hz == dst_hz || aligned.is_empty() {
         return aligned.to_vec();
     }
-    let samples: Vec<i32> = aligned
-        .chunks_exact(2)
-        .filter_map(|pair| match pair {
-            [lo, hi] => Some(i32::from(i16::from_le_bytes([*lo, *hi]))),
-            _ => None,
-        })
+    let (pairs, _) = aligned.as_chunks::<2>();
+    let samples: Vec<i32> = pairs
+        .iter()
+        .map(|&pair| i32::from(i16::from_le_bytes(pair)))
         .collect();
     if samples.is_empty() {
         return Vec::new();

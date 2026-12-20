@@ -60,7 +60,10 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
             ) {
                 return fail("build", &err);
             }
-            done(&format!("manifest.json written for {tag}"))
+            let expiry = manifest.expires_at_unix_ms.unwrap_or(0);
+            done(&format!(
+                "manifest.json written for {tag} (expires_at_unix_ms={expiry})"
+            ))
         }
         ["verify", dist, pubkey] => {
             let dir = Path::new(dist);

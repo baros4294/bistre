@@ -190,14 +190,11 @@ async fn run_change_debouncer<F>(
             tokio::select! {
                 biased;
                 () = &mut sleep => break,
-                next = rx.recv() => match next {
-                    Some(()) => {
-                        deadline = (tokio::time::Instant::now() + debounce).min(max_deadline);
-                    }
-                    None => {
-                        on_fire();
-                        return;
-                    }
+                next = rx.recv() => if let Some(()) = next {
+                    deadline = (tokio::time::Instant::now() + debounce).min(max_deadline);
+                } else {
+                    on_fire();
+                    return;
                 }
             }
         }

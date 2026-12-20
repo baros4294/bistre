@@ -776,9 +776,8 @@ pub(crate) fn parse_hex_bytes(hex: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn decode_utf16be(bytes: &[u8]) -> String {
-    let u = bytes
-        .chunks_exact(2)
-        .filter_map(|c| Some(u16::from_be_bytes([*c.first()?, *c.get(1)?])));
+    let (chunks, _) = bytes.as_chunks::<2>();
+    let u = chunks.iter().map(|&pair| u16::from_be_bytes(pair));
     char::decode_utf16(u)
         .map(|r| r.unwrap_or('\u{FFFD}'))
         .collect()

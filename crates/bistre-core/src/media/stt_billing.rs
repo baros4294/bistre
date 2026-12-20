@@ -46,7 +46,7 @@ fn load_cached_provider_model_ids(storage: &StorageHandle, provider_id: &str) ->
         .collect()
 }
 
-fn is_catalog_transcription_model(rates: ModelRates) -> bool {
+fn is_catalog_transcription_model(rates: &ModelRates) -> bool {
     let reads_audio = rates
         .input_modalities
         .is_some_and(|m| m.contains(Modality::Audio) && !m.contains(Modality::Video));
@@ -87,6 +87,7 @@ pub(crate) fn resolve_stt_model(
             if let Some(found) = cached.iter().find(|id| {
                 table
                     .lookup(&scope, id)
+                    .as_ref()
                     .is_some_and(is_catalog_transcription_model)
             }) {
                 return Some(found.clone());
@@ -202,7 +203,9 @@ impl<'a> SttReservation<'a> {
             output_tokens: est_out,
             ..UsageMetrics::default()
         };
-        let estimate = rates.and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
+        let estimate = rates
+            .as_ref()
+            .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
         if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
             return Err(BistreError::with_detail(
                 DiagnosticKey::WalletPriceUnknown,
@@ -265,6 +268,7 @@ impl<'a> SttReservation<'a> {
             MoneyMicros::ZERO
         } else {
             self.rates
+                .as_ref()
                 .and_then(|r| r.cost_for_dialect(self.dialect, &usage))
                 .unwrap_or(self.estimated_cost)
         };
@@ -394,6 +398,7 @@ impl LiveVoiceBilling {
         };
         let cost = self
             .rates
+            .as_ref()
             .and_then(|r| r.cost_for_dialect(self.dialect, &usage))
             .unwrap_or(MoneyMicros::ZERO);
         (usage, cost, status)
@@ -485,7 +490,9 @@ pub(crate) fn reserve_live_voice_billing(
         input_tokens: sys_tokens,
         ..UsageMetrics::default()
     };
-    let estimate = rates.and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
+    let estimate = rates
+        .as_ref()
+        .and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
     let Some((reservation, _)) =
         reserve_voice_spend(storage, unpriced_allowed, profile, model_id, estimate)?
     else {
@@ -505,7 +512,7 @@ pub(crate) fn reserve_tts_billing(
     unpriced_allowed: &std::sync::Mutex<std::collections::HashSet<String>>,
     profile: &ProviderProfile,
     model_id: &str,
-    rates: Option<ModelRates>,
+    rates: Option<&ModelRates>,
     input_text: &str,
 ) -> BistreResult<Option<(SpendReservation, MoneyMicros)>> {
     let estimate =

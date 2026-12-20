@@ -538,12 +538,18 @@ impl InProcessEngine {
                 job.next_run_ms =
                     cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?;
             }
-            self.storage.upsert_cron_job(job)
+            let saved = self.storage.upsert_cron_job(job)?;
+            cron::notify_cron_scheduler();
+            Ok(saved)
         })
     }
 
     pub fn delete_cron_job(&self, job_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_cron_job(job_id) })
+        Box::pin(async move {
+            self.storage.delete_cron_job(job_id)?;
+            cron::notify_cron_scheduler();
+            Ok(())
+        })
     }
 
     pub fn inspect_next_request(

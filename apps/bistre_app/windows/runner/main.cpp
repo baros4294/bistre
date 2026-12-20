@@ -10,6 +10,62 @@
 
 namespace {
 
+constexpr wchar_t kSingleInstanceMutexName[] =
+    L"Local\\Bistre_SingleInstance_Gui_Mutex";
+constexpr wchar_t kFlutterWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+
+struct ScopedWinHandle {
+  HANDLE handle = nullptr;
+  explicit ScopedWinHandle(HANDLE h) : handle(h) {}
+  ~ScopedWinHandle() {
+    if (handle != nullptr) {
+      ::CloseHandle(handle);
+    }
+  }
+  ScopedWinHandle(const ScopedWinHandle&) = delete;
+  ScopedWinHandle& operator=(const ScopedWinHandle&) = delete;
+};
+
+BOOL CALLBACK FindExistingBistreWindowProc(HWND hwnd, LPARAM lparam) {
+  if (::GetPropW(hwnd, kSingleInstanceWindowProp) != nullptr) {
+    *reinterpret_cast<HWND*>(lparam) = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+void ActivateExistingBistreWindow() {
+  HWND existing = nullptr;
+  ::EnumWindows(FindExistingBistreWindowProc,
+                reinterpret_cast<LPARAM>(&existing));
+  if (existing == nullptr) {
+    existing = ::FindWindowW(kFlutterWindowClassName, L"Bistre");
+  }
+  const UINT activate_msg = GetSingleInstanceActivateMessage();
+  if (existing != nullptr) {
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(existing, &pid);
+    if (pid != 0) {
+      ::AllowSetForegroundWindow(pid);
+    }
+    if (activate_msg != 0) {
+      DWORD_PTR ignored = 0;
+      if (::SendMessageTimeoutW(existing, activate_msg, 0, 0,
+                                SMTO_ABORTIFHUNG | SMTO_NORMAL, 2000,
+                                &ignored) != 0) {
+        return;
+      }
+    }
+    ::ShowWindow(existing, ::IsIconic(existing) ? SW_RESTORE : SW_SHOW);
+    ::SetForegroundWindow(existing);
+    return;
+  }
+  if (activate_msg != 0) {
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    ::PostMessageW(HWND_BROADCAST, activate_msg, 0, 0);
+  }
+}
+
 std::wstring ReadEnvVar(const wchar_t* name) {
   wchar_t buf[64] = {};
   DWORD len = ::GetEnvironmentVariableW(name, buf, 64);
@@ -61,6 +117,17 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Enforce one GUI instance per user session before spinning up a Flutter engine.
+  HANDLE raw_mutex =
+      ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);
+  const DWORD mutex_error = ::GetLastError();
+  ScopedWinHandle instance_mutex(raw_mutex);
+  if ((raw_mutex != nullptr && mutex_error == ERROR_ALREADY_EXISTS) ||
+      (raw_mutex == nullptr && mutex_error == ERROR_ACCESS_DENIED)) {
+    ActivateExistingBistreWindow();
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
