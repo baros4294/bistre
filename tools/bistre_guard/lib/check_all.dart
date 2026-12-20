@@ -369,7 +369,7 @@ Future<bool> _runPhase1(
 
 Future<(GuardResult, int)> _runNativeOrDartGuard(Directory repoRoot) async {
   final sw = Stopwatch()..start();
-  final nativeBin = resolveAstLinterBinary(repoRoot, autoBuild: false);
+  final nativeBin = resolveAstLinterBinary(repoRoot);
   if (nativeBin != null) {
     final res = await Process.run(nativeBin.path, <String>[
       '--guard',

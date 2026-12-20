@@ -22,7 +22,18 @@ esac
 CACHE_DIR=".dart_tool/bistre_tools"
 mkdir -p "$CACHE_DIR"
 
-DART_VER="$(dart --version 2>&1 | tr '\r\n' ' ')"
+EXT=""
+FIND_CMD="find"
+SORT_CMD="sort"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    EXT=".exe"
+    [ -x /usr/bin/find ] && FIND_CMD="/usr/bin/find"
+    [ -x /usr/bin/sort ] && SORT_CMD="/usr/bin/sort"
+    ;;
+esac
+
+DART_VER="$(dart --version </dev/null 2>&1 | tr '\r\n' ' ')"
 OS_ARCH="$(uname -s)/$(uname -m)"
 
 sha_cmd() {
@@ -42,22 +53,27 @@ HASH="$({
       printf '\n'
     fi
   done
-  find tools/bistre_guard/lib tools/bistre_guard/bin tools/bistre_i18n/lib tools/bistre_i18n/bin \
-    -type f -name '*.dart' 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
+  "$FIND_CMD" tools/bistre_guard/lib tools/bistre_guard/bin tools/bistre_i18n/lib tools/bistre_i18n/bin \
+    -type f -name '*.dart' 2>/dev/null | LC_ALL=C "$SORT_CMD" | while IFS= read -r f; do
       printf 'FILE:%s\n' "$f"
       cat "$f"
       printf '\n'
     done
 } | sha_cmd | cut -c1-16)"
 
-BIN_PATH="${CACHE_DIR}/${TOOL}-${HASH}"
+BIN_PATH="${CACHE_DIR}/${TOOL}-${HASH}${EXT}"
 
 if [ ! -x "$BIN_PATH" ]; then
-  TMP_PATH="${CACHE_DIR}/${TOOL}-${HASH}.$$.tmp"
-  if dart compile exe "$ENTRY" -o "$TMP_PATH" >/dev/null; then
+  TMP_PATH="${CACHE_DIR}/${TOOL}-${HASH}.$$.tmp${EXT}"
+  if dart compile exe "$ENTRY" -o "$TMP_PATH" </dev/null >/dev/null; then
     chmod 0755 "$TMP_PATH"
-    mv -f "$TMP_PATH" "$BIN_PATH" || rm -f "$TMP_PATH"
-    find "$CACHE_DIR" -maxdepth 1 -type f -name "${TOOL}-*" ! -name "${TOOL}-${HASH}" ! -name '*.tmp' -delete 2>/dev/null || true
+    if ! mv -f "$TMP_PATH" "$BIN_PATH" 2>/dev/null; then
+      rm -f "$TMP_PATH"
+      if [ ! -x "$BIN_PATH" ]; then
+        exec dart run "$ENTRY" "$@"
+      fi
+    fi
+    "$FIND_CMD" "$CACHE_DIR" -maxdepth 1 -type f -name "${TOOL}-*" ! -name "${TOOL}-${HASH}${EXT}" ! -name '*.tmp*' -delete 2>/dev/null || true
   else
     rm -f "$TMP_PATH"
     exec dart run "$ENTRY" "$@"

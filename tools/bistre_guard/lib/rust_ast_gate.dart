@@ -26,9 +26,7 @@ File? resolveAstLinterBinary(Directory repoRoot, {bool autoBuild = true}) {
   }
 
   if (!autoBuild) {
-    return releaseBin.existsSync()
-        ? releaseBin
-        : (debugBin.existsSync() ? debugBin : null);
+    return null;
   }
 
   final build = Process.runSync(

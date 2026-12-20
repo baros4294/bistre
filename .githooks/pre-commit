@@ -4,6 +4,7 @@
 set -eu
 
 # Git for Windows prepends /usr/bin and /mingw64/bin, shadowing MSVC link.exe with GNU link.
+BASH_BIN="bash"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     front=""
@@ -19,16 +20,10 @@ case "$(uname -s)" in
     IFS="$old_ifs"
     PATH="${front}${back:+:$back}"
     export PATH
-    BIN=".bistre-local/bin/bistre_guard.exe"
-    ;;
-  *)
-    BIN=".bistre-local/bin/bistre_guard"
+    if [ -x /usr/bin/bash ]; then
+      BASH_BIN="/usr/bin/bash"
+    fi
     ;;
 esac
 
-if [ ! -x "$BIN" ]; then
-  mkdir -p .bistre-local/bin
-  dart compile exe tools/bistre_guard/bin/bistre_guard.dart -o "$BIN"
-fi
-
-exec "$BIN" pre-commit
+exec "$BASH_BIN" tools/bistre_guard/scripts/run_aot.sh bistre_guard pre-commit

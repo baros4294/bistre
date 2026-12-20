@@ -137,4 +137,57 @@ void main() {
       tmp.deleteSync(recursive: true);
     }
   });
+
+  test(
+    'resolveAstLinterBinary rejects stale binaries when autoBuild is false',
+    () {
+      final tmp = Directory.systemTemp.createTempSync('bistre_ast_stale_');
+      try {
+        final ext = Platform.isWindows ? '.exe' : '';
+        final srcFile = File('${tmp.path}/tools/bistre-lint-ast/src/main.rs')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('fn main() {}\n');
+        File('${tmp.path}/tools/bistre-lint-ast/Cargo.toml')
+          ..writeAsStringSync('[package]\nname = "bistre-lint-ast"\n');
+        final releaseBin =
+            File('${tmp.path}/target/release/bistre-lint-ast$ext')
+              ..parent.createSync(recursive: true)
+              ..writeAsBytesSync(const <int>[0]);
+        final debugBin = File('${tmp.path}/target/debug/bistre-lint-ast$ext')
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(const <int>[0]);
+
+        final now = DateTime.now();
+        final staleTime = now.subtract(const Duration(minutes: 5));
+        releaseBin.setLastModifiedSync(staleTime);
+        debugBin.setLastModifiedSync(staleTime);
+        srcFile.setLastModifiedSync(now);
+
+        expect(resolveAstLinterBinary(tmp, autoBuild: false), isNull);
+
+        releaseBin.setLastModifiedSync(now.add(const Duration(seconds: 5)));
+        expect(
+          resolveAstLinterBinary(tmp, autoBuild: false)?.path,
+          releaseBin.path,
+        );
+      } finally {
+        tmp.deleteSync(recursive: true);
+      }
+    },
+  );
+
+  test('git hooks invoke content-hashed AOT runner instead of .bistre-local/bin/bistre_guard', () {
+    final preCommit = File('${repoRoot.path}/.githooks/pre-commit')
+        .readAsStringSync();
+    final prePush = File('${repoRoot.path}/.githooks/pre-push')
+        .readAsStringSync();
+
+    for (final hook in <String>[preCommit, prePush]) {
+      expect(hook, isNot(contains('.bistre-local/bin/bistre_guard')));
+      expect(hook, contains('tools/bistre_guard/scripts/run_aot.sh'));
+      expect(hook, contains('MINGW*|MSYS*|CYGWIN*'));
+    }
+    expect(preCommit, contains('bistre_guard pre-commit'));
+    expect(prePush, contains('bistre_guard pre-push'));
+  });
 }
