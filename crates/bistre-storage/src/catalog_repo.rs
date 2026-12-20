@@ -33,6 +33,69 @@ pub(crate) fn list_assistants_on(conn: &Connection) -> BistreResult<Vec<Assistan
     )
 }
 
+pub(crate) fn upsert_assistant_on(
+    conn: &Connection,
+    assistant: &AssistantRecord,
+    now: i64,
+) -> BistreResult<AssistantRecord> {
+    let mut normalized = assistant.clone();
+    normalized.id = trim_non_empty(&assistant.id, "empty_assistant_name")?;
+    normalized.name = trim_non_empty(&assistant.name, "empty_assistant_name")?;
+    normalized.badge_code = normalize_badge(&assistant.badge_code, &normalized.name);
+    normalized.icon_slug = normalize_assistant_icon(&assistant.icon_slug)?;
+    for field in [
+        &mut normalized.role_subtitle,
+        &mut normalized.system_prompt,
+        &mut normalized.default_provider_id,
+        &mut normalized.default_model_id,
+    ] {
+        field.truncate(field.trim_end().len());
+        let leading = field.len().saturating_sub(field.trim_start().len());
+        field.drain(..leading);
+    }
+    if normalized.created_at_ms <= 0 {
+        normalized.created_at_ms = now;
+    }
+    conn.execute(
+        "INSERT INTO assistants (
+            id, name, role_subtitle, system_prompt, default_mode, badge_code,
+            icon_slug, default_provider_id, default_model_id,
+            temperature_milli, max_output_tokens, top_p_milli,
+            is_builtin, created_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            role_subtitle = excluded.role_subtitle,
+            system_prompt = excluded.system_prompt,
+            default_mode = excluded.default_mode,
+            badge_code = excluded.badge_code,
+            icon_slug = excluded.icon_slug,
+            default_provider_id = excluded.default_provider_id,
+            default_model_id = excluded.default_model_id,
+            temperature_milli = excluded.temperature_milli,
+            max_output_tokens = excluded.max_output_tokens,
+            top_p_milli = excluded.top_p_milli",
+        params![
+            normalized.id,
+            normalized.name,
+            normalized.role_subtitle,
+            normalized.system_prompt,
+            normalized.default_mode.as_str(),
+            normalized.badge_code,
+            normalized.icon_slug,
+            normalized.default_provider_id,
+            normalized.default_model_id,
+            normalized.temperature_milli.map(i64::from),
+            normalized.max_output_tokens.map(i64::from),
+            normalized.top_p_milli.map(i64::from),
+            i64::from(normalized.is_builtin),
+            normalized.created_at_ms,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(normalized)
+}
+
 impl StorageHandle {
     /// Lists all configured provider profiles (fully user-manageable & deletable).
     pub fn list_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
@@ -339,67 +402,9 @@ impl StorageHandle {
     /// Inserts or replaces an assistant by `id` (used by settings bundle import).
     pub fn upsert_assistant_record(
         &self,
-        mut assistant: AssistantRecord,
+        assistant: AssistantRecord,
     ) -> BistreResult<AssistantRecord> {
-        let clean_id = assistant.id.trim().to_owned();
-        let clean_name = assistant.name.trim().to_owned();
-        if clean_id.is_empty() || clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_assistant_name",
-            ));
-        }
-        assistant.id = clean_id;
-        assistant.name = clean_name;
-        assistant.role_subtitle = assistant.role_subtitle.trim().to_string();
-        assistant.system_prompt = assistant.system_prompt.trim().to_string();
-        assistant.badge_code = normalize_badge(&assistant.badge_code, &assistant.name);
-        assistant.icon_slug = normalize_assistant_icon(&assistant.icon_slug)?;
-        assistant.default_provider_id = assistant.default_provider_id.trim().to_string();
-        assistant.default_model_id = assistant.default_model_id.trim().to_string();
-        if assistant.created_at_ms <= 0 {
-            assistant.created_at_ms = now_unix_ms();
-        }
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO assistants (
-                    id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                    icon_slug, default_provider_id, default_model_id,
-                    temperature_milli, max_output_tokens, top_p_milli,
-                    is_builtin, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(id) DO UPDATE SET
-                    name = excluded.name,
-                    role_subtitle = excluded.role_subtitle,
-                    system_prompt = excluded.system_prompt,
-                    default_mode = excluded.default_mode,
-                    badge_code = excluded.badge_code,
-                    icon_slug = excluded.icon_slug,
-                    default_provider_id = excluded.default_provider_id,
-                    default_model_id = excluded.default_model_id,
-                    temperature_milli = excluded.temperature_milli,
-                    max_output_tokens = excluded.max_output_tokens,
-                    top_p_milli = excluded.top_p_milli",
-                params![
-                    assistant.id,
-                    assistant.name,
-                    assistant.role_subtitle,
-                    assistant.system_prompt,
-                    assistant.default_mode.as_str(),
-                    assistant.badge_code,
-                    assistant.icon_slug,
-                    assistant.default_provider_id,
-                    assistant.default_model_id,
-                    assistant.temperature_milli.map(i64::from),
-                    assistant.max_output_tokens.map(i64::from),
-                    assistant.top_p_milli.map(i64::from),
-                    i64::from(assistant.is_builtin),
-                    assistant.created_at_ms,
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(assistant)
-        })
+        self.write(move |conn| upsert_assistant_on(conn, &assistant, now_unix_ms()))
     }
 
     /// Resets all non-provider user settings to factory defaults in one transaction while
@@ -481,12 +486,7 @@ impl StorageHandle {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(map_sqlite_err)?;
             }
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded],
-            )
-            .map_err(map_sqlite_err)?;
+            crate::upsert_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(defaults)
         })

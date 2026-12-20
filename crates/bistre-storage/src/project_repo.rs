@@ -4,11 +4,31 @@
 use std::path::Path;
 
 use bistre_protocol::{relativize_under_data_dir, resolve_under_data_dir};
+use rusqlite::Connection;
 
 use super::{
     BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, OptionalExtension,
     ProjectRecord, StorageHandle, Uuid, map_sqlite_err, now_unix_ms, params,
 };
+
+pub(crate) fn upsert_workspace_on(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    root_path: Option<&str>,
+    instructions: &str,
+    created_at_ms: i64,
+) -> BistreResult<()> {
+    conn.execute(
+        "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+             root_path = excluded.root_path, instructions = excluded.instructions",
+        params![id, name, root_path, instructions, created_at_ms],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
 
 fn read_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRecord> {
     Ok(ProjectRecord {
@@ -88,20 +108,14 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            tx.execute(
-                "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
-                     root_path = excluded.root_path, instructions = excluded.instructions",
-                params![
-                    project.id,
-                    project.name,
-                    stored_folder,
-                    project.instructions,
-                    project.created_at_ms
-                ],
-            )
-            .map_err(map_sqlite_err)?;
+            upsert_workspace_on(
+                &tx,
+                &project.id,
+                &project.name,
+                stored_folder.as_deref(),
+                &project.instructions,
+                project.created_at_ms,
+            )?;
             let saved = tx
                 .query_row(
                     "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
