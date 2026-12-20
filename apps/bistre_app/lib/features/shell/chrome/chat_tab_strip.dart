@@ -37,33 +37,19 @@ class _ChatTabStripState extends State<ChatTabStrip> {
   );
 
   void _pruneFocusNodes(List<EngineThread> tabs) {
-    final liveIds = <String>{for (final t in tabs) t.id};
-    final staleIds = <String>[
-      for (final id in _tabFocusNodes.keys)
-        if (!liveIds.contains(id)) id,
-    ];
-    for (final id in staleIds) {
-      final stale = _tabFocusNodes.remove(id);
-      if (stale != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => stale.dispose());
-      }
-    }
+    final liveIds = tabs.map((t) => t.id).toSet();
+    _tabFocusNodes.removeWhere((id, node) {
+      if (liveIds.contains(id)) return false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+      return true;
+    });
   }
 
   void _closeTabWithFocusRecovery(List<EngineThread> tabs, int index) {
-    final closing = tabs[index];
-    final remaining = <EngineThread>[
-      for (var i = 0; i < tabs.length; i++)
-        if (i != index) tabs[i],
-    ];
-    FocusNode? nextFocus;
-    if (remaining.length >= 2) {
-      final adjacent = remaining[index.clamp(0, remaining.length - 1)];
-      nextFocus = _focusNodeFor(adjacent.id);
-    }
-    unawaited(widget.controller.closeTab(closing.id));
-    if (nextFocus != null) {
-      restoreFocusNextFrame(nextFocus);
+    unawaited(widget.controller.closeTab(tabs[index].id));
+    if (tabs.length >= 3) {
+      final adj = tabs[index + 1 < tabs.length ? index + 1 : index - 1];
+      restoreFocusNextFrame(_focusNodeFor(adj.id));
     }
   }
 
@@ -78,12 +64,13 @@ class _ChatTabStripState extends State<ChatTabStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = widget.controller.openTabs;
+    final ctrl = widget.controller;
+    final tabs = ctrl.openTabs;
     _pruneFocusNodes(tabs);
     if (tabs.length < 2) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final activeId = widget.controller.activeThread?.id;
+    final activeId = ctrl.activeThread?.id;
     final tabH = MediaQuery.textScalerOf(context).scale(32).clamp(32.0, 72.0);
     return SizedBox(
       height: tabH,
@@ -102,16 +89,14 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                       thread: thread,
                       focusNode: _focusNodeFor(thread.id),
                       selected: thread.id == activeId,
-                      streaming: widget.controller.isThreadStreaming(thread.id),
-                      reduceMotionOverride:
-                          widget.controller.reduceMotionOverride,
-                      onSelect: () =>
-                          unawaited(widget.controller.selectThread(thread.id)),
+                      streaming: ctrl.isThreadStreaming(thread.id),
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onSelect: () => unawaited(ctrl.selectThread(thread.id)),
                       onClose: () => _closeTabWithFocusRecovery(tabs, i),
                       onCloseOthers: () {
                         for (final other in List<EngineThread>.of(tabs)) {
                           if (other.id != thread.id) {
-                            unawaited(widget.controller.closeTab(other.id));
+                            unawaited(ctrl.closeTab(other.id));
                           }
                         }
                       },
@@ -121,8 +106,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
                     size: 13,
                     dimension: 30,
                     semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
-                    onPressed: () =>
-                        unawaited(widget.controller.createNewFolio()),
+                    onPressed: () => unawaited(ctrl.createNewFolio()),
                   ),
                 ],
               ),
@@ -138,7 +122,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
             semanticsLabel: l10n.t(L10nKey.shellTabsCount, <String, Object?>{
               'count': tabs.length,
             }),
-            onPressed: widget.controller.openTabSwitcher,
+            onPressed: ctrl.openTabSwitcher,
           ),
         ],
       ),
@@ -219,23 +203,15 @@ class _ChatTabState extends State<_ChatTab> {
                 onTertiaryTapUp: (_) => widget.onClose(),
                 child: DecoratedBox(
                   // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-                  decoration: widget.selected
-                      ? BoxDecoration(
-                          color: theme.bgElevated,
-                          borderRadius: BistreRadius.chip,
-                          border: Border.all(
-                            color: _focused
-                                ? theme.accentBrass
-                                : theme.borderHairline,
-                            width: _focused ? 2 : 1,
-                          ),
-                        )
-                      : BoxDecoration(
-                          borderRadius: BistreRadius.chip,
-                          border: _focused
-                              ? Border.all(color: theme.accentBrass, width: 2)
-                              : null,
-                        ),
+                  decoration: BoxDecoration(
+                    color: widget.selected ? theme.bgElevated : null,
+                    borderRadius: BistreRadius.chip,
+                    border: _focused
+                        ? Border.all(color: theme.accentBrass, width: 2)
+                        : widget.selected
+                        ? Border.all(color: theme.borderHairline)
+                        : null,
+                  ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
                     child: Row(

@@ -3,6 +3,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
+import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -431,5 +432,93 @@ void main() {
       );
       expect(width, 300 - 2 * PopoverPlacement.margin);
     });
+
+    testWidgets(
+      'SidebarDock overlay DrawerOverlayTrap wraps Tab/Shift+Tab and restores focus on Escape',
+      (tester) async {
+        final mainFocus = FocusNode(debugLabel: 'dock_main');
+        final sideA = FocusNode(debugLabel: 'dock_side_a');
+        final sideB = FocusNode(debugLabel: 'dock_side_b');
+        addTearDown(() {
+          mainFocus.dispose();
+          sideA.dispose();
+          sideB.dispose();
+        });
+
+        Widget focusBtn(FocusNode n, String label, VoidCallback onTap) =>
+            BistreInteractive(
+              focusNode: n,
+              semanticsLabel: label,
+              onTap: onTap,
+              builder: (_, _, _) => InkText(label),
+            );
+
+        Future<void> sendTab({bool shift = false}) async {
+          if (shift) {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pump();
+        }
+
+        var open = false;
+        late StateSetter rebuild;
+        await pumpThemed(
+          tester,
+          StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return SidebarDock(
+                open: open,
+                minDockedContentWidth: 400,
+                reduceMotionOverride: true,
+                onDismissOverlay: () => setState(() => open = false),
+                sidebar: SizedBox(
+                  width: 240,
+                  child: Column(
+                    children: [
+                      focusBtn(sideA, 'Dock A', () {}),
+                      focusBtn(sideB, 'Dock B', () {}),
+                    ],
+                  ),
+                ),
+                child: Center(
+                  child: focusBtn(
+                    mainFocus,
+                    'Dock Trigger',
+                    () => setState(() => open = true),
+                  ),
+                ),
+              );
+            },
+          ),
+          size: const Size(500, 600),
+          settle: true,
+        );
+
+        mainFocus.requestFocus();
+        await tester.pump();
+        expect(mainFocus.hasFocus, isTrue);
+
+        rebuild(() => open = true);
+        await tester.pumpAndSettle();
+        expect(mainFocus.hasFocus, isFalse);
+
+        await sendTab();
+        expect(sideA.hasFocus, isTrue);
+        await sendTab();
+        expect(sideB.hasFocus, isTrue);
+        await sendTab();
+        expect(sideA.hasFocus, isTrue);
+        await sendTab(shift: true);
+        expect(sideB.hasFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(open, isFalse);
+        expect(mainFocus.hasFocus, isTrue);
+      },
+    );
   });
 }

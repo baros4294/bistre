@@ -9,6 +9,8 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'overlay_focus_trap.dart';
 
+export 'overlay_focus_trap.dart';
+
 /// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
 /// dismiss the topmost popover before closing panels or exiting the app.
 abstract final class AnchoredPopoverRegistry {
@@ -220,7 +222,7 @@ abstract final class PopoverPlacement {
 
 /// Reusable anchored popover shell owning `LayerLink`, accessible dismiss scrim, placement math,
 /// `AnchoredPopoverRegistry`, `FocusScope` trap + focus restore, `BlockSemantics`, and chrome.
-class BistreAnchoredPopover extends StatefulWidget {
+class BistreAnchoredPopover extends StatelessWidget {
   const BistreAnchoredPopover({
     super.key,
     required this.anchorContext,
@@ -261,40 +263,9 @@ class BistreAnchoredPopover extends StatefulWidget {
   final double verticalGap;
   final Widget child;
 
-  @override
-  State<BistreAnchoredPopover> createState() => _BistreAnchoredPopoverState();
-}
-
-class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
-  @override
-  void initState() {
-    super.initState();
-    AnchoredPopoverRegistry.register(_dismiss);
-  }
-
-  void _dismiss() {
-    AnchoredPopoverRegistry.unregister(_dismiss);
-    widget.onDismiss();
-  }
-
-  @override
-  void dispose() {
-    AnchoredPopoverRegistry.unregister(_dismiss);
-    super.dispose();
-  }
-
-  Widget _buildBackdrop(BistreThemeData theme, bool phone) => Positioned.fill(
-    child: overlayDismissBackdrop(
-      context,
-      onDismiss: _dismiss,
-      dismissOnSecondaryTap: true,
-      color: phone ? theme.scrim.withValues(alpha: 0.45) : null,
-    ),
-  );
-
   AlignmentDirectional _anchorEdge(bool below, bool target) {
     final bottom = target ? below : !below;
-    if (widget.alignStart) {
+    if (alignStart) {
       return bottom
           ? AlignmentDirectional.bottomStart
           : AlignmentDirectional.topStart;
@@ -308,68 +279,66 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final dir = Directionality.of(context);
-    final maxW = PopoverPlacement.popoverWidthFor(
-      context,
-      widget.preferredWidth,
-    );
-    final minW = widget.minWidth == null
-        ? maxW
-        : math.min(maxW, widget.minWidth!);
+    final maxW = PopoverPlacement.popoverWidthFor(context, preferredWidth);
+    final minW = minWidth == null ? maxW : math.min(maxW, minWidth!);
     final shift = PopoverPlacement.popoverShiftFor(
-      widget.anchorContext,
+      anchorContext,
       width: maxW,
-      alignStart: widget.alignStart,
+      alignStart: alignStart,
     );
     final v = PopoverPlacement.verticalPlacementFor(
-      widget.anchorContext,
-      preferredMaxHeight: widget.preferredMaxHeight,
-      minAboveBeforeFlip: widget.minAboveBeforeFlip,
-      preferAbove: widget.preferAbove,
-      preferBelow: widget.preferBelow,
+      anchorContext,
+      preferredMaxHeight: preferredMaxHeight,
+      minAboveBeforeFlip: minAboveBeforeFlip,
+      preferAbove: preferAbove,
+      preferBelow: preferBelow,
     );
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            _buildBackdrop(theme, isPhoneWidth(context)),
-            CompositedTransformFollower(
-              link: widget.link,
-              showWhenUnlinked: false,
-              targetAnchor: _anchorEdge(v.openBelow, true).resolve(dir),
-              followerAnchor: _anchorEdge(v.openBelow, false).resolve(dir),
-              offset: Offset(
-                shift,
-                v.openBelow ? widget.verticalGap : -widget.verticalGap,
-              ),
-              child: FolioFadeSlide(
-                beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
-                fade: false,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                child: BistreOverlayFocusTrap(
-                  debugLabel: 'bistre_anchored_popover',
-                  onDismiss: _dismiss,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: minW,
-                      maxWidth: maxW,
-                      maxHeight: v.maxHeight,
-                    ),
-                    child: FolioSurface(
-                      key: widget.surfaceKey,
-                      tone: FolioTone.elevated,
-                      borderRadius: widget.borderRadius,
-                      padding: widget.padding,
-                      boxShadow: theme.floatingShadow,
-                      child: widget.child,
-                    ),
+    return modalRouteSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: onDismiss,
+              dismissOnSecondaryTap: true,
+              color: isPhoneWidth(context)
+                  ? theme.scrim.withValues(alpha: 0.45)
+                  : null,
+            ),
+          ),
+          CompositedTransformFollower(
+            link: link,
+            showWhenUnlinked: false,
+            targetAnchor: _anchorEdge(v.openBelow, true).resolve(dir),
+            followerAnchor: _anchorEdge(v.openBelow, false).resolve(dir),
+            offset: Offset(shift, v.openBelow ? verticalGap : -verticalGap),
+            child: FolioFadeSlide(
+              beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
+              fade: false,
+              reduceMotionOverride: reduceMotionOverride,
+              child: BistreOverlayFocusTrap(
+                debugLabel: 'bistre_anchored_popover',
+                onDismiss: onDismiss,
+                registerInPopoverRegistry: true,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: minW,
+                    maxWidth: maxW,
+                    maxHeight: v.maxHeight,
+                  ),
+                  child: FolioSurface(
+                    key: surfaceKey,
+                    tone: FolioTone.elevated,
+                    borderRadius: borderRadius,
+                    padding: padding,
+                    boxShadow: theme.floatingShadow,
+                    child: child,
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

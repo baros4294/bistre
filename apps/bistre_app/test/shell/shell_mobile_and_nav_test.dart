@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
@@ -519,6 +520,101 @@ void main() {
       await t.tapAt(const Offset(360, 400));
       await t.pumpAndSettle();
       expect(drawerCtrl.isOpen, isFalse);
+    },
+  );
+
+  testWidgets(
+    'InteractiveSidebarHost excludes collapsed controls from Tab, traps Tab/Shift+Tab when open, and restores focus on Escape',
+    (tester) async {
+      final ctrl = InteractiveSidebarController();
+      final bgA = FocusNode(debugLabel: 'bg_a');
+      final bgB = FocusNode(debugLabel: 'bg_b');
+      final drawerA = FocusNode(debugLabel: 'drawer_a');
+      final drawerB = FocusNode(debugLabel: 'drawer_b');
+      addTearDown(() {
+        ctrl.dispose();
+        bgA.dispose();
+        bgB.dispose();
+        drawerA.dispose();
+        drawerB.dispose();
+      });
+
+      Widget focusBtn(FocusNode n, String label, VoidCallback onTap) =>
+          BistreInteractive(
+            focusNode: n,
+            semanticsLabel: label,
+            onTap: onTap,
+            builder: (_, _, _) => InkText(label),
+          );
+
+      Future<void> sendTab({bool shift = false}) async {
+        if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+      }
+
+      await pumpThemed(
+        tester,
+        Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
+            child: InteractiveSidebarHost(
+              controller: ctrl,
+              reduceMotionOverride: true,
+              sidebar: Column(
+                children: [
+                  focusBtn(drawerA, 'Drawer A', () {}),
+                  focusBtn(drawerB, 'Drawer B', () {}),
+                ],
+              ),
+              child: Column(
+                children: [
+                  focusBtn(bgA, 'Main A', ctrl.open),
+                  focusBtn(bgB, 'Main B', () {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+        size: const Size(390, 844),
+        settle: true,
+      );
+
+      bgA.requestFocus();
+      await tester.pump();
+      await sendTab();
+      expect(bgB.hasFocus, isTrue);
+      expect(drawerA.hasFocus, isFalse);
+      expect(drawerB.hasFocus, isFalse);
+      await sendTab();
+      expect(bgA.hasFocus, isTrue);
+      expect(drawerA.hasFocus, isFalse);
+      expect(drawerB.hasFocus, isFalse);
+
+      bgA.requestFocus();
+      await tester.pump();
+      ctrl.open();
+      await tester.pumpAndSettle();
+      expect(ctrl.isOpen, isTrue);
+
+      await sendTab();
+      expect(drawerA.hasFocus, isTrue);
+      await sendTab();
+      expect(drawerB.hasFocus, isTrue);
+      await sendTab();
+      expect(drawerA.hasFocus, isTrue);
+      await sendTab(shift: true);
+      expect(drawerB.hasFocus, isTrue);
+      expect(bgA.hasFocus, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(ctrl.isOpen, isFalse);
+      expect(bgA.hasFocus, isTrue);
     },
   );
 }

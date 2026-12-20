@@ -11,7 +11,6 @@ import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
-import 'overlay_focus_trap.dart';
 import 'popover_placement.dart';
 
 /// One row of a [ContextMenuRegion] menu.
@@ -79,13 +78,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 
   Offset _keyboardAnchorOffset() {
-    final focusedCtx = FocusManager.instance.primaryFocus?.context;
-    final targetObj =
-        focusedCtx?.findRenderObject() ?? context.findRenderObject();
-    if (targetObj is RenderBox && targetObj.hasSize && targetObj.attached) {
-      return targetObj.localToGlobal(
-        Offset(targetObj.size.width / 2, targetObj.size.height),
-      );
+    final obj = (FocusManager.instance.primaryFocus?.context ?? context)
+        .findRenderObject();
+    if (obj is RenderBox && obj.hasSize && obj.attached) {
+      return obj.localToGlobal(Offset(obj.size.width / 2, obj.size.height));
     }
     return Offset.zero;
   }
@@ -98,14 +94,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    final isContextKey = key == LogicalKeyboardKey.contextMenu;
-    final isShiftF10 =
-        key == LogicalKeyboardKey.f10 &&
-        HardwareKeyboard.instance.isShiftPressed &&
-        !HardwareKeyboard.instance.isControlPressed &&
-        !HardwareKeyboard.instance.isAltPressed &&
-        !HardwareKeyboard.instance.isMetaPressed;
-    if (!isContextKey && !isShiftF10) return KeyEventResult.ignored;
+    final kb = HardwareKeyboard.instance;
+    final trigger =
+        key == LogicalKeyboardKey.contextMenu ||
+        (key == LogicalKeyboardKey.f10 &&
+            kb.isShiftPressed &&
+            !kb.isControlPressed &&
+            !kb.isAltPressed &&
+            !kb.isMetaPressed);
+    if (!trigger) return KeyEventResult.ignored;
     _open(_keyboardAnchorOffset());
     return KeyEventResult.handled;
   }
@@ -187,28 +184,24 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       0.0,
       mq.size.height - mq.padding.vertical - mq.viewInsets.bottom - 16,
     );
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: overlayDismissBackdrop(
-                context,
-                onDismiss: _dismiss,
-                behavior: HitTestBehavior.translucent,
-                dismissOnSecondaryTap: true,
-              ),
+    return modalRouteSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: _dismiss,
+              behavior: HitTestBehavior.translucent,
+              dismissOnSecondaryTap: true,
             ),
-            // Window coordinates are physical by nature: the menu opens where the pointer is,
-            // measured, so rows can grow with the text and it still stays inside the window.
-            CustomSingleChildLayout(
-              delegate: _MenuAt(_at),
-              child: _buildMenuSurface(theme, maxH),
-            ),
-          ],
-        ),
+          ),
+          // Window coordinates are physical by nature: the menu opens where the pointer is,
+          // measured, so rows can grow with the text and it still stays inside the window.
+          CustomSingleChildLayout(
+            delegate: _MenuAt(_at),
+            child: _buildMenuSurface(theme, maxH),
+          ),
+        ],
       ),
     );
   }

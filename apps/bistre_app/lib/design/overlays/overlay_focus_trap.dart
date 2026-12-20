@@ -4,6 +4,18 @@ import 'package:flutter/widgets.dart';
 import '../primitives/ink_primitives.dart';
 import 'popover_placement.dart';
 
+/// Wraps a modal/popover overlay subtree in `BlockSemantics` + route-scoped `Semantics`.
+Widget modalRouteSemantics({required Widget child}) => BlockSemantics(
+  child: Semantics(scopesRoute: true, explicitChildNodes: true, child: child),
+);
+
+/// Excludes a hidden or inert subtree from both focus traversal and semantics.
+Widget excludeInertSubtree({required bool excluding, required Widget child}) =>
+    ExcludeFocus(
+      excluding: excluding,
+      child: ExcludeSemantics(excluding: excluding, child: child),
+    );
+
 /// Shared pure-Widgets overlay focus trap that keeps Tab / Shift+Tab cycling
 /// inside its [FocusScope], dismisses on Escape when IME composition is
 /// inactive, and optionally restores focus to the saved node when closed.
@@ -16,6 +28,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
     this.debugLabel,
     this.autofocus = true,
     this.restoreFocus = true,
+    this.registerInPopoverRegistry = false,
   });
 
   final Widget child;
@@ -24,6 +37,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
   final String? debugLabel;
   final bool autofocus;
   final bool restoreFocus;
+  final bool registerInPopoverRegistry;
 
   @override
   State<BistreOverlayFocusTrap> createState() => _BistreOverlayFocusTrapState();
@@ -36,6 +50,12 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
 
   FocusScopeNode get _scope => widget.focusScopeNode ?? _ownedScope!;
 
+  void _dismiss() {
+    AnchoredPopoverRegistry.unregister(_dismiss);
+    _restoreFocus();
+    widget.onDismiss?.call();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +66,9 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     }
     if (widget.restoreFocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
+    }
+    if (widget.registerInPopoverRegistry && widget.onDismiss != null) {
+      AnchoredPopoverRegistry.register(_dismiss);
     }
     if (widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -59,14 +82,12 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   void didUpdateWidget(covariant BistreOverlayFocusTrap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusScopeNode != widget.focusScopeNode) {
-      if (widget.focusScopeNode == null && _ownedScope == null) {
-        _ownedScope = FocusScopeNode(
-          debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
-        );
-      } else if (widget.focusScopeNode != null && _ownedScope != null) {
-        _ownedScope!.dispose();
-        _ownedScope = null;
-      }
+      _ownedScope?.dispose();
+      _ownedScope = widget.focusScopeNode == null
+          ? FocusScopeNode(
+              debugLabel: widget.debugLabel ?? 'bistre_overlay_focus_trap',
+            )
+          : null;
     }
   }
 
@@ -80,6 +101,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
 
   @override
   void dispose() {
+    AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus();
     _ownedScope?.dispose();
     super.dispose();
@@ -103,13 +125,10 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (widget.onDismiss != null) {
-        _restoreFocus();
-        widget.onDismiss!();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        widget.onDismiss != null) {
+      _dismiss();
+      return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.tab) {
       _cycleScopedFocus(HardwareKeyboard.instance.isShiftPressed);

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 import 'sidebar_dock_motion.dart';
 
@@ -186,20 +187,14 @@ class _SidebarDockState extends State<SidebarDock>
             offstage: _sidebarDismissed,
             child: TickerMode(
               enabled: !_sidebarDismissed,
-              child: ExcludeFocus(
+              child: excludeInertSubtree(
                 excluding: !widget.open,
-                child: ExcludeSemantics(
-                  excluding: !widget.open,
-                  child: sidebarBody,
-                ),
+                child: sidebarBody,
               ),
             ),
           );
     final scrimChild = overlayOpen && widget.onDismissOverlay != null
-        ? DrawerOverlayTrap.buildScrim(
-            context,
-            onDismiss: widget.onDismissOverlay,
-          )
+        ? overlayDismissBackdrop(context, onDismiss: widget.onDismissOverlay)
         : const SizedBox.shrink();
 
     return SidebarDockMotion(
@@ -217,12 +212,9 @@ class _SidebarDockState extends State<SidebarDock>
           scrimColor: BistreTheme.of(context).scrim,
           onOverlayModeChanged: _onOverlayModeChanged,
         ),
-        main: ExcludeSemantics(
+        main: excludeInertSubtree(
           excluding: overlayOpen,
-          child: ExcludeFocus(
-            excluding: overlayOpen,
-            child: RepaintBoundary(child: widget.child),
-          ),
+          child: RepaintBoundary(child: widget.child),
         ),
         sidebar: sidebarChild,
         scrim: scrimChild,

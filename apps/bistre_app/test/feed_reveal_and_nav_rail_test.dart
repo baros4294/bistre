@@ -1,4 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -8,6 +10,7 @@ import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.d
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -146,6 +149,90 @@ void main() {
       expect(find.byType(UnifiedThinkingToolDrawer), findsWidgets);
       expect(tester.takeException(), isNull);
       await shell.dispose();
+    },
+  );
+
+  testWidgets(
+    'hidden MessageNavRail excludes offscreen controls from Tab traversal',
+    (tester) async {
+      final beforeFocus = FocusNode(debugLabel: 'before_rail');
+      final afterFocus = FocusNode(debugLabel: 'after_rail');
+      addTearDown(() {
+        beforeFocus.dispose();
+        afterFocus.dispose();
+      });
+
+      final nodes = <EngineNode>[
+        const EngineNode(
+          id: 'n-0',
+          threadId: 't-1',
+          role: 'user',
+          content: 'First',
+          createdAtMs: 1,
+        ),
+        const EngineNode(
+          id: 'n-1',
+          threadId: 't-1',
+          role: 'assistant',
+          content: 'Second',
+          createdAtMs: 2,
+        ),
+      ];
+
+      Widget focusBtn(FocusNode n, String label) => BistreInteractive(
+        focusNode: n,
+        semanticsLabel: label,
+        onTap: () {},
+        builder: (_, _, _) => InkText(label),
+      );
+
+      await pumpThemed(
+        tester,
+        Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
+            child: Column(
+              children: [
+                focusBtn(beforeFocus, 'Before Rail'),
+                MessageNavRail(
+                  nodes: nodes,
+                  visible: false,
+                  reduceMotionOverride: true,
+                  onJumpTop: () {},
+                  onJumpPrev: () {},
+                  onJumpNext: () {},
+                  onJumpLatest: () {},
+                  onJumpToIndex: (_) {},
+                ),
+                focusBtn(afterFocus, 'After Rail'),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      final railExcludeFocus = tester.widget<ExcludeFocus>(
+        find
+            .descendant(
+              of: find.byType(MessageNavRail),
+              matching: find.byType(ExcludeFocus),
+            )
+            .first,
+      );
+      expect(railExcludeFocus.excluding, isTrue);
+
+      beforeFocus.requestFocus();
+      await tester.pump();
+      expect(beforeFocus.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(afterFocus.hasFocus, isTrue);
     },
   );
 }

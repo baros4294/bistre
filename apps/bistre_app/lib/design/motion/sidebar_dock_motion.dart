@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import '../overlays/overlay_focus_trap.dart';
 import '../overlays/popover_placement.dart';
 
 /// Shared layout measurements read by [DockChannel] and [_RenderSlideFollower] at paint time.
@@ -341,13 +340,17 @@ class DrawerOverlayTrap {
     _returnFocus ??= FocusManager.instance.primaryFocus;
   }
 
+  void _unregisterDismiss() {
+    if (_registeredDismiss == null) return;
+    AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+    _registeredDismiss = null;
+  }
+
   void sync({required bool active, required VoidCallback? onDismiss}) {
     if (active && onDismiss != null) {
-      _returnFocus ??= FocusManager.instance.primaryFocus;
+      captureReturnFocus();
       if (_registeredDismiss != onDismiss) {
-        if (_registeredDismiss != null) {
-          AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-        }
+        _unregisterDismiss();
         _registeredDismiss = onDismiss;
         AnchoredPopoverRegistry.register(onDismiss);
       }
@@ -356,10 +359,7 @@ class DrawerOverlayTrap {
         if (ctx != null && ctx.mounted) scope.requestFocus();
       });
     } else {
-      if (_registeredDismiss != null) {
-        AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-        _registeredDismiss = null;
-      }
+      _unregisterDismiss();
       final back = _returnFocus;
       _returnFocus = null;
       restoreFocusNextFrame(back);
@@ -383,17 +383,8 @@ class DrawerOverlayTrap {
           ),
         );
 
-  static Widget buildScrim(
-    BuildContext context, {
-    required VoidCallback? onDismiss,
-    Color? color,
-  }) => overlayDismissBackdrop(context, onDismiss: onDismiss, color: color);
-
   void dispose() {
-    if (_registeredDismiss != null) {
-      AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-      _registeredDismiss = null;
-    }
+    _unregisterDismiss();
     scope.dispose();
   }
 }

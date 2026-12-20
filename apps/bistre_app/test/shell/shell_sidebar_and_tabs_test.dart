@@ -7,6 +7,7 @@ import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
@@ -540,6 +541,75 @@ void main() {
         );
         expect(diffRange, 'L42-L48');
         expect(emptyRange, isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'ChatTabStrip opens ContextMenuRegion via keyboard, executes Close other tabs, and moves focus to adjacent tab on close',
+    (tester) async {
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.createNewFolio(title: 'Tab Beta');
+        await ctrl.createNewFolio(title: 'Tab Gamma');
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 3);
+
+        final tabStrip = find.byType(ChatTabStrip);
+        final betaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Beta'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final betaNode = tester
+            .widget<FocusableActionDetector>(betaDetector)
+            .focusNode!;
+        betaNode.requestFocus();
+        await tester.pump();
+        expect(betaNode.hasFocus, isTrue);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(find.text(shell.t(L10nKey.shellCloseTab)), findsOneWidget);
+        expect(
+          find.text(shell.t(L10nKey.shellTabsCloseOthers)),
+          findsOneWidget,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 2);
+
+        final gammaDetector = find
+            .ancestor(
+              of: find.descendant(
+                of: tabStrip,
+                matching: find.text('Tab Gamma'),
+              ),
+              matching: find.byType(FocusableActionDetector),
+            )
+            .first;
+        final gammaNode = tester
+            .widget<FocusableActionDetector>(gammaDetector)
+            .focusNode!;
+        expect(gammaNode.hasFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(ctrl.openTabs.length, 1);
+        expect(ctrl.openTabs.single.title, 'Tab Gamma');
+        expect(ctrl.activeThread?.title, 'Tab Gamma');
+        expect(find.byType(ChatTabStrip), findsOneWidget);
       });
     },
   );
