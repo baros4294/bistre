@@ -199,7 +199,7 @@ async fn discovery_and_loopback_callback_complete_authorization_code_exchange() 
     );
     let prm = discover_protected_resource(&transport, &server_url, Some(&hint)).await?;
     let issuer = prm.authorization_servers.first().ok_or("missing as")?;
-    let as_meta = discover_authorization_server(&transport, issuer).await?;
+    let as_meta = discover_authorization_server(&transport, issuer, true).await?;
     let client_id = resolve_client_id(&as_meta, None, None)?;
 
     let (listener, redirect_uri) = bind_loopback_oauth_callback().await?;
@@ -302,5 +302,100 @@ async fn concurrent_expired_oauth_refresh_is_serialized_by_per_server_mutex() ->
     assert!(refresh_body.contains("resource=http%3A%2F%2F127.0.0.1"));
     delete_oauth_tokens(&vault, "oauth-mutex-srv")?;
     assert!(load_oauth_tokens(&vault, "oauth-mutex-srv")?.is_none());
+    Ok(())
+}
+
+fn assert_blocked<T>(res: BistreResult<T>) -> TestResult {
+    let err = res.err().ok_or("expected NetworkDestinationBlocked")?;
+    assert_eq!(
+        err.key,
+        bistre_protocol::DiagnosticKey::NetworkDestinationBlocked
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_server_blocks_loopback_oauth_discovery_and_flow_endpoints() -> TestResult {
+    let mock = MockServer::start(vec![]).await?;
+    let base = mock.base().to_owned();
+    let remote = "https://remote-mcp.invalid/mcp";
+    let transport = McpHttpTransport::new();
+    let hint = format!(r#"Bearer resource_metadata="{base}/inert-prm-marker""#);
+    assert_blocked(discover_protected_resource(&transport, remote, Some(&hint)).await)?;
+    assert_blocked(discover_authorization_server(&transport, &base, false).await)?;
+
+    let mut as_meta = AuthorizationServerMetadata {
+        issuer: "https://auth.remote-mcp.invalid".to_owned(),
+        authorization_endpoint: format!("{base}/inert-auth-marker"),
+        token_endpoint: "https://auth.remote-mcp.invalid/token".to_owned(),
+        registration_endpoint: None,
+        code_challenge_methods_supported: vec!["S256".to_owned()],
+        authorization_response_iss_parameter_supported: true,
+        client_id_metadata_document_supported: true,
+    };
+    let cb = "http://127.0.0.1:45555/oauth/callback";
+    assert_blocked(start_authorization_flow(
+        "remote-srv",
+        remote,
+        &as_meta,
+        DEFAULT_CIMD_CLIENT_ID,
+        cb,
+        Some("tools"),
+    ))?;
+    as_meta.authorization_endpoint = "https://auth.remote-mcp.invalid/authorize".to_owned();
+    as_meta.token_endpoint = format!("{base}/inert-token-marker");
+    assert_blocked(start_authorization_flow(
+        "remote-srv",
+        remote,
+        &as_meta,
+        DEFAULT_CIMD_CLIENT_ID,
+        cb,
+        Some("tools"),
+    ))?;
+
+    assert_blocked(validate_oauth_endpoint(&format!("{base}/as"), false))?;
+    assert!(validate_oauth_endpoint(&format!("{base}/as"), true).is_ok());
+    assert!(mock.finish().await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_server_blocks_loopback_oauth_code_exchange_and_refresh() -> TestResult {
+    let dir = tempdir()?;
+    let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    let mock = MockServer::start(vec![]).await?;
+    let base = mock.base().to_owned();
+    let remote = "https://remote-mcp.invalid/mcp";
+    let transport = McpHttpTransport::new();
+
+    let flow = PendingOAuthFlow {
+        server_id: "remote-srv".to_owned(),
+        resource: remote.to_owned(),
+        expected_issuer: "https://auth.remote-mcp.invalid".to_owned(),
+        issuer_required: true,
+        token_endpoint: format!("{base}/inert-token-marker"),
+        client_id: DEFAULT_CIMD_CLIENT_ID.to_owned(),
+        redirect_uri: "http://127.0.0.1:45555/oauth/callback".to_owned(),
+        state: "state-token".to_owned(),
+        pkce_verifier: "verifier-token".to_owned(),
+    };
+    assert_blocked(exchange_authorization_code(&transport, &flow, "auth-code", 1_000).await)?;
+
+    let persisted = OAuthTokenSet {
+        access_token: "tok-expired".to_owned(),
+        refresh_token: Some("ref-1".to_owned()),
+        token_type: "Bearer".to_owned(),
+        expires_at_unix_ms: Some(10_000),
+        scope: Some("tools".to_owned()),
+        resource: remote.to_owned(),
+        issuer: "https://auth.remote-mcp.invalid".to_owned(),
+        token_endpoint: format!("{base}/inert-refresh-marker"),
+        client_id: DEFAULT_CIMD_CLIENT_ID.to_owned(),
+    };
+    save_oauth_tokens(&vault, "remote-srv", &persisted)?;
+    assert_blocked(
+        get_valid_oauth_access_token(&transport, &vault, "remote-srv", remote, 100_000).await,
+    )?;
+    assert!(mock.finish().await.is_empty());
     Ok(())
 }

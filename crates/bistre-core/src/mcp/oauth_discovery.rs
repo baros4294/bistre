@@ -24,6 +24,36 @@ pub(super) fn oauth_invalid(detail: &str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
 }
 
+pub(super) fn oauth_blocked(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
+}
+
+async fn fetch_discovery_json<T: serde::de::DeserializeOwned>(
+    transport: &McpHttpTransport,
+    candidates: &[String],
+    allow_loopback: bool,
+    err_prefix: &str,
+) -> BistreResult<T> {
+    let mut last_err = oauth_err(&format!("{err_prefix}_not_found"));
+    for candidate in candidates {
+        match transport
+            .get_json_strict(candidate, MAX_OAUTH_HTTP_BYTES, allow_loopback)
+            .await
+        {
+            Ok((status, body)) if status.is_success() => {
+                return serde_json::from_slice(&body)
+                    .map_err(|_| oauth_err(&format!("{err_prefix}_invalid_json")));
+            }
+            Ok((status, _)) => {
+                last_err = oauth_err(&format!("{err_prefix}_http_{}", status.as_u16()));
+            }
+            Err(err) if err.key == DiagnosticKey::NetworkDestinationBlocked => return Err(err),
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
+}
+
 /// Parsed RFC 9728 `WWW-Authenticate: Bearer` challenge hints.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WwwAuthenticateHint {
@@ -184,11 +214,13 @@ pub fn protected_resource_metadata_urls(
     www_authenticate: Option<&str>,
 ) -> BistreResult<Vec<String>> {
     let canonical = canonical_resource_uri(server_url)?;
+    let allow_loopback = crate::net::is_loopback_url(&canonical);
     let parsed = Url::parse(&canonical).map_err(|_| oauth_invalid("mcp_oauth_resource_url"))?;
     let mut urls = Vec::new();
     if let Some(header) = www_authenticate
         && let Some(meta_url) = parse_www_authenticate(header).resource_metadata
     {
+        drop(validate_oauth_endpoint(&meta_url, allow_loopback)?);
         urls.push(meta_url);
     }
     let origin = parsed.origin().ascii_serialization();
@@ -210,32 +242,20 @@ pub async fn discover_protected_resource(
     www_authenticate: Option<&str>,
 ) -> BistreResult<ProtectedResourceMetadata> {
     let expected_resource = canonical_resource_uri(server_url)?;
+    let allow_loopback = crate::net::is_loopback_url(&expected_resource);
     let candidates = protected_resource_metadata_urls(server_url, www_authenticate)?;
-    let mut last_err = oauth_err("mcp_oauth_prm_not_found");
-    for candidate in candidates {
-        match transport
-            .get_json_strict(&candidate, MAX_OAUTH_HTTP_BYTES)
-            .await
-        {
-            Ok((status, body)) if status.is_success() => {
-                let meta: ProtectedResourceMetadata = serde_json::from_slice(&body)
-                    .map_err(|_| oauth_err("mcp_oauth_prm_invalid_json"))?;
-                if canonical_resource_uri(&meta.resource)? != expected_resource {
-                    return Err(oauth_err("mcp_oauth_prm_resource_mismatch"));
-                }
-                if meta.authorization_servers.is_empty() {
-                    return Err(oauth_err("mcp_oauth_prm_no_as"));
-                }
-                return Ok(meta);
-            }
-            Ok((status, _)) => {
-                last_err = oauth_err(&format!("mcp_oauth_prm_http_{}", status.as_u16()));
-            }
-            Err(err) if err.key == DiagnosticKey::NetworkDestinationBlocked => return Err(err),
-            Err(err) => last_err = err,
-        }
+    let meta: ProtectedResourceMetadata =
+        fetch_discovery_json(transport, &candidates, allow_loopback, "mcp_oauth_prm").await?;
+    if canonical_resource_uri(&meta.resource)? != expected_resource {
+        return Err(oauth_err("mcp_oauth_prm_resource_mismatch"));
     }
-    Err(last_err)
+    if meta.authorization_servers.is_empty() {
+        return Err(oauth_err("mcp_oauth_prm_no_as"));
+    }
+    for auth_server in &meta.authorization_servers {
+        drop(validate_oauth_endpoint(auth_server, allow_loopback)?);
+    }
+    Ok(meta)
 }
 
 /// Candidate RFC 8414 / OIDC Authorization Server Metadata URLs for `issuer`.
@@ -262,52 +282,38 @@ pub fn authorization_server_metadata_urls(issuer: &str) -> BistreResult<Vec<Stri
 pub async fn discover_authorization_server(
     transport: &McpHttpTransport,
     issuer: &str,
+    allow_loopback: bool,
 ) -> BistreResult<AuthorizationServerMetadata> {
+    drop(validate_oauth_endpoint(issuer, allow_loopback)?);
     let expected_issuer = issuer.trim().trim_end_matches('/');
     let candidates = authorization_server_metadata_urls(issuer)?;
-    let mut last_err = oauth_err("mcp_oauth_as_not_found");
-    for candidate in candidates {
-        match transport
-            .get_json_strict(&candidate, MAX_OAUTH_HTTP_BYTES)
-            .await
-        {
-            Ok((status, body)) if status.is_success() => {
-                let meta: AuthorizationServerMetadata = serde_json::from_slice(&body)
-                    .map_err(|_| oauth_err("mcp_oauth_as_invalid_json"))?;
-                if meta.issuer.trim_end_matches('/') != expected_issuer {
-                    return Err(oauth_err("mcp_oauth_as_issuer_mismatch"));
-                }
-                if !meta
-                    .code_challenge_methods_supported
-                    .iter()
-                    .any(|m| m == "S256")
-                {
-                    return Err(oauth_err("mcp_oauth_pkce_s256_required"));
-                }
-                drop(validate_oauth_endpoint(&meta.authorization_endpoint)?);
-                drop(validate_oauth_endpoint(&meta.token_endpoint)?);
-                return Ok(meta);
-            }
-            Ok((status, _)) => {
-                last_err = oauth_err(&format!("mcp_oauth_as_http_{}", status.as_u16()));
-            }
-            Err(err) if err.key == DiagnosticKey::NetworkDestinationBlocked => return Err(err),
-            Err(err) => last_err = err,
-        }
+    let meta: AuthorizationServerMetadata =
+        fetch_discovery_json(transport, &candidates, allow_loopback, "mcp_oauth_as").await?;
+    if meta.issuer.trim_end_matches('/') != expected_issuer {
+        return Err(oauth_err("mcp_oauth_as_issuer_mismatch"));
     }
-    Err(last_err)
+    if !meta
+        .code_challenge_methods_supported
+        .iter()
+        .any(|m| m == "S256")
+    {
+        return Err(oauth_err("mcp_oauth_pkce_s256_required"));
+    }
+    for endpoint in [&meta.authorization_endpoint, &meta.token_endpoint] {
+        drop(validate_oauth_endpoint(endpoint, allow_loopback)?);
+    }
+    Ok(meta)
 }
 
-pub(super) fn validate_oauth_endpoint(raw: &str) -> BistreResult<Url> {
+pub(super) fn validate_oauth_endpoint(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
     let parsed = Url::parse(raw.trim()).map_err(|_| oauth_invalid("mcp_oauth_endpoint_url"))?;
     if crate::net::is_loopback_url(parsed.as_str()) {
-        return Ok(parsed);
+        return allow_loopback
+            .then_some(parsed)
+            .ok_or_else(|| oauth_blocked("mcp_oauth_loopback_blocked"));
     }
     if parsed.scheme() != "https" {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
-            "mcp_oauth_requires_https",
-        ));
+        return Err(oauth_blocked("mcp_oauth_requires_https"));
     }
     crate::ssrf::validate_public_url(parsed.as_str())
 }

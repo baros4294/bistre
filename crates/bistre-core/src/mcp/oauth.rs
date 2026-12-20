@@ -113,26 +113,15 @@ fn random_base64url_32() -> BistreResult<String> {
 
 fn sha256_bytes(input: &[u8]) -> BistreResult<[u8; 32]> {
     let hex_str = bistre_crypto::sha256_hex(input);
-    let hex_bytes = hex_str.as_bytes();
-    let mut out = [0_u8; 32];
-    if hex_bytes.len() != 64 {
+    if hex_str.len() != 64 {
         return Err(oauth_err("mcp_oauth_sha256"));
     }
+    let mut out = [0_u8; 32];
     for (i, slot) in out.iter_mut().enumerate() {
-        let hi = hex_nibble(*hex_bytes.get(i * 2).unwrap_or(&0))?;
-        let lo = hex_nibble(*hex_bytes.get(i * 2 + 1).unwrap_or(&0))?;
-        *slot = (hi << 4) | lo;
+        let pair = hex_str.get(i * 2..i * 2 + 2).unwrap_or("");
+        *slot = u8::from_str_radix(pair, 16).map_err(|_| oauth_err("mcp_oauth_hex"))?;
     }
     Ok(out)
-}
-
-fn hex_nibble(b: u8) -> BistreResult<u8> {
-    match b {
-        b'0'..=b'9' => Ok(b - b'0'),
-        b'a'..=b'f' => Ok(b - b'a' + 10),
-        b'A'..=b'F' => Ok(b - b'A' + 10),
-        _ => Err(oauth_err("mcp_oauth_hex")),
-    }
 }
 
 /// Generates a fresh PKCE `S256` verifier (32 CSPRNG bytes -> 43 base64url chars) and challenge.
@@ -158,10 +147,15 @@ pub fn start_authorization_flow(
     scope: Option<&str>,
 ) -> BistreResult<(String, PendingOAuthFlow)> {
     let resource = canonical_resource_uri(server_url)?;
+    let allow_loopback = crate::net::is_loopback_url(&resource);
     validate_loopback_redirect_uri(redirect_uri)?;
     let pkce = generate_pkce_s256()?;
     let state = random_base64url_32()?;
-    let mut auth_url = validate_oauth_endpoint(&as_meta.authorization_endpoint)?;
+    let mut auth_url = validate_oauth_endpoint(&as_meta.authorization_endpoint, allow_loopback)?;
+    drop(validate_oauth_endpoint(
+        &as_meta.token_endpoint,
+        allow_loopback,
+    )?);
     {
         let mut q = auth_url.query_pairs_mut();
         q.append_pair("response_type", "code");
@@ -201,14 +195,7 @@ fn validate_loopback_redirect_uri(uri: &str) -> BistreResult<()> {
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0_u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
+    a.len() == b.len() && a.iter().zip(b).fold(0_u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Validates an OAuth 2.1 authorization callback query against `flow`: enforces cryptographic
@@ -310,6 +297,24 @@ pub async fn await_loopback_oauth_callback(
     result
 }
 
+async fn post_oauth_form(
+    transport: &McpHttpTransport,
+    binding: &TokenBinding<'_>,
+    form: &[(String, String)],
+    err_prefix: &str,
+) -> BistreResult<Vec<u8>> {
+    let endpoint = binding.token_endpoint;
+    let allow_loopback = crate::net::is_loopback_url(binding.resource);
+    drop(validate_oauth_endpoint(endpoint, allow_loopback)?);
+    let (status, body) = transport
+        .post_form_strict(endpoint, form, MAX_OAUTH_HTTP_BYTES, allow_loopback)
+        .await?;
+    if !status.is_success() {
+        return Err(oauth_err(&format!("{err_prefix}_{}", status.as_u16())));
+    }
+    Ok(body)
+}
+
 /// Exchanges a verified authorization `code` for an RFC 8707 resource-bound [`OAuthTokenSet`].
 pub async fn exchange_authorization_code(
     transport: &McpHttpTransport,
@@ -317,6 +322,12 @@ pub async fn exchange_authorization_code(
     code: &str,
     now_unix_ms: i64,
 ) -> BistreResult<OAuthTokenSet> {
+    let binding = TokenBinding {
+        resource: &flow.resource,
+        issuer: &flow.expected_issuer,
+        token_endpoint: &flow.token_endpoint,
+        client_id: &flow.client_id,
+    };
     let form = vec![
         ("grant_type".to_owned(), "authorization_code".to_owned()),
         ("code".to_owned(), code.to_owned()),
@@ -325,21 +336,7 @@ pub async fn exchange_authorization_code(
         ("code_verifier".to_owned(), flow.pkce_verifier.clone()),
         ("resource".to_owned(), flow.resource.clone()),
     ];
-    let (status, body) = transport
-        .post_form_strict(&flow.token_endpoint, &form, MAX_OAUTH_HTTP_BYTES)
-        .await?;
-    if !status.is_success() {
-        return Err(oauth_err(&format!(
-            "mcp_oauth_token_http_{}",
-            status.as_u16()
-        )));
-    }
-    let binding = TokenBinding {
-        resource: &flow.resource,
-        issuer: &flow.expected_issuer,
-        token_endpoint: &flow.token_endpoint,
-        client_id: &flow.client_id,
-    };
+    let body = post_oauth_form(transport, &binding, &form, "mcp_oauth_token_http").await?;
     parse_token_response(&body, &binding, None, now_unix_ms)
 }
 
@@ -433,27 +430,19 @@ pub async fn get_valid_oauth_access_token(
     let Some(ref refresh_tok) = current.refresh_token else {
         return Err(oauth_err("mcp_oauth_token_expired"));
     };
-    let form = vec![
-        ("grant_type".to_owned(), "refresh_token".to_owned()),
-        ("refresh_token".to_owned(), refresh_tok.clone()),
-        ("client_id".to_owned(), current.client_id.clone()),
-        ("resource".to_owned(), current.resource.clone()),
-    ];
-    let (status, body) = transport
-        .post_form_strict(&current.token_endpoint, &form, MAX_OAUTH_HTTP_BYTES)
-        .await?;
-    if !status.is_success() {
-        return Err(oauth_err(&format!(
-            "mcp_oauth_refresh_http_{}",
-            status.as_u16()
-        )));
-    }
     let binding = TokenBinding {
         resource: &current.resource,
         issuer: &current.issuer,
         token_endpoint: &current.token_endpoint,
         client_id: &current.client_id,
     };
+    let form = vec![
+        ("grant_type".to_owned(), "refresh_token".to_owned()),
+        ("refresh_token".to_owned(), refresh_tok.clone()),
+        ("client_id".to_owned(), current.client_id.clone()),
+        ("resource".to_owned(), current.resource.clone()),
+    ];
+    let body = post_oauth_form(transport, &binding, &form, "mcp_oauth_refresh_http").await?;
     let refreshed = parse_token_response(&body, &binding, Some(refresh_tok), now_unix_ms)?;
     save_oauth_tokens(vault, server_id, &refreshed)?;
     crate::mcp_era::bump_auth_epoch(server_id);

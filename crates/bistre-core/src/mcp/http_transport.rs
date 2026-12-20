@@ -116,16 +116,32 @@ impl McpHttpTransport {
             .map_err(|_| mcp_connect_err())
     }
 
+    async fn read_local_response(
+        resp: reqwest::Response,
+        max_bytes: usize,
+    ) -> BistreResult<(StatusCode, Vec<u8>)> {
+        let status = resp.status();
+        let bytes = crate::http_clients::read_body_capped(
+            resp,
+            max_bytes,
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
+            mcp_too_large_err(),
+        )
+        .await?;
+        Ok((status, bytes))
+    }
+
     /// SSRF-hardened `GET` expecting JSON (OAuth 2.1 discovery), failing closed on truncation.
     pub(super) async fn get_json_strict(
         &self,
         url: &str,
         max_bytes: usize,
+        allow_loopback: bool,
     ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        drop(validate_remote_mcp_url(url, true)?);
+        drop(validate_remote_mcp_url(url, allow_loopback)?);
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(url) {
+        if !allow_loopback || !crate::net::is_loopback_url(url) {
             let fetched = self
                 .public
                 .get_with_headers(url, &headers, max_bytes)
@@ -143,15 +159,7 @@ impl McpHttpTransport {
             .send()
             .await
             .map_err(|_| mcp_connect_err())?;
-        let status = resp.status();
-        let bytes = crate::http_clients::read_body_capped(
-            resp,
-            max_bytes,
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
-            mcp_too_large_err(),
-        )
-        .await?;
-        Ok((status, bytes))
+        Self::read_local_response(resp, max_bytes).await
     }
 
     /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token exchange/refresh), failing closed on
@@ -161,11 +169,12 @@ impl McpHttpTransport {
         url: &str,
         form: &[(String, String)],
         max_bytes: usize,
+        allow_loopback: bool,
     ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        drop(validate_remote_mcp_url(url, true)?);
+        drop(validate_remote_mcp_url(url, allow_loopback)?);
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(url) {
+        if !allow_loopback || !crate::net::is_loopback_url(url) {
             return self
                 .public
                 .send_strict(
@@ -188,15 +197,7 @@ impl McpHttpTransport {
             .send()
             .await
             .map_err(|_| mcp_connect_err())?;
-        let status = resp.status();
-        let bytes = crate::http_clients::read_body_capped(
-            resp,
-            max_bytes,
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
-            mcp_too_large_err(),
-        )
-        .await?;
-        Ok((status, bytes))
+        Self::read_local_response(resp, max_bytes).await
     }
 }
 

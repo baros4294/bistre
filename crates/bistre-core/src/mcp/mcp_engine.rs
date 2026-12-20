@@ -452,11 +452,12 @@ impl crate::InProcessEngine {
             exchange_authorization_code, resolve_client_id, save_oauth_tokens,
             start_authorization_flow,
         };
+        let allow_loopback = crate::net::is_loopback_url(&server.url);
         let prm = discover_protected_resource(&self.mcp_http, &server.url, None).await?;
         let issuer = prm.authorization_servers.first().ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_oauth_prm_no_as")
         })?;
-        let as_meta = discover_authorization_server(&self.mcp_http, issuer).await?;
+        let as_meta = discover_authorization_server(&self.mcp_http, issuer, allow_loopback).await?;
         let client_id = resolve_client_id(&as_meta, pre_registered_client_id, None)?;
         let (listener, redirect_uri) = bind_loopback_oauth_callback().await?;
         let scope = (!prm.scopes_supported.is_empty()).then(|| prm.scopes_supported.join(" "));
