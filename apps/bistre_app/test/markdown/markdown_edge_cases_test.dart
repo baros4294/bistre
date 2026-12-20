@@ -1,17 +1,63 @@
+import 'dart:ui' show CheckedState;
+
+import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+
+Widget _withKeyboardHost(Widget child) => Shortcuts(
+  shortcuts: WidgetsApp.defaultShortcuts,
+  child: Actions(
+    actions: WidgetsApp.defaultActions,
+    child: FocusScope(
+      autofocus: true,
+      child: FocusTraversalGroup(child: child),
+    ),
+  ),
+);
+
+List<SemanticsNode> _collectSemantics(WidgetTester tester) {
+  final root =
+      tester.binding.renderViews.first.owner?.semanticsOwner?.rootSemanticsNode;
+  final out = <SemanticsNode>[];
+  void walk(SemanticsNode node) {
+    out.add(node);
+    node.visitChildren((child) {
+      walk(child);
+      return true;
+    });
+  }
+
+  if (root != null) walk(root);
+  return out;
+}
+
+bool _hasFocusRing(WidgetTester tester, Finder scope) {
+  const theme = BistreThemeData.warmSepia;
+  return tester
+      .widgetList<DecoratedBox>(
+        find.descendant(of: scope, matching: find.byType(DecoratedBox)),
+      )
+      .any((box) {
+        final dec = box.decoration;
+        if (dec is! BoxDecoration || dec.border is! Border) return false;
+        final top = (dec.border! as Border).top;
+        return top.width == 2 && top.color == theme.accentBrass;
+      });
+}
 
 void main() {
   late BistreLocalizationController l10n;
@@ -376,23 +422,8 @@ Revealed body inside details.
         await tester.pumpAndSettle();
         expect(find.text('Revealed body inside details.'), findsOneWidget);
 
-        final richTexts = tester.widgetList<RichText>(find.byType(RichText));
-        TapGestureRecognizer? foundRec;
-        void scan(InlineSpan span) {
-          if (span is TextSpan) {
-            if (span.text == 'Rust' &&
-                span.recognizer is TapGestureRecognizer) {
-              foundRec = span.recognizer as TapGestureRecognizer;
-            }
-            span.children?.forEach(scan);
-          }
-        }
-
-        for (final rt in richTexts) {
-          scan(rt.text);
-        }
-        expect(foundRec, isNotNull);
-        foundRec!.onTap?.call();
+        await tester.tap(find.text('Rust'));
+        await tester.pump();
         expect(
           openedUrl,
           'https://en.wikipedia.org/wiki/Rust_(programming_language)',
@@ -413,6 +444,201 @@ Revealed body inside details.
             .join();
         expect(text, contains('still typing this conclusion'));
         expect(text, isNot(contains('**')));
+      },
+    );
+
+    testWidgets(
+      'MdLink and MdImage accept Tab focus, show 2px focus ring, expose link semantics, and activate on Enter and Space',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final opened = <String>[];
+          await pumpThemed(
+            tester,
+            _withKeyboardHost(
+              MarkdownFolioView(
+                markdown: 'Read [Bistre guide](https://example.org/guide) and ![Architecture](https://example.org/arch.png).',
+                onCopyCode: (_) {},
+                onOpenLink: opened.add,
+              ),
+            ),
+            size: const Size(520, 800),
+            withOverlay: false,
+            settle: true,
+          );
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final firstLink = find.byType(PressableArea).first;
+          expect(_hasFocusRing(tester, firstLink), isTrue);
+          final firstSem = tester.getSemantics(firstLink).getSemanticsData();
+          expect(firstSem.flagsCollection.isLink, isTrue);
+          expect(firstSem.flagsCollection.isButton, isFalse);
+          expect(firstSem.label, 'Bistre guide');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump();
+          expect(opened, <String>['https://example.org/guide']);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final secondLink = find.byType(PressableArea).last;
+          expect(_hasFocusRing(tester, secondLink), isTrue);
+          final secondSem = tester.getSemantics(secondLink).getSemanticsData();
+          expect(secondSem.flagsCollection.isLink, isTrue);
+          expect(secondSem.flagsCollection.isButton, isFalse);
+          expect(secondSem.label, 'Architecture');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.space);
+          await tester.pump();
+          expect(opened, <String>[
+            'https://example.org/guide',
+            'https://example.org/arch.png',
+          ]);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'inline links preserve RTL bidi isolation and SelectableRegion copy of surrounding prose',
+      (tester) async {
+        String? copied;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied =
+                  (call.arguments as Map<Object?, Object?>)['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+
+        await pumpThemed(
+          tester,
+          Overlay(
+            initialEntries: <OverlayEntry>[
+              OverlayEntry(
+                builder: (_) => SelectableRegion(
+                  selectionControls: emptyTextSelectionControls,
+                  child: MarkdownFolioView(
+                    markdown:
+                        'Before [Docs](https://example.org/docs) after link.',
+                    onCopyCode: (_) {},
+                  ),
+                ),
+              ),
+            ],
+          ),
+          withOverlay: false,
+          settle: true,
+        );
+
+        tester.binding.scheduleFrame();
+        await tester.pump();
+        final el = tester.element(find.byType(MarkdownFolioView));
+        Actions.invoke(
+          el,
+          const SelectAllTextIntent(SelectionChangedCause.keyboard),
+        );
+        await tester.pump();
+        Actions.invoke(el, CopySelectionTextIntent.copy);
+        await tester.pump();
+        expect(copied, contains('Before'));
+        expect(copied, contains('Docs'));
+        expect(copied, contains('after link.'));
+
+        await pumpThemed(
+          tester,
+          _withKeyboardHost(
+            MarkdownFolioView(
+              markdown: 'راجع https://example.org/ar هنا',
+              onCopyCode: (_) {},
+            ),
+          ),
+          locale: 'ar',
+          textScale: 2.0,
+          size: const Size(360, 800),
+          withOverlay: false,
+          settle: true,
+        );
+        expect(tester.takeException(), isNull);
+        final linkText = tester.widget<RichText>(
+          find
+              .descendant(
+                of: find.byType(PressableArea).first,
+                matching: find.byType(RichText),
+              )
+              .first,
+        );
+        expect(linkText.text.toPlainText(), contains('\u2066'));
+        expect(linkText.text.toPlainText(), contains('\u2069'));
+      },
+    );
+
+    testWidgets(
+      'MdHeading, GfmTableCard headers and data cells, and TaskCheckbox expose structural semantics',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await pumpThemed(
+            tester,
+            SingleChildScrollView(
+              child: MarkdownFolioView(
+                markdown: '''
+## Summary heading
+
+- [x] Completed task
+- [ ] Pending task
+
+| Name | Status |
+| - | - |
+| Alpha | Ready |
+''',
+                onCopyCode: (_) {},
+              ),
+            ),
+            size: const Size(520, 800),
+            withOverlay: false,
+            settle: true,
+          );
+
+          final nodes = _collectSemantics(tester);
+          final headerLabels = <String>[
+            for (final n in nodes)
+              if (n.getSemanticsData().flagsCollection.isHeader) n.label,
+          ];
+          expect(headerLabels, contains('Summary heading'));
+          expect(headerLabels, contains('Name'));
+          expect(headerLabels, contains('Status'));
+          expect(
+            nodes.any(
+              (n) => n.label.contains('Name') && n.label.contains('Alpha'),
+            ),
+            isTrue,
+          );
+
+          final checkedSem = tester
+              .getSemantics(find.byType(TaskCheckbox).first)
+              .getSemanticsData();
+          final uncheckedSem = tester
+              .getSemantics(find.byType(TaskCheckbox).last)
+              .getSemanticsData();
+          expect(checkedSem.flagsCollection.isChecked, CheckedState.isTrue);
+          expect(checkedSem.flagsCollection.isReadOnly, isTrue);
+          expect(uncheckedSem.flagsCollection.isChecked, CheckedState.isFalse);
+          expect(uncheckedSem.flagsCollection.isReadOnly, isTrue);
+        } finally {
+          handle.dispose();
+        }
       },
     );
   });

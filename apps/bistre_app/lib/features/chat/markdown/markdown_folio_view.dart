@@ -101,13 +101,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
 
   void _handleCopyCode(String code) => widget.onCopyCode(code);
 
-  void _handleSaveCode(String code, String language) {
-    widget.onSaveCode?.call(code, language);
-  }
+  void _handleSaveCode(String code, String language) =>
+      widget.onSaveCode?.call(code, language);
 
-  void _handleOpenLink(String url) {
-    widget.onOpenLink?.call(url);
-  }
+  void _handleOpenLink(String url) => widget.onOpenLink?.call(url);
 
   @override
   void didUpdateWidget(covariant MarkdownFolioView oldWidget) {
@@ -331,15 +328,18 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       MdHeading() => _wrapBlockDirection(
         context,
         block.text,
-        Padding(
-          padding: EdgeInsetsDirectional.only(
-            top: widget.compact
-                ? BistreSpacing.s4
-                : (block.level <= 2 ? BistreSpacing.s4 : 2),
-          ),
-          child: InlineRichText(
-            text: block.text,
-            baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
+        Semantics(
+          header: true,
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: widget.compact
+                  ? BistreSpacing.s4
+                  : (block.level <= 2 ? BistreSpacing.s4 : 2),
+            ),
+            child: InlineRichText(
+              text: block.text,
+              baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
+            ),
           ),
         ),
       ),

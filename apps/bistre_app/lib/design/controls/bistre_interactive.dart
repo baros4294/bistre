@@ -18,6 +18,7 @@ class BistreInteractive extends StatefulWidget {
     this.toggled,
     this.expanded,
     this.inMutuallyExclusiveGroup,
+    this.link = false,
     this.excludeSemantics = false,
     this.enabled = true,
     this.autofocus = false,
@@ -46,6 +47,7 @@ class BistreInteractive extends StatefulWidget {
   final bool? toggled;
   final bool? expanded;
   final bool? inMutuallyExclusiveGroup;
+  final bool link;
   final bool excludeSemantics;
   final bool enabled;
   final bool autofocus;
@@ -97,7 +99,8 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       );
     }
     return Semantics(
-      button: true,
+      button: !widget.link,
+      link: widget.link,
       enabled: active,
       selected: widget.selected,
       checked: widget.checked,

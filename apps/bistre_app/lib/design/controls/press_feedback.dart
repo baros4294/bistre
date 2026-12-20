@@ -1,8 +1,8 @@
 import 'package:flutter/physics.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import 'bistre_interactive.dart';
 
 /// Press scale for wide rows (sidebar chats, list rows, tabs): the full 0.96 would shrink a
 /// 300 px row by 12 px, which reads as a jump rather than a press.
@@ -198,70 +198,45 @@ class _EaseDecorationState extends AnimatedWidgetBaseState<_EaseDecoration> {
   );
 }
 
-/// A tappable area that is also a labelled, keyboard-focusable button (Enter or Space) with
-/// a keyboard-only brass focus ring, for custom content where an icon or engraved button does
-/// not fit.
-class PressableArea extends StatefulWidget {
+/// A tappable area that is also a labelled, keyboard-focusable button or link (Enter or Space)
+/// with a keyboard-only brass focus ring, for custom content where an icon or engraved button
+/// does not fit.
+class PressableArea extends StatelessWidget {
   const PressableArea({
     super.key,
     required this.label,
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.link = false,
+    this.excludeSemantics = false,
   });
 
   final String label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;
-
-  @override
-  State<PressableArea> createState() => _PressableAreaState();
-}
-
-class _PressableAreaState extends State<PressableArea> {
-  bool _focused = false;
+  final bool link;
+  final bool excludeSemantics;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Semantics(
-      button: true,
-      label: widget.label,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        onShowFocusHighlight: (v) {
-          if (_focused != v) setState(() => _focused = v);
-        },
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onPressed();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: DefaultSelectionStyle.merge(
-            mouseCursor: MouseCursor.defer,
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                borderRadius: widget.borderRadius,
-                border: _focused
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : null,
-              ),
-              child: widget.child,
-            ),
-          ),
+    return BistreInteractive(
+      link: link,
+      pressScale: 1.0,
+      excludeSemantics: excludeSemantics,
+      semanticsLabel: label,
+      onTap: onPressed,
+      builder: (_, _, focused) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 2)
+              : null,
         ),
+        child: child,
       ),
     );
   }

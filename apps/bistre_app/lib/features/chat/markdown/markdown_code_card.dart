@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/line_selection.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -334,9 +335,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                   thickness: 4,
                                   scrollbarOrientation:
                                       ScrollbarOrientation.bottom,
-                                  child: SingleChildScrollView(
+                                  child: FocusableHorizontalScroller(
                                     controller: _hScrollCtrl,
-                                    scrollDirection: Axis.horizontal,
                                     padding: codePad,
                                     child: codeText,
                                   ),

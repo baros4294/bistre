@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -88,7 +88,7 @@ class ChatTabStrip extends StatelessWidget {
   }
 }
 
-class _ChatTab extends StatefulWidget {
+class _ChatTab extends StatelessWidget {
   const _ChatTab({
     required this.thread,
     required this.selected,
@@ -108,105 +108,81 @@ class _ChatTab extends StatefulWidget {
   final VoidCallback onCloseOthers;
 
   @override
-  State<_ChatTab> createState() => _ChatTabState();
-}
-
-class _ChatTabState extends State<_ChatTab> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
-      child: Semantics(
-        button: true,
-        selected: widget.selected,
-        label: widget.thread.title,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          onShowFocusHighlight: (v) => setState(() => _focused = v),
-          actions: <Type, Action<Intent>>{
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onSelect();
-                return null;
-              },
-            ),
-          },
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: ContextMenuRegion(
-              entries: <ContextMenuEntry>[
-                ContextMenuEntry(
-                  label: l10n.t(L10nKey.shellCloseTab),
-                  icon: BistreUiIcon.close,
-                  onSelected: widget.onClose,
-                ),
-                ContextMenuEntry(
-                  label: l10n.t(L10nKey.shellTabsCloseOthers),
-                  icon: BistreUiIcon.close,
-                  onSelected: widget.onCloseOthers,
-                ),
-              ],
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onSelect,
-                onTertiaryTapUp: (_) => widget.onClose(),
-                child: DecoratedBox(
-                  // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-                  decoration: widget.selected
-                      ? BoxDecoration(
-                          color: theme.bgElevated,
-                          borderRadius: BistreRadius.chip,
-                          border: Border.all(color: theme.borderHairline),
-                        )
-                      : BoxDecoration(
-                          borderRadius: BistreRadius.chip,
-                          border: _focused
-                              ? Border.all(color: theme.accentBrass, width: 2)
-                              : null,
-                        ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (widget.streaming) ...[
-                          StreamingPulseDot(
-                            color: theme.accentBrass,
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 200),
-                          child: OwnDirection(
-                            text: widget.thread.title,
-                            child: InkText(
-                              widget.thread.title,
-                              role: InkTextRole.captionMeta,
-                              color: widget.selected
-                                  ? theme.inkPrimary
-                                  : theme.inkSecondary,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
-                          size: 11,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.shellCloseTab),
-                          onPressed: widget.onClose,
-                        ),
-                      ],
+      child: ContextMenuRegion(
+        entries: <ContextMenuEntry>[
+          ContextMenuEntry(
+            label: l10n.t(L10nKey.shellCloseTab),
+            icon: BistreUiIcon.close,
+            onSelected: onClose,
+          ),
+          ContextMenuEntry(
+            label: l10n.t(L10nKey.shellTabsCloseOthers),
+            icon: BistreUiIcon.close,
+            onSelected: onCloseOthers,
+          ),
+        ],
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTertiaryTapUp: (_) => onClose(),
+          child: BistreInteractive(
+            selected: selected,
+            semanticsLabel: thread.title,
+            onTap: onSelect,
+            builder: (_, _, focused) => DecoratedBox(
+              // The open tab is a raised sheet; the one accent bar stays in the sidebar.
+              decoration: selected
+                  ? BoxDecoration(
+                      color: theme.bgElevated,
+                      borderRadius: BistreRadius.chip,
+                      border: Border.all(color: theme.borderHairline),
+                    )
+                  : BoxDecoration(
+                      borderRadius: BistreRadius.chip,
+                      border: focused
+                          ? Border.all(color: theme.accentBrass, width: 2)
+                          : null,
                     ),
-                  ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (streaming) ...[
+                      StreamingPulseDot(
+                        color: theme.accentBrass,
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: OwnDirection(
+                        text: thread.title,
+                        child: InkText(
+                          thread.title,
+                          role: InkTextRole.captionMeta,
+                          color: selected
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    BistreIconButton(
+                      icon: BistreUiIcon.close,
+                      size: 11,
+                      dimension: 24,
+                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                      onPressed: onClose,
+                    ),
+                  ],
                 ),
               ),
             ),

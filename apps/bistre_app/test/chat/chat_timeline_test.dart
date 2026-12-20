@@ -11,7 +11,6 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -228,15 +227,7 @@ void main() {
       );
       await _tap(t, iconButtonByIcon(BistreUiIcon.reply).first, false);
       expect(qt, isNotNull);
-      final lw = t
-          .widgetList<Text>(find.byType(Text))
-          .firstWhere(
-            (x) => (x.textSpan?.toPlainText() ?? '').contains('Open Site and'),
-          );
-      final sp = ((lw.textSpan! as TextSpan).children ?? const [])
-          .whereType<TextSpan>()
-          .firstWhere((s) => s.text == 'Site');
-      (sp.recognizer! as TapGestureRecognizer).onTap?.call();
+      await _tap(t, find.text('Site'), false);
       expect(ln, 'https://example.org/guide');
     },
   );
