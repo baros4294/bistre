@@ -47,6 +47,16 @@ pub(crate) fn with_deferred_snapshot<T>(
     result
 }
 
+/// Trims, drops empty entries, and deduplicates node IDs while preserving first-seen order.
+pub(crate) fn dedup_node_ids<'a>(node_ids: &[&'a str]) -> Vec<&'a str> {
+    let mut seen = HashSet::with_capacity(node_ids.len());
+    node_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && seen.insert(*s))
+        .collect()
+}
+
 impl StorageHandle {
     /// Fetches a single DAG node by `(thread_id, node_id)` using the unique index on `nodes(id)`.
     pub fn get_node(&self, thread_id: &str, node_id: &str) -> BistreResult<Option<NodeRecord>> {
@@ -73,12 +83,7 @@ impl StorageHandle {
                 "node_ids_limit",
             ));
         }
-        let mut seen = HashSet::with_capacity(node_ids.len());
-        let unique_ids: Vec<&str> = node_ids
-            .iter()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty() && seen.insert(*s))
-            .collect();
+        let unique_ids = dedup_node_ids(node_ids);
         if unique_ids.is_empty() {
             return Ok(HashMap::new());
         }

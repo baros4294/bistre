@@ -440,6 +440,11 @@ fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> Test
     assert_eq!(roles.get("n-plan-000-001"), Some(&NodeRole::Assistant));
     assert!(storage.get_node_roles("t-plan-000", &[])?.is_empty());
 
+    let exact_max = vec!["n-plan-000-000"; MAX_NODE_ROLE_LOOKUP_IDS];
+    let exact_roles = storage.get_node_roles("t-plan-000", &exact_max)?;
+    assert_eq!(exact_roles.len(), 1);
+    assert_eq!(exact_roles.get("n-plan-000-000"), Some(&NodeRole::User));
+
     let too_many = vec!["n-plan-000-000"; MAX_NODE_ROLE_LOOKUP_IDS + 1];
     let err = storage
         .get_node_roles("t-plan-000", &too_many)
@@ -447,6 +452,11 @@ fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> Test
         .ok_or("expected node_ids_limit error")?;
     assert_eq!(err.key, DiagnosticKey::InvalidInput);
     assert_eq!(err.detail_code.as_deref(), Some("node_ids_limit"));
+
+    assert_eq!(
+        node_lookup::dedup_node_ids(&[" n-1 ", "n-1", "", "   ", "n-2", "n-2 "]),
+        vec!["n-1", "n-2"]
+    );
     Ok(())
 }
 
