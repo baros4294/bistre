@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/design_fixtures.dart';
 import '../support/gallery_harness.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -222,6 +223,76 @@ void main() {
       expect(find.text(text), findsOneWidget);
     }
   });
+
+  testWidgets(
+    'UsageDetailsPill hover preview bridges onto popover without stealing focus and dismisses on Escape',
+    (tester) async {
+      final siblingFocus = FocusNode(debugLabel: 'sibling_focus');
+      addTearDown(siblingFocus.dispose);
+
+      await pumpFresh(
+        tester,
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Focus(
+              focusNode: siblingFocus,
+              child: const SizedBox(width: 24, height: 24),
+            ),
+            const UsageDetailsPill(
+              usage: NodeUsageMeta(
+                providerName: 'OpenAI',
+                modelId: 'test-chat-model',
+                inputTokens: 1234,
+                outputTokens: 200,
+                costMicros: 25000,
+                elapsedMs: 2500,
+              ),
+              summaryText: '↑ 1.2k ↓ 200',
+              reduceMotionOverride: true,
+            ),
+          ],
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      siblingFocus.requestFocus();
+      await tester.pump();
+      expect(siblingFocus.hasFocus, isTrue);
+
+      final mouse = await createMouseAtOrigin(tester);
+      await mouse.moveTo(tester.getCenter(find.byType(UsageDetailsPill)));
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+      expect(siblingFocus.hasFocus, isTrue);
+
+      await mouse.moveTo(tester.getCenter(find.text('test-chat-model')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('test-chat-model'), findsOneWidget);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text('test-chat-model'), findsNothing);
+
+      await mouse.moveTo(tester.getCenter(find.byType(UsageDetailsPill)));
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('test-chat-model'), findsNothing);
+      expect(siblingFocus.hasFocus, isTrue);
+
+      await tester.tap(find.byType(UsageDetailsPill));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+      expect(siblingFocus.hasFocus, isFalse);
+    },
+  );
 
   testWidgets('ContextGaugeRing shows cost, files, MCP drill-down, Esc fade', (
     tester,

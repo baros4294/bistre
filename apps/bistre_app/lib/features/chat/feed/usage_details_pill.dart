@@ -8,6 +8,8 @@ import '../../../design/layout/formatters.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitive_painters.dart'
+    show FolioOverlayFade;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -58,33 +60,68 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
   static const Duration _hoverDelay = Duration(milliseconds: 500);
+  static const Duration _exitGrace = Duration(milliseconds: 150);
   Timer? _hoverTimer;
   bool _pinned = false;
   bool _openedByHover = false;
+  bool _pillHovered = false;
+  bool _surfaceHovered = false;
+
+  bool get _shouldTrapFocus => _pinned;
+
+  void _scheduleHoverDismiss() {
+    _hoverTimer?.cancel();
+    _hoverTimer = Timer(_exitGrace, () {
+      _hoverTimer = null;
+      if (!mounted || _pinned || _pillHovered || _surfaceHovered) return;
+      _dismissPopover();
+    });
+  }
 
   void _onHover(bool inside) {
+    _pillHovered = inside;
     _hoverTimer?.cancel();
+    _hoverTimer = null;
     if (inside) {
       if (_open) return;
       _hoverTimer = Timer(_hoverDelay, () {
-        if (!mounted || _open) return;
+        _hoverTimer = null;
+        if (!mounted || _open || !_pillHovered) return;
         _openedByHover = true;
         _open = true;
         _popover.show();
         setState(() {});
       });
-    } else if (_openedByHover && !_pinned) {
-      _hoverTimer = Timer(const Duration(milliseconds: 150), () {
-        if (!mounted || _pinned) return;
-        _dismissPopover();
-      });
+    } else if (_openedByHover && !_pinned && !_surfaceHovered) {
+      _scheduleHoverDismiss();
     }
+  }
+
+  void _onSurfaceHoverChanged(bool inside) {
+    _surfaceHovered = inside;
+    if (inside) {
+      _hoverTimer?.cancel();
+      _hoverTimer = null;
+    } else if (_openedByHover && !_pinned && !_pillHovered) {
+      _scheduleHoverDismiss();
+    }
+  }
+
+  void _pinIfHoverOpened() {
+    if (!_open || _pinned || !_openedByHover) return;
+    _hoverTimer?.cancel();
+    _hoverTimer = null;
+    _pinned = true;
+    _openedByHover = false;
+    setState(() {});
   }
 
   void _dismissPopover() {
     _hoverTimer?.cancel();
+    _hoverTimer = null;
     _pinned = false;
     _openedByHover = false;
+    _surfaceHovered = false;
     _open = false;
     _popover.hide();
     if (mounted) setState(() {});
@@ -92,6 +129,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
 
   void _toggle() {
     _hoverTimer?.cancel();
+    _hoverTimer = null;
     if (_open && (_pinned || !_openedByHover)) {
       _dismissPopover();
     } else {
@@ -119,33 +157,38 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
         ? isolateUsageLtrTokens(widget.summaryText)
         : widget.summaryText;
 
-    return FolioOverlay(
+    return OverlayPortal(
       controller: _popover,
-      overlayBuilder: _buildPopover,
+      overlayChildBuilder: (ctx) =>
+          FolioOverlayFade(controller: _popover, child: _buildPopover(ctx)),
       child: CompositedTransformTarget(
         link: _link,
         child: TapTargetExpander(
           minSize: minTapTarget,
-          child: BistreInteractive(
-            onTap: _toggle,
-            onHoverChanged: _onHover,
-            semanticsLabel: widget.spokenLabel ?? widget.summaryText,
-            semanticsHint: hint,
-            builder: (_, hovered, focused) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: hovered || _open ? theme.hoverTint : null,
-                borderRadius: BistreRadius.chip,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 1.5)
-                    : null,
-              ),
-              child: InkText(
-                visibleSummary,
-                role: InkTextRole.captionMeta,
-                color: hovered || _open ? theme.accentBrass : theme.inkMuted,
-                // Wraps rather than hiding the cost at large text.
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+          child: MouseRegion(
+            opaque: false,
+            onEnter: (_) => _onHover(true),
+            onExit: (_) => _onHover(false),
+            child: BistreInteractive(
+              onTap: _toggle,
+              semanticsLabel: widget.spokenLabel ?? widget.summaryText,
+              semanticsHint: hint,
+              builder: (_, hovered, focused) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: hovered || _open ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.chip,
+                  border: focused
+                      ? Border.all(color: theme.accentBrass, width: 1.5)
+                      : null,
+                ),
+                child: InkText(
+                  visibleSummary,
+                  role: InkTextRole.captionMeta,
+                  color: hovered || _open ? theme.accentBrass : theme.inkMuted,
+                  // Wraps rather than hiding the cost at large text.
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),
@@ -164,6 +207,8 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       anchorContext: this.context,
       link: _link,
       onDismiss: _dismissPopover,
+      autofocus: _shouldTrapFocus,
+      onSurfaceHoverChanged: _onSurfaceHoverChanged,
       preferredWidth: 310,
       minWidth: 220,
       preferredMaxHeight: 360,
@@ -172,85 +217,89 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       padding: EdgeInsetsDirectional.zero,
       borderRadius: 10,
       verticalGap: 6,
-      child: ScrollEdgeFade(
-        child: SingleChildScrollView(
-          padding: BistreAnchoredPopover.defaultPadding,
-          child: StatefulBuilder(
-            builder: (ctx, setPopoverState) {
-              final rtl = Directionality.of(ctx) == TextDirection.rtl;
-              final u = hasMulti && _showWholeTurn
-                  ? turn.asNodeMeta(base: widget.usage)
-                  : widget.usage;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkText(
-                          u.modelId.isNotEmpty
-                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                              : l10n.t(L10nKey.shellRoleAssistant),
-                          role: InkTextRole.labelStrong,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 11,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.shellClose),
-                        onPressed: _dismissPopover,
-                      ),
-                    ],
-                  ),
-                  if (u.providerName.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    InkText(
-                      rtl ? l10n.isolate(u.providerName) : u.providerName,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                  if (hasMulti) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _pinIfHoverOpened(),
+        child: ScrollEdgeFade(
+          child: SingleChildScrollView(
+            padding: BistreAnchoredPopover.defaultPadding,
+            child: StatefulBuilder(
+              builder: (ctx, setPopoverState) {
+                final rtl = Directionality.of(ctx) == TextDirection.rtl;
+                final u = hasMulti && _showWholeTurn
+                    ? turn.asNodeMeta(base: widget.usage)
+                    : widget.usage;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
                       children: [
-                        InkChip(
-                          label: l10n.t(L10nKey.usageScopeLastRequest),
-                          selected: !_showWholeTurn,
-                          onSelected: () {
-                            _showWholeTurn = false;
-                            setPopoverState(() {});
-                          },
-                        ),
-                        InkChip(
-                          label: l10n.t(
-                            L10nKey.usageScopeWholeTurn,
-                            <String, Object?>{'count': turn.requestCount},
+                        Expanded(
+                          child: InkText(
+                            u.modelId.isNotEmpty
+                                ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                                : l10n.t(L10nKey.shellRoleAssistant),
+                            role: InkTextRole.labelStrong,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          selected: _showWholeTurn,
-                          onSelected: () {
-                            _showWholeTurn = true;
-                            setPopoverState(() {});
-                          },
+                        ),
+                        BistreIconButton(
+                          icon: BistreUiIcon.close,
+                          size: 11,
+                          dimension: 24,
+                          semanticsLabel: l10n.t(L10nKey.shellClose),
+                          onPressed: _dismissPopover,
                         ),
                       ],
                     ),
+                    if (u.providerName.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      InkText(
+                        rtl ? l10n.isolate(u.providerName) : u.providerName,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                    if (hasMulti) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          InkChip(
+                            label: l10n.t(L10nKey.usageScopeLastRequest),
+                            selected: !_showWholeTurn,
+                            onSelected: () {
+                              _showWholeTurn = false;
+                              setPopoverState(() {});
+                            },
+                          ),
+                          InkChip(
+                            label: l10n.t(
+                              L10nKey.usageScopeWholeTurn,
+                              <String, Object?>{'count': turn.requestCount},
+                            ),
+                            selected: _showWholeTurn,
+                            onSelected: () {
+                              _showWholeTurn = true;
+                              setPopoverState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    const FolioDivider(),
+                    const SizedBox(height: 6),
+                    UsageBreakdownRows(usage: u),
                   ],
-                  const SizedBox(height: 6),
-                  const FolioDivider(),
-                  const SizedBox(height: 6),
-                  UsageBreakdownRows(usage: u),
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
