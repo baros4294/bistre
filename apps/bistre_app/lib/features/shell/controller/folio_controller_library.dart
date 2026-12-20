@@ -303,14 +303,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+    final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+    final sanitized = server.withoutPlaintextEnv();
     try {
       await gateway.setKvMeta(
         'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
+        jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
       );
+      catalog.mcpServers = <EngineMcpServerConfig>[
+        ...catalog.mcpServers,
+        sanitized,
+      ];
       showToast(L10nKey.toastSettingsSaved);
       notify();
     } catch (e) {

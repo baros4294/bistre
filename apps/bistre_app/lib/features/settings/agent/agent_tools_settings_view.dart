@@ -20,6 +20,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
+import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 import 'memory_skills_settings_view.dart';
@@ -459,16 +460,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   EngravedButton(
                     label: l10n.t(L10nKey.settingsAgentImportMcpJson),
                     compact: true,
-                    onPressed: () async {
-                      final picked = await BistreDesktopHost.pickLocalFile(
-                        title: l10n.t(L10nKey.settingsAgentImportMcpJson),
-                        filterLabel: l10n.t(L10nKey.fileFilterJson),
-                        filterSpec: '*.json',
-                      );
-                      if (picked != null && picked.isNotEmpty) {
-                        await ctrl.importMcpJsonFile(picked);
-                      }
-                    },
+                    onPressed: () => unawaited(
+                      showMcpImportDialog(context, controller: ctrl),
+                    ),
                   ),
                 ];
                 return Column(

@@ -4241,6 +4241,41 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_import_action": {
+      "message": "Import",
+      "context": "Primary action button in the MCP JSON import dialog",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_choose_file": {
+      "message": "Choose JSON file",
+      "context": "Secondary button in the MCP JSON import dialog to pick a local .json file",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_error": {
+      "message": "Enter valid MCP JSON with at least one server.",
+      "context": "Inline validation error in the MCP JSON import dialog when JSON is invalid, empty, or too large",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_hint": {
+      "message": "Paste an mcpServers JSON block or pick a local .json file.",
+      "context": "Helper text in the MCP JSON import dialog explaining paste and file import",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_placeholder": {
+      "message": "Paste mcpServers JSON here...",
+      "context": "Placeholder for the multiline JSON input in the MCP JSON import dialog",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.agent.mcp_invalid_cmd": {
       "message": "Enter a valid command with balanced quotes.",
       "context": "Inline validation error for MCP stdio command input with unbalanced quotes or empty command",

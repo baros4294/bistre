@@ -4241,6 +4241,41 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_import_action": {
+      "message": "Nhập",
+      "context": "Primary action button in the MCP JSON import dialog",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_choose_file": {
+      "message": "Chọn tệp JSON",
+      "context": "Secondary button in the MCP JSON import dialog to pick a local .json file",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_error": {
+      "message": "Nhập JSON MCP hợp lệ có ít nhất một máy chủ.",
+      "context": "Inline validation error in the MCP JSON import dialog when JSON is invalid, empty, or too large",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_hint": {
+      "message": "Dán khối JSON mcpServers hoặc chọn tệp .json trên máy.",
+      "context": "Helper text in the MCP JSON import dialog explaining paste and file import",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_placeholder": {
+      "message": "Dán JSON mcpServers vào đây...",
+      "context": "Placeholder for the multiline JSON input in the MCP JSON import dialog",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "settings.agent.mcp_invalid_cmd": {
       "message": "Nhập lệnh hợp lệ với dấu ngoặc kép khớp nhau.",
       "context": "Inline validation error for MCP stdio command input with unbalanced quotes or empty command",
