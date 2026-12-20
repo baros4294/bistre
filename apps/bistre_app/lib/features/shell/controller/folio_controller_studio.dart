@@ -297,20 +297,16 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) async {
-    try {
-      // Rust validates both fields and binds the headers to the provider's origin.
-      await gateway.saveProviderOverrides(
-        providerId: providerId,
-        headersJson: headersJson,
-        bodyJson: bodyJson,
-      );
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    // Rust validates both fields and binds the headers to the provider's origin.
+    await gateway.saveProviderOverrides(
+      providerId: providerId,
+      headersJson: headersJson,
+      bodyJson: bodyJson,
+    );
+    showToast(L10nKey.toastSettingsSaved);
+    notify();
+  });
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
 
@@ -340,16 +336,12 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => guardVoid(() async {
+    await action();
+    catalog.memoryEntries = await gateway.listMemoryEntries();
+    if (toast != null) showToast(toast);
+    notify();
+  });
 
   Future<void> addMemoryEntry({
     required String content,
@@ -397,19 +389,13 @@ mixin FolioStudioMixin on FolioControllerBase {
     }
   }
 
-  Future<void> _mutateCron(
-    Future<void> Function() action, {
-    L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
+      guardVoid(() async {
+        await action();
+        catalog.cronJobs = await gateway.listCronJobs();
+        if (toast != null) showToast(toast);
+        notify();
+      });
 
   Future<void> createCronJob({
     required String name,
@@ -514,12 +500,10 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await _loadInspectedRequest(active.id);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.

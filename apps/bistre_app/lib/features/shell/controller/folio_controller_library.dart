@@ -121,26 +121,20 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> saveReplyAsSkill(EngineNode node) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.saveReplyAsSkill(threadId: threadId, nodeId: node.id);
       catalog.library.appSkills = await gateway.listAppSkills();
       showToast(L10nKey.toastSkillSaved, tone: ToastTone.ok);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
-  Future<void> removeAppSkill(EngineSkillIndex skill) async {
-    try {
-      await gateway.removeAppSkill(skill.path);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      showToast(L10nKey.toastDeleted);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> removeAppSkill(EngineSkillIndex skill) => guardVoid(() async {
+    await gateway.removeAppSkill(skill.path);
+    catalog.library.appSkills = await gateway.listAppSkills();
+    showToast(L10nKey.toastDeleted);
+    notify();
+  });
 
   /// `/draft`: the user's next message drafted by the chat's model, or null when it failed
   /// (the reason shows as the chat's notice).
@@ -167,6 +161,15 @@ mixin FolioLibraryMixin on FolioControllerBase {
     await regenerateFromAssistantNode(last, guidance: direction.trim());
   }
 
+  void _failStorageIo(Object e) {
+    fail(e);
+    showToast(
+      L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
+          L10nKey.diagStorageIoError,
+      tone: ToastTone.error,
+    );
+  }
+
   /// Writes every chat with its files to a zip at [destPath].
   Future<bool> exportChatsZip(
     String destPath, {
@@ -177,12 +180,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       if (notifySuccess) showToast(L10nKey.toastExported);
       return true;
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failStorageIo(e);
       return false;
     }
   }
@@ -196,35 +194,21 @@ mixin FolioLibraryMixin on FolioControllerBase {
       showToast(L10nKey.toastImported);
       notify();
     } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
+      _failStorageIo(e);
     }
   }
+
+  Future<void> _updateDataWipe(Future<void> Function() op) =>
+      guardVoid(() async {
+        await op();
+        catalog.library.wipePending = await gateway.dataWipePending();
+        notify();
+      });
 
   /// Marks everything on this device for erasing at the next start.
-  Future<void> requestDataWipe() async {
-    try {
-      await gateway.requestDataWipe();
-      catalog.library.wipePending = await gateway.dataWipePending();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> requestDataWipe() => _updateDataWipe(gateway.requestDataWipe);
 
-  Future<void> cancelDataWipe() async {
-    try {
-      await gateway.cancelDataWipe();
-      catalog.library.wipePending = await gateway.dataWipePending();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> cancelDataWipe() => _updateDataWipe(gateway.cancelDataWipe);
 
   /// Whether the MCP server [serverId] has a token saved (false when the vault cannot say).
   Future<bool> hasMcpToken(String serverId) async {
@@ -259,13 +243,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   /// Saves [text] as [assistantId]'s opening message; blank (which core skips) removes it.
-  Future<void> setAssistantGreeting(String assistantId, String text) async {
-    try {
-      await gateway.setKvMeta('$kGreetingKvPrefix$assistantId', text.trim());
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> setAssistantGreeting(String assistantId, String text) =>
+      guardVoid(
+        () => gateway.setKvMeta('$kGreetingKvPrefix$assistantId', text.trim()),
+      );
 
   /// Saves [text] as a preset named by its first line; a preset of that name is replaced.
   Future<void> savePromptPreset(String text) async {
@@ -302,56 +283,37 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
-  Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    try {
+  Future<void> _saveMcpServers(
+    List<EngineMcpServerConfig> next, {
+    L10nKey? toast,
+  }) {
+    catalog.mcpServers = next;
+    return guardVoid(() async {
       await gateway.setKvMeta(
         'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
+        jsonEncode(next.map((s) => s.toJson()).toList(growable: false)),
       );
-      showToast(L10nKey.toastSettingsSaved);
+      if (toast != null) showToast(toast);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) async {
-    catalog.mcpServers = catalog.mcpServers
-        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
-        .toList(growable: false);
-    try {
-      await gateway.setKvMeta(
-        'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
-      );
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> addMcpServer(EngineMcpServerConfig server) => _saveMcpServers(
+    <EngineMcpServerConfig>[...catalog.mcpServers, server],
+    toast: L10nKey.toastSettingsSaved,
+  );
 
-  Future<void> removeMcpServer(String serverId) async {
-    catalog.mcpServers = catalog.mcpServers
-        .where((s) => s.id != serverId)
-        .toList(growable: false);
-    try {
-      await gateway.setKvMeta(
-        'agent.mcp_servers',
-        jsonEncode(
-          catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-        ),
+  Future<void> setMcpServerEnabled(String serverId, bool enabled) =>
+      _saveMcpServers(
+        catalog.mcpServers
+            .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
+            .toList(growable: false),
       );
-      showToast(L10nKey.toastDeleted);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+
+  Future<void> removeMcpServer(String serverId) => _saveMcpServers(
+    catalog.mcpServers.where((s) => s.id != serverId).toList(growable: false),
+    toast: L10nKey.toastDeleted,
+  );
 
   /// One page of MCP Registry results; `null` when the registry could not be reached.
   Future<EngineMcpRegistryPage?> searchMcpRegistry(
@@ -386,8 +348,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
       for (final t in threadStore.threads) t.id,
       ...threadStore.pendingThreadDeletes.keys,
     };
-    threadStore.drainPendingThreadDeletes();
-    threadStore.drainPendingNodeDeletes();
+    threadStore.pendingThreadDeletes.drain();
+    threadStore.pendingNodeDeletes.drain();
     for (final id in ids) {
       cleanupThreadState(id);
     }

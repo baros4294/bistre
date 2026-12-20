@@ -197,6 +197,16 @@ mixin FolioMediaMixin on FolioControllerBase {
     );
   }
 
+  Future<bool> _guardToastBool(Future<void> Function() action) async {
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      _failWithToast(e);
+      return false;
+    }
+  }
+
   Future<bool> exportCurrentThreadToFile(
     String filePath, {
     required String format,
@@ -204,18 +214,14 @@ mixin FolioMediaMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return false;
-    try {
+    return _guardToastBool(() async {
       final text = await gateway.exportThread(
         threadId: active.id,
         format: format,
       );
       await File(filePath).writeAsString(text);
       if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
+    });
   }
 
   Future<int> importThreadsFromFile(String filePath) async {
@@ -240,17 +246,11 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> exportSettingsToFile(
     String filePath, {
     bool notifySuccess = true,
-  }) async {
-    try {
-      final jsonText = await gateway.exportSettingsJson();
-      await File(filePath).writeAsString(jsonText);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
-  }
+  }) => _guardToastBool(() async {
+    final jsonText = await gateway.exportSettingsJson();
+    await File(filePath).writeAsString(jsonText);
+    if (notifySuccess) showToast(L10nKey.toastExported);
+  });
 
   Future<bool> importSettingsFromFile(String filePath) async {
     final String raw;
@@ -475,14 +475,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> deleteStorageFile(String relPath) async {
-    try {
-      await gateway.deleteStorageFile(relPath);
-      await refreshStorageFiles();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
+    await gateway.deleteStorageFile(relPath);
+    await refreshStorageFiles();
+  });
 
   Future<int> cleanUnusedStorageFiles() async {
     try {
@@ -648,16 +644,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> pauseDictation() async {
-    session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = true;
-    media.dictatingActive = false;
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) pending.complete(false);
-    _notifyVoice();
-    await BistreDesktopHost.stopVoiceDictation();
-  }
+  Future<void> pauseDictation() => _endDictation(paused: true);
 
   Future<void> resumeDictation() async {
     session.chatState.dictationPaused = false;
@@ -665,10 +652,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await continueDictationIntoComposer();
   }
 
-  Future<void> stopDictation() async {
+  Future<void> stopDictation() => _endDictation(paused: false);
+
+  Future<void> _endDictation({required bool paused}) async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
+    if (!paused && pending != null && !pending.isCompleted) {
       session.chatState.dictationPaused = false;
       media.dictatingActive = false;
       _notifyVoice();
@@ -676,8 +665,9 @@ mixin FolioMediaMixin on FolioControllerBase {
       return;
     }
     session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = false;
+    session.chatState.dictationPaused = paused;
     media.dictatingActive = false;
+    if (pending != null && !pending.isCompleted) pending.complete(false);
     _notifyVoice();
     await BistreDesktopHost.stopVoiceDictation();
   }

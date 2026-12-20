@@ -58,9 +58,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   String tKey(L10nKey key) => translateKey?.call(key) ?? key.key;
 
-  void attachPendingCrashReport(String? report) {
-    session.pendingCrashReport = report;
-  }
+  void attachPendingCrashReport(String? report) =>
+      session.pendingCrashReport = report;
 
   late final SessionStore session;
   final ThreadStore threadStore;
@@ -186,18 +185,21 @@ abstract class FolioControllerBase extends ChangeNotifier {
     session.clearThreadData(threadId);
     media.clearAttachmentsFor(threadId);
     threadStore.manuallyRenamedThreads.remove(threadId);
-    threadStore.drainPendingNodeDeletes(threadId: threadId);
+    threadStore.pendingNodeDeletes.drain((k) => k.$1 == threadId);
     if (prefs.splitSecondaryThreadId == threadId) {
       prefs.splitSecondaryThreadId = null;
       prefs.splitViewOpen = false;
     }
   }
 
-  Future<void> guardVoid(Future<void> Function() action) async {
+  Future<void> guardVoid(
+    Future<void> Function() action, {
+    String? threadId,
+  }) async {
     try {
       await action();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
     }
   }
 

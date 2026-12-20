@@ -42,19 +42,28 @@ mixin FolioChatMixin on FolioControllerBase {
     if (threadId == null) return;
     session.chatState.threadPersistentOverride = enabled;
     notify();
-    try {
-      await gateway.setKvMeta(
-        'thread_persistent:$threadId',
-        enabled ? '1' : '0',
-      );
-    } catch (e) {
-      fail(e);
-    }
+    await guardVoid(
+      () =>
+          gateway.setKvMeta('thread_persistent:$threadId', enabled ? '1' : '0'),
+    );
   }
 
   /// Saves the global default Persistent Mode setting for new chats.
-  Future<void> setDefaultPersistentMode(bool enabled) async {
-    await updateSettings(prefs.settings.copyWith(persistentMode: enabled));
+  Future<void> setDefaultPersistentMode(bool enabled) =>
+      updateSettings(prefs.settings.copyWith(persistentMode: enabled));
+
+  Future<void> _syncAndroidPowerState(
+    AndroidPowerState state,
+    String where,
+  ) async {
+    try {
+      session.powerStatus = await gateway.setAndroidPowerState(
+        fgsActive: state.fgsActive,
+        batteryUnrestricted: state.batteryUnrestricted,
+      );
+    } catch (e) {
+      noteNonFatal(where, e);
+    }
   }
 
   Future<void> requestAndroidBatteryUnrestricted() async {
@@ -62,15 +71,8 @@ mixin FolioChatMixin on FolioControllerBase {
         await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-      notify();
-    } catch (e) {
-      noteNonFatal('android_battery_state', e);
-    }
+    await _syncAndroidPowerState(state, 'android_battery_state');
+    if (!session.disposed) notify();
   }
 
   Future<void> setAndroidKeepReadyInBackground(bool enabled) async {
@@ -97,14 +99,7 @@ mixin FolioChatMixin on FolioControllerBase {
       ..androidPowerState = power
       ..androidTermuxStatus = termux
       ..androidAccessibilityStatus = a11y;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: power.fgsActive,
-        batteryUnrestricted: power.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_power_sync', e);
-    }
+    await _syncAndroidPowerState(power, 'android_power_sync');
     notify();
   }
 
@@ -112,14 +107,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final state = await BistrePowerGuardHost.requestNotificationPermission();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_notif_perm', e);
-    }
+    await _syncAndroidPowerState(state, 'android_notif_perm');
     notify();
   }
 
@@ -153,14 +141,10 @@ mixin FolioChatMixin on FolioControllerBase {
     }
   }
 
-  Future<void> killBackgroundTask(String taskId) async {
-    try {
-      await gateway.killBackgroundTask(taskId);
-      await refreshBackgroundTasks();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> killBackgroundTask(String taskId) => guardVoid(() async {
+    await gateway.killBackgroundTask(taskId);
+    await refreshBackgroundTasks();
+  });
 
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
     try {
@@ -206,7 +190,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
     final leaveOut = !isExcluded(nodeId);
-    try {
+    await guardVoid(() async {
       final ids = await gateway.setNodeExcluded(
         threadId: threadId,
         nodeId: nodeId,
@@ -216,9 +200,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.excluded = ids.toSet();
       showToast(leaveOut ? L10nKey.toastLeftOut : L10nKey.toastBroughtBack);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves [content] as a new version of the reply [nodeId] and shows it. Returns whether it
@@ -287,15 +269,13 @@ mixin FolioChatMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null || visibleBranchNodes.isEmpty) return;
     showToast(L10nKey.toastSummarizing);
-    try {
+    await guardVoid(() async {
       final fresh = await gateway.summarizeIntoNewChat(active.id);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       await activateThread(fresh);
       showToast(L10nKey.toastResumedFromSummary, tone: ToastTone.ok);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// `/goal`: sets a new goal for the open chat; blank [objective] clears it.
@@ -307,7 +287,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final encoded = (clean.isNotEmpty && maxChecks != null)
         ? '--checks ${maxChecks.clamp(1, 10)} $clean'
         : clean;
-    try {
+    await guardVoid(() async {
       final goal = await gateway.setThreadGoal(
         threadId: threadId,
         objective: encoded,
@@ -316,9 +296,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.goal = goal;
       showToast(goal == null ? L10nKey.toastGoalCleared : L10nKey.toastGoalSet);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The raw request and response of [node] while core keeps them, else null.
@@ -434,12 +412,12 @@ mixin FolioChatMixin on FolioControllerBase {
 
   /// Restores a message deleted less than 8 s ago.
   Future<void> undoDeleteMessageNode(String threadId, String nodeId) async {
-    if (!threadStore.cancelPendingNodeDelete(threadId, nodeId) ||
+    if (!threadStore.pendingNodeDeletes.cancel((threadId, nodeId)) ||
         session.disposed) {
       return;
     }
     dismissToast();
-    try {
+    await guardVoid(() async {
       if (threadStore.activeThread?.id == threadId) {
         await reloadActiveNodes(threadId);
         if (!session.disposed && threadStore.activeThread?.id == threadId) {
@@ -449,9 +427,7 @@ mixin FolioChatMixin on FolioControllerBase {
         }
       }
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
+    }, threadId: threadId);
     if (!session.disposed) notify();
   }
 
@@ -461,7 +437,7 @@ mixin FolioChatMixin on FolioControllerBase {
     int deleteToken,
   ) async {
     if (session.disposed ||
-        !threadStore.claimPendingNodeDelete(tid, nodeId, deleteToken)) {
+        !threadStore.pendingNodeDeletes.claim((tid, nodeId), deleteToken)) {
       return;
     }
     final gen = threadStore.threadGeneration;

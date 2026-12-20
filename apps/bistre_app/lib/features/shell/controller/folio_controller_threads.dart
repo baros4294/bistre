@@ -296,7 +296,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> branchIntoNewChat(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    try {
+    await guardVoid(() async {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -305,16 +305,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
       notify();
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   Future<void> _finishBranchMutation({
     required String tid,
     required int gen,
     required int bGen,
-    required L10nKey toast,
+    L10nKey? toast,
     bool refreshStorage = false,
   }) async {
     threadStore.bumpThreadRevision(tid);
@@ -330,7 +328,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       catalog.storageStats = await gateway.getStorageStats();
     }
     if (session.disposed) return;
-    showToast(toast);
+    if (toast != null) showToast(toast);
     notify();
   }
 
@@ -343,7 +341,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null || lastUser == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id);
@@ -353,9 +351,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         bGen: bGen,
         toast: L10nKey.toastNodeDeleted,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// Deletes every message of the open chat and keeps the chat.
@@ -364,7 +360,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await gateway.clearThreadMessages(tid);
@@ -375,9 +371,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         toast: L10nKey.toastMessagesCleared,
         refreshStorage: true,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
@@ -817,50 +811,43 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }();
   }
 
-  Future<void> setWorkspaceRootPath(String path) async {
+  Future<void> setWorkspaceRootPath(String path) {
     final clean = path.trim();
     threadStore.workspaceRootPath = clean;
     threadStore.workspaceEntriesRoot = null;
     threadStore.workspaceEntries = const <(String, bool)>[];
-    try {
+    return guardVoid(() async {
       // The folder's name on the Tools chip and in Settings is the confirmation.
       await gateway.setKvMeta('agent.workspace_root', clean);
       unawaited(refreshWorkspaceHooks());
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
-  Future<void> setWebSearchEndpoint(String url) async {
+  Future<void> setWebSearchEndpoint(String url) {
     final clean = url.trim();
     catalog.webSearchEndpoint = clean;
-    try {
+    return guardVoid(() async {
       await gateway.setKvMeta('agent.web_search', clean);
       showToast(L10nKey.toastSettingsSaved);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The Thinking chip shows the level, so saving it needs no toast.
-  Future<void> setReasoningEffort(String effort) async {
-    await updateSettings(
-      prefs.settings.copyWith(reasoningEffort: effort),
-      quiet: true,
-    );
-  }
+  Future<void> setReasoningEffort(String effort) => updateSettings(
+    prefs.settings.copyWith(reasoningEffort: effort),
+    quiet: true,
+  );
 
-  Future<void> setTermuxBridgeEnabled(bool enabled) async {
-    await updateSettings(prefs.settings.copyWith(termuxBridgeEnabled: enabled));
-  }
+  Future<void> setTermuxBridgeEnabled(bool enabled) =>
+      updateSettings(prefs.settings.copyWith(termuxBridgeEnabled: enabled));
 
   Future<void> setActiveThreadMode(String mode) async {
     final active = threadStore.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';
     if (active == null || active.mode == normalized) return;
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: active.id,
         mode: normalized,
@@ -871,9 +858,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The context breakdown with [draft] counted as the next message (the ring's popover).
@@ -894,7 +879,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null) return;
     final gen = threadStore.threadGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: active.id);
       if (!isStillOn(active.id, gen)) return;
       await gateway.compactThread(
@@ -905,9 +890,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves the user's own text for a summary of the open chat. Returns whether it saved.
@@ -933,7 +916,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> undoCompaction(String compactionNodeId) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.undoCompaction(
         threadId: active.id,
         compactionNodeId: compactionNodeId,
@@ -941,8 +924,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       showToast(L10nKey.toastNodeDeleted);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

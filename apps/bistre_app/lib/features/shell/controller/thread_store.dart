@@ -47,13 +47,10 @@ class ThreadStore extends ChangeNotifier {
   String? newestBranchTopId;
 
   final List<String> openTabIds = <String>[];
-  final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
-  final Map<String, int> pendingDeleteTokens = <String, int>{};
-  final Map<(String, String), Timer> pendingNodeDeletes =
-      <(String, String), Timer>{};
-  final Map<(String, String), int> pendingNodeDeleteTokens =
-      <(String, String), int>{};
-  int deleteTokenSeq = 0;
+  final PendingDeleteQueue<String> pendingThreadDeletes =
+      PendingDeleteQueue<String>();
+  final PendingDeleteQueue<(String, String)> pendingNodeDeletes =
+      PendingDeleteQueue<(String, String)>();
   final Set<String> manuallyRenamedThreads = <String>{};
 
   int threadGeneration = 0;
@@ -217,62 +214,12 @@ class ThreadStore extends ChangeNotifier {
     String nodeId,
     void Function(int token) onFire,
   ) {
-    final key = (threadId, nodeId);
-    pendingNodeDeletes.remove(key)?.cancel();
-    final token = ++deleteTokenSeq;
-    pendingNodeDeleteTokens[key] = token;
-    pendingNodeDeletes[key] = Timer(
-      const Duration(seconds: 8),
-      () => onFire(token),
-    );
+    pendingNodeDeletes.schedule((threadId, nodeId), onFire);
     nodes = visibleNodesFor(threadId, nodes);
     selectedChildIndex.remove(nodeId);
     branchSelectionVersion++;
     branchGeneration++;
     bumpThreadRevision(threadId);
-  }
-
-  /// Cancels and removes a single pending node delete; returns true if one was active.
-  bool cancelPendingNodeDelete(String threadId, String nodeId) {
-    final key = (threadId, nodeId);
-    final timer = pendingNodeDeletes.remove(key);
-    pendingNodeDeleteTokens.remove(key);
-    if (timer == null) return false;
-    timer.cancel();
-    return true;
-  }
-
-  /// Claims a pending node delete when [token] matches; returns false if cancelled or superseded.
-  bool claimPendingNodeDelete(String threadId, String nodeId, int token) {
-    final key = (threadId, nodeId);
-    if (pendingNodeDeleteTokens[key] != token) return false;
-    pendingNodeDeletes.remove(key);
-    pendingNodeDeleteTokens.remove(key);
-    return true;
-  }
-
-  /// Cancels and returns all thread IDs currently waiting in their delete undo window.
-  List<String> drainPendingThreadDeletes() {
-    final ids = pendingThreadDeletes.keys.toList();
-    for (final id in ids) {
-      pendingThreadDeletes.remove(id)?.cancel();
-      pendingDeleteTokens.remove(id);
-    }
-    return ids;
-  }
-
-  /// Cancels and returns pending node deletes (all threads when [threadId] is null).
-  List<(String, String)> drainPendingNodeDeletes({String? threadId}) {
-    if (pendingNodeDeletes.isEmpty) return const <(String, String)>[];
-    final keys = <(String, String)>[
-      for (final key in pendingNodeDeletes.keys)
-        if (threadId == null || key.$1 == threadId) key,
-    ];
-    for (final key in keys) {
-      pendingNodeDeletes.remove(key)?.cancel();
-      pendingNodeDeleteTokens.remove(key);
-    }
-    return keys;
   }
 
   /// Drains and commits pending node deletes via [gateway]; returns true if any were drained.
@@ -281,7 +228,9 @@ class ThreadStore extends ChangeNotifier {
     void Function(String where, Object error) onError, {
     String? threadId,
   }) async {
-    final keys = drainPendingNodeDeletes(threadId: threadId);
+    final keys = pendingNodeDeletes.drain(
+      threadId == null ? null : (key) => key.$1 == threadId,
+    );
     if (keys.isEmpty) return false;
     for (final (tid, nid) in keys) {
       try {
@@ -296,11 +245,10 @@ class ThreadStore extends ChangeNotifier {
   /// Hides pending-deleted nodes for [threadId] and reparents direct children to the nearest kept ancestor.
   List<EngineNode> visibleNodesFor(String threadId, List<EngineNode> allNodes) {
     if (pendingNodeDeletes.isEmpty || allNodes.isEmpty) return allNodes;
-    final hidden = <String>{
+    return withoutPendingDeletedNodes(allNodes, <String>{
       for (final (tid, nid) in pendingNodeDeletes.keys)
         if (tid == threadId) nid,
-    };
-    return withoutPendingDeletedNodes(allNodes, hidden);
+    });
   }
 
   /// Removes [hiddenIds] from [allNodes] while reparenting direct children to the nearest kept ancestor.
@@ -482,5 +430,48 @@ class ThreadStore extends ChangeNotifier {
     contextBreakdown.dispose();
     draftSavedState.dispose();
     super.dispose();
+  }
+}
+
+/// Manages 8-second Undo-window delete timers with monotonic tokens per key.
+class PendingDeleteQueue<K> {
+  final Map<K, (Timer, int)> _entries = <K, (Timer, int)>{};
+  int _seq = 0;
+
+  bool get isEmpty => _entries.isEmpty;
+  Iterable<K> get keys => _entries.keys;
+  bool containsKey(K key) => _entries.containsKey(key);
+
+  void schedule(K key, void Function(int token) onFire) {
+    _entries.remove(key)?.$1.cancel();
+    final token = ++_seq;
+    _entries[key] = (
+      Timer(const Duration(seconds: 8), () => onFire(token)),
+      token,
+    );
+  }
+
+  bool cancel(K key) {
+    final entry = _entries.remove(key);
+    if (entry == null) return false;
+    entry.$1.cancel();
+    return true;
+  }
+
+  bool claim(K key, int token) {
+    if (_entries[key]?.$2 != token) return false;
+    _entries.remove(key);
+    return true;
+  }
+
+  List<K> drain([bool Function(K key)? where]) {
+    if (_entries.isEmpty) return <K>[];
+    final matched = where == null
+        ? _entries.keys.toList()
+        : _entries.keys.where(where).toList();
+    for (final key in matched) {
+      _entries.remove(key)?.$1.cancel();
+    }
+    return matched;
   }
 }

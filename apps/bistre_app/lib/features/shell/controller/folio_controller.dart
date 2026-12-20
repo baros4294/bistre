@@ -418,26 +418,18 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  Future<void> deleteProject(String projectId) async {
-    try {
-      await gateway.deleteProject(projectId);
-      if (catalog.editingProjectId == projectId)
-        catalog.editingProjectId = null;
-      await _reloadProjectsAndChats();
-      showToast(L10nKey.toastDeleted);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteProject(String projectId) => guardVoid(() async {
+    await gateway.deleteProject(projectId);
+    if (catalog.editingProjectId == projectId) catalog.editingProjectId = null;
+    await _reloadProjectsAndChats();
+    showToast(L10nKey.toastDeleted);
+  });
 
-  Future<void> moveThreadToProject(String threadId, String? projectId) async {
-    try {
-      await gateway.moveThreadToProject(threadId, projectId);
-      await _reloadProjectsAndChats();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> moveThreadToProject(String threadId, String? projectId) =>
+      guardVoid(() async {
+        await gateway.moveThreadToProject(threadId, projectId);
+        await _reloadProjectsAndChats();
+      });
 
   EngineProject? get folderProject => switch (projectOf(activeThread)) {
     final p? when p.folderPath.trim().isNotEmpty => p,
@@ -454,14 +446,11 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  Future<void> approveProjectHooks(String folder, String digest) async {
-    try {
-      await gateway.approveWorkspaceHooks(folder.trim(), digest);
-      showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> approveProjectHooks(String folder, String digest) =>
+      guardVoid(() async {
+        await gateway.approveWorkspaceHooks(folder.trim(), digest);
+        showToast(L10nKey.toastSettingsSaved);
+      });
 
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);

@@ -31,12 +31,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
   ) => gateway.resolveProviderEndpoint(dialect, baseUrl);
 
   /// Core's descriptor for an API format id; `null` for an unknown id.
-  EngineDialectDescriptor? dialectDescriptor(String dialect) {
-    return gateway
-        .dialectDescriptors()
-        .where((d) => d.id == dialect)
-        .firstOrNull;
-  }
+  EngineDialectDescriptor? dialectDescriptor(String dialect) =>
+      gateway.dialectDescriptors().where((d) => d.id == dialect).firstOrNull;
 
   /// Web sources of the open chat's replies, oldest first.
   List<EngineGroundingSource> get threadGrounding =>
@@ -109,8 +105,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
         .firstOrNull;
     return provider == null ? null : (provider: provider, modelId: model);
   }
-
-  UiDisplayPrefs get uiPrefs => prefs.uiPrefs;
 
   /// The latest messages a request sends, 0 for every message.
   int get historyMessageLimit => prefs.historyMessageLimit;
@@ -485,10 +479,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Restores a chat deleted less than 8 s ago.
   @override
   Future<void> undoDeleteThread(String threadId) async {
-    final timer = threadStore.pendingThreadDeletes.remove(threadId);
-    threadStore.pendingDeleteTokens.remove(threadId);
-    if (timer == null || session.disposed) return;
-    timer.cancel();
+    if (!threadStore.pendingThreadDeletes.cancel(threadId) ||
+        session.disposed) {
+      return;
+    }
     dismissToast();
     try {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -502,7 +496,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Commits every chat or message still inside its Undo window (app pause, close, or dispose).
   @override
   Future<void> flushPendingDeletes() async {
-    for (final id in threadStore.drainPendingThreadDeletes()) {
+    for (final id in threadStore.pendingThreadDeletes.drain()) {
       try {
         await gateway.deleteThread(id);
       } catch (e) {
@@ -516,7 +510,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     threadStore.manuallyRenamedThreads.add(threadId);
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: threadId,
         title: trimmed,
@@ -526,16 +520,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> rewindCheckpoint(String checkpointId) async {
     final active = threadStore.activeThread;
     final root = workspaceRootPath;
     if (active == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.rewindCheckpoint(
         workspaceRoot: root,
         checkpointId: checkpointId,
@@ -543,9 +535,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.checkpoints = await gateway.listCheckpoints(active.id);
       showToast(L10nKey.toolRewoundToast);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
@@ -562,15 +552,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null) return;
     final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
-    try {
+    await guardVoid(() async {
       threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
         threadId: active.id,
         nodeId: nextPin,
       );
       showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

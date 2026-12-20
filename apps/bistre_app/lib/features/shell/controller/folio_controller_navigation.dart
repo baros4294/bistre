@@ -31,13 +31,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   }
 
   /// Starts a public price-list refresh now (Settings -> Safety & Budget).
-  Future<void> refreshPrices() async {
-    try {
-      await gateway.refreshPrices();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> refreshPrices() => guardVoid(gateway.refreshPrices);
 
   Future<void> _commitFont(
     bool mono,
@@ -509,16 +503,14 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final prev = prefs.settingsSaveChain;
     Future<void> run() async {
       if (session.disposed || seq != prefs.settingsSeq) return;
-      try {
+      await guardVoid(() async {
         final saved = await gateway.saveSettings(next);
         // An older save's response never overwrites a newer value.
         if (seq != prefs.settingsSeq) return;
         prefs.settings = saved;
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) notify();
-      } catch (e) {
-        fail(e);
-      }
+      });
     }
 
     late final Future<void> op;
