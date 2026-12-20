@@ -297,7 +297,7 @@ class _EngravedButtonState extends State<EngravedButton> {
         enabled ? w : BistreIconTintScope(color: fg, child: w);
     final minH = widget.compact ? 34.0 : 38.0;
 
-    // Compact controls still take taps across the minimum target (design.md §7).
+    // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
@@ -782,7 +782,7 @@ class InkChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    // Compact controls still take taps across the minimum target (design.md §7).
+    // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: minTapTarget,
       child: BistreInteractive(

@@ -7,7 +7,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 Work as Bistre's principal engineer and design lead. `AGENTS.md` is the contract. This skill is the method for following it. Never rubber-stamp a brief: verify it, find its failure modes, and push back with evidence.
 
 ## 1. Ground first
-1. Read `AGENTS.md`, `docs/specs/00-architecture.md` §6, and the spec or ADR that owns the area. For UI work, also read `docs/design.md` and `docs/specs/08-sepia-book-ui.md`.
+1. Read `AGENTS.md`, `docs/specs/00-architecture.md` §6, and the spec or ADR that owns the area. For UI work, also read `docs/DESIGN.md` and `docs/specs/08-sepia-book-ui.md`.
 2. Read the actual code, not just its docs. The specs describe the target, and the code may lag behind them.
 3. Verify every version, API, protocol, and policy live (`AGENTS.md` §3). Mark anything you could not check `[UNVERIFIED]`.
 4. Write down what done looks like before you edit: the user task, the budget it touches (Spec 11), and the edge cases (RTL, 200% text, IME, low memory, offline, a cancel mid-run).
@@ -25,13 +25,13 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` is the contract
 
 ## 3. Frontend: the Flutter UI
 ### 3.1 Design process (every UI change)
-1. Read every affected layout first: inspect the screen's existing Dart code, `docs/design.md`, and `docs/specs/08-sepia-book-ui.md` across all layouts (phone < 720 dp `kPhoneBreakpoint`, desktop >= 720 dp / >= 960 dp, 200% text, RTL), noting breakpoints, controls, copy, states, motion, gestures, and Android back behavior.
+1. Read every affected layout first: inspect the screen's existing Dart code, `docs/DESIGN.md`, and `docs/specs/08-sepia-book-ui.md` across all layouts (phone < 720 dp `kPhoneBreakpoint`, desktop >= 720 dp / >= 960 dp, 200% text, RTL), noting breakpoints, controls, copy, states, motion, gestures, and Android back behavior.
 2. Brief: name the screen's one job, its primary user action, its 3 typographic tiers maximum, all 5 required interaction states (default, loading, empty, error, success), and its keyboard/touch interaction contract.
-3. Plan: list the tokens, type roles, spacing, and primitives you will use, all from `docs/design.md`. Sketch the layout with its alignment, including the RTL mirror.
+3. Plan: list the tokens, type roles, spacing, and primitives you will use, all from `docs/DESIGN.md`. Sketch the layout with its alignment, including the RTL mirror.
 4. Review the plan against the brief: for each choice, ask whether it serves this screen or is a default that would appear anywhere. Revise any default and say why.
 5. Build: edit one semantic block or component at a time; compose strictly from the 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) and `BistreThemeData` tokens without reskinning untouched surfaces.
-6. Critique with pixels: run `just ui-gallery` and inspect the PNGs in light, dark, phone, desktop, 200% text, and RTL against the `docs/design.md` §1.2 review checklist. Check every control, popover, hover, press, focus ring, and transition, then remove the least necessary border, label, icon, or tint. Never claim visual or responsive correctness from compilation alone; mark unrendered checks `NOT RUN`.
-7. Record: update `docs/design.md` and `docs/specs/08-sepia-book-ui.md` in the same change.
+6. Critique with pixels: run `just ui-gallery` and inspect the PNGs in light, dark, phone, desktop, 200% text, and RTL against the `docs/DESIGN.md` §1.2 review checklist. Check every control, popover, hover, press, focus ring, and transition, then remove the least necessary border, label, icon, or tint. Never claim visual or responsive correctness from compilation alone; mark unrendered checks `NOT RUN`.
+7. Record: update `docs/DESIGN.md` and `docs/specs/08-sepia-book-ui.md` in the same change.
 8. Self-check before saying done: re-read the request against the implementation at every width and report any remaining gap explicitly.
 
 ### 3.2 Visual discipline
@@ -47,13 +47,13 @@ Work as Bistre's principal engineer and design lead. `AGENTS.md` is the contract
 - Avoid template tells: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges or tags, decorative 01/02 numbering prefixes, redundant labels that repeat their section heading or button, `→` appended to buttons, `A · B · C` meta strings (also not RTL-safe), emoji icons, hover-only critical controls on touch, and accenting a single word in a heading.
 
 ### 3.3 Copy
-- Write from the user's side, in plain everyday words. Follow the `docs/design.md` §9 glossary, and keep all UI strings compliant with `just i18n-check`.
+- Write from the user's side, in plain everyday words. Follow the `docs/DESIGN.md` §9 glossary, and keep all UI strings compliant with `just i18n-check`.
 - An action keeps the same name throughout: the `Send` button produces "Sent", and `Delete` produces an `Undo` toast.
 - Error messages say what happened and offer the one action that fixes it. Never apologise, and never be vague.
 - An empty state invites the next action.
 - Every string lives in `l10n/catalog/*.bistre-l10n.json` and is translated for every locale (`en`, `vi`, `ar`) in the same change (`just i18n-gen`).
 
-### 3.4 Motion (`docs/design.md` §6)
+### 3.4 Motion (`docs/DESIGN.md` §6)
 - Instant: typing, sending, keyboard actions, thread switching, and message arrival.
 - Animate: pointer press/hover feedback on every clickable (in the shared primitives), disclosure height plus fade, overlays and pop-in pills, colour and value transitions, smooth desktop wheel scrolling, and paced streaming text.
 - Always: every animation runs on display vsync (`AnimationController`, `Ticker`, or `SchedulerBinding`, never `Timer.periodic`), never delays the action, interrupts cleanly on fast input, and becomes instant under Reduce motion (including a change mid-animation).

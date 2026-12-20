@@ -24,7 +24,7 @@ Take the first option that completely solves the root requirement:
 ## Stack Checks (`docs/STACK.md`)
 
 - Rust (`crates/bistre-*`): keep types narrow and visibility `pub(crate)` or private by default; make invalid states unrepresentable with exhaustive enums; preserve ownership, bounds, Wallet Shield reservations, and `#![deny(unsafe_code)]`.
-- Flutter (`apps/bistre_app`): keep state minimal and domain-isolated (do not add new `part of` files or grow `FolioController`); pair with `.agents/skills/fullstack-architect/SKILL.md` and `docs/design.md` for visual, layout, or accessibility edits.
+- Flutter (`apps/bistre_app`): keep state minimal and domain-isolated (do not add new `part of` files or grow `FolioController`); pair with `.agents/skills/fullstack-architect/SKILL.md` and `docs/DESIGN.md` for visual, layout, or accessibility edits.
 
 ## Safety Guardrails
 

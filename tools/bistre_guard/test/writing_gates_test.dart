@@ -45,7 +45,7 @@ void main() {
       'docs/my notes.md': '',
       'AGENTS.md': '',
       'docs/STACK.md': '',
-      'docs/design.md': '',
+      'docs/DESIGN.md': '',
       'README.md': '',
       'crates/a/Cargo.toml': '',
       'apps/bistre_app/windows/CMakeLists.txt': '',

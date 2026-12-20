@@ -24,7 +24,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 
 ## 4. Flutter UI Invariants
 
-- Read `docs/design.md` and `.agents/skills/fullstack-architect/SKILL.md` before UI edits.
+- Read `docs/DESIGN.md` and `.agents/skills/fullstack-architect/SKILL.md` before UI edits.
 - Compose from the 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`), typed `BistreUiIcon`, vsync-only motion (no `Timer.periodic` in `lib/design/`), streaming deltas in a leaf `ValueNotifier`, Reduce motion honoured, labelled tap targets >= 40 px (48 dp on touch), and `TextEditingController.text` untouched in `build()` or while composing.
 - Check every touched layout: phone (< 720 dp), desktop, 200% text, RTL, light and dark. Spec 11 performance budgets are hard failures.
 
@@ -41,5 +41,5 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 - Batch edits, iterate with `cargo check -p <crate>`, never overlap heavy builds; release builds once at task end. On Windows, run Cargo/Flutter in PowerShell (Git Bash `link` shadows MSVC `link.exe`).
 - Budgets: `target/` <= 4 GiB, `apps/bistre_app/build/` <= 1 GiB (`just disk`; `just prune` keeps debug and Android caches). Never touch `%LOCALAPPDATA%\Bistre` or an installed build; debug uses `<repo>/.bistre-dev/`; tests use temp dirs.
 - CI: Actions pinned to 40-char SHAs, `persist-credentials: false`, least privilege, `timeout-minutes`, no `${{ }}` in `run:`.
-- Documentation owners (update in the same change): architecture/deps -> ADR, Spec 00, `README.md`, `AGENTS.md`, `docs/STACK.md`; domain -> owning spec; UI -> `docs/design.md`, Spec 08; strings/`DiagnosticKey` -> `l10n/catalog/`, Spec 09; commands/CI -> `justfile`, `README.md`, `CONTRIBUTING.md`; security -> `SECURITY.md`; notices -> `THIRD_PARTY_NOTICES.md`. Record session build/platform pitfalls in `CONTRIBUTING.md` Known Pitfalls.
+- Documentation owners (update in the same change): architecture/deps -> ADR, Spec 00, `README.md`, `AGENTS.md`, `docs/STACK.md`; domain -> owning spec; UI -> `docs/DESIGN.md`, Spec 08; strings/`DiagnosticKey` -> `l10n/catalog/`, Spec 09; commands/CI -> `justfile`, `README.md`, `CONTRIBUTING.md`; security -> `SECURITY.md`; notices -> `THIRD_PARTY_NOTICES.md`. Record session build/platform pitfalls in `CONTRIBUTING.md` Known Pitfalls.
 - Commands: `just guard`, `just check-fast`, `just check-all`, `just policy-rehash`, `just dead-code --strict`, `just ui-gallery`, `just perf`, `just status`, `just codegen-frb`, `just i18n-gen`, `just i18n-check`.

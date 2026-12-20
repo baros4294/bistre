@@ -1,4 +1,4 @@
-# design.md: Bistre Sepia Book UI Design System
+# DESIGN.md: Bistre Sepia Book UI Design System
 
 Single source of truth for Bistre's visual tokens, typography, spacing, 10 Ink Primitives, layout modes, motion language, responsive ergonomics, and accessibility invariants. All Flutter UI code in `apps/bistre_app` must derive from this document (`ADR-0001`, `ADR-0011`). Load alongside `.agents/skills/fullstack-architect/SKILL.md`.
 

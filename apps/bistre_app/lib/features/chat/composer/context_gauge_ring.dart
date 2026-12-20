@@ -15,7 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'context_breakdown_popover.dart';
 
-/// Compact radial conversation-limit gauge (`docs/design.md` §8) that opens a breakdown
+/// Compact radial conversation-limit gauge (`docs/DESIGN.md` §8) that opens a breakdown
 /// of what fills the conversation context window.
 ///
 /// [usage] comes from core (`context_breakdown`): what the next request sends, after any

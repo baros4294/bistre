@@ -84,7 +84,7 @@ crates/bistre-daemon   Active-scoped desktop daemon (IPC, housekeeping, OS sleep
 
 - Architecture and live implementation status: [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md)
 - Technical specifications: [`docs/specs/`](docs/specs/) · Architecture Decision Records: [`docs/adr/`](docs/adr/)
-- Design system and visual tokens: [`docs/design.md`](docs/design.md)
+- Design system and visual tokens: [`docs/DESIGN.md`](docs/DESIGN.md)
 
 ## Quick Start (Development)
 

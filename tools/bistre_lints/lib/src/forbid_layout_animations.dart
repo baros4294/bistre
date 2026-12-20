@@ -7,7 +7,7 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Mechanically enforces design.md Section 6: animate GPU transforms locked to display
+/// Mechanically enforces DESIGN.md Section 6: animate GPU transforms locked to display
 /// vsync (`AnimationController`/`Ticker`/`SchedulerBinding`), never implicit layout animations,
 /// offscreen `saveLayer` widgets (`Opacity`, `AnimatedOpacity`, `BackdropFilter`,
 /// `ColorFiltered`, `ShaderMask`, `Clip.antiAliasWithSaveLayer`), or fixed-interval

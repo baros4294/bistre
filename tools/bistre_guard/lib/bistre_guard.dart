@@ -35,7 +35,7 @@ class GuardResult {
   bool get isValid => errors.isEmpty && violations.isEmpty;
 }
 
-/// Canonical 10 Ink Primitives budget locked by `docs/design.md` & `ADR-0011`.
+/// Canonical 10 Ink Primitives budget locked by `docs/DESIGN.md` & `ADR-0011`.
 const Set<String> canonicalInkPrimitives = <String>{
   'BistreScaffold',
   'FolioSurface',
@@ -394,7 +394,7 @@ void _checkWorkspaceManifestHygiene(Directory repoRoot, List<String> errors) {
     if (found.length != canonicalInkPrimitives.length ||
         !found.containsAll(canonicalInkPrimitives)) {
       errors.add(
-        '[ui-budget] ink_primitives.dart public widgets $found diverge from the 10 Ink Primitives budget $canonicalInkPrimitives (docs/design.md / ADR-0011).',
+        '[ui-budget] ink_primitives.dart public widgets $found diverge from the 10 Ink Primitives budget $canonicalInkPrimitives (docs/DESIGN.md / ADR-0011).',
       );
     }
   } else {

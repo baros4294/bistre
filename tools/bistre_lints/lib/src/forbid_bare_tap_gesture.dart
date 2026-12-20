@@ -7,7 +7,7 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Enforces keyboard focusability on interactive taps (`docs/design.md` §7):
+/// Enforces keyboard focusability on interactive taps (`docs/DESIGN.md` §7):
 /// - Feature widgets must use `PressableArea`, `EngravedButton`, `BistreIconButton`,
 ///   or wrap `GestureDetector` taps inside a `FocusableActionDetector` with real actions/shortcuts.
 /// - Zero-action `FocusableActionDetector` widgets (missing non-empty `actions:` and `shortcuts:`)

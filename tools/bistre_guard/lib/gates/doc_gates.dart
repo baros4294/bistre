@@ -122,7 +122,7 @@ void checkDocPathsAndIndexes(Directory repoRoot, List<String> errors) {
     'README.md',
     'CONTRIBUTING.md',
     'docs/STACK.md',
-    'docs/design.md',
+    'docs/DESIGN.md',
   ];
   final skillsRoot = Directory('${repoRoot.path}/.agents/skills');
   if (skillsRoot.existsSync()) {

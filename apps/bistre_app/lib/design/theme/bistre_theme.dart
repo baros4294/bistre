@@ -166,7 +166,7 @@ class BistreAccentOption {
       BistreContrast.contrastRatio(a.toARGB32(), b.toARGB32());
 
   /// `readableInk`: nudges [ink] toward [toward] until it meets [minRatio] across
-  /// every surface in [surfaces] (`docs/design.md` §2, 4-surface auto-contrast).
+  /// every surface in [surfaces] (`docs/DESIGN.md` §2, 4-surface auto-contrast).
   static Color readableInk(
     Color ink,
     List<Color> surfaces,
@@ -237,7 +237,7 @@ class BistreThemeData {
   final Color windowBorder;
   final BistreTypographyConfig typography;
 
-  /// Low-memory mode: overlay drop shadows are skipped (`docs/design.md` §8).
+  /// Low-memory mode: overlay drop shadows are skipped (`docs/DESIGN.md` §8).
   final bool reducedEffects;
 
   /// Active code block syntax theme id (`sepia_warm`, `github_light`, `espresso_amber`, `slate_dark`).

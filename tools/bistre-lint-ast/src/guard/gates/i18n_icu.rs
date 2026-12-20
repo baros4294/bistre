@@ -215,7 +215,7 @@ pub(crate) fn validate_plain_words(ctx: &EntryRef<'_>, message: &str, findings: 
                 1,
                 "i18n",
                 format!(
-                    "[{}][{}] uses \"{term}\"; say \"{plain}\" (design.md §9)",
+                    "[{}][{}] uses \"{term}\"; say \"{plain}\" (DESIGN.md §9)",
                     ctx.locale, ctx.key
                 ),
                 format!("Replace \"{term}\" with \"{plain}\"."),

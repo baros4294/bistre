@@ -11,7 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
-/// Circular icon-only action button (Send, Queue, Stop) following `design.md` §1.2
+/// Circular icon-only action button (Send, Queue, Stop) following `DESIGN.md` §1.2
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
 /// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
 @visibleForTesting

@@ -24,6 +24,7 @@ const int maxDocsTotalBytes = 460000;
 const Set<String> toolRequiredNames = <String>{
   'AGENTS.md',
   'CHANGELOG.md',
+  'DESIGN.md',
   'STACK.md',
   'README.md',
   'LICENSE',

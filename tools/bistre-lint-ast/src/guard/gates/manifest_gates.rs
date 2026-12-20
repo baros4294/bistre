@@ -109,7 +109,7 @@ fn check_crate_lints_and_primitives(repo_root: &Path, findings: &mut Vec<Finding
                 prim_rel,
                 1,
                 "ui-budget",
-                format!("ink_primitives.dart public widgets {found:?} diverge from the 10 Ink Primitives budget (docs/design.md / ADR-0011)."),
+                format!("ink_primitives.dart public widgets {found:?} diverge from the 10 Ink Primitives budget (docs/DESIGN.md / ADR-0011)."),
                 "Keep ink_primitives.dart strictly at the 10 canonical Ink Primitives.",
             ));
         }

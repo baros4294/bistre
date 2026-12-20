@@ -661,7 +661,7 @@ enum AssistantPresetIcon {
 }
 
 /// Renders an assistant's avatar: curated `preset:<slug>` editorial `.vec`, user-chosen
-/// `emoji:<grapheme>` (scoped exception in `docs/design.md` §1 & §3.5), a matching
+/// `emoji:<grapheme>` (scoped exception in `docs/DESIGN.md` §1 & §3.5), a matching
 /// offline `.vec` [LabIcon], or the default [BistreUiIcon.assistant] vector glyph.
 class AssistantIcon extends StatelessWidget {
   const AssistantIcon({

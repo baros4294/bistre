@@ -14,6 +14,7 @@ use crate::guard::policy_lock::{
 const TOOL_REQUIRED_NAMES: &[&str] = &[
     "AGENTS.md",
     "CHANGELOG.md",
+    "DESIGN.md",
     "STACK.md",
     "README.md",
     "LICENSE",

@@ -202,7 +202,7 @@ class BistreMotion {
     return reduceMotion || disableAnimations || accessibleNav;
   }
 
-  /// Motion timings (`docs/design.md` §6): 150 ms arriving,
+  /// Motion timings (`docs/DESIGN.md` §6): 150 ms arriving,
   /// 110 ms leaving, 180 ms travelling, 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
   static const Duration arriving = Duration(milliseconds: 150);
   static const Duration leaving = Duration(milliseconds: 110);

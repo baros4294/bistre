@@ -458,7 +458,7 @@ const List<String> bannedUiWords = <String>[
   'Quill',
 ];
 
-/// English technical terms with a plain replacement (`docs/design.md` §9).
+/// English technical terms with a plain replacement (`docs/DESIGN.md` §9).
 const Map<String, String> plainWordGlossary = <String, String>{
   'base url': 'Server URL',
   'endpoint': 'Server URL',
@@ -485,7 +485,7 @@ void _validatePlainWords(
   final lower = message.toLowerCase();
   plainWordGlossary.forEach((term, plain) {
     if (RegExp('\\b${RegExp.escape(term)}\\b').hasMatch(lower)) {
-      errors.add('[$locale][$key] uses "$term"; say "$plain" (design.md §9)');
+      errors.add('[$locale][$key] uses "$term"; say "$plain" (DESIGN.md §9)');
     }
   });
 }

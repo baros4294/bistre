@@ -838,7 +838,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  /// Deletes a chat after an 8 s Undo window (`docs/design.md` §1.1: Undo instead of asking).
+  /// Deletes a chat after an 8 s Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
     threadStore.pendingThreadDeletes.remove(threadId)?.cancel();
     final deleteToken = ++threadStore.deleteTokenSeq;

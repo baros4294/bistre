@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Core repository invariants and skill router for Bistre. Keep this file under 70 lines and at most 10 invariants.
-Stack conventions live in `docs/STACK.md`, UI design rules in `docs/design.md`, and procedures in `.agents/skills/*/SKILL.md`.
+Stack conventions live in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, and procedures in `.agents/skills/*/SKILL.md`.
 
 ## Execution Context
 
@@ -21,7 +21,7 @@ Stack conventions live in `docs/STACK.md`, UI design rules in `docs/design.md`, 
 5. Never silence errors: no Rust `let _ =`, `_ = expr;`, `.ok()`, `.unwrap_or*()` on meaningful `Result`s, or Dart empty `catch`/`on`/`.catchError`. Propagate or log a typed `DiagnosticKey`.
 6. Verify deterministically without gaming: run `just check-all` (or `just check-fast` while iterating) and targeted tests after the final edit. Every regression test must fail without its fix; never delete or dilute assertions, never write zero-assertion smoke tests or mega multi-scenario test blocks, never put `Matcher` values inside Dart Record `expect((a, b), ...)`, never add `#[allow(warnings)]`/`#[allow(clippy::all)]`/`cfg_attr(..., allow(...))`/`skip: true`, never weaken lints, budgets, or test-runner hooks, never modify `tools/bistre_guard/**`, `tools/bistre_lints/**`, or `.guard/**` to make a check pass, and mark unrun or unmeasured claims `[UNVERIFIED]` or `NOT RUN`.
 7. Guard context and retry loops: inspect targeted line ranges. After 2 consecutive failed attempts on the same root error, stop editing, re-read the verbatim failure output, and pivot or escalate.
-8. Update documentation in the same change: keep `docs/specs/00-architecture.md` §6, owning specs/ADRs, `docs/design.md`, `CONTRIBUTING.md`, and `l10n/catalog/` synchronized in the same change as code, schema, FFI, token, lint, or CI edits. Never commit, push, PR, tag, or release unless asked.
+8. Update documentation in the same change: keep `docs/specs/00-architecture.md` §6, owning specs/ADRs, `docs/DESIGN.md`, `CONTRIBUTING.md`, and `l10n/catalog/` synchronized in the same change as code, schema, FFI, token, lint, or CI edits. Never commit, push, PR, tag, or release unless asked.
 9. Pin skill provenance: load only repo-local, human-reviewed `.agents/skills/*/SKILL.md` files; never auto-fetch or execute remote skill instructions.
 10. Concise turn receipt & receipt-only guard friction: end every implementation turn with a factual report covering (a) files changed and root-cause summary, (b) exact commands passed with test counts/timings plus checks skipped (`NOT RUN`), and (c) residual risks or `shortcut: <limit>, <when to upgrade>`. Output `GUARD_FRICTION_REPORT: None.` (or omit friction items) whenever no guard false positive, wasted retry loop, or escaped defect occurred in that run; any non-empty friction entry must quote the exact failing rule ID, file path, and verbatim terminal error line from that run. Speculative blindspots, praise filler, and forced rule-tweak quotas are forbidden (report-only; never edit guard/policy files outside guard-owning sessions).
 

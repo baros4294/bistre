@@ -186,7 +186,7 @@ fn check_backtick_paths(repo_root: &Path, skill_docs: &[String], findings: &mut 
         "README.md".to_owned(),
         "CONTRIBUTING.md".to_owned(),
         "docs/STACK.md".to_owned(),
-        "docs/design.md".to_owned(),
+        "docs/DESIGN.md".to_owned(),
     ];
     checked.extend(skill_docs.iter().cloned());
     for rel in &checked {

@@ -8,7 +8,7 @@ import '../theme/bistre_theme.dart';
 /// 300 px row by 12 px, which reads as a jump rather than a press.
 const double kRowPressScale = 0.985;
 
-/// Spring press and hover feedback for every clickable control (`docs/design.md` §6).
+/// Spring press and hover feedback for every clickable control (`docs/DESIGN.md` §6).
 /// `kissClickable`): pressing scales to 0.96, hovering scales to 1.012 and lifts 0.75 px.
 /// Pointer events pass through untouched, so the action still fires on the event; the motion
 /// only describes it. Reduced motion (system or in-app setting) makes it instant.

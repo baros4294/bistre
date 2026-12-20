@@ -5,7 +5,7 @@ Bistre is an MIT open-source project built around strict layer boundaries, zero 
 ## Before Opening a PR
 1. Read [`AGENTS.md`](AGENTS.md) and the relevant spec in `docs/specs/`.
 2. For any architectural change, add a numbered ADR in `docs/adr/` with live-verified sources, rejected alternatives, and verification gates, and index it in `AGENTS.md`.
-3. Update all affected documentation (`docs/specs/*`, `docs/design.md`, `docs/adr/*`, `README.md`, `SECURITY.md`, `AGENTS.md`) in the same PR as code changes, including [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md#6-implementation-status) whenever a feature's status changes.
+3. Update all affected documentation (`docs/specs/*`, `docs/DESIGN.md`, `docs/adr/*`, `README.md`, `SECURITY.md`, `AGENTS.md`) in the same PR as code changes, including [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md#6-implementation-status) whenever a feature's status changes.
 4. Run all local checks (formatting, `bistre_guard`, Rust Clippy + `cargo-deny`, i18n check + Rust parity, Flutter + Dart analysis with `bistre_lints`, and all tests):
    ```bash
    just check-all

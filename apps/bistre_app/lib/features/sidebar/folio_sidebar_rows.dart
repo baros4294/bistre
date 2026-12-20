@@ -239,7 +239,7 @@ class ThreadListTile extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
                 child: Row(
                   children: [
-                    // The single bold rubric mark (`docs/design.md` §1.1).
+                    // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                     if (isSelected)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 8),

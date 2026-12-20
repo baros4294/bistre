@@ -111,7 +111,7 @@ class LiveTurn {
   );
 }
 
-/// Leaf-only streaming state (`docs/design.md` §8).
+/// Leaf-only streaming state (`docs/DESIGN.md` §8).
 ///
 /// The Rust bridge coalesces deltas every 16 ms; each batch updates ONLY this notifier, which is
 /// read by the single streaming message widget. The shell, header, sidebar, and the rest of the
