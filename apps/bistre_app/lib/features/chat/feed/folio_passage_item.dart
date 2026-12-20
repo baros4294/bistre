@@ -862,7 +862,7 @@ class _PassageItemState extends State<PassageItem>
 
     // A hidden action never takes a tap (Regenerate is a paid call); Visibility keeps stable
     // layout height with zero `AnimatedOpacity` saveLayer per message row.
-    return IgnorePointer(
+    final bar = IgnorePointer(
       ignoring: !alwaysShow,
       child: Visibility(
         visible: alwaysShow,
@@ -942,17 +942,18 @@ class _PassageItemState extends State<PassageItem>
               () => setState(() => _moreActionsOpen = !_moreActionsOpen),
               active: _moreActionsOpen,
             ),
-            BistreLiveStatus(
-              announcement: _copiedMessage
-                  ? l10n.t(L10nKey.chatActionCopied)
-                  : _regenerateArmed
-                  ? l10n.t(L10nKey.chatActionRegenerateConfirm)
-                  : '',
-              child: const SizedBox.square(dimension: 1),
-            ),
           ],
         ),
       ),
+    );
+    return BistreLiveStatus(
+      excludeSemantics: false,
+      announcement: _copiedMessage
+          ? l10n.t(L10nKey.chatActionCopied)
+          : _regenerateArmed
+          ? l10n.t(L10nKey.chatActionRegenerateConfirm)
+          : '',
+      child: bar,
     );
   }
 
