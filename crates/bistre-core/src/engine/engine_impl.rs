@@ -22,7 +22,9 @@ use crate::{
 };
 use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, RestoreDatabaseResult, SyncConfigInput,
+    SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision,
+    lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.

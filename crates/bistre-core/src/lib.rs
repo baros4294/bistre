@@ -16,6 +16,7 @@ pub(crate) mod media;
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;

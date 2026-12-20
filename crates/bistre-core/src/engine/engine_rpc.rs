@@ -13,7 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
+    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -202,6 +203,15 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn data_wipe_pending() -> bool;
             Work Idempotent fn export_thread(thread_id: String, format: String) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
+            Work Mutating fn restore_database(src_path: String) -> RestoreDatabaseResult;
+            Reply Idempotent fn get_sync_config() -> SyncConfigView;
+            Reply Mutating fn save_sync_config(input: SyncConfigInput) -> SyncConfigView;
+            Work Idempotent fn test_sync_connection() -> SyncTestResult;
+            Work Mutating fn push_sync_snapshot(
+                passphrase: Option<String>,
+                force_overwrite: bool,
+            ) -> SyncPushResult;
+            Work Mutating fn pull_sync_snapshot(passphrase: Option<String>) -> SyncPullResult;
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;
             Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;

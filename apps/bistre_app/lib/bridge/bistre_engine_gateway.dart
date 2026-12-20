@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_sync_records.dart';
 
 /// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
@@ -337,6 +338,15 @@ abstract interface class EngineCatalogGateway {
   Future<bool> deleteStorageFile(String relPath);
   Future<int> cleanUnusedStorageFiles();
   Future<void> backupDatabase(String destPath);
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath);
+  Future<EngineSyncConfig> getSyncConfig();
+  Future<EngineSyncConfig> saveSyncConfig(EngineSyncConfigInput input);
+  Future<EngineSyncTestResult> testSyncConnection();
+  Future<EngineSyncPushResult> pushSyncSnapshot({
+    String? passphrase,
+    bool forceOverwrite = false,
+  });
+  Future<EngineSyncPullResult> pullSyncSnapshot({String? passphrase});
   Future<void> requestDataWipe();
   Future<bool> cancelDataWipe();
   Future<bool> dataWipePending();

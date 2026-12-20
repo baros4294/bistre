@@ -388,6 +388,7 @@ const Map<SettingsTab, List<String>> settingsSearchPrefixes =
       SettingsTab.updates: <String>[
         'settings.ota',
         'settings.storage',
+        'settings.sync',
         'settings.engine',
         'settings.updates',
         'settings.tab.updates',

@@ -20,6 +20,8 @@ import '../../shell/controller/folio_controller.dart';
 import 'diagnostic_log_card.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
+import 'snapshot_sync_controller.dart';
+import 'snapshot_sync_section.dart';
 
 /// Updates & Local Storage Studio:
 /// - Real zero-telemetry Track-A/B OTA update checks + offline Ed25519 signature verification
@@ -692,30 +694,18 @@ class _UpdatesStorageSettingsViewState
                         color: theme.inkSecondary,
                       )
                     : null,
-                bottom: BistreActionBar(
-                  breakpoint: 520,
-                  secondary: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageBackupDb),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        _saveFileWithToast(
-                          L10nKey.settingsStorageBackupDb,
-                          'bistre-backup.sqlite3',
-                          L10nKey.fileFilterDatabase,
-                          '*.sqlite3',
-                          (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
-                          successToast: L10nKey.toastBackupSaved,
-                        ),
-                      ),
+                bottom: StorageDatabaseActions(
+                  controller: ctrl,
+                  onBackup: () => unawaited(
+                    _saveFileWithToast(
+                      L10nKey.settingsStorageBackupDb,
+                      'bistre-backup.sqlite3',
+                      L10nKey.fileFilterDatabase,
+                      '*.sqlite3',
+                      (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
+                      successToast: L10nKey.toastBackupSaved,
                     ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsStorageCleanUnused),
-                      compact: true,
-                      onPressed: () =>
-                          unawaited(ctrl.cleanUnusedStorageFiles()),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               // Delete every chat: out of the everyday sidebar; the first click asks on the
@@ -870,6 +860,8 @@ class _UpdatesStorageSettingsViewState
               ),
             ],
           ),
+          const SizedBox(height: BistreSpacing.s24),
+          SnapshotSyncSection(controller: ctrl),
         ],
       ),
     );

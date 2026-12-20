@@ -23,6 +23,7 @@ mod records;
 mod rpc_meta;
 mod settings;
 pub mod spend;
+mod sync;
 mod text_utils;
 pub use queries::{
     BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode,
@@ -39,6 +40,7 @@ pub use records::{
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendPurpose};
+pub use sync::*;
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
     resolve_under_data_dir, rewrite_relocatable_kv,
@@ -222,6 +224,12 @@ pub enum DiagnosticKey {
     ProviderBodyInvalid,
     #[serde(rename = "diag.tool.tier_blocked")]
     ToolTierBlocked,
+    /// The remote sync snapshot is newer than the local revision; pull first or confirm overwrite.
+    #[serde(rename = "diag.sync.conflict")]
+    SyncConflict,
+    /// Snapshot sync transfer, authentication, or decryption failed.
+    #[serde(rename = "diag.sync.failed")]
+    SyncFailed,
     #[serde(rename = "diag.internal.error")]
     InternalError,
 }
@@ -297,6 +305,8 @@ impl DiagnosticKey {
             Self::ProviderBodyInvalid => "diag.provider.body_invalid",
             Self::ProviderHeadersCleared => "diag.provider.headers_cleared",
             Self::ToolTierBlocked => "diag.tool.tier_blocked",
+            Self::SyncConflict => "diag.sync.conflict",
+            Self::SyncFailed => "diag.sync.failed",
             Self::InternalError => "diag.internal.error",
         }
     }

@@ -1,6 +1,9 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
-use bistre_protocol::{BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision};
+use bistre_protocol::{
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, RestoreDatabaseResult, SyncConfigInput,
+    SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision,
+};
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
@@ -286,6 +289,25 @@ pub trait EngineClient: Send + Sync {
         format: String,
     ) -> BoxFuture<'_, BistreResult<String>>;
     fn backup_database(&self, dest_path: String) -> BoxFuture<'_, BistreResult<()>>;
+    fn restore_database(
+        &self,
+        src_path: String,
+    ) -> BoxFuture<'_, BistreResult<RestoreDatabaseResult>>;
+    fn get_sync_config(&self) -> BoxFuture<'_, BistreResult<SyncConfigView>>;
+    fn save_sync_config(
+        &self,
+        input: SyncConfigInput,
+    ) -> BoxFuture<'_, BistreResult<SyncConfigView>>;
+    fn test_sync_connection(&self) -> BoxFuture<'_, BistreResult<SyncTestResult>>;
+    fn push_sync_snapshot(
+        &self,
+        passphrase: Option<String>,
+        force_overwrite: bool,
+    ) -> BoxFuture<'_, BistreResult<SyncPushResult>>;
+    fn pull_sync_snapshot(
+        &self,
+        passphrase: Option<String>,
+    ) -> BoxFuture<'_, BistreResult<SyncPullResult>>;
     fn storage_stats(&self) -> BoxFuture<'_, BistreResult<StorageStats>>;
     fn wallet_daily_spend_micros(&self) -> BoxFuture<'_, BistreResult<MoneyMicros>>;
     /// Searches the public MCP Registry; entries come back turned off, ready to add.
