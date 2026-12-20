@@ -21,6 +21,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   RUST_VERSION: "1.100.0"
 
 jobs:
@@ -28,6 +29,8 @@ jobs:
     name: cargo-mutants
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read
     steps:
@@ -35,12 +38,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Install mold fast linker (matches rust-fortress cache flags)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-mutants-v1-ubuntu-24.04
+          shared-key: rust-fortress-v3-ubuntu-24.04 # consumes ci.yml rust-fortress-v3 key and Linux mold linker flags
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
