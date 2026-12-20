@@ -473,6 +473,116 @@ void main() {
       expect(gw.callsTo('importProviderShareCode'), hasLength(1));
     },
   );
+
+  testWidgets(
+    'saving API key auto-selects first text model and skips non-chat models',
+    (t) async {
+      final gw = RecordingStubGateway()
+        ..on<List<EngineProviderModel>>('fetchProviderModels', (c) {
+          final id = c.arg(0)! as String;
+          if (id == 'anthropic') {
+            return const <EngineProviderModel>[
+              EngineProviderModel(id: 'test-embed-only', displayName: 'Embed'),
+              EngineProviderModel(id: 'test-tts-only', displayName: 'TTS'),
+            ];
+          }
+          return const <EngineProviderModel>[
+            EngineProviderModel(id: 'test-embed-v1', displayName: 'Embed'),
+            EngineProviderModel(id: 'test-tts-v1', displayName: 'TTS'),
+            EngineProviderModel(id: 'test-whisper-v1', displayName: 'Whisper'),
+            EngineProviderModel(
+              id: 'test-transcribe-v1',
+              displayName: 'Transcribe',
+            ),
+            EngineProviderModel(
+              id: 'test-moderation-v1',
+              displayName: 'Moderation',
+            ),
+            EngineProviderModel(id: 'test-dall-e-v1', displayName: 'Image'),
+            EngineProviderModel(id: 'test-imagen-v1', displayName: 'Imagen'),
+            EngineProviderModel(id: 'test-veo-v1', displayName: 'Veo'),
+            EngineProviderModel(id: 'test-audio-v1', displayName: 'Audio'),
+            EngineProviderModel(
+              id: 'test-realtime-v1',
+              displayName: 'Realtime',
+            ),
+            EngineProviderModel(id: kTestChatModel, displayName: 'Test Chat'),
+            EngineProviderModel(
+              id: kTestReasoningModel,
+              displayName: 'Test Reasoning',
+            ),
+          ];
+        });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('/tmp/bistre_test');
+
+      expect(await c.saveProviderApiKey('openai', 'sk-test-first-key'), isTrue);
+      await t.pumpAndSettle();
+
+      final openAi = c.providers.firstWhere((p) => p.id == 'openai');
+      expect(openAi.defaultModel, kTestChatModel);
+      expect(
+        (c.settings.activeProviderId, c.settings.activeModelId),
+        ('openai', kTestChatModel),
+      );
+
+      // When every fetched model is non-chat, fall back to the first model ID
+      // without disturbing the already-active provider/model.
+      await c.fetchModelsForProvider('anthropic');
+      final anthropic = c.providers.firstWhere((p) => p.id == 'anthropic');
+      expect(anthropic.defaultModel, 'test-embed-only');
+      expect(
+        (c.settings.activeProviderId, c.settings.activeModelId),
+        ('openai', kTestChatModel),
+      );
+    },
+  );
+
+  testWidgets(
+    'fetching models preserves existing defaultModel and explicit activeModelId',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineProviderModel>>(
+          'fetchProviderModels',
+          (_) => const <EngineProviderModel>[
+            EngineProviderModel(
+              id: kTestReasoningModel,
+              displayName: 'Test Reasoning',
+            ),
+          ],
+        );
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('/tmp/bistre_test');
+
+      await c.fetchModelsForProvider('openai');
+      expect(
+        c.providers.firstWhere((p) => p.id == 'openai').defaultModel,
+        kTestChatModel,
+      );
+      expect(c.settings.activeModelId, kTestChatModel);
+
+      // Even if provider defaultModel is empty, an explicit activeModelId is kept.
+      await gw.updateProvider(providerId: 'openai', defaultModel: '');
+      c.catalog.providers = await gw.listProviders();
+      await c.updateSettings(
+        c.settings.copyWith(activeModelId: kTestLocalModel),
+      );
+      await c.fetchModelsForProvider('openai');
+      expect(
+        c.providers.firstWhere((p) => p.id == 'openai').defaultModel,
+        kTestReasoningModel,
+      );
+      expect(c.settings.activeModelId, kTestLocalModel);
+    },
+  );
 }
 
 Future<void> _openProviderAdvanced(

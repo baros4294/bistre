@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../../../bridge/bistre_engine.dart' show EngineProviderModel;
 import '../../chat/composer/thinking_control.dart';
 
 /// Persisted Default Models configuration (`kv_meta` key: `settings.default_models`).
@@ -303,4 +304,20 @@ class ProviderAdvancedConfig {
       modelOverrides: models,
     );
   }
+}
+
+final RegExp _kNonChatModelPattern = RegExp(
+  r'embed|tts|whisper|transcribe|moderation|dall-e|imagen|veo|audio|realtime',
+  caseSensitive: false,
+);
+
+/// Picks the first text-capable model ID from [models], skipping non-chat
+/// models and falling back to the first returned model ID when all match.
+String? pickDefaultTextModel(List<EngineProviderModel> models) {
+  for (final m in models) {
+    final id = m.id.trim();
+    if (id.isNotEmpty && !_kNonChatModelPattern.hasMatch(id)) return id;
+  }
+  final first = models.firstOrNull?.id.trim() ?? '';
+  return first.isEmpty ? null : first;
 }
