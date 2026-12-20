@@ -326,10 +326,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   void openSettings([SettingsTab? tab]) {
     prefs.openSettingsState(tab: tab, clearTarget: true);
-    if (prefs.settingsTab == SettingsTab.appearance) {
-      unawaited(ensureSystemFontsLoaded());
-    }
-    notify();
+    setSettingsTab(prefs.settingsTab);
   }
 
   void openSettingsAt(
@@ -346,8 +343,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       disclosureId: disclosureId,
       settingKey: settingKey,
     );
-    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    notify();
+    setSettingsTab(tab);
   }
 
   void openAssistantEditor([String? assistantId]) {
