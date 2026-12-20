@@ -334,13 +334,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get sideAnswer;
 
   Future<bool> refreshAgentRuns();
-  EngineAgentRun? get interruptedRun;
-  Future<void> retryInterruptedRun();
-  Future<bool> setActiveProviderAndModel(
-    String providerId,
-    String modelId, {
-    bool forOpenChat = false,
-  });
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
     int keep = 0,
