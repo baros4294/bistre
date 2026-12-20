@@ -433,3 +433,106 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
         Some(&serde_json::json!("https://example.org"))
     );
 }
+
+#[test]
+fn openai_responses_fast_path_handles_sequence_numbers_and_suppresses_duplicates() {
+    let f1 = r#"{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hello"}"#;
+    let f2 = r#"{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":" world"}"#;
+    assert!(
+        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::OpenAi, f1).is_some()
+    );
+
+    let mut st = StreamState::default();
+    let mut emitted = Vec::new();
+    for frame in [f1, f1, f2, f1] {
+        st.handle_payload(
+            ProviderDialect::OpenAi,
+            frame,
+            &mut |d| emitted.push(d.to_owned()),
+            &mut |_| {},
+        );
+    }
+    st.finalize(ProviderDialect::OpenAi);
+    assert_eq!(emitted, ["Hello", " world"]);
+    assert_eq!(st.out.full_text, "Hello world");
+    assert_eq!(st.out.last_sequence_number, Some(2));
+    assert_eq!(st.highest_sequence_number, Some(2));
+}
+
+#[test]
+fn gemini_fast_path_deduplicates_event_ids_and_terminal_summaries() {
+    let d1 = r#"{"event_type":"step.delta","event_id":"ev_1","index":0,"delta":{"type":"thought","thought":"plan "}}"#;
+    let d2 = r#"{"event_type":"step.delta","id":"ev_2","index":0,"delta":{"type":"thought","thought":"done"}}"#;
+    let t1 = r#"{"event_type":"step.delta","event_id":"ev_3","index":1,"delta":{"type":"text","text":"Hello"}}"#;
+    let t2 = r#"{"event_type":"content.delta","id":"ev_4","index":1,"delta":{"type":"text","text":" world"}}"#;
+    let summary = r#"{"event_type":"interaction.completed","event_id":"ev_5","interaction":{"id":"int_9","status":"completed","steps":[{"type":"thought","text":"plan done"},{"type":"text","text":"Hello world"}]}}"#;
+
+    for fast_frame in [d1, d2, t1, t2] {
+        assert!(
+            crate::providers::wire_fast::try_parse_fast_delta(
+                ProviderDialect::GoogleGemini,
+                fast_frame
+            )
+            .is_some()
+        );
+    }
+    assert!(
+        crate::providers::wire_fast::try_parse_fast_delta(ProviderDialect::GoogleGemini, summary)
+            .is_none()
+    );
+
+    let mut st = StreamState::default();
+    let mut text_deltas = Vec::new();
+    let mut thought_deltas = Vec::new();
+    for frame in [d1, d1, d2, t1, t1, t2, t2, summary] {
+        st.handle_payload(
+            ProviderDialect::GoogleGemini,
+            frame,
+            &mut |d| text_deltas.push(d.to_owned()),
+            &mut |t| thought_deltas.push(t.to_owned()),
+        );
+    }
+    st.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(thought_deltas, ["plan ", "done"]);
+    assert_eq!(text_deltas, ["Hello", " world"]);
+    assert_eq!(st.out.thinking_text, "plan done");
+    assert_eq!(st.out.full_text, "Hello world");
+    assert_eq!(st.out.provider_response_id.as_deref(), Some("int_9"));
+    assert_eq!(st.out.last_event_id.as_deref(), Some("ev_5"));
+}
+
+#[test]
+fn gemini_structural_metadata_frames_bypass_fast_path() {
+    let with_interaction_id = r#"{"event_type":"step.delta","interaction_id":"int_bg_1","status":"in_progress","delta":{"type":"text","text":"Hi"}}"#;
+    let with_cont_token = r#"{"candidates":[{"content":{"parts":[{"text":" there"}]},"continuationToken":"tok_abc_123"}]}"#;
+
+    assert!(
+        crate::providers::wire_fast::try_parse_fast_delta(
+            ProviderDialect::GoogleGemini,
+            with_interaction_id
+        )
+        .is_none()
+    );
+    assert!(
+        crate::providers::wire_fast::try_parse_fast_delta(
+            ProviderDialect::GoogleGemini,
+            with_cont_token
+        )
+        .is_none()
+    );
+
+    let mut st = StreamState::default();
+    for frame in [with_interaction_id, with_cont_token] {
+        st.handle_payload(
+            ProviderDialect::GoogleGemini,
+            frame,
+            &mut |_| {},
+            &mut |_| {},
+        );
+    }
+    st.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(st.out.full_text, "Hi there");
+    assert_eq!(st.out.provider_response_id.as_deref(), Some("int_bg_1"));
+    assert!(st.out.background_in_progress);
+    assert_eq!(st.out.continuation_token.as_deref(), Some("tok_abc_123"));
+}

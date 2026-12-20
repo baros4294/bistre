@@ -27,7 +27,7 @@ pub(crate) struct FastSseDelta<'a> {
 /// Returns `true` when `payload` contains any marker that requires the full `Value` parser
 /// (usage, tool calls, finish/stop reasons, errors, grounding, media, or reasoning signatures).
 fn needs_full_value_parse(payload: &str) -> bool {
-    const SLOW_MARKERS: [&str; 22] = [
+    const SLOW_MARKERS: [&str; 28] = [
         "\"usage",
         "\"error\"",
         "\"tool_calls\"",
@@ -50,6 +50,12 @@ fn needs_full_value_parse(payload: &str) -> bool {
         "\"signature\"",
         "\"encrypted_content\"",
         "\"annotations\"",
+        "\"interaction_id\"",
+        "\"interaction\"",
+        "\"status\"",
+        "\"continuation_token\"",
+        "\"continuationToken\"",
+        "\"service_tier\"",
     ];
     SLOW_MARKERS.iter().any(|m| payload.contains(m))
 }
@@ -207,6 +213,8 @@ struct GeminiInteractionsFast<'a> {
     #[serde(borrow)]
     event_id: Option<Cow<'a, str>>,
     #[serde(borrow)]
+    id: Option<Cow<'a, str>>,
+    #[serde(borrow)]
     delta: Option<GeminiFastDelta<'a>>,
 }
 
@@ -254,19 +262,29 @@ fn parse_gemini_fast(payload: &str) -> Option<FastSseDelta<'_>> {
         ) {
             return None;
         }
+        let event_id = frame
+            .event_id
+            .filter(|s| !s.is_empty())
+            .or_else(|| frame.id.filter(|s| !s.is_empty()));
         let delta = frame.delta?;
         return match delta.kind.as_deref() {
-            Some("text") => Some(FastSseDelta {
-                text: delta.text,
-                event_id: frame.event_id,
-                ..Default::default()
-            }),
-            Some("thought") => Some(FastSseDelta {
-                thinking: delta.thought.or(delta.text),
-                event_id: frame.event_id,
-                gemini_thought_append: true,
-                ..Default::default()
-            }),
+            Some("text") => {
+                let text = delta.text?;
+                Some(FastSseDelta {
+                    text: Some(text),
+                    event_id,
+                    ..Default::default()
+                })
+            }
+            Some("thought") => {
+                let thinking = delta.thought.or(delta.text)?;
+                Some(FastSseDelta {
+                    thinking: Some(thinking),
+                    event_id,
+                    gemini_thought_append: true,
+                    ..Default::default()
+                })
+            }
             _ => None,
         };
     }
@@ -343,13 +361,18 @@ impl StreamState {
         let Some(fast) = try_parse_fast_delta(dialect, payload) else {
             return false;
         };
-        if let Some(seq) = fast.sequence_number {
-            self.out.last_sequence_number = Some(seq);
-        }
-        if let Some(eid) = fast.event_id
-            && !eid.is_empty()
+        if dialect == ProviderDialect::OpenAi
+            && let Some(seq) = fast.sequence_number
+            && self.record_openai_seq(seq)
         {
-            self.out.last_event_id = Some(eid.into_owned());
+            return true;
+        }
+        if dialect == ProviderDialect::GoogleGemini
+            && let Some(eid) = fast.event_id
+            && !eid.is_empty()
+            && self.record_gemini_event_id(eid.as_ref())
+        {
+            return true;
         }
         if let Some(thought) = fast.thinking
             && !thought.is_empty()
@@ -364,9 +387,15 @@ impl StreamState {
             if fast.gemini_thought_append {
                 self.gemini_thought_buf.push_str(&thought);
             }
+            if dialect == ProviderDialect::GoogleGemini {
+                self.gemini_streamed_thinking.push_str(&thought);
+            }
             self.emit_thinking_delta(&thought, on_thinking);
         }
         if let Some(delta) = fast.text {
+            if dialect == ProviderDialect::GoogleGemini {
+                self.gemini_streamed_text.push_str(&delta);
+            }
             self.emit_visible_delta(&delta, on_delta);
         }
         true

@@ -12,12 +12,14 @@ use std::time::{Duration, Instant};
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::{
-    InProcessEngine, SseFramer, VaultKey, bench_count_tokens, compact_tool_outputs_with_policy,
-    extract_markdown_link_sources, project_effective_history,
+    InProcessEngine, SseFramer, StreamState, VaultKey, bench_count_tokens,
+    compact_tool_outputs_with_policy, extract_markdown_link_sources, project_effective_history,
 };
 use bistre_ipc_client::pool::IpcMuxPool;
 use bistre_ipc_client::relaunch::RelaunchCoordinator;
-use bistre_protocol::{DaemonRpcRequest, IPC_PROTOCOL_VERSION, NodeRecord, NodeRole, ThreadMode};
+use bistre_protocol::{
+    DaemonRpcRequest, IPC_PROTOCOL_VERSION, NodeRecord, NodeRole, ProviderDialect, ThreadMode,
+};
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
 use tokio::sync::watch;
 
@@ -247,6 +249,40 @@ fn spawn_local_ipc_once(
     })
 }
 
+fn run_sse_dialect_bench(
+    name: &str,
+    dialect: ProviderDialect,
+    slices: &[&[u8]],
+    n_sse: usize,
+) -> TestResult {
+    let mut samples_us = Vec::with_capacity(n_sse);
+    for _ in 0..n_sse {
+        let mut framer = SseFramer::new();
+        let mut state = StreamState::default();
+        let mut frame_count = 0_usize;
+        let mut delta_bytes = 0_usize;
+        let mut on_delta = |s: &str| delta_bytes = delta_bytes.saturating_add(s.len());
+        let mut on_thinking = |_: &str| {};
+        let t0 = Instant::now();
+        for chunk in slices {
+            for payload in framer.push_bytes(chunk)? {
+                frame_count = frame_count.saturating_add(1);
+                state.handle_payload(dialect, &payload, &mut on_delta, &mut on_thinking);
+            }
+        }
+        for payload in framer.finish() {
+            frame_count = frame_count.saturating_add(1);
+            state.handle_payload(dialect, &payload, &mut on_delta, &mut on_thinking);
+        }
+        state.finalize(dialect);
+        samples_us.push(t0.elapsed().as_micros());
+        assert_eq!(frame_count, 1_000);
+        assert_eq!(delta_bytes, 1_000 * "sepia ink token ".len());
+    }
+    report_ms(name, &samples_us);
+    Ok(())
+}
+
 #[test]
 fn bench_sse_and_tokenizer() -> TestResult {
     let n_sse = iters(30, 4);
@@ -264,6 +300,52 @@ fn bench_sse_and_tokenizer() -> TestResult {
         assert_eq!(frame_count, 1_000);
     }
     report_ms("sse_1000_deltas", &sse_us);
+
+    let openai_chunks: Vec<String> = (1..=1_000_u64)
+        .map(|seq| {
+            format!(
+                "data: {{\"type\":\"response.output_text.delta\",\"sequence_number\":{seq},\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":\"sepia ink token \"}}\n\n"
+            )
+        })
+        .collect();
+    let openai_slices: Vec<&[u8]> = openai_chunks.iter().map(String::as_bytes).collect();
+    let anthropic_chunk =
+        b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"sepia ink token \"}}\n\n";
+    let anthropic_slices: Vec<&[u8]> = vec![anthropic_chunk.as_slice(); 1_000];
+    let gemini_chunks: Vec<String> = (1..=1_000_u64)
+        .map(|seq| {
+            format!(
+                "data: {{\"event_type\":\"step.delta\",\"event_id\":\"ev_{seq}\",\"index\":0,\"delta\":{{\"type\":\"text\",\"text\":\"sepia ink token \"}}}}\n\n"
+            )
+        })
+        .collect();
+    let gemini_slices: Vec<&[u8]> = gemini_chunks.iter().map(String::as_bytes).collect();
+    let custom_slices: Vec<&[u8]> = vec![sse_chunk.as_slice(); 1_000];
+
+    for (name, dialect, slices) in [
+        (
+            "sse_stream_openai_1000",
+            ProviderDialect::OpenAi,
+            openai_slices.as_slice(),
+        ),
+        (
+            "sse_stream_anthropic_1000",
+            ProviderDialect::Anthropic,
+            anthropic_slices.as_slice(),
+        ),
+        (
+            "sse_stream_gemini_1000",
+            ProviderDialect::GoogleGemini,
+            gemini_slices.as_slice(),
+        ),
+        (
+            "sse_stream_custom_openai_1000",
+            ProviderDialect::CustomOpenAi,
+            custom_slices.as_slice(),
+        ),
+    ] {
+        run_sse_dialect_bench(name, dialect, slices, n_sse)?;
+    }
 
     let tok_text = "fn tokenize_sample(x: usize) -> usize { x.saturating_add(1) }\n".repeat(40);
     let t_cold = Instant::now();
