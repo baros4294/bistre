@@ -403,9 +403,10 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     ];
 
-    // Phones keep one row: a + that opens a tray of the occasional controls, the conversation
-    // ring, the field, and one send / voice / stop action at the end (DESIGN §1.2).
-    final phone = isPhoneWidth(context);
+    // Compact viewports (phones and short landscape screens) keep one row: a + that opens a
+    // tray of occasional controls, the conversation ring, the field, and one send / voice / stop
+    // action at the end (DESIGN §1.2).
+    final compact = isCompactViewport(context);
 
     final Widget composerField = Focus(
       onKeyEvent: (_, event) {
@@ -496,11 +497,11 @@ class _FolioComposerState extends State<FolioComposer> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
+          padding: EdgeInsetsDirectional.fromSTEB(
             BistreSpacing.s24,
-            BistreSpacing.s8,
+            isCompactHeight(context) ? BistreSpacing.s4 : BistreSpacing.s8,
             BistreSpacing.s24,
-            BistreSpacing.s16,
+            isCompactHeight(context) ? BistreSpacing.s8 : BistreSpacing.s16,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -745,12 +746,12 @@ class _FolioComposerState extends State<FolioComposer> {
                     ],
                     Padding(
                       padding: EdgeInsetsDirectional.fromSTEB(
-                        phone ? 10 : BistreSpacing.s16,
-                        phone ? 8 : 12,
-                        phone ? 10 : BistreSpacing.s16,
-                        phone ? 8 : BistreSpacing.s8,
+                        compact ? 10 : BistreSpacing.s16,
+                        compact ? 8 : 12,
+                        compact ? 10 : BistreSpacing.s16,
+                        compact ? 8 : BistreSpacing.s8,
                       ),
-                      child: phone
+                      child: compact
                           ? Builder(
                               builder: (context) {
                                 final breakdown = ctrl.contextBreakdown.value;
@@ -857,7 +858,7 @@ class _FolioComposerState extends State<FolioComposer> {
                             )
                           : composerField,
                     ),
-                    if (phone)
+                    if (compact)
                       DisclosureReveal(
                         open: _trayOpen,
                         child: Column(

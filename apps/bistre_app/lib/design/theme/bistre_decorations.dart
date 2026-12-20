@@ -10,6 +10,12 @@ abstract final class BistreBreakpoints {
   /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
   static const double phone = 720.0;
 
+  /// Below 480 dp total height: landscape phone / short viewport (non-docked sidebar, compact chrome).
+  static const double shortViewportHeight = 480.0;
+
+  /// Below 420 dp usable height above keyboard/system insets: compact vertical chrome and deferred banners.
+  static const double compactHeight = 420.0;
+
   /// Below 520 dp: compact single-column form rows & auto-soft-wrap for code blocks.
   static const double compactPane = 520.0;
 
@@ -29,6 +35,20 @@ const double kPhoneBreakpoint = BistreBreakpoints.phone;
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
     MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+
+/// Whether usable height above [MediaQuery.viewInsetsOf] is below [BistreBreakpoints.compactHeight].
+bool isCompactHeight(BuildContext context) =>
+    MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom <
+    BistreBreakpoints.compactHeight;
+
+/// Whether [context]'s viewport should use compact chrome (single-row composer, simplified header):
+/// true on phone widths, short landscape viewports (< 480 dp), or when usable height above the
+/// keyboard is below [BistreBreakpoints.compactHeight] (420 dp).
+bool isCompactViewport(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < BistreBreakpoints.phone ||
+    MediaQuery.sizeOf(context).height < BistreBreakpoints.shortViewportHeight ||
+    isCompactHeight(context);
 
 /// Maximum growth of fixed-width columns at large text scales (`docs/DESIGN.md` §7).
 const double kMaxTextScaledWidthFactor = 1.6;
@@ -62,7 +82,5 @@ double iconScaleOf(BuildContext context) =>
 
 /// Scales a fixed column width with the user's text size, capped at `1.6x`, so labels in
 /// sidebars and settings navigation never break mid-word at `200%` text.
-double textScaledWidth(BuildContext context, double base) {
-  final factor = textScaleOf(context).clamp(1.0, kMaxTextScaledWidthFactor);
-  return base * factor;
-}
+double textScaledWidth(BuildContext context, double base) =>
+    base * textScaleOf(context).clamp(1.0, kMaxTextScaledWidthFactor);

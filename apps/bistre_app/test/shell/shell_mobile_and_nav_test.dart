@@ -1,10 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -17,7 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapSettled;
+import '../support/studio_fixtures.dart' show tapSettled, wireOtaCheckGateway;
 import '../support/test_helpers.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
@@ -519,6 +526,97 @@ void main() {
       await t.tapAt(const Offset(360, 400));
       await t.pumpAndSettle();
       expect(drawerCtrl.isOpen, isFalse);
+    },
+  );
+
+  testWidgets(
+    'landscape phone keeps single-row composer, hides header actions, and preserves feed height',
+    (t) async {
+      await withShell(t, (s) async {
+        await s.controller.submitPassage('Check WAL locking.');
+        await t.pumpAndSettle();
+
+        t.view.physicalSize = const Size(844, 390);
+        t.view.viewInsets = FakeViewPadding.zero;
+        addTearDown(t.view.resetViewInsets);
+        await t.pumpAndSettle();
+
+        expect(find.byType(ComposerTrayToggle), findsOneWidget);
+        expect(find.byType(ComposerToolbar), findsNothing);
+        expect(_sem(s.t(L10nKey.threadRegenerateTitle)), findsNothing);
+        expect(_sem(s.t(L10nKey.threadPin)), findsNothing);
+
+        t.view.viewInsets = const FakeViewPadding(bottom: 140);
+        await t.pumpAndSettle();
+
+        expect(find.byType(ComposerTrayToggle), findsOneWidget);
+        expect(find.byType(ComposerToolbar), findsNothing);
+        expect(
+          t.getSize(find.byType(FolioMessageFeed)).height,
+          greaterThanOrEqualTo(110),
+        );
+
+        await tapSettled(t, find.byType(ComposerTrayToggle));
+        expect(_sem(s.t(L10nKey.composerAttachFile)), findsOneWidget);
+        expect(find.byType(ComposerToolsControl), findsOneWidget);
+        expect(find.byType(ContextGaugeRing), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'short viewport defers non-urgent update banner with keyboard open but keeps crash and active install',
+    (t) async {
+      final gw = wireOtaCheckGateway(
+        check: const EngineUpdateCheck(
+          currentVersion: '2.5.0',
+          latestVersion: '2.6.0',
+          updateAvailable: true,
+          track: 'stable',
+          ownershipMode: 'direct',
+          signatureVerified: true,
+          activeRunsBlocking: false,
+          releaseNotes: '',
+          downloadUrl: 'https://example.invalid/bistre-2.6.0.tar.gz',
+          sha256Hex: '',
+          downloadSizeBytes: 1024,
+          checkedAtMs: 0,
+        ),
+      )..gate('stageUpdate');
+      await withShell(t, gw: gw, (s) async {
+        t.view.physicalSize = const Size(844, 390);
+        t.view.viewInsets = FakeViewPadding.zero;
+        addTearDown(t.view.resetViewInsets);
+        await t.pumpAndSettle();
+
+        final availText = s.t(L10nKey.settingsUpdatesAvailable, const {
+          'version': '2.6.0',
+        });
+        expect(_txt(availText), findsOneWidget);
+
+        t.view.viewInsets = const FakeViewPadding(bottom: 140);
+        await t.pumpAndSettle();
+        expect(_txt(availText), findsNothing);
+
+        t.view.viewInsets = FakeViewPadding.zero;
+        await t.pumpAndSettle();
+        expect(_txt(availText), findsOneWidget);
+
+        t.view.viewInsets = const FakeViewPadding(bottom: 140);
+        await t.pumpAndSettle();
+        unawaited(s.controller.stageAvailableUpdate());
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(find.textContaining('2.6.0'), findsOneWidget);
+        gw.release('stageUpdate');
+        await t.pumpAndSettle();
+
+        s.controller.setPendingCrashReport('panic in core');
+        await t.pumpAndSettle();
+        expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
     },
   );
 }

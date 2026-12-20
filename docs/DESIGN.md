@@ -87,7 +87,7 @@ Bundled OFL faces serve as zero-network defaults (zero runtime font fetches):
 ## 4. 8pt Spacing, Radii, Breakpoints & Layout Modes
 - Spacing Scale (`BistreSpacing`): 4, 8, 12, 16, 24, 32, 48 logical px (strictly `EdgeInsetsDirectional` for RTL).
 - Radii: 6 (chips/inputs), 10 (surfaces/bubbles), 14 (composer/modals), 999 (status pills).
-- Breakpoints: single canonical `kPhoneBreakpoint` (720 dp) for phone (360–430 dp single-column, lower thumb zone, zero horizontal overflow down to 320 dp or 200% text) vs desktop (≥ 720 dp docked sidebar, ≥ 960 dp docked Studio/Inspector).
+- Breakpoints: single canonical `kPhoneBreakpoint` (720 dp) for phone (360–430 dp single-column, lower thumb zone, zero horizontal overflow down to 320 dp or 200% text) vs desktop (≥ 720 dp docked sidebar, ≥ 960 dp docked Studio/Inspector). Short landscape viewports (`< 480 dp` height) and compact usable heights above the soft keyboard (`< 420 dp`) switch composer and header chrome to compact single-row mode, tighten outer composer padding, and defer non-urgent update banners while keeping crash notices and active install progress visible.
 - Reading Measure: prose width 760px by default (user range `600–1120px`, see §3), centered, for chat prose only; full-width breakouts expand wide tables, diffs, and code blocks up to 1160px on desktop. Settings and other tool pages fill the content width (24–28 px gutters) so wide windows show more content rather than empty margins.
 - Dual Layout Modes:
   - Bubbles: User utterances aligned `AlignmentDirectional.centerEnd` in warm `bgSurface` cards; assistant responses aligned `AlignmentDirectional.centerStart` with hairline ink border.

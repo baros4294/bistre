@@ -8,6 +8,7 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -127,6 +128,10 @@ Future<void> _shootPairwiseCore(GalleryShooter g) async {
     size: GallerySize.phoneLandscape,
     viewInsetBottom: 140,
     theme: 'day',
+    prepare: (s) async {
+      final feedHeight = s.tester.getSize(find.byType(FolioMessageFeed)).height;
+      expect(feedHeight, greaterThanOrEqualTo(110));
+    },
   );
   await g.shoot(
     'responsive-narrow-desktop-600',
