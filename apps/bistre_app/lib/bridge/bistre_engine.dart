@@ -717,8 +717,6 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
   Future<void> allowUnpricedOnce(String threadId) =>
       _void('allow_unpriced_once', [threadId]);
   @override
-  Future<void> allowUnpricedMediaOnce() => _void('allow_unpriced_media_once');
-  @override
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(
     String workspaceRoot,
   ) => _optObj('workspace_hooks_status', [

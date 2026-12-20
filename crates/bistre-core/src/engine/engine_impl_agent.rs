@@ -213,13 +213,6 @@ impl InProcessEngine {
             self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json)
         })
     }
-    pub fn allow_unpriced_media_once(&self) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            lock_or_recover(&self.unpriced_allowed, "unpriced_allowed")
-                .insert(crate::engine_extras::MEDIA_ALLOWANCE.to_owned());
-            Ok(())
-        })
-    }
 
     pub fn pending_tool_approvals(&self) -> BoxFuture<'_, BistreResult<Vec<EngineEvent>>> {
         Box::pin(async move {

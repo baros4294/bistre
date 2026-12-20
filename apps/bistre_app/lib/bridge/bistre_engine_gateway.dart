@@ -402,7 +402,6 @@ abstract interface class EngineMediaGateway {
   });
   Future<void> stopLiveVoiceSession(String sessionId);
   Future<String> transcribeDictationAudio(List<int> wavBytes);
-  Future<void> allowUnpricedMediaOnce();
 }
 
 /// Persistent app settings and key-value preferences (`UiPrefsStore`).

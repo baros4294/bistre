@@ -255,7 +255,6 @@ macro_rules! with_engine_rpc_table {
                 headers_json: String,
                 body_json: String,
             ) -> ();
-            Reply Mutating fn allow_unpriced_media_once() -> ();
             Reply Idempotent fn pending_tool_approvals() -> Vec<EngineEvent>;
             Reply Mutating fn respond_tool_approval(
                 thread_id: String,
