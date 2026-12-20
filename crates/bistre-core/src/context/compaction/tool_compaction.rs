@@ -1,12 +1,15 @@
 //! Threshold-gated tool-output compaction, structural superseded-read eviction, and
 //! KV-cache break-even policy (`PM-P1-11`, `D4-2`, `D4-3`, `D4-4`).
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 
 use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
-use super::estimate_branch_tokens_for_model;
+use crate::context::parsed_history::ParsedHistory;
+use crate::replay_policy::{ParsedTurnWireMeta, StoredToolCall, parse_turn_wire_meta};
+use crate::tokenizer::{count_node_tokens, count_tokens};
 
 /// Batch size for quantized tool-output compaction on low-cache-price cloud APIs (`c <= 0.25`).
 pub(crate) const TOOL_COMPACTION_STEP_QUANTUM: usize = 16;
@@ -46,6 +49,68 @@ pub(crate) fn cache_break_even_allows(
     lhs > rhs
 }
 
+pub(super) fn replayed_meta_tokens_from_parsed(meta: &ParsedTurnWireMeta) -> u64 {
+    let count = count_tokens;
+    let mut total = 0_u64;
+    for call in &meta.tool_calls {
+        total = total
+            .saturating_add(count(&call.name))
+            .saturating_add(count(&call.arguments_json))
+            .saturating_add(8);
+    }
+    for block in &meta.reasoning_blocks {
+        use crate::replay_policy::ReasoningBlock as B;
+        let tokens = match block {
+            B::OpenAiReasoning {
+                summary,
+                encrypted_content,
+                ..
+            } => count(&Value::Array(summary.clone()).to_string())
+                .saturating_add(count(encrypted_content)),
+            B::AnthropicThinking {
+                thinking,
+                signature,
+            } => count(thinking).saturating_add(count(signature)),
+            B::AnthropicRedactedThinking { data } => count(data),
+            B::AnthropicCompaction { content } => count(content),
+            B::GeminiThought { text, signature } => {
+                count(text).saturating_add(signature.as_deref().map_or(0, count))
+            }
+            B::PlainReasoning { text } => count(text),
+            B::GeminiTextSignature { signature } => count(signature),
+            B::GeminiPictureSignatures { signatures } => signatures
+                .iter()
+                .fold(0, |sum: u64, s| sum.saturating_add(count(s))),
+            B::OpenRouterDetails { details } => count(&Value::Array(details.clone()).to_string()),
+        };
+        total = total.saturating_add(tokens);
+    }
+    total
+}
+
+fn should_compact_for_turn(
+    nodes: &[NodeRecord],
+    metas: &[ParsedTurnWireMeta],
+    policy: &TurnToolCompactionPolicy,
+) -> bool {
+    let Some(win) = policy
+        .ctx_window
+        .filter(|&w| w > 0 && !policy.is_continuing)
+    else {
+        return false;
+    };
+    let branch_tokens = nodes.iter().zip(metas).fold(0_u64, |sum, (node, meta)| {
+        sum.saturating_add(count_node_tokens(node, |_| {
+            replayed_meta_tokens_from_parsed(meta)
+        }))
+    });
+    policy
+        .base_tokens
+        .saturating_add(branch_tokens)
+        .saturating_mul(100)
+        >= win.saturating_mul(TOOL_COMPACTION_TRIGGER_PERCENT)
+}
+
 /// Compacts tool outputs ONLY when `!is_continuing`, context fill reaches `>= 60%` of
 /// `ctx_window`, and [`cache_break_even_allows`] holds (`force_chunk = false`).
 #[must_use]
@@ -53,25 +118,35 @@ pub fn compact_tool_outputs_for_turn(
     history: &[NodeRecord],
     policy: &TurnToolCompactionPolicy,
 ) -> Vec<NodeRecord> {
-    if policy.is_continuing {
+    if policy.is_continuing || policy.ctx_window.is_none_or(|w| w == 0) {
         return history.to_vec();
     }
-    let Some(win) = policy.ctx_window.filter(|&w| w > 0) else {
-        return history.to_vec();
-    };
-    let est_tokens = policy
-        .base_tokens
-        .saturating_add(estimate_branch_tokens_for_model("", history, None));
-    if est_tokens.saturating_mul(100) < win.saturating_mul(TOOL_COMPACTION_TRIGGER_PERCENT) {
-        return history.to_vec();
+    let parsed = ParsedHistory::from_vec(history.to_vec());
+    compact_tool_outputs_for_turn_parsed(parsed, policy)
+        .into_parts()
+        .0
+}
+
+/// [`compact_tool_outputs_for_turn`] over pre-parsed history without re-parsing metadata.
+/// Compaction only rewrites `NodeRecord.content`, so the parallel `metas` remain valid.
+#[must_use]
+pub(crate) fn compact_tool_outputs_for_turn_parsed(
+    history: ParsedHistory<Vec<NodeRecord>>,
+    policy: &TurnToolCompactionPolicy,
+) -> ParsedHistory<Vec<NodeRecord>> {
+    if !should_compact_for_turn(history.nodes(), history.metas(), policy) {
+        return history;
     }
-    compact_tool_outputs_with_policy(
-        history,
+    let compacted_nodes = compact_tool_outputs_with_policy_with_metas(
+        history.nodes(),
+        history.metas(),
         policy.max_tool_chars,
         policy.cache_ratio_permille,
         false,
         policy.history_open_available,
-    )
+    );
+    let (_, metas) = history.into_parts();
+    ParsedHistory::from_parts(compacted_nodes, metas)
 }
 
 /// Compacts stale `NodeRole::Tool` outputs in discrete 16-step batches for unit tests.
@@ -86,6 +161,25 @@ pub(crate) fn compact_tool_outputs_quantized(
 /// Tier-1 deterministic chunked deduplication + salience masking with explicit recall-hint gating.
 pub fn compact_tool_outputs_with_policy(
     history: &[NodeRecord],
+    max_tool_chars: usize,
+    cache_ratio_permille: u64,
+    force_chunk: bool,
+    history_open_available: bool,
+) -> Vec<NodeRecord> {
+    let parsed = ParsedHistory::from_slice(history);
+    compact_tool_outputs_with_policy_with_metas(
+        parsed.nodes(),
+        parsed.metas(),
+        max_tool_chars,
+        cache_ratio_permille,
+        force_chunk,
+        history_open_available,
+    )
+}
+
+pub(crate) fn compact_tool_outputs_with_policy_with_metas(
+    history: &[NodeRecord],
+    metas: &[ParsedTurnWireMeta],
     max_tool_chars: usize,
     cache_ratio_permille: u64,
     force_chunk: bool,
@@ -111,12 +205,14 @@ pub fn compact_tool_outputs_with_policy(
     let cap = max_tool_chars.max(128);
     // Scan ONLY the already-frozen quantum prefix so live-tail reads never mutate cached prefix nodes.
     let prefix = history.get(..=compact_upto_idx).unwrap_or(history);
-    let call_paths = collect_read_call_paths(prefix);
-    let latest_read_idx = collect_latest_read_positions(prefix, &call_paths);
+    let prefix_metas = metas.get(..=compact_upto_idx).unwrap_or(metas);
+    let call_paths = collect_read_call_paths(prefix, prefix_metas);
+    let latest_read_idx = collect_latest_read_positions(prefix, prefix_metas, &call_paths);
 
     if !force_chunk
         && !tool_compaction_breaks_even(
             history,
+            prefix_metas,
             compact_upto_idx,
             cap,
             cache_ratio_permille,
@@ -132,9 +228,13 @@ pub fn compact_tool_outputs_with_policy(
         .enumerate()
         .map(|(idx, node)| {
             if idx <= compact_upto_idx && node.role == NodeRole::Tool {
-                if let Some((path, newer_id)) =
-                    is_superseded_read(node, idx, &call_paths, &latest_read_idx)
-                {
+                if let Some((path, newer_id)) = is_superseded_read(
+                    node,
+                    prefix_metas.get(idx),
+                    idx,
+                    &call_paths,
+                    &latest_read_idx,
+                ) {
                     let mut cloned = node.clone();
                     cloned.content = if history_open_available {
                         format!(
@@ -162,8 +262,13 @@ pub fn compact_tool_outputs_with_policy(
         .collect()
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit pre-parsed prefix metadata and read-position indices for break-even estimation."
+)]
 fn tool_compaction_breaks_even(
     history: &[NodeRecord],
+    prefix_metas: &[ParsedTurnWireMeta],
     compact_upto_idx: usize,
     cap: usize,
     cache_ratio_permille: u64,
@@ -175,7 +280,15 @@ fn tool_compaction_breaks_even(
     for (idx, node) in history.iter().enumerate() {
         if idx <= compact_upto_idx && node.role == NodeRole::Tool {
             let len = node.content.len();
-            if is_superseded_read(node, idx, call_paths, latest_read_idx).is_some() {
+            if is_superseded_read(
+                node,
+                prefix_metas.get(idx),
+                idx,
+                call_paths,
+                latest_read_idx,
+            )
+            .is_some()
+            {
                 removed_chars = removed_chars.saturating_add(len.saturating_sub(120));
             } else if len > cap {
                 removed_chars = removed_chars.saturating_add(len.saturating_sub(cap));
@@ -195,22 +308,29 @@ pub(super) fn read_header_path(content: &str) -> Option<&str> {
     (!path.is_empty() && !path.starts_with("blob:")).then_some(path)
 }
 
-fn collect_read_call_paths(nodes: &[NodeRecord]) -> HashMap<String, String> {
+fn extract_read_call_path(call: &StoredToolCall) -> Option<String> {
+    if call.name != "read" {
+        return None;
+    }
+    let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json) else {
+        return None;
+    };
+    let path = args.get("path").and_then(Value::as_str).map(str::trim)?;
+    (!path.is_empty() && !path.starts_with("blob:")).then(|| path.to_owned())
+}
+
+fn collect_read_call_paths<N: Borrow<NodeRecord>>(
+    nodes: &[N],
+    metas: &[ParsedTurnWireMeta],
+) -> HashMap<String, String> {
     let mut by_call_id = HashMap::new();
-    for node in nodes {
-        if node.role != NodeRole::Assistant {
+    for (node, meta) in nodes.iter().zip(metas) {
+        if node.borrow().role != NodeRole::Assistant {
             continue;
         }
-        for call in crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref())
-            .tool_calls
-        {
-            if call.name == "read"
-                && let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
-                && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.is_empty()
-                && !path.starts_with("blob:")
-            {
-                by_call_id.insert(call.call_id, path.to_owned());
+        for call in &meta.tool_calls {
+            if let Some(path) = extract_read_call_path(call) {
+                by_call_id.insert(call.call_id.clone(), path);
             }
         }
     }
@@ -219,24 +339,26 @@ fn collect_read_call_paths(nodes: &[NodeRecord]) -> HashMap<String, String> {
 
 fn tool_node_read_path<'a>(
     node: &'a NodeRecord,
+    meta: Option<&ParsedTurnWireMeta>,
     call_paths: &'a HashMap<String, String>,
 ) -> Option<&'a str> {
     if let Some(p) = read_header_path(&node.content) {
         return Some(p);
     }
-    let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    let res = meta.tool_result?;
+    let res = meta?.tool_result.as_ref()?;
     call_paths.get(&res.call_id).map(String::as_str)
 }
 
-fn collect_latest_read_positions(
-    history: &[NodeRecord],
+fn collect_latest_read_positions<N: Borrow<NodeRecord>>(
+    history: &[N],
+    metas: &[ParsedTurnWireMeta],
     call_paths: &HashMap<String, String>,
 ) -> HashMap<String, (usize, String)> {
     let mut latest = HashMap::new();
-    for (idx, node) in history.iter().enumerate() {
+    for (idx, (raw_node, meta)) in history.iter().zip(metas).enumerate() {
+        let node = raw_node.borrow();
         if node.role == NodeRole::Tool
-            && let Some(path) = tool_node_read_path(node, call_paths)
+            && let Some(path) = tool_node_read_path(node, Some(meta), call_paths)
         {
             latest.insert(path.to_owned(), (idx, node.id.clone()));
         }
@@ -246,57 +368,36 @@ fn collect_latest_read_positions(
 
 fn is_superseded_read<'a>(
     node: &'a NodeRecord,
+    meta: Option<&ParsedTurnWireMeta>,
     idx: usize,
     call_paths: &'a HashMap<String, String>,
     latest: &'a HashMap<String, (usize, String)>,
 ) -> Option<(&'a str, &'a str)> {
-    let path = tool_node_read_path(node, call_paths)?;
+    let path = tool_node_read_path(node, meta, call_paths)?;
     let (key, (latest_idx, latest_id)) = latest.get_key_value(path)?;
     (*latest_idx > idx).then_some((key.as_str(), latest_id.as_str()))
 }
 
 /// Structurally evicts earlier `NodeRole::Tool` reads of the same `file_path` before summarizing
 /// a compacted span (`D4-3`) so stale file snapshots never crowd out the latest read.
-pub(super) fn evict_superseded_reads_for_summary<'a>(
+pub(crate) fn evict_superseded_reads_for_summary<'a>(
     nodes: &[&'a NodeRecord],
 ) -> Vec<&'a NodeRecord> {
-    let mut call_paths: HashMap<String, String> = HashMap::new();
-    for &node in nodes {
-        if node.role != NodeRole::Assistant {
-            continue;
-        }
-        for call in crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref())
-            .tool_calls
-        {
-            if call.name == "read"
-                && let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
-                && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.is_empty()
-                && !path.starts_with("blob:")
-            {
-                call_paths.insert(call.call_id, path.to_owned());
-            }
-        }
-    }
-    let mut latest_by_path: HashMap<String, usize> = HashMap::new();
-    for (idx, &node) in nodes.iter().enumerate() {
-        if node.role == NodeRole::Tool
-            && let Some(path) = tool_node_read_path(node, &call_paths)
-        {
-            latest_by_path.insert(path.to_owned(), idx);
-        }
-    }
+    let metas: Vec<ParsedTurnWireMeta> = nodes
+        .iter()
+        .map(|node| parse_turn_wire_meta(node.provider_meta_json.as_deref()))
+        .collect();
+    let call_paths = collect_read_call_paths(nodes, &metas);
+    let latest_by_path = collect_latest_read_positions(nodes, &metas, &call_paths);
     nodes
         .iter()
+        .zip(&metas)
         .enumerate()
-        .filter_map(|(idx, &node)| {
-            if node.role == NodeRole::Tool
-                && let Some(path) = tool_node_read_path(node, &call_paths)
-                && latest_by_path.get(path).is_some_and(|&latest| latest > idx)
-            {
-                return None;
-            }
-            Some(node)
+        .filter_map(|(idx, (&node, meta))| {
+            let superseded = node.role == NodeRole::Tool
+                && is_superseded_read(node, Some(meta), idx, &call_paths, &latest_by_path)
+                    .is_some();
+            (!superseded).then_some(node)
         })
         .collect()
 }
