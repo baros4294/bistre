@@ -1,0 +1,197 @@
+//! Pure unit tests for FFI error formatting, UI metadata projection, `DeltaBatch` coalescing,
+//! and pre-attached startup event buffering (`A-085`, `A-149`).
+
+use bistre_protocol::{BistreError, DiagnosticKey, StreamChunk};
+use serde_json::{Value, json};
+
+use crate::api::{
+    EventFrame, buffer_deltas_with, flush_pending_with, project_node_json, project_ui_response,
+};
+use crate::state::ffi_err;
+
+#[test]
+fn ffi_err_preserves_key_and_detail() {
+    assert_eq!(
+        ffi_err(BistreError::new(DiagnosticKey::StorageNotFound)),
+        "diag.storage.not_found"
+    );
+    assert_eq!(
+        ffi_err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "bg_task_limit_reached"
+        )),
+        "diag.validation.invalid_input:bg_task_limit_reached"
+    );
+}
+
+#[test]
+fn project_ui_response_projects_nodes_and_boot_snapshot_without_leaking_hidden_keys() {
+    let node_payload = json!({
+        "id": "n-1",
+        "provider_meta_json": json!({
+            "model_id": "test-chat-model",
+            "interrupted": true,
+            "truncated": false,
+            "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}],
+            "attachments": [{
+                "id": "a1",
+                "name": "doc.md",
+                "mime_type": "text/markdown",
+                "blob_rel_path": "attachments/doc.md",
+                "size_bytes": 128,
+                "blake3_hex": "deadbeef"
+            }]
+        }).to_string()
+    });
+    let mut single = node_payload.clone();
+    project_node_json(&mut single);
+    assert_eq!(
+        single.get("interrupted").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        single.get("truncated").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        single
+            .get("attachments")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(1)
+    );
+    let slim = single
+        .get("provider_meta_json")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(slim.contains("test-chat-model") && !slim.contains("reasoning_blocks"));
+
+    let mut boot = json!({
+        "providers": [{"id": "openai", "dialect": "open_ai", "base_url": "https://api.openai.com/v1"}],
+        "active_nodes": [node_payload],
+    });
+    project_ui_response("boot_snapshot", &mut boot);
+    assert_eq!(
+        boot.pointer("/providers/0/requires_api_key")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        boot.pointer("/active_nodes/0/interrupted")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    let boot_slim = boot
+        .pointer("/active_nodes/0/provider_meta_json")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(!boot_slim.contains("reasoning_blocks"));
+}
+
+#[test]
+fn delta_batch_delivers_all_chunks_for_same_node_and_mixed_nodes() {
+    let mut pending = None;
+    let mut out: Vec<EventFrame> = Vec::new();
+    let same_chunks = vec![
+        StreamChunk {
+            node_id: "n1".to_owned(),
+            text_delta: "alpha ".to_owned(),
+        },
+        StreamChunk {
+            node_id: "n1".to_owned(),
+            text_delta: "beta ".to_owned(),
+        },
+        StreamChunk {
+            node_id: "n1".to_owned(),
+            text_delta: "gamma".to_owned(),
+        },
+    ];
+    assert!(buffer_deltas_with(
+        &mut pending,
+        "t1",
+        same_chunks,
+        &mut |f| {
+            out.push(f);
+            true
+        }
+    ));
+    assert!(flush_pending_with(&mut pending, &mut |f| {
+        out.push(f);
+        true
+    }));
+    assert_eq!(out.len(), 1);
+    assert_eq!(
+        out.first().map(|f| (f.node_id.as_str(), f.text.as_str())),
+        Some(("n1", "alpha beta gamma"))
+    );
+
+    out.clear();
+    let mixed_chunks = vec![
+        StreamChunk {
+            node_id: "n1".to_owned(),
+            text_delta: "one".to_owned(),
+        },
+        StreamChunk {
+            node_id: "n2".to_owned(),
+            text_delta: "two".to_owned(),
+        },
+        StreamChunk {
+            node_id: "n3".to_owned(),
+            text_delta: "three".to_owned(),
+        },
+    ];
+    assert!(buffer_deltas_with(
+        &mut pending,
+        "t1",
+        mixed_chunks,
+        &mut |f| {
+            out.push(f);
+            true
+        }
+    ));
+    assert!(flush_pending_with(&mut pending, &mut |f| {
+        out.push(f);
+        true
+    }));
+    let delivered: Vec<(&str, &str)> = out
+        .iter()
+        .map(|f| (f.node_id.as_str(), f.text.as_str()))
+        .collect();
+    assert_eq!(
+        delivered,
+        vec![("n1", "one"), ("n2", "two"), ("n3", "three")]
+    );
+}
+
+#[test]
+fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow() {
+    let (tx, mut rx) = tokio::sync::broadcast::channel::<bistre_protocol::EngineEvent>(4);
+    for idx in 0..3_u32 {
+        assert!(
+            tx.send(bistre_protocol::EngineEvent::DraftSaved {
+                thread_id: format!("t-{idx}"),
+                updated_at_ms: i64::from(idx),
+            })
+            .is_ok()
+        );
+    }
+    let mut ids = Vec::new();
+    while let Ok(bistre_protocol::EngineEvent::DraftSaved { thread_id, .. }) = rx.try_recv() {
+        ids.push(thread_id);
+    }
+    assert_eq!(ids, vec!["t-0", "t-1", "t-2"]);
+
+    for idx in 0..10_u32 {
+        assert!(
+            tx.send(bistre_protocol::EngineEvent::DraftSaved {
+                thread_id: format!("overflow-{idx}"),
+                updated_at_ms: i64::from(idx),
+            })
+            .is_ok()
+        );
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+    ));
+}

@@ -2,13 +2,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/providers/provider_presets.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -17,6 +25,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/gallery_gateway.dart';
 import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
@@ -343,6 +352,178 @@ void main() {
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsNothing);
       });
+    },
+  );
+
+  testWidgets(
+    'Big 3+Custom presets and Budget/Assistants/DefaultModels settings views',
+    (t) async {
+      expect(kProviderPresets.map((p) => p.name), [
+        'OpenAI',
+        'Google Gemini',
+        'Anthropic',
+        'Custom',
+      ]);
+      final gw0 = wireShareCodeGateway(seedConnectedOpenAi: false);
+      final c0 = FolioController(gateway: gw0, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c0.dispose();
+        await gw0.shutdown();
+      });
+      await c0.bootstrap('/tmp/bistre_test');
+      final l = await pumpFresh(
+        t,
+        ProvidersSettingsView(controller: c0),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      await tapSettled(t, find.text(l.t(L10nKey.providerAddButton)));
+      final panel = find.byType(ProviderCreatePanel);
+      expect(panel, findsOneWidget);
+      for (final n in const [
+        'OpenAI',
+        'Google Gemini',
+        'Anthropic',
+        'Custom',
+      ]) {
+        expect(
+          find.descendant(of: panel, matching: find.text(n)),
+          findsWidgets,
+        );
+      }
+      for (final no in const [
+        'Ollama',
+        'OpenRouter',
+        'DeepSeek',
+        'Detect local',
+      ]) {
+        expect(
+          find.descendant(of: panel, matching: find.textContaining(no)),
+          findsNothing,
+        );
+      }
+
+      final gw = GalleryGateway(connected: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('/tmp/bistre_test');
+      var l2 = await pumpFresh(
+        t,
+        BudgetSafetySettingsView(controller: c),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      final dd = find.byKey(
+        const ValueKey<String>('safety_tool_access_dropdown'),
+      );
+      await pickDropdownOption(t, dd, l2.t(L10nKey.settingsTrustParchment));
+      expect(c.settings.trustPreset, 'strict');
+      await pickDropdownOption(t, dd, l2.t(L10nKey.settingsTrustOffLabel));
+      expect(c.settings.trustPreset, 'off');
+
+      l2 = await pumpFresh(
+        t,
+        AssistantsSettingsView(controller: c),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      await tapSettled(t, find.text(l2.t(L10nKey.sidebarAddAssistant)));
+      final create = find.text(l2.t(L10nKey.settingsAssistantsCreateAction));
+      await t.ensureVisible(create);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      await tapSettled(t, create);
+      expect(
+        find.text(l2.t(L10nKey.diagValidationInvalidInput)),
+        findsOneWidget,
+      );
+
+      l2 = await pumpFresh(
+        t,
+        DefaultModelsSettingsView(controller: c),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(
+        find.text(l2.t(L10nKey.settingsDefaultModelsGlobalHeading)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l2.t(L10nKey.settingsDefaultModelsFollowGlobal)),
+        findsNWidgets(3),
+      );
+    },
+  );
+
+  test('only a real o-series model id gets the OpenAI mark', () {
+    expect(LabIconCatalog.resolve(modelId: 'o3-test')?.slug, 'openai');
+    expect(LabIconCatalog.resolve(modelId: 'openai/o4')?.slug, 'openai');
+    expect(LabIconCatalog.resolve(modelId: 'solo1-chat'), isNull);
+    expect(LabIconCatalog.resolve(modelId: 'pro3-local'), isNull);
+  });
+
+  testWidgets(
+    'ModelPickerField flips upward above keyboard and dismisses via registry',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final textCtrl = TextEditingController();
+      final focus = FocusNode();
+      String? picked;
+      addTearDown(() async {
+        textCtrl.dispose();
+        focus.dispose();
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('memory');
+      await c.fetchModelsForProvider('openai');
+      await pumpFresh(
+        t,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: ModelPickerField(
+              controller: c,
+              providerId: 'openai',
+              textController: textCtrl,
+              focusNode: focus,
+              placeholder: 'Model',
+              onSelectedModel: (id) => picked = id,
+            ),
+          ),
+        ),
+        size: const Size(390, 640),
+        viewInsets: const EdgeInsets.only(bottom: 240),
+        settle: true,
+      );
+      final picker = find.byType(ModelPickerField);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
+      );
+      await tapSettled(t, find.byType(EditableText));
+      expect(popover, findsOneWidget);
+      expect(AnchoredPopoverRegistry.hasOpen, isTrue);
+      expect(
+        t.getRect(popover).bottom,
+        lessThanOrEqualTo(t.getRect(picker).top + 2),
+      );
+      expect(AnchoredPopoverRegistry.dismissTop(), isTrue);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(popover, findsNothing);
+      expect(AnchoredPopoverRegistry.hasOpen, isFalse);
+      expect(focus.hasFocus, isTrue);
+
+      await tapSettled(t, iconButtonByIcon(BistreUiIcon.chevronDown));
+      await tapSettled(
+        t,
+        find.descendant(of: popover, matching: find.text(kTestChatModel)),
+      );
+      expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
+      expect(popover, findsNothing);
     },
   );
 }

@@ -393,6 +393,8 @@ class RenderReleaseNotesTests(unittest.TestCase):
                 repo,
                 "--raw-notes",
                 str(raw_notes),
+                "--changelog",
+                "",
                 "--updater-rs",
                 str(REPO_ROOT / "crates/bistre-core/src/ota/updater.rs"),
                 "--output",

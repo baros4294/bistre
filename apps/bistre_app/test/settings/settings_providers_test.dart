@@ -3,17 +3,10 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -21,7 +14,6 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/gallery_gateway.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -49,7 +41,7 @@ Future<(FolioController, BistreLocalizationController)> _pumpProviders(
 
 Future<void> _tap(WidgetTester t, Finder f) async {
   await t.tap(f);
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
 void main() {
@@ -358,106 +350,6 @@ void main() {
   );
 
   testWidgets(
-    'Big 3+Custom presets and Budget/Assistants/DefaultModels settings views',
-    (t) async {
-      expect(kProviderPresets.map((p) => p.name), [
-        'OpenAI',
-        'Google Gemini',
-        'Anthropic',
-        'Custom',
-      ]);
-      final (_, l) = await _pumpProviders(
-        t,
-        gw: wireShareCodeGateway(seedConnectedOpenAi: false),
-      );
-      await _tap(t, find.text(l.t(L10nKey.providerAddButton)));
-      final panel = find.byType(ProviderCreatePanel);
-      expect(panel, findsOneWidget);
-      for (final n in const [
-        'OpenAI',
-        'Google Gemini',
-        'Anthropic',
-        'Custom',
-      ]) {
-        expect(
-          find.descendant(of: panel, matching: find.text(n)),
-          findsWidgets,
-        );
-      }
-      for (final no in const [
-        'Ollama',
-        'OpenRouter',
-        'DeepSeek',
-        'Detect local',
-      ]) {
-        expect(
-          find.descendant(of: panel, matching: find.textContaining(no)),
-          findsNothing,
-        );
-      }
-
-      final gw = GalleryGateway(connected: true);
-      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        c.dispose();
-        await gw.shutdown();
-      });
-      await c.bootstrap('/tmp/bistre_test');
-      var l2 = await pumpFresh(
-        t,
-        BudgetSafetySettingsView(controller: c),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      final dd = find.byKey(
-        const ValueKey<String>('safety_tool_access_dropdown'),
-      );
-      await pickDropdownOption(t, dd, l2.t(L10nKey.settingsTrustParchment));
-      expect(c.settings.trustPreset, 'strict');
-      await pickDropdownOption(t, dd, l2.t(L10nKey.settingsTrustOffLabel));
-      expect(c.settings.trustPreset, 'off');
-
-      l2 = await pumpFresh(
-        t,
-        AssistantsSettingsView(controller: c),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      await _tap(t, find.text(l2.t(L10nKey.sidebarAddAssistant)));
-      final create = find.text(l2.t(L10nKey.settingsAssistantsCreateAction));
-      await t.ensureVisible(create);
-      await t.pumpAndSettle();
-      await _tap(t, create);
-      expect(
-        find.text(l2.t(L10nKey.diagValidationInvalidInput)),
-        findsOneWidget,
-      );
-
-      l2 = await pumpFresh(
-        t,
-        DefaultModelsSettingsView(controller: c),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-      expect(
-        find.text(l2.t(L10nKey.settingsDefaultModelsGlobalHeading)),
-        findsOneWidget,
-      );
-      expect(
-        find.text(l2.t(L10nKey.settingsDefaultModelsFollowGlobal)),
-        findsNWidgets(3),
-      );
-    },
-  );
-
-  test('only a real o-series model id gets the OpenAI mark', () {
-    expect(LabIconCatalog.resolve(modelId: 'o3-test')?.slug, 'openai');
-    expect(LabIconCatalog.resolve(modelId: 'openai/o4')?.slug, 'openai');
-    expect(LabIconCatalog.resolve(modelId: 'solo1-chat'), isNull);
-    expect(LabIconCatalog.resolve(modelId: 'pro3-local'), isNull);
-  });
-
-  testWidgets(
     'provider advanced load drops stale responses and merges model overrides',
     (t) async {
       final gw = wireShareCodeGateway();
@@ -533,69 +425,6 @@ void main() {
   );
 
   testWidgets(
-    'ModelPickerField flips upward above keyboard and dismisses via registry',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final textCtrl = TextEditingController();
-      final focus = FocusNode();
-      String? picked;
-      addTearDown(() async {
-        textCtrl.dispose();
-        focus.dispose();
-        c.dispose();
-        await gw.shutdown();
-      });
-      await c.bootstrap('memory');
-      await c.fetchModelsForProvider('openai');
-      await pumpFresh(
-        t,
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: ModelPickerField(
-              controller: c,
-              providerId: 'openai',
-              textController: textCtrl,
-              focusNode: focus,
-              placeholder: 'Model',
-              onSelectedModel: (id) => picked = id,
-            ),
-          ),
-        ),
-        size: const Size(390, 640),
-        viewInsets: const EdgeInsets.only(bottom: 240),
-        settle: true,
-      );
-      final picker = find.byType(ModelPickerField);
-      final popover = find.byKey(
-        const ValueKey<String>('model_picker_popover'),
-      );
-      await _tap(t, find.byType(EditableText));
-      expect(popover, findsOneWidget);
-      expect(AnchoredPopoverRegistry.hasOpen, isTrue);
-      expect(
-        t.getRect(popover).bottom,
-        lessThanOrEqualTo(t.getRect(picker).top + 2),
-      );
-      expect(AnchoredPopoverRegistry.dismissTop(), isTrue);
-      await t.pumpAndSettle();
-      expect(popover, findsNothing);
-      expect(AnchoredPopoverRegistry.hasOpen, isFalse);
-      expect(focus.hasFocus, isTrue);
-
-      await _tap(t, iconButtonByIcon(BistreUiIcon.chevronDown));
-      await _tap(
-        t,
-        find.descendant(of: popover, matching: find.text(kTestChatModel)),
-      );
-      expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
-      expect(popover, findsNothing);
-    },
-  );
-
-  testWidgets(
     'provider share code warns on API key export and requires two-step key import',
     (t) async {
       final gw = wireShareCodeGateway();
@@ -656,13 +485,13 @@ Future<void> _openProviderAdvanced(
     s.t(L10nKey.settingsProviderAdvancedTitle),
   );
   s.controller.openSettings();
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
   final item = find.text(name).first;
   await t.ensureVisible(item);
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
   await _tap(t, item);
   await t.ensureVisible(adv);
-  await t.pumpAndSettle();
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
   await _tap(t, adv);
   expect(
     find.text(s.t(L10nKey.settingsProviderAdvancedPageTitle, {'name': name})),
