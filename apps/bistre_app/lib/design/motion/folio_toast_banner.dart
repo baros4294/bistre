@@ -60,11 +60,6 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
   bool _accessibleNav = false;
   bool _lastPaused = false;
 
-  bool get _effectivePaused =>
-      _hovered ||
-      _focused ||
-      (widget.pauseForAccessibleNavigation && _accessibleNav);
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -81,31 +76,17 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     }
   }
 
-  void _setHovered(bool next) {
-    if (_hovered == next) return;
-    _hovered = next;
-    _syncPaused();
-  }
-
-  void _setFocused(bool next) {
-    if (_focused == next) return;
-    _focused = next;
-    _syncPaused();
-  }
-
   void _syncPaused() {
-    final next = _effectivePaused;
+    final next =
+        _hovered ||
+        _focused ||
+        (widget.pauseForAccessibleNavigation && _accessibleNav);
     if (next == _lastPaused) return;
     _lastPaused = next;
     widget.onPauseChanged?.call(next);
   }
 
-  Widget _buildBody(
-    BistreThemeData theme, {
-    required bool hasAction,
-    required bool hasExtend,
-    required bool hasDismiss,
-  }) {
+  Widget _buildBody(BistreThemeData theme, {required bool hasExtend}) {
     final dot = SizedBox.square(
       dimension: 7,
       child: DecoratedBox(
@@ -124,14 +105,14 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         overflow: TextOverflow.ellipsis,
       ),
     );
-    final action = hasAction
+    final action = widget.actionLabel != null && widget.onAction != null
         ? EngravedButton(
             label: widget.actionLabel!,
             compact: true,
             onPressed: widget.onAction,
           )
         : null;
-    final dismiss = hasDismiss
+    final dismiss = widget.onDismiss != null
         ? BistreIconButton(
             icon: BistreUiIcon.close,
             size: 13,
@@ -179,9 +160,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final hasAction = widget.actionLabel != null && widget.onAction != null;
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
-    final hasDismiss = widget.onDismiss != null;
     final safe = bistreDirectionalSafePadding(context, bottom: false);
     final phone = isPhoneWidth(context);
     final warningLabel =
@@ -204,12 +183,21 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
             liveRegion: true,
             label: warningLabel,
             child: MouseRegion(
-              onEnter: (_) => _setHovered(true),
-              onExit: (_) => _setHovered(false),
+              onEnter: (_) {
+                _hovered = true;
+                _syncPaused();
+              },
+              onExit: (_) {
+                _hovered = false;
+                _syncPaused();
+              },
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
-                onFocusChange: _setFocused,
+                onFocusChange: (focused) {
+                  _focused = focused;
+                  _syncPaused();
+                },
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 560),
                   child: FolioSurface(
@@ -217,12 +205,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
                     padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
                     borderRadius: hasExtend ? 24 : 999,
                     boxShadow: theme.floatingShadow,
-                    child: _buildBody(
-                      theme,
-                      hasAction: hasAction,
-                      hasExtend: hasExtend,
-                      hasDismiss: hasDismiss,
-                    ),
+                    child: _buildBody(theme, hasExtend: hasExtend),
                   ),
                 ),
               ),

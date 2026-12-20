@@ -518,7 +518,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     threadStore.manuallyRenamedThreads.add(threadId);
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: threadId,
         title: trimmed,
@@ -528,16 +528,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> rewindCheckpoint(String checkpointId) async {
     final active = threadStore.activeThread;
     final root = workspaceRootPath;
     if (active == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.rewindCheckpoint(
         workspaceRoot: root,
         checkpointId: checkpointId,
@@ -545,9 +543,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.checkpoints = await gateway.listCheckpoints(active.id);
       showToast(L10nKey.toolRewoundToast);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
@@ -564,15 +560,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null) return;
     final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
-    try {
+    await guardVoid(() async {
       threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
         threadId: active.id,
         nodeId: nextPin,
       );
       showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

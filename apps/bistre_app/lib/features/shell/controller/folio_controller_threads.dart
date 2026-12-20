@@ -330,6 +330,28 @@ mixin FolioThreadsMixin on FolioControllerBase {
     notify();
   }
 
+  Future<void> _mutateBranch(
+    String tid,
+    Future<void> Function() action, {
+    required L10nKey toast,
+    bool refreshStorage = false,
+  }) async {
+    final gen = threadStore.threadGeneration;
+    final bGen = threadStore.branchGeneration;
+    try {
+      await action();
+      await _finishBranchMutation(
+        tid: tid,
+        gen: gen,
+        bGen: bGen,
+        toast: toast,
+        refreshStorage: refreshStorage,
+      );
+    } catch (e) {
+      fail(e, threadId: tid);
+    }
+  }
+
   /// `/rewind`: removes the last message the user sent with everything after it.
   Future<void> rewindLastTurn() async {
     final tid = threadStore.activeThread?.id;
@@ -337,58 +359,34 @@ mixin FolioThreadsMixin on FolioControllerBase {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (tid == null || lastUser == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastNodeDeleted,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    await _mutateBranch(
+      tid,
+      () => gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id),
+      toast: L10nKey.toastNodeDeleted,
+    );
   }
 
   /// Deletes every message of the open chat and keeps the chat.
   Future<void> clearActiveMessages() async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.clearThreadMessages(tid);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastMessagesCleared,
-        refreshStorage: true,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    await _mutateBranch(
+      tid,
+      () => gateway.clearThreadMessages(tid),
+      toast: L10nKey.toastMessagesCleared,
+      refreshStorage: true,
+    );
   }
 
   Future<void> deleteMessageNode(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    final gen = threadStore.threadGeneration;
-    final bGen = threadStore.branchGeneration;
-    try {
-      await gateway.deleteNode(threadId: tid, nodeId: nodeId);
-      await _finishBranchMutation(
-        tid: tid,
-        gen: gen,
-        bGen: bGen,
-        toast: L10nKey.toastNodeDeleted,
-        refreshStorage: true,
-      );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    await _mutateBranch(
+      tid,
+      () => gateway.deleteNode(threadId: tid, nodeId: nodeId),
+      toast: L10nKey.toastNodeDeleted,
+      refreshStorage: true,
+    );
   }
 
   /// Regenerates [assistantNode]; a non-empty [guidance] is the direction the new reply
@@ -438,37 +436,42 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }
   }
 
-  /// Resumes an interrupted or length-truncated assistant turn without adding a user message.
-  Future<void> continueTurn(EngineNode assistantNode) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null || isThreadStreaming(tid)) return;
+  Future<void> _runStartingTurn(
+    String tid,
+    Future<void> Function() action,
+  ) async {
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify();
     try {
-      await gateway.continueTurn(
-        threadId: tid,
-        assistantNodeId: assistantNode.id,
-      );
+      await action();
     } catch (e) {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
     }
   }
 
+  /// Resumes an interrupted or length-truncated assistant turn without adding a user message.
+  Future<void> continueTurn(EngineNode assistantNode) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null || isThreadStreaming(tid)) return;
+    await _runStartingTurn(
+      tid,
+      () => gateway.continueTurn(
+        threadId: tid,
+        assistantNodeId: assistantNode.id,
+      ),
+    );
+  }
+
   /// Generates a fresh reply branch directly from a user message (useful after a failed send).
   Future<void> regenerateFromUserNode(EngineNode userNode) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null || isThreadStreaming(tid)) return;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify();
-    try {
-      await gateway.regenerateReply(threadId: tid, userNodeId: userNode.id);
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-    }
+    await _runStartingTurn(
+      tid,
+      () => gateway.regenerateReply(threadId: tid, userNodeId: userNode.id),
+    );
   }
 
   /// "Allow once" for `diag.wallet.price_unknown`: lets this chat's next run send requests
@@ -479,17 +482,11 @@ mixin FolioThreadsMixin on FolioControllerBase {
         .where((n) => n.role == 'user')
         .firstOrNull;
     if (tid == null || lastUser == null) return;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify();
-    try {
+    await _runStartingTurn(tid, () async {
       await gateway.allowUnpricedOnce(tid);
       if (session.disposed) return;
       await gateway.regenerateReply(threadId: tid, userNodeId: lastUser.id);
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-    }
+    });
   }
 
   @override
@@ -521,16 +518,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
     // Debounce keystrokes; only the newest query may publish results.
     await Future<void>.delayed(ThreadStore.searchDebounce);
     if (seq != threadStore.searchSeq || session.disposed) return;
-    try {
+    await guardVoid(() async {
       final hits = await gateway.searchNodes(
         trimmed,
         threadId: search.allThreads ? null : tid,
       );
       if (seq != threadStore.searchSeq || session.disposed) return;
       search.update(hits: hits);
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
@@ -828,26 +823,22 @@ mixin FolioThreadsMixin on FolioControllerBase {
     threadStore.workspaceRootPath = clean;
     threadStore.workspaceEntriesRoot = null;
     threadStore.workspaceEntries = const <(String, bool)>[];
-    try {
+    await guardVoid(() async {
       // The folder's name on the Tools chip and in Settings is the confirmation.
       await gateway.setKvMeta('agent.workspace_root', clean);
       unawaited(refreshWorkspaceHooks());
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> setWebSearchEndpoint(String url) async {
     final clean = url.trim();
     catalog.webSearchEndpoint = clean;
-    try {
+    await guardVoid(() async {
       await gateway.setKvMeta('agent.web_search', clean);
       showToast(L10nKey.toastSettingsSaved);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The Thinking chip shows the level, so saving it needs no toast.
@@ -866,7 +857,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';
     if (active == null || active.mode == normalized) return;
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: active.id,
         mode: normalized,
@@ -877,9 +868,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The context breakdown with [draft] counted as the next message (the ring's popover).
@@ -899,7 +888,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.compactThread(
         threadId: active.id,
         keepRecentTurns: keepRecentTurns,
@@ -908,16 +897,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves the user's own text for a summary of the open chat. Returns whether it saved.
   Future<bool> rewriteCompactionSummary(String nodeId, String text) async {
     final active = threadStore.activeThread;
     if (active == null) return false;
-    try {
+    return guardValue(() async {
       await gateway.rewriteCompactionSummary(
         threadId: active.id,
         nodeId: nodeId,
@@ -927,16 +914,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       session.lastDiagnosticKey = null;
       notify();
       return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
+    }, false);
   }
 
   Future<void> undoCompaction(String compactionNodeId) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.undoCompaction(
         threadId: active.id,
         compactionNodeId: compactionNodeId,
@@ -944,8 +928,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       showToast(L10nKey.toastNodeDeleted);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

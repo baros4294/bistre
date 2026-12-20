@@ -69,14 +69,12 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
     notify();
-    try {
-      await gateway.regenerateReply(
+    await guardVoid(
+      () => gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
-      );
-    } catch (e) {
-      fail(e);
-    }
+      ),
+    );
   }
 
   void onRunStarted(String threadId, String nodeId) {

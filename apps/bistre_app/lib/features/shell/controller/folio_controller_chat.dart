@@ -42,14 +42,10 @@ mixin FolioChatMixin on FolioControllerBase {
     if (threadId == null) return;
     session.chatState.threadPersistentOverride = enabled;
     notify();
-    try {
-      await gateway.setKvMeta(
-        'thread_persistent:$threadId',
-        enabled ? '1' : '0',
-      );
-    } catch (e) {
-      fail(e);
-    }
+    await guardVoid(
+      () =>
+          gateway.setKvMeta('thread_persistent:$threadId', enabled ? '1' : '0'),
+    );
   }
 
   /// Saves the global default Persistent Mode setting for new chats.
@@ -57,20 +53,27 @@ mixin FolioChatMixin on FolioControllerBase {
     await updateSettings(prefs.settings.copyWith(persistentMode: enabled));
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() async {
-    final state =
-        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
-    if (session.disposed) return;
-    session.chatState.androidPowerState = state;
+  Future<void> _syncAndroidPowerState(
+    AndroidPowerState state,
+    String tag,
+  ) async {
     try {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-      notify();
     } catch (e) {
-      noteNonFatal('android_battery_state', e);
+      noteNonFatal(tag, e);
     }
+    notify();
+  }
+
+  Future<void> requestAndroidBatteryUnrestricted() async {
+    final state =
+        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+    if (session.disposed) return;
+    session.chatState.androidPowerState = state;
+    await _syncAndroidPowerState(state, 'android_battery_state');
   }
 
   Future<void> setAndroidKeepReadyInBackground(bool enabled) async {
@@ -97,30 +100,14 @@ mixin FolioChatMixin on FolioControllerBase {
       ..androidPowerState = power
       ..androidTermuxStatus = termux
       ..androidAccessibilityStatus = a11y;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: power.fgsActive,
-        batteryUnrestricted: power.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_power_sync', e);
-    }
-    notify();
+    await _syncAndroidPowerState(power, 'android_power_sync');
   }
 
   Future<void> requestAndroidNotificationPermission() async {
     final state = await BistrePowerGuardHost.requestNotificationPermission();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_notif_perm', e);
-    }
-    notify();
+    await _syncAndroidPowerState(state, 'android_notif_perm');
   }
 
   Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {
@@ -153,14 +140,10 @@ mixin FolioChatMixin on FolioControllerBase {
     }
   }
 
-  Future<void> killBackgroundTask(String taskId) async {
-    try {
-      await gateway.killBackgroundTask(taskId);
-      await refreshBackgroundTasks();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> killBackgroundTask(String taskId) => guardVoid(() async {
+    await gateway.killBackgroundTask(taskId);
+    await refreshBackgroundTasks();
+  });
 
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
     try {
@@ -206,7 +189,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
     final leaveOut = !isExcluded(nodeId);
-    try {
+    await guardVoid(() async {
       final ids = await gateway.setNodeExcluded(
         threadId: threadId,
         nodeId: nodeId,
@@ -216,9 +199,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.excluded = ids.toSet();
       showToast(leaveOut ? L10nKey.toastLeftOut : L10nKey.toastBroughtBack);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves [content] as a new version of the reply [nodeId] and shows it. Returns whether it
@@ -226,7 +207,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<bool> editReplyAsNewVersion(String nodeId, String content) async {
     final active = threadStore.activeThread;
     if (active == null || content.trim().isEmpty) return false;
-    try {
+    return guardValue(() async {
       final node = await gateway.editReply(
         threadId: active.id,
         nodeId: nodeId,
@@ -242,10 +223,7 @@ mixin FolioChatMixin on FolioControllerBase {
       showToast(L10nKey.toastVersionSaved);
       notify();
       return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
+    }, false);
   }
 
   /// `/btw`: answers [question] about the open chat beside it; nothing joins the chat.
@@ -287,15 +265,13 @@ mixin FolioChatMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null || visibleBranchNodes.isEmpty) return;
     showToast(L10nKey.toastSummarizing);
-    try {
+    await guardVoid(() async {
       final fresh = await gateway.summarizeIntoNewChat(active.id);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       await activateThread(fresh);
       showToast(L10nKey.toastResumedFromSummary, tone: ToastTone.ok);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// `/goal`: sets a new goal for the open chat; blank [objective] clears it.
@@ -307,7 +283,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final encoded = (clean.isNotEmpty && maxChecks != null)
         ? '--checks ${maxChecks.clamp(1, 10)} $clean'
         : clean;
-    try {
+    await guardVoid(() async {
       final goal = await gateway.setThreadGoal(
         threadId: threadId,
         objective: encoded,
@@ -316,9 +292,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.goal = goal;
       showToast(goal == null ? L10nKey.toastGoalCleared : L10nKey.toastGoalSet);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The raw request and response of [node] while core keeps them, else null.

@@ -55,8 +55,6 @@ class ToastMessage {
 
   bool get canExtend => extendable && extensionsUsed < maxExtensions;
 
-  ToastMessage withId(int nextId) => copyWith(id: nextId);
-
   ToastMessage copyWith({int? id, int? extensionsUsed, bool? expiryWarning}) =>
       ToastMessage(
         key,
@@ -104,7 +102,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     final superseded = value;
     _resetState();
     _remaining = duration.isNegative ? Duration.zero : duration;
-    value = message.id == 0 ? message.withId(++_nextId) : message;
+    value = message.id == 0 ? message.copyWith(id: ++_nextId) : message;
     _scheduleTimers();
     superseded?.onExpire?.call();
   }
@@ -122,7 +120,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     if (value == null || !_paused) return;
     _paused = false;
     if (_remaining <= Duration.zero) {
-      _handleExpire();
+      dismiss(triggerExpire: true);
       return;
     }
     _scheduleTimers();
@@ -131,12 +129,11 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
   bool extend([Duration? extra]) {
     final current = value;
     if (current == null || !current.canExtend) return false;
-    final delta = extra ?? current.extensionDuration;
     if (!_paused) {
       _foldElapsed();
       _cancelTimers();
     }
-    _remaining += delta;
+    _remaining += extra ?? current.extensionDuration;
     value = current.copyWith(
       extensionsUsed: current.extensionsUsed + 1,
       expiryWarning: false,
@@ -175,7 +172,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     _stopwatch
       ..reset()
       ..start();
-    _timer = Timer(_remaining, _handleExpire);
+    _timer = Timer(_remaining, () => dismiss(triggerExpire: true));
     if (current.extendable && !current.expiryWarning) {
       final lead = _remaining - kExpiryWarningLead;
       if (lead > Duration.zero) {
@@ -189,13 +186,6 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     final current = value;
     if (current == null || !current.extendable || current.expiryWarning) return;
     value = current.copyWith(expiryWarning: true);
-  }
-
-  void _handleExpire() {
-    final expired = value;
-    _resetState();
-    value = null;
-    expired?.onExpire?.call();
   }
 
   void _cancelTimers() {
