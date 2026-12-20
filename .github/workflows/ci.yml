@@ -360,7 +360,6 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK
-        if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -368,24 +367,11 @@ jobs:
           cache: false
           pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - name: Resolve Dart workspace dependencies
-        if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
         shell: bash
         run: |
           set -euo pipefail
           echo "::group::flutter pub get --enforce-lockfile"
           bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          echo "::endgroup::"
-      # Skip the 1.78 GiB Windows Flutter SDK whenever FFI Dart round-trip tests are not planned.
-      - name: Setup Dart SDK (Windows Rust-only)
-        if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip != 'true'
-        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
-      - name: Resolve bistre_guard Dart dependencies (Windows Rust-only)
-        if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::dart pub get --enforce-lockfile --directory tools/bistre_guard"
-          bash .github/scripts/with-download-retry.sh dart pub get --enforce-lockfile --directory tools/bistre_guard
           echo "::endgroup::"
       - name: Install pinned Rust toolchain
         shell: bash
