@@ -347,4 +347,117 @@ pub fn sneaky() {
       expect(rules, contains('rust-literal-store-true'));
     },
   );
+
+  test('runPreCommit rejects git rm on a policy-protected file (alone or with non-policy edit)', () async {
+    final root = _initPolicyGitRepo();
+    _runGit(root, const <String>['rm', 'clippy.toml']);
+
+    expect(listStagedFiles(root), isEmpty);
+    expect(listStagedDeletedFiles(root), equals(const <String>['clippy.toml']));
+    expect(await runPreCommit(root, jsonl: true), 1);
+
+    // Also reject when paired with a staged non-policy file edit.
+    File('${root.path}/docs/note.txt').writeAsStringSync('updated\n');
+    _runGit(root, const <String>['add', 'docs/note.txt']);
+    expect(listStagedFiles(root), equals(const <String>['docs/note.txt']));
+    expect(await runPreCommit(root, jsonl: true), 1);
+  });
+
+  test('runPreCommit rejects git rm on .guard/policy.lock.json', () async {
+    final root = _initPolicyGitRepo();
+    _runGit(root, const <String>['rm', policyLockRelPath]);
+
+    expect(listStagedFiles(root), isEmpty);
+    expect(
+      listStagedDeletedFiles(root),
+      equals(const <String>[policyLockRelPath]),
+    );
+    expect(await runPreCommit(root, jsonl: true), 1);
+  });
+
+  test(
+    'runPreCommit rejects git mv away from a policy-protected path',
+    () async {
+      final root = _initPolicyGitRepo();
+      _runGit(root, const <String>[
+        'mv',
+        'clippy.toml',
+        'docs/moved_clippy.toml',
+      ]);
+
+      expect(
+        listStagedFiles(root),
+        equals(const <String>['docs/moved_clippy.toml']),
+      );
+      expect(
+        listStagedDeletedFiles(root),
+        equals(const <String>['clippy.toml']),
+      );
+      expect(await runPreCommit(root, jsonl: true), 1);
+    },
+  );
+
+  test('runPreCommit allows git rm on non-policy and generated files without false positives', () async {
+    final root = _initPolicyGitRepo(
+      extraFiles: const <String, String>{
+        'apps/bistre_app/lib/l10n/l10n_keys.g.dart':
+            '// GENERATED CODE - DO NOT MODIFY BY HAND\nenum L10nKey { a }\n',
+      },
+    );
+    _runGit(root, const <String>['rm', 'docs/note.txt']);
+    expect(listStagedFiles(root), isEmpty);
+    expect(
+      listStagedDeletedFiles(root),
+      equals(const <String>['docs/note.txt']),
+    );
+    expect(await runPreCommit(root, jsonl: true), 0);
+
+    _runGit(root, const <String>[
+      'rm',
+      'apps/bistre_app/lib/l10n/l10n_keys.g.dart',
+    ]);
+    expect(listStagedFiles(root), isEmpty);
+    expect(
+      listStagedDeletedFiles(root),
+      equals(const <String>[
+        'apps/bistre_app/lib/l10n/l10n_keys.g.dart',
+        'docs/note.txt',
+      ]),
+    );
+    expect(await runPreCommit(root, jsonl: true), 0);
+  });
+}
+
+void _runGit(Directory root, List<String> args) {
+  final res = Process.runSync('git', args, workingDirectory: root.path);
+  expect(
+    res.exitCode,
+    0,
+    reason: 'git ${args.join(' ')} failed: ${res.stdout}\n${res.stderr}',
+  );
+}
+
+Directory _initPolicyGitRepo({Map<String, String> extraFiles = const {}}) {
+  final initialFiles = <String, String>{
+    'analysis_options.yaml': 'analyzer:\n',
+    'apps/bistre_app/analysis_options.yaml': 'analyzer:\n',
+    'clippy.toml': 'msrv = "1.100.0"\n',
+    'deny.toml': '[bans]\n',
+    'justfile': 'guard:\n',
+    'docs/note.txt': 'hello\n',
+    ...extraFiles,
+  };
+  final root = _tmpRepo(initialFiles);
+  final tracked = initialFiles.keys.toList()..sort();
+  final payload = buildPolicyLockPayload(root, tracked);
+  File('${root.path}/$policyLockRelPath')
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('${jsonEncode(payload)}\n');
+
+  _runGit(root, const <String>['init']);
+  _runGit(root, const <String>['config', 'user.email', 'test@example.com']);
+  _runGit(root, const <String>['config', 'user.name', 'Test User']);
+  _runGit(root, const <String>['add', '-A']);
+  _runGit(root, const <String>['commit', '-m', 'init']);
+  return root;
 }

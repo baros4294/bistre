@@ -31,13 +31,12 @@ Uint8List? readStagedBlob(Directory repoRoot, String relPath) {
   return null;
 }
 
-/// Lists all staged (Added/Copied/Modified/Renamed) files in the git index.
-List<String> listStagedFiles(Directory repoRoot) {
-  final res = Process.runSync('git', const <String>[
+List<String> _listGitDiffCached(Directory repoRoot, List<String> extraArgs) {
+  final res = Process.runSync('git', <String>[
     'diff',
     '--cached',
     '--name-only',
-    '--diff-filter=ACMR',
+    ...extraArgs,
     '-z',
   ], workingDirectory: repoRoot.path);
   if (res.exitCode != 0) {
@@ -49,6 +48,16 @@ List<String> listStagedFiles(Directory repoRoot) {
       .toList()
     ..sort();
 }
+
+/// Lists all staged (Added/Copied/Modified/Renamed) files in the git index.
+List<String> listStagedFiles(Directory repoRoot) =>
+    _listGitDiffCached(repoRoot, const <String>['--diff-filter=ACMR']);
+
+/// Lists all staged deleted files (including old paths of renames) in the git index.
+List<String> listStagedDeletedFiles(Directory repoRoot) => _listGitDiffCached(
+  repoRoot,
+  const <String>['--diff-filter=D', '--no-renames'],
+);
 
 /// Lists every file currently present in the git index (`git ls-files -z`).
 List<String> listIndexFiles(Directory repoRoot) {
@@ -121,14 +130,18 @@ Future<Map<String, Uint8List>> readStagedBlobsBatch(
 Future<int> runPreCommit(Directory repoRoot, {bool jsonl = false}) async {
   final sw = Stopwatch()..start();
   final staged = listStagedFiles(repoRoot);
-  if (staged.isEmpty) {
+  final stagedDeleted = listStagedDeletedFiles(repoRoot);
+  if (staged.isEmpty && stagedDeleted.isEmpty) {
     stdout.writeln('OK: pre-commit (no staged files).');
     return 0;
   }
 
   final indexFiles = listIndexFiles(repoRoot);
   final touchesPolicy =
-      staged.contains(policyLockRelPath) || staged.any(isPolicyCoveredFile);
+      staged.contains(policyLockRelPath) ||
+      stagedDeleted.contains(policyLockRelPath) ||
+      staged.any(isPolicyCoveredFile) ||
+      stagedDeleted.any(isPolicyCoveredFile);
   final stagedRsInitial = <String>[
     for (final rel in staged)
       if (rel.endsWith('.rs') && !isExactGeneratedFile(rel)) rel,
@@ -285,11 +298,16 @@ Future<int> runPreCommit(Directory repoRoot, {bool jsonl = false}) async {
     return 1;
   }
 
+  final detail = stagedDeleted.isEmpty
+      ? 'verified ${staged.length} staged blob(s)'
+      : staged.isEmpty
+      ? 'verified ${stagedDeleted.length} staged deletion(s)'
+      : 'verified ${staged.length} staged blob(s), ${stagedDeleted.length} deletion(s)';
   stdout.writeln(
     reporter.renderCheckRow(
       CheckStatus.pass,
       'pre-commit',
-      detail: 'verified ${staged.length} staged blob(s)',
+      detail: detail,
       elapsedMs: sw.elapsedMilliseconds,
     ),
   );
