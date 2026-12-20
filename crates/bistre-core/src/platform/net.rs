@@ -1,6 +1,28 @@
 //! Network address predicates shared by Wallet Shield, providers, and MCP.
 
 pub use bistre_protocol::is_loopback_url;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+
+/// Parses an `http(s)` URL and rejects embedded userinfo credentials.
+pub(crate) fn parse_http_url_without_credentials(
+    raw: &str,
+    invalid_detail: &str,
+    scheme_key: DiagnosticKey,
+    scheme_detail: &str,
+) -> BistreResult<reqwest::Url> {
+    let parsed = reqwest::Url::parse(raw.trim())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, invalid_detail))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(BistreError::with_detail(scheme_key, scheme_detail));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::NetworkDestinationBlocked,
+            "embedded_credentials",
+        ));
+    }
+    Ok(parsed)
+}
 
 /// Returns `true` for Windows UNC shares, mixed-slash network paths, and NT device/object-manager
 /// prefixes (`\\server\share`, `//server/share`, `/\server\share`, `\??\`, `\\?\`, `\\.\`,

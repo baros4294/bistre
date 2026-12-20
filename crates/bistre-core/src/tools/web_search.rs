@@ -11,7 +11,7 @@ use reqwest::Method;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 use serde_json::json;
 
-use crate::http_clients::{loopback_client, read_body_capped};
+use crate::http_clients::loopback_client;
 use crate::net::is_loopback_url;
 use crate::ssrf::{PublicFetch, PublicWebTransport};
 use crate::tools::ToolExecutionOutput;
@@ -559,42 +559,28 @@ async fn fetch_public_or_loopback(
     url: &str,
     headers: &HeaderMap,
 ) -> BistreResult<PublicFetch> {
-    if !is_loopback_url(url) {
+    let parsed = crate::net::parse_http_url_without_credentials(
+        url,
+        "web_search_url",
+        DiagnosticKey::NetworkDestinationBlocked,
+        "web_search_scheme",
+    )?;
+    if !is_loopback_url(parsed.as_str()) {
         return web
-            .get_with_headers(url, headers, SEARCH_RESPONSE_MAX_BYTES)
+            .get_with_headers(parsed.as_str(), headers, SEARCH_RESPONSE_MAX_BYTES)
             .await;
     }
-    let req_err = |d| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, d);
     let client = loopback_client(Duration::from_secs(5), Duration::from_secs(20))?;
+    let final_url = parsed.to_string();
     let resp = client
-        .get(url)
+        .get(parsed)
         .headers(headers.clone())
         .send()
         .await
-        .map_err(|_| req_err("web_search"))?;
-    let status = resp.status().as_u16();
-    let content_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| match v.to_str() {
-            Ok(s) => Some(s.to_owned()),
-            Err(_) => None,
-        })
-        .unwrap_or_default();
-    let body = read_body_capped(
-        resp,
-        SEARCH_RESPONSE_MAX_BYTES,
-        req_err("web_search_body"),
-        req_err("web_search_too_large"),
-    )
-    .await?;
-    Ok(PublicFetch {
-        final_url: url.to_owned(),
-        status,
-        content_type,
-        body,
-        truncated: false,
-    })
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_search")
+        })?;
+    crate::ssrf::read_capped_mode(resp, &final_url, SEARCH_RESPONSE_MAX_BYTES, true).await
 }
 
 fn json_headers() -> HeaderMap {
@@ -691,136 +677,5 @@ fn mark_searx_failed(base_url: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::{MockServer, Scripted};
-
-    #[test]
-    fn backend_parse_accepts_auto_searxng_ddg_custom_and_rejects_bad_scheme() -> BistreResult<()> {
-        assert_eq!(WebSearchBackend::parse("")?, WebSearchBackend::Auto);
-        assert_eq!(WebSearchBackend::parse("auto")?, WebSearchBackend::Auto);
-        assert_eq!(
-            WebSearchBackend::parse("duckduckgo")?,
-            WebSearchBackend::DuckDuckGo
-        );
-        assert_eq!(
-            WebSearchBackend::parse("searxng:http://127.0.0.1:8080")?,
-            WebSearchBackend::Searxng("http://127.0.0.1:8080".to_owned())
-        );
-        assert_eq!(
-            WebSearchBackend::parse("https://search.example/q/{query}")?,
-            WebSearchBackend::Custom("https://search.example/q/{query}".to_owned())
-        );
-        assert!(WebSearchBackend::parse("file:///etc/passwd").is_err());
-        assert!(WebSearchBackend::parse("searxng:ftp://invalid").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn retry_after_header_bounds_provider_cooldown() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            reqwest::header::RETRY_AFTER,
-            HeaderValue::from_static("120"),
-        );
-        assert_eq!(cooldown_for_status(429, &headers), Duration::from_secs(120));
-        assert_eq!(
-            cooldown_for_status(403, &HeaderMap::new()),
-            PROVIDER_ERROR_COOLDOWN
-        );
-    }
-
-    #[tokio::test]
-    async fn loopback_searxng_executes_and_parses_json_results()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let body = serde_json::json!({
-            "results": [{
-                "title": "Bistre",
-                "url": "https://github.com/baros4294/bistre",
-                "content": "Local-first AI client"
-            }]
-        });
-        let srv = MockServer::start(vec![Scripted::json(200, &body)]).await?;
-        let web = PublicWebTransport::new();
-        let endpoint = format!("searxng:{}", srv.base());
-        let out = execute_search(&web, "bistre ai", 5, &endpoint).await?;
-        assert!(out.ok);
-        assert!(out.output_text.contains("Bistre"));
-        assert!(
-            out.output_text
-                .contains("https://github.com/baros4294/bistre")
-        );
-        let reqs = srv.finish().await;
-        assert_eq!(reqs.len(), 1);
-        assert!(
-            reqs.first()
-                .is_some_and(|r| r.path.contains("/search?q=bistre+ai&format=json"))
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn loopback_searxng_rejects_bot_challenge_instead_of_returning_garbage()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let srv = MockServer::start(vec![Scripted::json(
-            429,
-            &serde_json::json!({"error": "rate limited"}),
-        )])
-        .await?;
-        let web = PublicWebTransport::new();
-        let endpoint = format!("searxng:{}", srv.base());
-        let err = execute_search(&web, "bistre", 5, &endpoint).await;
-        assert!(err.is_err());
-        if let Err(e) = err {
-            assert_eq!(e.key, DiagnosticKey::ProviderRateLimited);
-        }
-        assert_eq!(srv.finish().await.len(), 1);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn custom_endpoint_parses_ddg_html_and_fails_closed_on_500()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let html = concat!(
-            r#"<a href="/l/?uddg=https%3A%2F%2Fdocs.rs%2Ftokio&amp;rut=1" "#,
-            r#"class="result__a">Tokio</a>"#,
-            r#"<div class="result__snippet">Async <b>runtime</b><script>x()</script></div>"#
-        );
-        let mut fail_html = Scripted::bytes(b"<html>500 Internal Error</html>");
-        fail_html.status = 500;
-        let srv = MockServer::start(vec![
-            Scripted::bytes(html.as_bytes()).with_header("Content-Type", "text/html"),
-            fail_html,
-        ])
-        .await?;
-        let web = PublicWebTransport::new();
-        let endpoint = format!("{}/search?q={{query}}", srv.base());
-
-        let ok_out = execute_search(&web, "tokio", 5, &endpoint).await?;
-        assert!(ok_out.ok);
-        assert!(
-            ok_out.output_text.contains("https://docs.rs/tokio"),
-            "{}",
-            ok_out.output_text
-        );
-        assert!(
-            ok_out.output_text.contains("Async runtime"),
-            "{}",
-            ok_out.output_text
-        );
-        assert!(
-            !ok_out.output_text.contains("x()"),
-            "{}",
-            ok_out.output_text
-        );
-
-        let err = execute_search(&web, "tokio err", 5, &endpoint)
-            .await
-            .err()
-            .ok_or("expected HTTP 500 error")?;
-        assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
-        assert_eq!(err.detail_code.as_deref(), Some("web_search_http_error"));
-        assert_eq!(srv.finish().await.len(), 2);
-        Ok(())
-    }
-}
+#[path = "web_search_tests.rs"]
+mod tests;

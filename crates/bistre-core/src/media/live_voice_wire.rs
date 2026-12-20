@@ -86,15 +86,15 @@ pub(crate) fn live_ws_target_with_auth(
     extra_headers: &[CustomHeader],
     allow_insecure_http: bool,
 ) -> BistreResult<LiveTarget> {
-    let is_local = crate::net::is_loopback_url(base_url);
-    let clean_key = crate::credentials::sanitize_secret(api_key);
-    if clean_key.is_empty() && !is_local {
-        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
-    }
     let base = resolve_base_url(dialect, base_url);
     let parsed = reqwest::Url::parse(&base).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "live_invalid_base_url")
     })?;
+    let is_local = crate::net::is_loopback_url(parsed.as_str());
+    let clean_key = crate::credentials::sanitize_secret(api_key);
+    if clean_key.is_empty() && !is_local {
+        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
+    }
     let host = parsed
         .host_str()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_host"))?
