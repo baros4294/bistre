@@ -153,6 +153,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   }
 
   void openInteractive() {
+    _drawerTrap.captureReturnFocus();
     FocusManager.instance.primaryFocus?.unfocus();
     _settleSpring(1.0);
   }
@@ -215,6 +216,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     _anim.value = next;
     if (!_unfocusedForDrag && next > 0.08) {
       _unfocusedForDrag = true;
+      _drawerTrap.captureReturnFocus();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }
@@ -290,16 +292,22 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                     offstage: _isFullyClosed,
                     child: TickerMode(
                       enabled: !_isFullyClosed,
-                      child: AnimatedBuilder(
-                        animation: _anim,
-                        child: sidebarLayer,
-                        builder: (_, cached) => Transform.translate(
-                          offset: Offset(
-                            (rtl ? -1.0 : 1.0) *
-                                (-drawerW * 0.22 * (1.0 - _anim.value)),
-                            0,
+                      child: ExcludeFocus(
+                        excluding: _isFullyClosed,
+                        child: ExcludeSemantics(
+                          excluding: _isFullyClosed,
+                          child: AnimatedBuilder(
+                            animation: _anim,
+                            child: sidebarLayer,
+                            builder: (_, cached) => Transform.translate(
+                              offset: Offset(
+                                (rtl ? -1.0 : 1.0) *
+                                    (-drawerW * 0.22 * (1.0 - _anim.value)),
+                                0,
+                              ),
+                              child: cached,
+                            ),
                           ),
-                          child: cached,
                         ),
                       ),
                     ),

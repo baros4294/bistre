@@ -11,6 +11,7 @@ import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'overlay_focus_trap.dart';
 import 'popover_placement.dart';
 
 /// One row of a [ContextMenuRegion] menu.
@@ -77,15 +78,52 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     super.dispose();
   }
 
+  Offset _keyboardAnchorOffset() {
+    final focusedCtx = FocusManager.instance.primaryFocus?.context;
+    final targetObj =
+        focusedCtx?.findRenderObject() ?? context.findRenderObject();
+    if (targetObj is RenderBox && targetObj.hasSize && targetObj.attached) {
+      return targetObj.localToGlobal(
+        Offset(targetObj.size.width / 2, targetObj.size.height),
+      );
+    }
+    return Offset.zero;
+  }
+
+  KeyEventResult _handleRegionKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        _menu.isShowing ||
+        widget.entries.isEmpty ||
+        isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final isContextKey = key == LogicalKeyboardKey.contextMenu;
+    final isShiftF10 =
+        key == LogicalKeyboardKey.f10 &&
+        HardwareKeyboard.instance.isShiftPressed &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed;
+    if (!isContextKey && !isShiftF10) return KeyEventResult.ignored;
+    _open(_keyboardAnchorOffset());
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FolioOverlay(
       controller: _menu,
       overlayBuilder: _buildMenu,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTapUp: (d) => _open(d.globalPosition),
-        child: widget.child,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleRegionKey,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapUp: (d) => _open(d.globalPosition),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -93,8 +131,11 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   void _chooseEntry(ContextMenuEntry entry) {
     if (entry.destructive) BistreHaptics.destructive();
     AnchoredPopoverRegistry.unregister(_dismiss);
+    final prev = _returnFocus;
+    _returnFocus = null;
     _menu.hideNow();
     entry.onSelected();
+    restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
@@ -108,31 +149,28 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           child: FolioFadeSlide(
             beginOffset: const Offset(0, -0.02),
             fade: false,
-            child: FocusScope(
-              autofocus: true,
-              child: CallbackShortcuts(
-                bindings: <ShortcutActivator, VoidCallback>{
-                  const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
-                },
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.all(6),
-                  borderRadius: 10,
-                  boxShadow: theme.floatingShadow,
-                  child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (i, e) in widget.entries.indexed)
-                            _MenuRow(
-                              entry: e,
-                              autofocus: i == 0,
-                              onChosen: () => _chooseEntry(e),
-                            ),
-                        ],
-                      ),
+            child: BistreOverlayFocusTrap(
+              debugLabel: 'context_menu',
+              onDismiss: _dismiss,
+              restoreFocus: false,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: const EdgeInsetsDirectional.all(6),
+                borderRadius: 10,
+                boxShadow: theme.floatingShadow,
+                child: ScrollEdgeFade(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, e) in widget.entries.indexed)
+                          _MenuRow(
+                            entry: e,
+                            autofocus: i == 0,
+                            onChosen: () => _chooseEntry(e),
+                          ),
+                      ],
                     ),
                   ),
                 ),

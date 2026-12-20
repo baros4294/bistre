@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../overlays/overlay_focus_trap.dart';
 import '../overlays/popover_placement.dart';
 
 /// Shared layout measurements read by [DockChannel] and [_RenderSlideFollower] at paint time.
@@ -336,6 +336,11 @@ class DrawerOverlayTrap {
   FocusNode? _returnFocus;
   VoidCallback? _registeredDismiss;
 
+  /// Captures the currently focused node before an opening transition unfocuses it.
+  void captureReturnFocus() {
+    _returnFocus ??= FocusManager.instance.primaryFocus;
+  }
+
   void sync({required bool active, required VoidCallback? onDismiss}) {
     if (active && onDismiss != null) {
       _returnFocus ??= FocusManager.instance.primaryFocus;
@@ -370,18 +375,10 @@ class DrawerOverlayTrap {
       : Semantics(
           scopesRoute: true,
           explicitChildNodes: true,
-          child: FocusScope(
-            node: scope,
-            autofocus: true,
-            onKeyEvent: (_, event) {
-              if (onDismiss != null &&
-                  event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                onDismiss();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
+          child: BistreOverlayFocusTrap(
+            focusScopeNode: scope,
+            onDismiss: onDismiss,
+            restoreFocus: false,
             child: child,
           ),
         );

@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
 import '../layout/label_control_layout.dart';
+import '../overlays/overlay_focus_trap.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
@@ -147,9 +147,6 @@ class FolioModalBackdrop extends StatefulWidget {
 
 class _FolioModalBackdropState extends State<FolioModalBackdrop>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  /// Tab cycles inside the modal, and focus goes back where it was when it closes.
-  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'modal');
-  final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
   late final Animation<double> _fade;
   late final Animation<double> _scale;
 
@@ -176,65 +173,40 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   }
 
   @override
-  void dispose() {
-    restoreFocusNextFrame(_returnFocus);
-    _scope.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return BlockSemantics(
       child: Semantics(
         scopesRoute: true,
         explicitChildNodes: true,
-        child: FocusScope(
-          node: _scope,
-          autofocus: true,
-          child: FocusTraversalGroup(
-            policy: OrderedTraversalPolicy(),
-            child: Focus(
-              autofocus: true,
-              onKeyEvent: (_, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape &&
-                    !isPrimaryFocusImeComposing()) {
-                  widget.onDismiss();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  overlayDismissBackdrop(
-                    context,
-                    onDismiss: widget.onDismiss,
-                    child: AnimatedBuilder(
-                      animation: _fade,
-                      builder: (context, _) => ColoredBox(
-                        color: theme.scrim.withValues(
-                          alpha: theme.scrim.a * _fade.value,
-                        ),
-                      ),
+        child: BistreOverlayFocusTrap(
+          debugLabel: 'modal',
+          onDismiss: widget.onDismiss,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              overlayDismissBackdrop(
+                context,
+                onDismiss: widget.onDismiss,
+                child: AnimatedBuilder(
+                  animation: _fade,
+                  builder: (context, _) => ColoredBox(
+                    color: theme.scrim.withValues(
+                      alpha: theme.scrim.a * _fade.value,
                     ),
                   ),
-                  BistreSafeArea(
-                    includeKeyboard: true,
-                    child: Align(
-                      alignment: widget.alignment,
-                      child: RepaintBoundary(
-                        child: ScaleTransition(
-                          scale: _scale,
-                          child: widget.child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              BistreSafeArea(
+                includeKeyboard: true,
+                child: Align(
+                  alignment: widget.alignment,
+                  child: RepaintBoundary(
+                    child: ScaleTransition(scale: _scale, child: widget.child),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

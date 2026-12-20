@@ -124,69 +124,72 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     return IgnorePointer(
       ignoring: !showRail,
-      child: ExcludeSemantics(
+      child: ExcludeFocus(
         excluding: !showRail,
-        child: AnimatedSlide(
-          offset: showRail ? Offset.zero : Offset(isRtl ? -1.4 : 1.4, 0),
-          duration: BistreMotion.overlayDuration(
-            context,
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ),
-          curve: BistreMotion.easeOut,
-          child: FolioOverlay(
-            controller: _mapOverlay,
-            overlayBuilder: _buildMapPopover,
-            child: MouseRegion(
-              onEnter: (_) => widget.onHoverChanged?.call(true),
-              onExit: (_) => widget.onHoverChanged?.call(false),
-              child: CompositedTransformTarget(
-                key: _railKey,
-                link: _mapLink,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
-                  ),
-                  borderRadius: 12,
-                  boxShadow: theme.cardShadow,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _railBtn(
-                        BistreUiIcon.chevronUp,
-                        l10n,
-                        L10nKey.chatNavTop,
-                        widget.onJumpTop,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronStart,
-                        l10n,
-                        L10nKey.chatNavPrev,
-                        widget.onJumpPrev,
-                        size: 12,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.branchTree,
-                        l10n,
-                        L10nKey.chatNavMap,
-                        _toggleMap,
-                        active: _mapOverlay.isShowing,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronEnd,
-                        l10n,
-                        L10nKey.chatNavNext,
-                        widget.onJumpNext,
-                        size: 12,
-                      ),
-                      _railBtn(
-                        BistreUiIcon.chevronDown,
-                        l10n,
-                        L10nKey.chatJumpToLatest,
-                        widget.onJumpLatest,
-                      ),
-                    ],
+        child: ExcludeSemantics(
+          excluding: !showRail,
+          child: AnimatedSlide(
+            offset: showRail ? Offset.zero : Offset(isRtl ? -1.4 : 1.4, 0),
+            duration: BistreMotion.overlayDuration(
+              context,
+              reduceMotionOverride: widget.reduceMotionOverride,
+            ),
+            curve: BistreMotion.easeOut,
+            child: FolioOverlay(
+              controller: _mapOverlay,
+              overlayBuilder: _buildMapPopover,
+              child: MouseRegion(
+                onEnter: (_) => widget.onHoverChanged?.call(true),
+                onExit: (_) => widget.onHoverChanged?.call(false),
+                child: CompositedTransformTarget(
+                  key: _railKey,
+                  link: _mapLink,
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 3,
+                      vertical: 4,
+                    ),
+                    borderRadius: 12,
+                    boxShadow: theme.cardShadow,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _railBtn(
+                          BistreUiIcon.chevronUp,
+                          l10n,
+                          L10nKey.chatNavTop,
+                          widget.onJumpTop,
+                        ),
+                        _railBtn(
+                          BistreUiIcon.chevronStart,
+                          l10n,
+                          L10nKey.chatNavPrev,
+                          widget.onJumpPrev,
+                          size: 12,
+                        ),
+                        _railBtn(
+                          BistreUiIcon.branchTree,
+                          l10n,
+                          L10nKey.chatNavMap,
+                          _toggleMap,
+                          active: _mapOverlay.isShowing,
+                        ),
+                        _railBtn(
+                          BistreUiIcon.chevronEnd,
+                          l10n,
+                          L10nKey.chatNavNext,
+                          widget.onJumpNext,
+                          size: 12,
+                        ),
+                        _railBtn(
+                          BistreUiIcon.chevronDown,
+                          l10n,
+                          L10nKey.chatJumpToLatest,
+                          widget.onJumpLatest,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
