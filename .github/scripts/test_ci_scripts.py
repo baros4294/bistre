@@ -492,6 +492,18 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
+    def test_windows_unzip_shim_matches_unconditional_flutter_setup_in_rust_and_ffi(self) -> None:
+        ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        marker = "  rust-and-ffi:\n"
+        self.assertIn(marker, ci_yml)
+        rust_job = ci_yml.split(marker, 1)[1].split("\n  flutter-test:\n", 1)[0]
+        shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+        flutter_idx = rust_job.index("uses: subosito/flutter-action@")
+        self.assertLess(shim_idx, flutter_idx)
+        shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+        self.assertNotIn("ffi_roundtrip", shim_block)
+
 
 if __name__ == "__main__":
     unittest.main()
