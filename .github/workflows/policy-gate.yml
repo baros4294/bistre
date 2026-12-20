@@ -47,7 +47,7 @@ jobs:
           while IFS= read -r path; do
             [ -z "$path" ] && continue
             case "$path" in
-              .github/workflows/*|tools/bistre_guard/*|tools/bistre_lints/*|tools/bistre-lint-ast/*|.guard/policy.lock.json|analysis_options.yaml|apps/bistre_app/analysis_options.yaml|clippy.toml|deny.toml|justfile|build.rs|*/build.rs|apps/bistre_app/hook/build.dart|pubspec.lock)
+              .github/workflows/*|.github/scripts/*|.github/codeql/*|packaging/*|tools/bistre_guard/*|tools/bistre_lints/*|tools/bistre-lint-ast/*|.guard/policy.lock.json|analysis_options.yaml|apps/bistre_app/analysis_options.yaml|clippy.toml|deny.toml|justfile|build.rs|*/build.rs|apps/bistre_app/hook/build.dart|pubspec.lock)
                 protected_hits+=("$path")
                 ;;
             esac

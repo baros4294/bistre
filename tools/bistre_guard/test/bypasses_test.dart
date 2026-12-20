@@ -347,4 +347,74 @@ pub fn sneaky() {
       expect(rules, contains('rust-literal-store-true'));
     },
   );
+
+  test('policy lock covers .github/scripts/, packaging/, and .github/codeql/ prefixes', () {
+    final root = _tmpRepo(<String, String>{
+      '.github/scripts/verify-android-apk.sh': '#!/bin/sh\necho ok\n',
+      'packaging/linux/build-packages.sh': '#!/bin/sh\necho pkg\n',
+      '.github/codeql/codeql-config.yml': 'name: codeql\n',
+    });
+    final files = <String>[
+      '.github/codeql/codeql-config.yml',
+      '.github/scripts/verify-android-apk.sh',
+      'packaging/linux/build-packages.sh',
+    ];
+    for (final rel in files) {
+      expect(isPolicyCoveredFile(rel), isTrue);
+    }
+    final payload = buildPolicyLockPayload(root, files);
+    File('${root.path}/$policyLockRelPath')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode(payload));
+
+    final cleanErrors = <String>[];
+    checkPolicyLock(root, files, cleanErrors);
+    expect(cleanErrors, isEmpty, reason: cleanErrors.join('\n'));
+
+    File('${root.path}/.github/scripts/verify-android-apk.sh')
+        .writeAsStringSync('#!/bin/sh\necho tampered\n');
+    File('${root.path}/packaging/windows/extra.iss')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('; unhashed\n');
+    final tamperErrors = <String>[];
+    checkPolicyLock(root, <String>[
+      ...files,
+      'packaging/windows/extra.iss',
+    ], tamperErrors);
+    final joined = tamperErrors.join('\n');
+    expect(joined, contains('.github/scripts/verify-android-apk.sh'));
+    expect(joined, contains('SHA-256 mismatch'));
+    expect(joined, contains('packaging/windows/extra.iss'));
+    expect(joined, contains('not locked'));
+  });
+
+  test('workspace Cargo.toml lint guard rejects weakened deny lints and allows dependency bumps', () {
+    final repoRoot = File('../../AGENTS.md').existsSync()
+        ? Directory('../..')
+        : Directory('.');
+    final liveCargo = File('${repoRoot.path}/Cargo.toml').readAsStringSync();
+    final root = _tmpRepo(<String, String>{
+      'Cargo.toml': liveCargo.replaceFirst('hex = "0.4"', 'hex = "0.5"'),
+    });
+    final okErrors = <String>[];
+    checkWorkspaceCargoLints(root, okErrors);
+    expect(okErrors, isEmpty, reason: okErrors.join('\n'));
+
+    final weakened = liveCargo
+        .replaceFirst('unsafe_code = "deny"', 'unsafe_code = "warn"')
+        .replaceFirst(
+          'all = { level = "deny", priority = -1 }',
+          'all = { level = "warn", priority = -1 }',
+        )
+        .replaceFirst('unwrap_used = "deny"', 'unwrap_used = "allow"')
+        .replaceFirst('unused_dependencies = "deny"\n', '');
+    File('${root.path}/Cargo.toml').writeAsStringSync(weakened);
+    final badErrors = <String>[];
+    checkWorkspaceCargoLints(root, badErrors);
+    final joined = badErrors.join('\n');
+    expect(joined, contains('unsafe_code'));
+    expect(joined, contains('`all`'));
+    expect(joined, contains('unwrap_used'));
+    expect(joined, contains('unused_dependencies'));
+  });
 }

@@ -10,13 +10,15 @@ use serde_json::Value;
 use crate::Finding;
 use crate::guard::cache::{CachedFileEntry, GuardCache};
 use crate::guard::fs_util::{atomic_write_bytes, read_string_opt, sha256_hex};
+use crate::guard::gates::cargo_lint_gates::check_workspace_cargo_lints;
 use crate::guard::gates::dart_scanner::find_dart_record_matcher_lines;
 use crate::guard::gates::doc_links::{check_file_names, heading_slug, markdown_anchors};
 use crate::guard::gates::i18n_catalog::check_i18n_in_guard;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
 use crate::guard::gates::workflow_gates::check_workflow_security;
 use crate::guard::policy_lock::{
-    POLICY_LOCK_REL_PATH, check_policy_lock, compiled_numeric_ratchets, load_policy_lock,
+    POLICY_LOCK_REL_PATH, check_policy_lock, compiled_numeric_ratchets, is_policy_covered_file,
+    load_policy_lock,
 };
 use crate::guard::sloc::{
     count_assertions_in_test_source, count_executable_sloc, is_barrel_or_entrypoint_file,
@@ -408,4 +410,106 @@ fn i18n_gate_validates_live_workspace_catalogs_cleanly() {
         findings.is_empty(),
         "expected clean live i18n check, got: {findings:?}"
     );
+}
+
+#[test]
+fn policy_lock_covers_scripts_packaging_and_codeql_prefixes() -> Result<(), String> {
+    let tmp = make_test_dir("policy_prefixes")?;
+    let covered = [
+        (
+            ".github/scripts/verify-android-apk.sh",
+            b"#!/bin/sh\necho ok\n".as_slice(),
+        ),
+        (
+            "packaging/linux/build-packages.sh",
+            b"#!/bin/sh\necho pkg\n".as_slice(),
+        ),
+        (
+            ".github/codeql/codeql-config.yml",
+            b"name: codeql\n".as_slice(),
+        ),
+    ];
+    let mut files_map = serde_json::Map::new();
+    let mut ws = Vec::new();
+    for &(rel, bytes) in &covered {
+        assert!(is_policy_covered_file(rel));
+        atomic_write_bytes(&tmp.join(rel), bytes)?;
+        files_map.insert(rel.to_owned(), Value::from(sha256_hex(bytes)));
+        ws.push(rel.to_owned());
+    }
+    let mut ratchets = serde_json::Map::new();
+    for (k, v) in compiled_numeric_ratchets() {
+        ratchets.insert(k.to_owned(), Value::from(v));
+    }
+    let mut root_obj = serde_json::Map::new();
+    root_obj.insert("ratchets".to_owned(), Value::Object(ratchets));
+    root_obj.insert("files".to_owned(), Value::Object(files_map));
+    let encoded =
+        serde_json::to_vec(&Value::Object(root_obj)).map_err(|e| format!("encode failed: {e}"))?;
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), &encoded)?;
+
+    let (lock, _) = load_policy_lock(&tmp);
+    let mut ok_findings = Vec::new();
+    check_policy_lock(&tmp, &ws, lock.as_ref(), &BTreeMap::new(), &mut ok_findings);
+    assert!(ok_findings.is_empty(), "{ok_findings:?}");
+
+    atomic_write_bytes(
+        &tmp.join(".github/scripts/verify-android-apk.sh"),
+        b"#!/bin/sh\necho bad\n",
+    )?;
+    atomic_write_bytes(&tmp.join("packaging/windows/extra.iss"), b"; unhashed\n")?;
+    ws.push("packaging/windows/extra.iss".to_owned());
+    let mut bad_findings = Vec::new();
+    check_policy_lock(
+        &tmp,
+        &ws,
+        lock.as_ref(),
+        &BTreeMap::new(),
+        &mut bad_findings,
+    );
+    assert!(
+        bad_findings
+            .iter()
+            .any(|f| f.file == ".github/scripts/verify-android-apk.sh" && f.rule == "policy-lock")
+    );
+    assert!(
+        bad_findings
+            .iter()
+            .any(|f| f.file == "packaging/windows/extra.iss" && f.rule == "policy-lock")
+    );
+    cleanup_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn workspace_cargo_lints_guard_rejects_weakening_and_allows_dep_bumps() -> Result<(), String> {
+    let live_cargo = read_string_opt(&repo_root_from_manifest().join("Cargo.toml"))
+        .ok_or_else(|| "missing root Cargo.toml".to_owned())?;
+    let tmp = make_test_dir("cargo_lints")?;
+
+    let dep_bumped = live_cargo.replace("hex = \"0.4\"", "hex = \"0.5\"");
+    atomic_write_bytes(&tmp.join("Cargo.toml"), dep_bumped.as_bytes())?;
+    let mut ok_findings = Vec::new();
+    check_workspace_cargo_lints(&tmp, &mut ok_findings);
+    assert!(ok_findings.is_empty(), "{ok_findings:?}");
+
+    let weakened = live_cargo
+        .replace("unsafe_code = \"deny\"", "unsafe_code = \"warn\"")
+        .replace(
+            "all = { level = \"deny\", priority = -1 }",
+            "all = { level = \"warn\", priority = -1 }",
+        )
+        .replace("unwrap_used = \"deny\"", "unwrap_used = \"allow\"")
+        .replace("unused_dependencies = \"deny\"\n", "");
+    atomic_write_bytes(&tmp.join("Cargo.toml"), weakened.as_bytes())?;
+    let mut bad_findings = Vec::new();
+    check_workspace_cargo_lints(&tmp, &mut bad_findings);
+    let msgs: Vec<&str> = bad_findings.iter().map(|f| f.message.as_str()).collect();
+    assert!(msgs.iter().any(|m| m.contains("unsafe_code")));
+    assert!(msgs.iter().any(|m| m.contains("`all`")));
+    assert!(msgs.iter().any(|m| m.contains("unwrap_used")));
+    assert!(msgs.iter().any(|m| m.contains("unused_dependencies")));
+    assert!(bad_findings.iter().all(|f| f.rule == "rust-lints"));
+    cleanup_dir(&tmp);
+    Ok(())
 }

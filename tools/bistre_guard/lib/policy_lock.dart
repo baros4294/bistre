@@ -69,6 +69,9 @@ const List<String> policyCoveredPrefixes = <String>[
   'tools/bistre-lint-ast/',
   'tools/cli_ui/',
   '.githooks/',
+  '.github/scripts/',
+  '.github/codeql/',
+  'packaging/',
 ];
 
 /// Returns true if [rel] is a policy-protected file covered by `.guard/policy.lock.json`.

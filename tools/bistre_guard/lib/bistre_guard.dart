@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bistre_i18n/bistre_i18n.dart';
 
+import 'gates/cargo_lint_gates.dart';
 import 'gates/doc_gates.dart';
 import 'gates/version_sync_gates.dart';
 import 'gates/workflow_security_gates.dart';
@@ -13,6 +14,7 @@ import 'rust_ast_gate.dart';
 import 'rust_static_perf_gates.dart' show hasNestedCfgAttrBypass;
 import 'static_gates.dart';
 
+export 'gates/cargo_lint_gates.dart';
 export 'gates/doc_gates.dart';
 export 'gates/version_sync_gates.dart';
 export 'gates/workflow_security_gates.dart';
@@ -367,6 +369,7 @@ void checkCodeHygiene(
 }
 
 void _checkWorkspaceManifestHygiene(Directory repoRoot, List<String> errors) {
+  checkWorkspaceCargoLints(repoRoot, errors);
   final cratesDir = Directory('${repoRoot.path}/crates');
   if (cratesDir.existsSync()) {
     for (final entry in cratesDir.listSync().whereType<Directory>()) {
