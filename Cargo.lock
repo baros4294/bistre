@@ -237,7 +237,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bistre-core"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "base64",
  "bistre-crypto",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-crypto"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "argon2",
  "bistre-protocol",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-daemon"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "bistre-core",
  "bistre-crypto",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-ffi"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "bistre-core",
  "bistre-crypto",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-ipc-client"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "base64",
  "bistre-crypto",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-lint-ast"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "hex",
  "proc-macro2",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-protocol"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-storage"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "bistre-protocol",
  "rusqlite",

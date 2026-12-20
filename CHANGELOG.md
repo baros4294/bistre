@@ -2,6 +2,34 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). What each feature does in detail, and what is still partial, is in [`docs/specs/00-architecture.md`](docs/specs/00-architecture.md) (Implementation Status).
 
+## v2.6.0
+
+### Faster startup, smaller binaries, and 120 Hz streaming UI
+
+- **Faster cold start and lower idle wakeups:** Desktop `bistre_ffi` now links IPC-only (shrinking `bistre_ffi.dll` by 88% to `2.08 MiB`), `bistre-daemon` builds with a dedicated size-optimized `panic = "abort"` profile (`9.80 MiB` on Windows, `13.35 MiB` on Linux), boot RPCs coalesce into a single pipelined snapshot, `tiktoken` vocabulary decompression runs lazily off the startup path, and idle repaint timers stop when settled (`desktop_chat_ready_300` down to `90 ms` on Windows CI and `139 ms` on Linux CI, with `0-2` settled idle frames over 8 s).
+- **Bounded memory and zero-copy streaming:** Capped inline IPC frames at `<= 4 MiB` with atomic subscribe/reconciliation on `EventsLaggedEvent`, fixed the 64 MiB `copyPicture` leak, stabilized Markdown block caching, virtualized `ToolDiffViewer`, memoized timeline JSON/diff parsing, debounced `ChatInspectorDrawer` edits, and committed frozen Markdown blocks in `LiveTurnNotifier` for O(1) amortized streaming updates (`22-24 MiB` Dart-owned heap at 10 s idle across 300 chats).
+- **Faster local storage and search:** Added a pooled SQLite read path, multiplexed Named Pipe / Unix domain socket IPC (`~0.06 ms` RPC p50), Schema v16 indexes and FTS5 triggers (`~0.70 ms` word search, `~1.02 ms` trigram search), and lazy checkpoint loading.
+
+### Lossless Persistent Mode, MCP 2026, voice, and scheduled worktrees
+
+- **Lossless Persistent Mode (`ContinuationPlan`):** Upgraded auto-continuation to deterministic Tiers `0..1D` without downgrading reasoning effort, keeping full thought-chain continuity across OpenAI `previous_response_id`, Anthropic thinking signatures, and Gemini thought signatures, alongside submodular UTF-8-safe context compaction.
+- **MCP 2026 & agent harness:** Added MCP OAuth 2.1 (`PKCE S256`, RFC 8707/9207, `127.0.0.1:0` loopback callback, OS-vault tokens), stdio server vault `env` injection, Streamable HTTP transport, atomic non-overlapping cron worktrees, and pure-Rust PDF text extraction.
+- **Voice & Wallet Shield:** Added catalog-driven STT model discovery and audio billing settlement in Wallet Shield alongside Live Voice, plus consolidated 7-tab Settings navigation.
+
+### Durability, zero-data-retention privacy, and security hardening
+
+- **Schema v16-v18 & safe shutdown:** Upgraded SQLite migrations to online `rusqlite::backup::Backup` (`.pre-v*.bak` with `ENOSPC` rollback), added durable `v17` `pending_remote_deletions` cleanup for ephemeral provider uploads, added `v18` `tool_execution_intents` so non-idempotent tool calls fail closed to `Indeterminate` on crash recovery, added authenticated `bistre-daemon --stop` and Unix `SIGTERM` WAL truncation, and eliminated duplicate mutating `Reply` replays across daemon restarts.
+- **Fail-closed privacy & sandboxing:** Enforced OpenRouter `provider.zdr: true` fail-closed handling, prevented `extra_body_fields` from clearing `store: false` or ZDR flags, added window-title and notification privacy masking, hardened workspace file tools with `cap_std` and Windows Job Object containment, expanded `BLOCKED_OPEN_EXTENSIONS` to 49 entries, verified Ed25519 OTA packages over FD-pinned `0700` `O_NOFOLLOW` files with Linux AppImage rollback, and scrubbed PII from crash/panic hooks with per-`data_dir` single-instance locking.
+
+### Accessibility, localization, and platform parity (Windows, Linux, Android)
+
+- **WCAG 2.2 AA & RTL/IME polish:** Audited focus order, `Esc` stack restoration, live-region phase/approval announcements, auto-follow scroll disengagement during active streaming, and 36-site Vietnamese/CJK IME, Arabic BiDi isolation, and CLDR plural handling (`1,279` keys across `en`, `vi`, and `ar`, with bundled `Noto Sans Arabic`).
+- **Native platform hardening:** Added Android SAF workspace mirroring, `TermuxResultReceiver`, foreground-service `onTimeout` WAL flush, and JDK 17/21/25 Gradle compatibility; hardened Linux Wayland/X11 tray (`tray_linux.rs`), GTK3 window bounds, and AppStream metadata (`dev.bistre.bistre_app`); and hardened Windows `TaskbarCreated` tray recovery, DWM framing, and graceful Inno Setup upgrades.
+
+### Engineering toolchain, release automation, and quality gates
+
+- **Native Rust `bistre-guard` & CI speed:** Consolidated static, policy-lock, SLOC, hygiene, i18n, doc, version, and workflow checks into one parallel Rayon Rust binary (`~150 ms` warm), split Flutter tests into 4 balanced shards (`<= 10.0 s` per suite), added Valgrind Callgrind `Ir` and Linux `systemd-run` cgroup v2 / Windows Job Object stress gates, replaced legacy gallery baselines with 40 pairwise Linux golden PNGs (`1:1` bijection) plus opt-in `sync-goldens.yml` / `just sync-goldens`, and wired GitHub Release notes to sync directly from `CHANGELOG.md`.
+
 ## v2.5.0
 
 ### Evolved UI/UX engines: perceptual OKLCH/APCA/CVD color solver, incremental streaming Markdown, and EN/VI/AR fuzzy search

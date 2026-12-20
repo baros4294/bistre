@@ -20,4 +20,7 @@
   <provides>
     <binary>bistre</binary>
   </provides>
+  <releases>
+    <release version="2.6.0" date="2026-12-20" />
+  </releases>
 </component>

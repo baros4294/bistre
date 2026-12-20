@@ -3,7 +3,7 @@
 ; (SQLite WAL database, encrypted vault, attachments) is never touched on upgrade or uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.0"
+  #define MyAppVersion "2.6.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\stage"
