@@ -45,7 +45,74 @@ pub fn is_windows_unc_path(raw: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_loopback_url, is_windows_unc_path};
+    use super::{
+        BistreResult, DiagnosticKey, is_loopback_url, is_windows_unc_path,
+        parse_http_url_without_credentials,
+    };
+
+    #[test]
+    fn parse_http_url_rejects_bad_scheme_and_partial_or_full_credentials() -> BistreResult<()> {
+        let parsed = parse_http_url_without_credentials(
+            "  https://example.com/v1  ",
+            "bad_url",
+            DiagnosticKey::InvalidInput,
+            "bad_scheme",
+        )?;
+        assert_eq!(parsed.as_str(), "https://example.com/v1");
+        let http_parsed = parse_http_url_without_credentials(
+            "http://127.0.0.1:8080/v1",
+            "bad_url",
+            DiagnosticKey::InvalidInput,
+            "bad_scheme",
+        )?;
+        assert_eq!(http_parsed.as_str(), "http://127.0.0.1:8080/v1");
+
+        let invalid = parse_http_url_without_credentials(
+            "not a url",
+            "bad_url",
+            DiagnosticKey::NetworkDestinationBlocked,
+            "bad_scheme",
+        );
+        assert!(matches!(
+            invalid,
+            Err(err) if err.key == DiagnosticKey::InvalidInput
+                && err.detail_code.as_deref() == Some("bad_url")
+        ));
+
+        let bad_scheme = parse_http_url_without_credentials(
+            "ftp://example.com/v1",
+            "bad_url",
+            DiagnosticKey::NetworkDestinationBlocked,
+            "bad_scheme",
+        );
+        assert!(matches!(
+            bad_scheme,
+            Err(err) if err.key == DiagnosticKey::NetworkDestinationBlocked
+                && err.detail_code.as_deref() == Some("bad_scheme")
+        ));
+
+        for with_creds in [
+            "https://user:pass@example.com/v1",
+            "https://user@example.com/v1",
+            "https://:pass@example.com/v1",
+        ] {
+            let blocked = parse_http_url_without_credentials(
+                with_creds,
+                "bad_url",
+                DiagnosticKey::InvalidInput,
+                "bad_scheme",
+            );
+            assert!(
+                matches!(
+                    blocked,
+                    Err(ref err) if err.key == DiagnosticKey::NetworkDestinationBlocked
+                        && err.detail_code.as_deref() == Some("embedded_credentials")
+                ),
+                "expected embedded_credentials rejection for {with_creds}, got {blocked:?}"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn unc_detection_covers_both_slash_styles() {
