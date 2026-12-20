@@ -33,21 +33,18 @@ impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
-                 WHERE id != ?1 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![DEFAULT_WORKSPACE_ID], read_project)
-            .map_err(map_sqlite_err)?;
         let data_dir = self.data_dir();
-        rows.map(|row| {
-            row.map(|p| resolve_project_folder(p, data_dir))
-                .map_err(map_sqlite_err)
-        })
-        .collect()
+        let rows = crate::query_all(
+            &conn,
+            "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
+             WHERE id != ?1 ORDER BY created_at_ms ASC",
+            params![DEFAULT_WORKSPACE_ID],
+            read_project,
+        )?;
+        Ok(rows
+            .into_iter()
+            .map(|p| resolve_project_folder(p, data_dir))
+            .collect())
     }
 
     /// The project `project_id`, or `None` for the default workspace or an unknown id.
@@ -85,9 +82,7 @@ impl StorageHandle {
             None => project.folder_path.clone(),
         });
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             tx.execute(
                 "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5)
@@ -123,9 +118,7 @@ impl StorageHandle {
             ));
         }
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             tx.execute(
                 "UPDATE threads SET workspace_id = ?1 WHERE workspace_id = ?2",
                 params![DEFAULT_WORKSPACE_ID, project_id],
@@ -145,9 +138,7 @@ impl StorageHandle {
     ) -> BistreResult<()> {
         let target = project_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let known: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",

@@ -115,9 +115,7 @@ impl StorageHandle {
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let mut imported_count = 0_u32;
             for bundle in &threads {
                 insert_imported_thread(&tx, bundle, now)?;
@@ -140,15 +138,8 @@ impl StorageHandle {
         })?;
         let now = now_unix_ms();
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded_settings],
-            )
-            .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
+            crate::boot_snapshot::set_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(&tx, &input.kv_sets, &input.kv_deletes)?;
             apply_assistants(&tx, &input.assistants, now)?;
             apply_projects(&tx, &input.projects, now)?;
@@ -160,7 +151,7 @@ impl StorageHandle {
     }
 }
 
-fn clamp_settings(settings: &mut AppSettings) {
+pub(crate) fn clamp_settings(settings: &mut AppSettings) {
     settings.font_size_px = settings.font_size_px.clamp(12, 28);
     settings.line_height_bps = settings.line_height_bps.clamp(13_000, 20_000);
     settings.reading_width_px = settings.reading_width_px.clamp(600, 1120);
@@ -257,19 +248,13 @@ fn apply_kv_mutations(
     deletes: &[String],
 ) -> BistreResult<()> {
     for key in deletes {
-        tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-            .map_err(map_sqlite_err)?;
+        crate::boot_snapshot::delete_kv_meta_on(tx, key)?;
     }
     for (key, value) in sets {
         if key.trim().is_empty() {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
-        tx.execute(
-            "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )
-        .map_err(map_sqlite_err)?;
+        crate::boot_snapshot::set_kv_meta_on(tx, key, value)?;
     }
     Ok(())
 }

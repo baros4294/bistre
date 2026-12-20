@@ -4,11 +4,11 @@
 
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter, types::Value};
+use rusqlite::{Connection, params, params_from_iter, types::Value};
 
 use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole, SearchHit, build_search_snippet};
 
-use crate::{StorageHandle, map_sqlite_err, schema};
+use crate::{StorageHandle, schema};
 
 /// Full-text search within one thread: ?1 FTS query, ?2 thread id, ?3 limit.
 /// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
@@ -187,13 +187,9 @@ fn search_nodes_trigram_or_hybrid(
     sql.push_str(&bind.len().to_string());
     sql.push_str(") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid");
 
-    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map(params_from_iter(bind), |row| {
-            map_search_hit(row, needle_lower, true)
-        })
-        .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+    crate::query_all(conn, &sql, params_from_iter(bind), |row| {
+        map_search_hit(row, needle_lower, true)
+    })
 }
 
 fn escape_like_pattern(term: &str) -> String {
@@ -246,14 +242,10 @@ fn search_nodes_by_scan(
     sql.push_str(" ORDER BY rowid DESC LIMIT ?");
     sql.push_str(&bind.len().to_string());
 
-    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
-    let rows = stmt
-        .query_map(params_from_iter(bind), |row| {
-            map_search_hit(row, &needle, false)
-        })
-        .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+    crate::query_all(conn, &sql, params_from_iter(bind), |row| {
+        map_search_hit(row, &needle, false)
+    })
 }
 
 fn map_search_hit(
@@ -288,35 +280,19 @@ fn run_fts_search(
     limit: i64,
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut stmt = conn
-        .prepare_cached(if thread_id.is_some() {
-            in_thread_sql
-        } else {
-            all_sql
-        })
-        .map_err(map_sqlite_err)?;
     let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, needle_lower, true);
-    let rows = if let Some(tid) = thread_id {
-        stmt.query_map(params![query, tid, limit], mapper)
+    if let Some(tid) = thread_id {
+        crate::query_all(conn, in_thread_sql, params![query, tid, limit], mapper)
     } else {
-        stmt.query_map(params![query, limit], mapper)
+        crate::query_all(conn, all_sql, params![query, limit], mapper)
     }
-    .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
 /// When the search index was marked stale, rebuild both full-text indexes from `nodes`
 /// and restore their triggers, once, at open (before any write; never live). Returns `true`
 /// if the index remains stale after the attempt (so `search_nodes` falls back to a plain scan).
 pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
-    let stale = conn
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional();
-    match stale {
+    match crate::boot_snapshot::get_kv_meta_on(conn, "search.fts_stale") {
         Ok(Some(flag)) if flag == "1" => {}
         Ok(_) => return false,
         Err(err) => {

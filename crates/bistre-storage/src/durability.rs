@@ -79,36 +79,34 @@ pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError
     )
 }
 
+fn set_pragma<V: rusqlite::types::ToSql>(
+    conn: &Connection,
+    name: &str,
+    value: V,
+) -> BistreResult<()> {
+    conn.pragma_update(None, name, value)
+        .map_err(map_sqlite_err)
+}
+
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
-    conn.pragma_update(None, "busy_timeout", 5000_i64)
-        .map_err(map_sqlite_err)?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(map_sqlite_err)?;
-    conn.pragma_update(None, "temp_store", "MEMORY")
-        .map_err(map_sqlite_err)?;
+    set_pragma(conn, "busy_timeout", 5000_i64)?;
+    set_pragma(conn, "foreign_keys", "ON")?;
+    set_pragma(conn, "temp_store", "MEMORY")?;
     match role {
         ConnectionRole::ReadWrite => {
-            conn.pragma_update(None, "journal_mode", "WAL")
-                .map_err(map_sqlite_err)?;
+            set_pragma(conn, "journal_mode", "WAL")?;
             // `FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
-            conn.pragma_update(None, "synchronous", "FULL")
-                .map_err(map_sqlite_err)?;
-            conn.pragma_update(None, "journal_size_limit", 8_388_608_i64)
-                .map_err(map_sqlite_err)?;
-            conn.pragma_update(None, "wal_autocheckpoint", 1000_i64)
-                .map_err(map_sqlite_err)?;
-            conn.pragma_update(None, "secure_delete", "ON")
-                .map_err(map_sqlite_err)?;
-            conn.pragma_update(None, "cache_size", -8000_i64)
-                .map_err(map_sqlite_err)?;
+            set_pragma(conn, "synchronous", "FULL")?;
+            set_pragma(conn, "journal_size_limit", 8_388_608_i64)?;
+            set_pragma(conn, "wal_autocheckpoint", 1000_i64)?;
+            set_pragma(conn, "secure_delete", "ON")?;
+            set_pragma(conn, "cache_size", -8000_i64)?;
         }
         ConnectionRole::ReadOnly => {
             // Never invoke write-mode `PRAGMA journal_mode = WAL` on SQLITE_OPEN_READ_ONLY handles.
-            conn.pragma_update(None, "query_only", "ON")
-                .map_err(map_sqlite_err)?;
-            conn.pragma_update(None, "cache_size", -2000_i64)
-                .map_err(map_sqlite_err)?;
+            set_pragma(conn, "query_only", "ON")?;
+            set_pragma(conn, "cache_size", -2000_i64)?;
         }
     }
     Ok(())

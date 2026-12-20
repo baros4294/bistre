@@ -9,7 +9,6 @@ use super::{
     normalize_topic, now_unix_ms, params, schema,
 };
 use crate::forensic_scrub::commit_node_delete_tx;
-use rusqlite::TransactionBehavior;
 
 pub(crate) const THREAD_COLUMNS: &str =
     "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
@@ -181,9 +180,7 @@ impl StorageHandle {
     ) -> BistreResult<ThreadSummary> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let existing = tx
                 .query_row(
                     &format!("{THREAD_SELECT} WHERE id = ?1"),
@@ -241,16 +238,10 @@ impl StorageHandle {
                     key = err.key.as_key(),
                     "search index corrupt: search triggers dropped and index marked stale"
                 );
-                let tx = conn
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(map_sqlite_err)?;
+                let tx = crate::immediate_tx(conn)?;
                 tx.execute_batch(schema::DROP_SEARCH_TRIGGERS_SQL)
                     .map_err(map_sqlite_err)?;
-                tx.execute(
-                    "INSERT OR REPLACE INTO kv_meta (key, value) VALUES ('search.fts_stale', '1')",
-                    [],
-                )
-                .map_err(map_sqlite_err)?;
+                crate::boot_snapshot::set_kv_meta_on(&tx, "search.fts_stale", "1")?;
                 tx.commit().map_err(map_sqlite_err)?;
                 fts_stale.store(true, Ordering::Release);
                 op(conn)
@@ -264,9 +255,7 @@ impl StorageHandle {
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
         let purge_id = thread_id.clone();
         let removed_nodes = self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let has_runs: bool = tx
                 .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
                 .map_err(map_sqlite_err)?
@@ -294,15 +283,9 @@ impl StorageHandle {
             if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", &thread_id)? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let mut del_kv = tx
-                .prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-                .map_err(map_sqlite_err)?;
             for prefix in THREAD_KV_PREFIXES {
-                del_kv
-                    .execute([format!("{prefix}{thread_id}")])
-                    .map_err(map_sqlite_err)?;
+                crate::boot_snapshot::delete_kv_meta_on(&tx, &format!("{prefix}{thread_id}"))?;
             }
-            drop(del_kv);
             commit_node_delete_tx(tx, had_nodes)
         })?;
         self.event_ring.purge_thread(&purge_id);
@@ -329,9 +312,7 @@ impl StorageHandle {
         let now = now_unix_ms();
 
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             // A parent from another thread (or a missing one) would graft one chat onto
             // another; refuse it in the same transaction as the insert.
             if let Some(pid) = parent_id.as_deref() {
@@ -401,15 +382,13 @@ impl StorageHandle {
     ) -> BistreResult<Vec<NodeRecord>> {
         let cap = i64::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, parent_id, role, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'
-                 ORDER BY rowid DESC LIMIT ?2",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(params![thread_id, cap], |row| {
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, parent_id, role, provider_meta_json, created_at_ms
+             FROM nodes WHERE thread_id = ?1 AND provider_meta_json LIKE '%\"attachments\"%'
+             ORDER BY rowid DESC LIMIT ?2",
+            params![thread_id, cap],
+            |row| {
                 let role_raw: String = row.get(3)?;
                 Ok(NodeRecord {
                     id: row.get(0)?,
@@ -420,9 +399,8 @@ impl StorageHandle {
                     provider_meta_json: row.get(4)?,
                     created_at_ms: row.get(5)?,
                 })
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+            },
+        )
     }
 
     /// A page of `thread_id`'s nodes, oldest first: the newest `limit` (1..=500) written before
@@ -462,9 +440,7 @@ impl StorageHandle {
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let parent_id: Option<String> = tx
                 .query_row(
                     "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
@@ -546,9 +522,7 @@ impl StorageHandle {
             (thread_id.to_owned(), node_id.to_owned(), content.to_owned());
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let node = tx
                 .query_row(
                     "UPDATE nodes SET content = ?3 WHERE id = ?2 AND thread_id = ?1 AND role = ?4
@@ -600,9 +574,7 @@ impl StorageHandle {
         let source_id = thread_id.to_owned();
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let summary = copy_thread_row_returning(
                 &tx,
                 &plan.new_thread_id,
@@ -639,9 +611,7 @@ impl StorageHandle {
         );
         let now = now_unix_ms();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let summary = copy_thread_row_returning(&tx, &new_thread_id, Some(&node_id), now, &source_id)?;
             tx.prepare_cached(
                 "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
@@ -668,9 +638,7 @@ impl StorageHandle {
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let parent_id: Option<String> = tx
                 .query_row(
                     "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
@@ -736,9 +704,7 @@ impl StorageHandle {
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let updated = tx
                 .execute(
                     "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",

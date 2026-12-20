@@ -369,24 +369,12 @@ impl StorageHandle {
 
     /// Saves validated application settings atomically in `kv_meta`.
     pub fn save_settings(&self, mut settings: AppSettings) -> BistreResult<AppSettings> {
-        settings.font_size_px = settings.font_size_px.clamp(12, 28);
-        settings.line_height_bps = settings.line_height_bps.clamp(13_000, 20_000);
-        settings.reading_width_px = settings.reading_width_px.clamp(600, 1120);
-        if let Some(ceiling) = settings.wallet_daily_ceiling_micros
-            && ceiling.as_micros() < 0
-        {
-            settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
-        }
+        batch_import::clamp_settings(&mut settings);
         let encoded = serde_json::to_string(&settings).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded],
-            )
-            .map_err(map_sqlite_err)?;
+            boot_snapshot::set_kv_meta_on(conn, KV_APP_SETTINGS_KEY, &encoded)?;
             Ok(settings)
         })
     }
@@ -404,24 +392,12 @@ impl StorageHandle {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
         let stored = rewrite_relocatable_kv(&key, value, self.data_dir(), true);
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key, stored],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(())
-        })
+        self.write(move |conn| boot_snapshot::set_kv_meta_on(conn, &key, &stored))
     }
 
     /// Deletes a key from `kv_meta`.
     pub fn delete_kv_meta(&self, key: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            conn.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-                .map_err(map_sqlite_err)?;
-            Ok(())
-        })
+        self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
     }
 
     /// Exports a conversation thread cleanly as Markdown or JSON, stripping volatile
@@ -535,6 +511,11 @@ impl Drop for StorageHandle {
 
 fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+pub(crate) fn immediate_tx(conn: &mut Connection) -> BistreResult<rusqlite::Transaction<'_>> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)
 }
 
 pub(crate) fn query_all<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<Vec<T>>

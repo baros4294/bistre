@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
+use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
 use crate::durability::{finalize_forensic_delete, fts_table_exists, map_sqlite_err};
 use crate::read_pool::ReadPool;
 use crate::schema::run_reclaim_storage;
@@ -21,33 +22,17 @@ pub(crate) const FORENSIC_SCRUB_COALESCE_DELAY: Duration = Duration::from_millis
 
 /// Records a durable pending-scrub flag in `kv_meta` inside a delete transaction.
 pub(crate) fn mark_forensic_scrub_pending(conn: &Connection) -> BistreResult<()> {
-    conn.prepare_cached("INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, '1')")
-        .map_err(map_sqlite_err)?
-        .execute([KV_FORENSIC_SCRUB_PENDING_KEY])
-        .map_err(map_sqlite_err)?;
-    Ok(())
+    set_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY, "1")
 }
 
 /// Returns whether a deferred forensic scrub is pending in `kv_meta`.
 pub(crate) fn is_forensic_scrub_pending(conn: &Connection) -> BistreResult<bool> {
-    let val: Option<String> = conn
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = ?1",
-            [KV_FORENSIC_SCRUB_PENDING_KEY],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    Ok(val.as_deref() == Some("1"))
+    Ok(get_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)?.as_deref() == Some("1"))
 }
 
 /// Clears the pending forensic-scrub flag in `kv_meta`.
 pub(crate) fn clear_forensic_scrub_pending(conn: &Connection) -> BistreResult<()> {
-    conn.prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?
-        .execute([KV_FORENSIC_SCRUB_PENDING_KEY])
-        .map_err(map_sqlite_err)?;
-    Ok(())
+    delete_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)
 }
 
 /// Scrubs FTS5 shadow tables (`nodes_fts_tri`, and `nodes_fts` when `secure-delete = 1` was not
@@ -56,15 +41,7 @@ pub(crate) fn scrub_fts5_for_forensic_delete(
     conn: &Connection,
     fts_word_secure_delete: bool,
 ) -> BistreResult<()> {
-    let stale: Option<String> = conn
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    if stale.as_deref() == Some("1") {
+    if get_kv_meta_on(conn, "search.fts_stale")?.as_deref() == Some("1") {
         return Ok(());
     }
     let tables: &[&str] = if fts_word_secure_delete {
@@ -103,21 +80,18 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     let quiesce = read_pool.map(ReadPool::quiesce);
     let finalize_res = finalize_forensic_delete(conn, db_path);
     drop(quiesce);
-    if let Err(err) = finalize_res {
-        if let Err(mark_err) = mark_forensic_scrub_pending(conn) {
-            tracing::warn!(
-                key = mark_err.key.as_key(),
-                "failed to re-mark pending forensic scrub after checkpoint error"
-            );
-        }
-        if let Some(pool) = read_pool {
-            pool.rewarm();
-        }
-        return Err(err);
+    if finalize_res.is_err()
+        && let Err(mark_err) = mark_forensic_scrub_pending(conn)
+    {
+        tracing::warn!(
+            key = mark_err.key.as_key(),
+            "failed to re-mark pending forensic scrub after checkpoint error"
+        );
     }
     if let Some(pool) = read_pool {
         pool.rewarm();
     }
+    finalize_res?;
     Ok(true)
 }
 

@@ -1,6 +1,6 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
@@ -125,9 +125,7 @@ impl StorageHandle {
     ) -> BistreResult<ProviderProfile> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let existing = tx
                 .query_row(
                     &format!("{PROVIDER_SELECT} WHERE id = ?1"),
@@ -249,9 +247,7 @@ impl StorageHandle {
         patch: AssistantPatch,
     ) -> BistreResult<AssistantRecord> {
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let existing = tx
                 .query_row(
                     &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
@@ -293,9 +289,7 @@ impl StorageHandle {
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             let total: i64 = tx
                 .query_row("SELECT COUNT(*) FROM assistants", [], |r| r.get(0))
                 .map_err(map_sqlite_err)?;
@@ -436,12 +430,9 @@ impl StorageHandle {
                 "agent.workspace_folders",
                 "user.avatar_path",
             ];
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::immediate_tx(conn)?;
             for key in EXACT_KEYS {
-                tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-                    .map_err(map_sqlite_err)?;
+                crate::boot_snapshot::delete_kv_meta_on(&tx, key)?;
             }
             for pattern in [
                 "assistant_greeting:%",
@@ -481,12 +472,7 @@ impl StorageHandle {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(map_sqlite_err)?;
             }
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded],
-            )
-            .map_err(map_sqlite_err)?;
+            crate::boot_snapshot::set_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(defaults)
         })

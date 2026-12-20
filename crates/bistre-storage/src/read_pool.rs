@@ -180,24 +180,16 @@ impl ReadPool {
                 }
             }
         }
-        let leftovers = {
-            let mut state = lock_state(&self.inner);
-            if state.quiescing > 0 {
-                fresh
-            } else {
-                let mut extra = Vec::new();
-                for conn in fresh {
-                    if state.idle.len() < MAX_READ_POOL_SIZE {
-                        state.idle.push(conn);
-                    } else {
-                        extra.push(conn);
-                    }
-                }
-                self.inner.cvar.notify_all();
-                extra
-            }
-        };
-        drop(leftovers);
+        let mut state = lock_state(&self.inner);
+        if state.quiescing == 0 {
+            let take = MAX_READ_POOL_SIZE
+                .saturating_sub(state.idle.len())
+                .min(fresh.len());
+            state.idle.extend(fresh.drain(..take));
+            self.inner.cvar.notify_all();
+        }
+        drop(state);
+        drop(fresh);
     }
 
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.

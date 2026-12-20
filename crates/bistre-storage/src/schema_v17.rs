@@ -95,19 +95,17 @@ impl StorageHandle {
         limit: usize,
     ) -> BistreResult<Vec<PendingRemoteDeletion>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms
-                 FROM pending_remote_deletions
-                 WHERE next_retry_at_ms <= ?1 AND attempts < ?2
-                 ORDER BY next_retry_at_ms ASC, created_at_ms ASC
-                 LIMIT ?3",
-            )
-            .map_err(map_sqlite_err)?;
         let max_att = i64::from(max_attempts);
         let bounded_limit = i64::try_from(limit.clamp(1, 1024)).unwrap_or(64);
-        let rows = stmt
-            .query_map(params![now_ms, max_att, bounded_limit], |row| {
+        crate::query_all(
+            &conn,
+            "SELECT id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms
+             FROM pending_remote_deletions
+             WHERE next_retry_at_ms <= ?1 AND attempts < ?2
+             ORDER BY next_retry_at_ms ASC, created_at_ms ASC
+             LIMIT ?3",
+            params![now_ms, max_att, bounded_limit],
+            |row| {
                 let raw_attempts: i64 = row.get(3)?;
                 Ok(PendingRemoteDeletion {
                     id: row.get(0)?,
@@ -117,13 +115,8 @@ impl StorageHandle {
                     next_retry_at_ms: row.get(4)?,
                     created_at_ms: row.get(5)?,
                 })
-            })
-            .map_err(map_sqlite_err)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row.map_err(map_sqlite_err)?);
-        }
-        Ok(out)
+            },
+        )
     }
 
     /// Increments `attempts` for a pending deletion row and schedules its next retry timestamp.
