@@ -346,14 +346,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openNotificationSettings() {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            }
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:$packageName")
-            }
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         runCatching { startActivity(intent) }
     }
@@ -1076,18 +1070,10 @@ class MainActivity : FlutterActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoring = pm?.isIgnoringBatteryOptimizations(packageName) == true
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val backgroundRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            am?.isBackgroundRestricted == true
-        } else {
-            false
-        }
+        val backgroundRestricted = am?.isBackgroundRestricted == true
         val notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
-        val standbyBucket = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-            runCatching { usm?.appStandbyBucket ?: 0 }.getOrDefault(0)
-        } else {
-            0
-        }
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+        val standbyBucket = runCatching { usm?.appStandbyBucket ?: 0 }.getOrDefault(0)
         return mapOf(
             "fgsActive" to BistreAgentService.isRunning,
             "batteryUnrestricted" to ignoring,
