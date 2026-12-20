@@ -7,6 +7,7 @@ import '../motion/scroll_edge_fade.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_interactive.dart';
 import 'press_feedback.dart';
@@ -67,6 +68,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   bool _open = false;
   int _highlightedIndex = 0;
+  bool _keyboardFocus = false;
 
   @override
   void dispose() {
@@ -80,11 +82,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     return idx >= 0 ? idx : 0;
   }
 
-  void _openMenu() {
+  void _openMenu({bool keyboard = false}) {
     if (widget.options.isEmpty) return;
     setState(() {
       _open = true;
       _highlightedIndex = _selectedIndex();
+      _keyboardFocus = keyboard;
     });
     _popover.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -110,7 +113,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     if (_open) {
       _closeMenu(restoreFocus: true);
     } else {
-      _openMenu();
+      _openMenu(
+        keyboard:
+            _triggerFocus.hasFocus &&
+            FocusManager.instance.highlightMode ==
+                FocusHighlightMode.traditional,
+      );
     }
   }
 
@@ -163,22 +171,18 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       _closeMenu(restoreFocus: true);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowDown) {
-      setState(() => _highlightedIndex = (_highlightedIndex + 1) % count);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      setState(
-        () => _highlightedIndex = (_highlightedIndex - 1 + count) % count,
-      );
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.home) {
-      setState(() => _highlightedIndex = 0);
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.end) {
-      setState(() => _highlightedIndex = count - 1);
+    final next = switch (key) {
+      LogicalKeyboardKey.arrowDown => (_highlightedIndex + 1) % count,
+      LogicalKeyboardKey.arrowUp => (_highlightedIndex - 1 + count) % count,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => count - 1,
+      _ => null,
+    };
+    if (next != null) {
+      setState(() {
+        _highlightedIndex = next;
+        _keyboardFocus = true;
+      });
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
@@ -298,6 +302,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     option: widget.options[i],
                     selected: widget.options[i].value == widget.selected,
                     highlighted: i == _highlightedIndex,
+                    showFocusBorder: i == _highlightedIndex && _keyboardFocus,
                     onHover: (inside) {
                       if (inside && _highlightedIndex != i) {
                         setState(() => _highlightedIndex = i);
@@ -319,6 +324,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.highlighted,
+    required this.showFocusBorder,
     required this.onHover,
     required this.onTap,
   });
@@ -326,6 +332,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
   final BistreDropdownOption<T> option;
   final bool selected;
   final bool highlighted;
+  final bool showFocusBorder;
   final ValueChanged<bool> onHover;
   final VoidCallback onTap;
 
@@ -339,12 +346,13 @@ class _DropdownOptionRow<T> extends StatelessWidget {
       excludeSemantics: true,
       semanticsLabel: option.label,
       onHoverChanged: onHover,
-      builder: (_, _, _) => ConstrainedBox(
+      builder: (_, _, focused) => ConstrainedBox(
         constraints: BoxConstraints(minHeight: minTapTarget),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: highlighted || selected ? theme.hoverTint : null,
             borderRadius: BorderRadius.circular(6),
+            border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(

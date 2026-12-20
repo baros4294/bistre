@@ -1,6 +1,5 @@
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
-import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';

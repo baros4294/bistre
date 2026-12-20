@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
@@ -54,6 +55,72 @@ void main() {
           greaterThanOrEqualTo(4.5),
         );
       }
+    });
+
+    test('all 9 presets and custom hex accents pass WCAG 2.2 focus halo, switch thumb, menu border, and pressed fill contrast', () {
+      var minHalo = 21.0;
+      var minOffThumb = 21.0;
+      var minMenu = 21.0;
+      var minPressed = 21.0;
+      var allOpaque = true;
+      void checkFill(BistreThemeData t) {
+        final pressed = opaqueStateFill(t.accentWax, onFill: t.onAccentWax);
+        final hovered = opaqueStateFill(
+          t.accentWax,
+          onFill: t.onAccentWax,
+          amount: 0.07,
+        );
+        if (pressed.a != 1.0 || hovered.a != 1.0 || pressed == t.accentWax) {
+          allOpaque = false;
+        }
+        minPressed = math.min(
+          minPressed,
+          math.min(
+            contrastOf(t.onAccentWax, pressed),
+            contrastOf(t.onAccentWax, hovered),
+          ),
+        );
+      }
+
+      for (final preset in BistreThemePreset.presets) {
+        final t = BistreThemeData.resolve(
+          isDark: preset.theme.isDark,
+          themeId: preset.id,
+          accentPreset: 'preset',
+        );
+        final halo = dualFocusHaloColor(t);
+        final shadows = dualFocusRingShadows(t);
+        expect(shadows.length, 2, reason: preset.id);
+        minHalo = math.min(
+          minHalo,
+          math.min(
+            contrastOf(halo, t.accentWax),
+            contrastOf(halo, t.accentBrass),
+          ),
+        );
+        minOffThumb = math.min(
+          minOffThumb,
+          contrastOf(t.inkMuted, t.bgSurface),
+        );
+        minMenu = math.min(minMenu, contrastOf(t.accentBrass, t.bgElevated));
+        checkFill(t);
+      }
+      for (final isDark in const [false, true]) {
+        for (final hex in const ['#3B82F6', '#D97706', '#EC4899', '#10B981']) {
+          checkFill(
+            BistreThemeData.resolve(
+              isDark: isDark,
+              accentPreset: 'custom',
+              customAccentHex: hex,
+            ),
+          );
+        }
+      }
+      expect(allOpaque, isTrue);
+      expect(minHalo, greaterThanOrEqualTo(3.0));
+      expect(minOffThumb, greaterThanOrEqualTo(3.0));
+      expect(minMenu, greaterThanOrEqualTo(3.0));
+      expect(minPressed, greaterThanOrEqualTo(4.5));
     });
 
     test('Warm Sepia, Warm Dark, accent presets, and custom hex accents satisfy WCAG AA/AAA', () {

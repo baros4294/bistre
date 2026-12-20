@@ -10,6 +10,7 @@ import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
@@ -519,17 +520,14 @@ class _BistreSwitchState extends State<BistreSwitch>
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final enabled = widget.enabled;
-    final offTrack = enabled
-        ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: 0.5);
-    final onTrack = enabled
-        ? theme.accentWax
-        : theme.bgSurface.withValues(alpha: 0.5);
+    final disabledTrack = theme.bgSurface.withValues(alpha: 0.5);
+    final offTrack = enabled ? theme.bgSurface : disabledTrack;
+    final onTrack = enabled ? theme.accentWax : disabledTrack;
     final thumbChild = SizedBox.square(
       dimension: 18,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: widget.value ? theme.onAccentWax : theme.bgElevated,
+          color: widget.value ? theme.onAccentWax : theme.inkMuted,
           shape: BoxShape.circle,
           boxShadow: theme.cardShadow,
         ),
@@ -545,7 +543,6 @@ class _BistreSwitchState extends State<BistreSwitch>
         onTap: enabled ? _toggle : null,
         builder: (context, _, focused) {
           final offBorder = focused ? theme.accentBrass : theme.borderControl;
-          final onBorder = focused ? theme.accentBrass : theme.accentWax;
           return SizedBox(
             width: 42,
             height: 24,
@@ -561,9 +558,12 @@ class _BistreSwitchState extends State<BistreSwitch>
                     color: BistreHsv.lerpColor(offTrack, onTrack, t),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: BistreHsv.lerpColor(offBorder, onBorder, t),
-                      width: focused ? 2 : 1,
+                      color: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
+                      width: focused && !widget.value ? 2 : 1,
                     ),
+                    boxShadow: focused && widget.value
+                        ? dualFocusRingShadows(theme)
+                        : null,
                   ),
                   child: Padding(
                     padding: const EdgeInsetsDirectional.all(2),

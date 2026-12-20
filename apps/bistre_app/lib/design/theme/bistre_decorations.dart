@@ -1,9 +1,58 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
 
 /// Width of the single bold start-edge accent bar.
 const double kRubricMarkWidth = 3;
+
+/// Inner halo and outer focus ring widths for filled controls (W3C C40 / G195).
+const double kDualFocusInnerWidth = 1.5;
+const double kDualFocusOuterWidth = 2.0;
+
+/// Picks the higher-contrast inner halo (`onAccentWax` or `bgCanvas`) against both accents.
+Color dualFocusHaloColor(BistreThemeData theme) {
+  double minRatio(Color c) => math.min(
+    BistreAccentOption.contrastRatio(c, theme.accentWax),
+    BistreAccentOption.contrastRatio(c, theme.accentBrass),
+  );
+  return minRatio(theme.onAccentWax) >= minRatio(theme.bgCanvas)
+      ? theme.onAccentWax
+      : theme.bgCanvas;
+}
+
+/// Pure-Widgets dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`, W3C C40 / G195).
+List<BoxShadow> dualFocusRingShadows(
+  BistreThemeData theme, {
+  List<BoxShadow> baseShadows = const <BoxShadow>[],
+}) => <BoxShadow>[
+  ...baseShadows,
+  BoxShadow(
+    color: theme.accentBrass,
+    spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
+  ),
+  BoxShadow(
+    color: dualFocusHaloColor(theme),
+    spreadRadius: kDualFocusInnerWidth,
+  ),
+];
+
+/// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
+Color opaqueStateFill(
+  Color fill, {
+  required Color onFill,
+  double amount = 0.14,
+}) => BistreAccentOption.opaqueStateFill(fill, onFill: onFill, amount: amount);
+
+/// 2 px `accentBrass` keyboard focus border for menu/dropdown items (transparent when unfocused).
+Border menuFocusBorder(BistreThemeData theme, {required bool focused}) =>
+    Border.all(
+      color: focused
+          ? theme.accentBrass
+          : theme.accentBrass.withValues(alpha: 0),
+      width: 2,
+    );
 
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {
