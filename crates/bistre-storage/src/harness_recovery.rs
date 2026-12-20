@@ -316,46 +316,35 @@ impl StorageHandle {
 }
 
 fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
-    let mut stmt = tx
-        .prepare_cached(
-            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                    unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                    partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                    created_at_ms, updated_at_ms
-             FROM agent_runs
-             WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-             ORDER BY updated_at_ms DESC",
-        )
-        .map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map([], map_agent_run_row)
-        .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+    crate::query_all(
+        tx,
+        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
+                unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
+                partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
+                created_at_ms, updated_at_ms
+         FROM agent_runs
+         WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
+         ORDER BY updated_at_ms DESC",
+        [],
+        map_agent_run_row,
+    )
 }
 
 fn interrupt_running_tool_steps(
     tx: &rusqlite::Transaction<'_>,
     replay_safe: &HashSet<String>,
 ) -> BistreResult<(u32, u32)> {
-    let running_steps: Vec<(String, String)> = {
-        let mut stmt = tx
-            .prepare_cached(
-                "SELECT s.id, s.tool_name
-                 FROM run_steps s
-                 JOIN agent_runs r ON s.run_id = r.id
-                 WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-                   AND s.kind = 'tool_call'
-                   AND s.status = 'running'",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?
-    };
+    let running_steps = crate::query_all(
+        tx,
+        "SELECT s.id, s.tool_name
+         FROM run_steps s
+         JOIN agent_runs r ON s.run_id = r.id
+         WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
+           AND s.kind = 'tool_call'
+           AND s.status = 'running'",
+        [],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
     if running_steps.is_empty() {
         return Ok((0, 0));
     }

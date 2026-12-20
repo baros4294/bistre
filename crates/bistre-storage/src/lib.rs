@@ -16,6 +16,7 @@ pub mod durability;
 mod fork_plan;
 pub mod harness;
 mod harness_recovery;
+mod node_lookup;
 mod project_repo;
 mod read_pool;
 mod schema;
@@ -68,8 +69,9 @@ pub use durability::{
     STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY, configure_sqlite_connection,
     sanitize_portable_meta,
 };
-pub use harness::{AgentRunUpdate, CreateAgentRunParams};
+pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
+pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
@@ -523,6 +525,23 @@ where
     let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
     let rows = stmt.query_map(p, f).map_err(map_sqlite_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+}
+
+pub(crate) fn query_opt<T, P, F>(
+    conn: &Connection,
+    sql: &str,
+    p: P,
+    f: F,
+) -> BistreResult<Option<T>>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, f)
+        .optional()
+        .map_err(map_sqlite_err)
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {

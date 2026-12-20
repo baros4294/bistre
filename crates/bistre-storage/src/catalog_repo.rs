@@ -43,12 +43,12 @@ impl StorageHandle {
     /// Fetches a single provider profile by ID.
     pub fn get_provider(&self, provider_id: &str) -> BistreResult<Option<ProviderProfile>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{PROVIDER_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([provider_id], map_provider_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{PROVIDER_SELECT} WHERE id = ?1"),
+            [provider_id],
+            map_provider_row,
+        )
     }
 
     /// Creates a provider profile of any supported dialect (`OpenAi`, `GoogleGemini`, `Anthropic`, `CustomOpenAi`).
@@ -252,15 +252,13 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let existing = tx
-                .query_row(
-                    &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
-                    [&assistant_id],
-                    map_assistant_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                &tx,
+                &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
+                [&assistant_id],
+                map_assistant_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let updated = apply_assistant_patch(existing, patch)?;
             tx.execute(
@@ -306,14 +304,12 @@ impl StorageHandle {
                 ));
             }
 
-            let fallback_id: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
-                    [&assistant_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?;
+            let fallback_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
+                [&assistant_id],
+                |r| r.get(0),
+            )?;
             let Some(fallback_id) = fallback_id else {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,

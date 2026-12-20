@@ -288,21 +288,12 @@ fn run_fts_search(
     limit: i64,
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut stmt = conn
-        .prepare_cached(if thread_id.is_some() {
-            in_thread_sql
-        } else {
-            all_sql
-        })
-        .map_err(map_sqlite_err)?;
     let mapper = |row: &rusqlite::Row<'_>| map_search_hit(row, needle_lower, true);
-    let rows = if let Some(tid) = thread_id {
-        stmt.query_map(params![query, tid, limit], mapper)
+    if let Some(tid) = thread_id {
+        crate::query_all(conn, in_thread_sql, params![query, tid, limit], mapper)
     } else {
-        stmt.query_map(params![query, limit], mapper)
+        crate::query_all(conn, all_sql, params![query, limit], mapper)
     }
-    .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
 /// When the search index was marked stale, rebuild both full-text indexes from `nodes`

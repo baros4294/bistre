@@ -477,8 +477,7 @@ impl InProcessEngine {
                 ));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            if !nodes.iter().any(|n| n.id == user_node_id) {
+            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             if !guidance.is_empty() {
@@ -505,10 +504,10 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
             let turn = self.prepare_thread_turn(&thread_id)?;
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            let target = nodes
-                .into_iter()
-                .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
+            let target = self
+                .storage
+                .get_node(&thread_id, &assistant_node_id)?
+                .filter(|n| n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             self.stop_previous_run(&thread_id).await;
@@ -528,10 +527,9 @@ impl InProcessEngine {
         new_content: String,
     ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
         Box::pin(async move {
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            let original = nodes
-                .into_iter()
-                .find(|n| n.id == node_id)
+            let original = self
+                .storage
+                .get_node(&thread_id, &node_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let preserved =
                 crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());

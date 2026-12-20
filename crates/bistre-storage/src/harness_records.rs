@@ -1,10 +1,17 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    AttachmentRecord, BistreResult, CronJobRecord, MemoryEntryRecord, OptionalExtension,
-    StorageHandle, Uuid, WorkspaceCheckpointRecord, map_attachment_row, map_checkpoint_row,
-    map_cron_job_row, map_memory_row, map_sqlite_err, now_unix_ms, params,
+    AttachmentRecord, BistreResult, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
+    WorkspaceCheckpointRecord, map_attachment_row, map_checkpoint_row, map_cron_job_row,
+    map_memory_row, map_sqlite_err, now_unix_ms, params,
 };
+
+/// Lightweight attachment hash and storage path reference without `extracted_text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentRef {
+    pub sha256: String,
+    pub storage_rel_path: String,
+}
 
 impl StorageHandle {
     /// Stores a pre-edit workspace file snapshot (`workspace_checkpoints`) for instant 1-click Rewind.
@@ -78,15 +85,13 @@ impl StorageHandle {
         checkpoint_id: &str,
     ) -> BistreResult<Option<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 FROM workspace_checkpoints WHERE id = ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([checkpoint_id], map_checkpoint_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
+             FROM workspace_checkpoints WHERE id = ?1",
+            [checkpoint_id],
+            map_checkpoint_row,
+        )
     }
 
     /// Persists multimodal attachment metadata linked to a thread/node.
@@ -158,6 +163,24 @@ impl StorageHandle {
         )
     }
 
+    /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
+    /// `extracted_text`.
+    pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {
+        let conn = self.open_reader()?;
+        crate::query_all(
+            &conn,
+            "SELECT sha256, storage_rel_path
+             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            [thread_id],
+            |row| {
+                Ok(AttachmentRef {
+                    sha256: row.get(0)?,
+                    storage_rel_path: row.get(1)?,
+                })
+            },
+        )
+    }
+
     /// Upserts a persistent cross-chat / workspace / assistant memory item.
     #[expect(
         clippy::too_many_arguments,
@@ -218,21 +241,23 @@ impl StorageHandle {
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        let sql = if scope.is_some() {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC"
+        if let Some(sc) = scope {
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
+                [sc],
+                map_memory_row,
+            )
         } else {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC"
-        };
-        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
-        let rows = if let Some(sc) = scope {
-            stmt.query_map([sc], map_memory_row)
-        } else {
-            stmt.query_map([], map_memory_row)
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
+                [],
+                map_memory_row,
+            )
         }
-        .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }
 
     /// Deletes a memory entry by ID.

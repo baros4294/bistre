@@ -354,14 +354,12 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        let mut run = stmt
-            .query_row([run_id], map_agent_run_row)
-            .optional()
-            .map_err(map_sqlite_err)?;
-        drop(stmt);
+        let mut run = crate::query_opt(
+            &conn,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?;
         if let Some(ref mut rec) = run {
             hydrate_run_chunks(&conn, rec)?;
         }
@@ -392,19 +390,11 @@ impl StorageHandle {
                 format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
             }
         };
-        let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_err)?;
         let mut runs = if let Some(tid) = thread_id {
-            stmt.query_map(params![tid, capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(map_sqlite_err)?
+            crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
         } else {
-            stmt.query_map(params![capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(map_sqlite_err)?
+            crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
         };
-        drop(stmt);
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -517,14 +507,12 @@ impl StorageHandle {
     /// Lazily hydrates a step's full output (the overflow blob when spilled, else `output_json`).
     pub fn load_run_step_output(&self, step_id: &str) -> BistreResult<Option<String>> {
         let conn = self.open_reader()?;
-        let row: Option<(String, Option<Vec<u8>>)> = conn
-            .query_row(
-                "SELECT output_json, result_overflow FROM run_steps WHERE id = ?1",
-                [step_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
+        let row = crate::query_opt(
+            &conn,
+            "SELECT output_json, result_overflow FROM run_steps WHERE id = ?1",
+            [step_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)),
+        )?;
         Ok(row.map(|(inline, blob)| {
             blob.map_or(inline, |b| String::from_utf8_lossy(&b).into_owned())
         }))
@@ -533,18 +521,15 @@ impl StorageHandle {
     /// Lists all steps for an `agent_runs` execution in order.
     pub fn list_run_steps(&self, run_id: &str) -> BistreResult<Vec<RunStepRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key,
-                        status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms
-                 FROM run_steps WHERE run_id = ?1
-                 ORDER BY step_index ASC, created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([run_id], map_run_step_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key,
+                    status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms
+             FROM run_steps WHERE run_id = ?1
+             ORDER BY step_index ASC, created_at_ms ASC",
+            [run_id],
+            map_run_step_row,
+        )
     }
 
     /// Enqueues a mid-stream user steering message persisted in SQLite WAL.
@@ -918,18 +903,13 @@ fn write_staged_chunks(
 }
 
 fn hydrate_run_chunks(conn: &Connection, run: &mut AgentRunRecord) -> BistreResult<()> {
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT kind, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY kind ASC, seq ASC",
-        )
-        .map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map([&run.id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(map_sqlite_err)?;
-    for row in rows {
-        let (kind, chunk) = row.map_err(map_sqlite_err)?;
+    let rows = crate::query_all(
+        conn,
+        "SELECT kind, chunk FROM agent_run_chunks WHERE run_id = ?1 ORDER BY kind ASC, seq ASC",
+        [&run.id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    for (kind, chunk) in rows {
         let dst = if kind == "thinking" {
             &mut run.partial_thinking_buffer
         } else {
@@ -942,6 +922,8 @@ fn hydrate_run_chunks(conn: &Connection, run: &mut AgentRunRecord) -> BistreResu
 
 #[path = "harness_records.rs"]
 mod records;
+
+pub use records::AttachmentRef;
 
 #[cfg(test)]
 #[path = "tests/harness_tests.rs"]

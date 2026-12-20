@@ -26,7 +26,7 @@ pub(crate) const CONTEXT_PRUNE_OFFER_PERCENT: u64 = 30;
 /// `kv_meta` prefix storing reversibly masked `NodeRole::Tool` node IDs (`3B-P0-3`).
 pub(crate) const MASKED_TOOL_KEY_PREFIX: &str = "thread_masked_tools:";
 /// Maximum node IDs accepted in one `mask` call.
-const MAX_MASK_IDS: usize = 64;
+const MAX_MASK_IDS: usize = bistre_storage::MAX_NODE_ROLE_LOOKUP_IDS;
 /// Maximum persisted masked `NodeRole::Tool` node IDs per thread.
 const MAX_MASKED_TOOLS: usize = 512;
 /// Maximum summary characters accepted in one `fold` call.
@@ -203,11 +203,11 @@ fn dispatch_mask(
         .and_then(Value::as_array)
         .filter(|arr| !arr.is_empty() && arr.len() <= MAX_MASK_IDS)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "node_ids"))?;
-    let node_roles: HashMap<String, NodeRole> = storage
-        .list_nodes(thread_id)?
-        .into_iter()
-        .map(|n| (n.id, n.role))
+    let lookup_ids: Vec<&str> = raw_ids
+        .iter()
+        .filter_map(|raw| raw.as_str().map(str::trim).filter(|s| !s.is_empty()))
         .collect();
+    let node_roles: HashMap<String, NodeRole> = storage.get_node_roles(thread_id, &lookup_ids)?;
     let mut masked_tools = load_masked_tools(storage, thread_id)?;
     let mut masked_tools_dirty = false;
     let mut masked_ids: Vec<String> = Vec::new();
