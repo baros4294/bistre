@@ -1118,6 +1118,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Setup Temurin JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -1177,6 +1178,10 @@ jobs:
           echo "::endgroup::"
       - name: Run Clippy for Android code paths
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1189,13 +1194,17 @@ jobs:
           export CC_aarch64_linux_android="${tc}/aarch64-linux-android29-clang"
           export AR_aarch64_linux_android="${tc}/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang"
+          clippy_diff_args=()
+          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            clippy_diff_args=(--base-sha "$BASE_SHA" --head-sha "$HEAD_SHA")
+          fi
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
           echo "::group::Clippy aarch64-linux-android"
           set +e
           dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --no-prune \
             --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
-            --features bistre-ffi/in-process-engine 2>&1 | tee "$log_tmp"
+            --features bistre-ffi/in-process-engine "${clippy_diff_args[@]}" 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
