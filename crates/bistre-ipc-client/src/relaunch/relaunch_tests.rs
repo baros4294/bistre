@@ -1,23 +1,30 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use bistre_protocol::{
-    AppHealthSnapshot, BistreError, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse,
-    DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
+    AppHealthSnapshot, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent,
+    IPC_PROTOCOL_VERSION,
 };
+use bistre_protocol::{BistreError, DiagnosticKey};
 use tempfile::tempdir;
+#[cfg(unix)]
 use tokio::sync::{Notify, broadcast, watch};
 
-use super::{
-    FollowConfig, MAX_RELAUNCHES, RelaunchCoordinator, SupervisorTimings, follow_events,
-    subscribe_events,
-};
+#[cfg(unix)]
+use super::{FollowConfig, SupervisorTimings, follow_events, subscribe_events};
+use super::{MAX_RELAUNCHES, RelaunchCoordinator};
+use crate::DaemonRelauncher;
+#[cfg(unix)]
 use crate::client::{prepare_unix_socket_dir, read_ipc_frame, write_ipc_frame};
-use crate::{CORE_VERSION, DaemonRelauncher, SUBSCRIBE_EVENTS};
+#[cfg(unix)]
+use crate::{CORE_VERSION, SUBSCRIBE_EVENTS};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[cfg(unix)]
 fn fast_test_timings() -> SupervisorTimings {
     SupervisorTimings {
         fast_delays: vec![Duration::from_millis(5), Duration::from_millis(5)],
