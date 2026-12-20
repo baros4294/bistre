@@ -210,7 +210,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 620.0);
 
-    return _OverlayModalFrame(
+    return _overlayModalFrame(
+      theme,
       onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       maxWidth: maxW,
@@ -576,7 +577,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ),
     ];
 
-    return _OverlayModalFrame(
+    return _overlayModalFrame(
+      theme,
       onClose: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
       maxWidth: maxW,
@@ -757,58 +759,43 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 /// Longest side an attachment preview is decoded at.
 const int kMaxPreviewDecodePx = 2560;
 
-class _OverlayModalFrame extends StatelessWidget {
-  const _OverlayModalFrame({
-    required this.onClose,
-    required this.reduceMotionOverride,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.header,
-    required this.body,
-    this.footer,
-  });
-
-  final VoidCallback onClose;
-  final bool reduceMotionOverride;
-  final double maxWidth;
-  final double maxHeight;
-  final Widget header;
-  final Widget body;
-  final Widget? footer;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return FolioModalBackdrop(
-      onDismiss: onClose,
-      reduceMotionOverride: reduceMotionOverride,
-      child: GestureDetector(
-        onTap: () {},
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-          child: FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: 12,
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            boxShadow: theme.floatingShadow,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const SizedBox(height: BistreSpacing.s12),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s12),
-                Flexible(child: body),
-                if (footer case final footerWidget?) ...[
-                  const SizedBox(height: BistreSpacing.s12),
-                  footerWidget,
-                ],
-              ],
-            ),
-          ),
+Widget _overlayModalFrame(
+  BistreThemeData theme, {
+  required VoidCallback onClose,
+  required bool reduceMotionOverride,
+  required double maxWidth,
+  required double maxHeight,
+  required Widget header,
+  required Widget body,
+  Widget? footer,
+}) => FolioModalBackdrop(
+  onDismiss: onClose,
+  reduceMotionOverride: reduceMotionOverride,
+  child: GestureDetector(
+    onTap: () {},
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        borderRadius: 12,
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        boxShadow: theme.floatingShadow,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: BistreSpacing.s12),
+            const FolioDivider(),
+            const SizedBox(height: BistreSpacing.s12),
+            Flexible(child: body),
+            if (footer case final footerWidget?) ...[
+              const SizedBox(height: BistreSpacing.s12),
+              footerWidget,
+            ],
+          ],
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

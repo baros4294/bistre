@@ -1,10 +1,16 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
+import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +22,25 @@ import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+
+EngineProvider _syntheticProvider({
+  String id = 'p1',
+  String name = 'OpenAI',
+  bool isReady = true,
+}) => EngineProvider(
+  id: id,
+  name: name,
+  dialect: 'openai',
+  baseUrl: 'https://api.openai.com/v1',
+  defaultModel: 'test-chat-model',
+  isEnabled: true,
+  hasApiKey: isReady,
+  keyHint: '',
+  isBuiltin: false,
+  useServerStateCache: false,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+);
 
 void main() {
   testWidgets(
@@ -176,11 +201,13 @@ void main() {
           ),
         );
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final k in const [
-          L10nKey.providerKeyRemove,
-          L10nKey.settingsProviderRemoveModel,
+        for (final label in <String>[
+          s.l10n.t(L10nKey.providerKeyRemove, <String, Object?>{
+            'label': s.t(L10nKey.providerKeyPrimaryBadge),
+          }),
+          s.t(L10nKey.settingsProviderRemoveModel),
         ]) {
-          final btn = iconButtonByLabel(s.t(k));
+          final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
@@ -268,6 +295,244 @@ void main() {
         await openSettingsTab(t, c, SettingsTab.updates);
         expect(c.assistants.first.name, 'Default Renamed');
       });
+    },
+  );
+
+  testWidgets('Sidebar run-state marks use distinct shapes and labels', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    try {
+      const thread = EngineThread(
+        id: 't1',
+        workspaceId: 'w1',
+        title: 'Design review',
+        mode: 'chat',
+        createdAtMs: 1000,
+        updatedAtMs: 2000,
+      );
+      const states = <ThreadRunState>[
+        ThreadRunState.running,
+        ThreadRunState.awaitingApproval,
+        ThreadRunState.doneUnread,
+        ThreadRunState.failed,
+      ];
+
+      final l10n = await pumpFresh(
+        tester,
+        Column(
+          children: [
+            for (final st in states)
+              ThreadListTile(
+                thread: thread,
+                runState: st,
+                isSelected: false,
+                isConfirmingDelete: false,
+                isGeneratingTitle: false,
+                subtitle: null,
+                onTap: () {},
+                onTogglePin: () {},
+                onRename: () {},
+                onRegenerateTitle: () {},
+                onRequestDelete: () {},
+              ),
+          ],
+        ),
+        size: const Size(480, 480),
+        settle: true,
+      );
+
+      final marks = tester
+          .widgetList<BistreStatusMark>(find.byType(BistreStatusMark))
+          .toList();
+      expect(marks.map((m) => m.shape).toList(), <BistreStatusShape>[
+        BistreStatusShape.ring,
+        BistreStatusShape.triangle,
+        BistreStatusShape.dot,
+        BistreStatusShape.cross,
+      ]);
+      expect(marks[0].semanticsLabel, l10n.t(L10nKey.sidebarRunRunning));
+      expect(marks[1].semanticsLabel, l10n.t(L10nKey.sidebarRunAwaiting));
+      expect(marks[2].semanticsLabel, l10n.t(L10nKey.sidebarRunDoneUnread));
+      expect(marks[3].semanticsLabel, l10n.t(L10nKey.sidebarRunFailed));
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets('Provider status marks use distinct shapes and labels', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    try {
+      final l10n = await pumpFresh(
+        tester,
+        Column(
+          children: [
+            ProviderListRow(
+              provider: _syntheticProvider(id: 'a', name: 'Active'),
+              selected: false,
+              isActiveGlobal: true,
+              onTap: () {},
+            ),
+            ProviderListRow(
+              provider: _syntheticProvider(id: 'r', name: 'Ready'),
+              selected: false,
+              isActiveGlobal: false,
+              onTap: () {},
+            ),
+            ProviderListRow(
+              provider: _syntheticProvider(
+                id: 'u',
+                name: 'Unready',
+                isReady: false,
+              ),
+              selected: false,
+              isActiveGlobal: false,
+              onTap: () {},
+            ),
+          ],
+        ),
+        size: const Size(480, 360),
+        settle: true,
+      );
+
+      final marks = tester
+          .widgetList<BistreStatusMark>(find.byType(BistreStatusMark))
+          .toList();
+      expect(marks.map((m) => m.shape).toList(), <BistreStatusShape>[
+        BistreStatusShape.filledCheck,
+        BistreStatusShape.ring,
+        BistreStatusShape.dash,
+      ]);
+      expect(marks[0].semanticsLabel, l10n.t(L10nKey.providerStatusActive));
+      expect(marks[1].semanticsLabel, l10n.t(L10nKey.providerStatusConnected));
+      expect(
+        marks[2].semanticsLabel,
+        l10n.t(L10nKey.providerStatusNotConnected),
+      );
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets(
+    'Studio max-checks stepper buttons have distinct labels in en/vi/ar',
+    (tester) async {
+      const goal = EngineThreadGoal(
+        objective: 'Verify tests',
+        completed: false,
+        updatedAtMs: 1000,
+      );
+
+      for (final locale in const <String>['en', 'vi', 'ar']) {
+        final l10n = await pumpFresh(
+          tester,
+          StudioGoalSection(goal: goal, onClear: () {}, onSave: (_, _) {}),
+          locale: locale,
+          settle: true,
+        );
+        await tester.tap(iconButtonByIcon(BistreUiIcon.edit));
+        await tester.pumpAndSettle();
+
+        final decLabel = l10n.t(L10nKey.studioGoalDecreaseMaxChecks);
+        final incLabel = l10n.t(L10nKey.studioGoalIncreaseMaxChecks);
+        expect(decLabel, isNotEmpty);
+        expect(incLabel, isNotEmpty);
+        expect(decLabel, isNot(equals(incLabel)));
+        expect(iconButtonByLabel(decLabel), findsOneWidget);
+        expect(iconButtonByLabel(incLabel), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'Provider API key rows and SplitSecondaryPane expose distinct labels',
+    (tester) async {
+      final gw = wireShareCodeGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final apiKeyCtrl = TextEditingController();
+      final apiKeyFocus = FocusNode();
+      addTearDown(() async {
+        apiKeyCtrl.dispose();
+        apiKeyFocus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_a11y_labels');
+
+      final l10n = await pumpFresh(
+        tester,
+        ProviderApiKeyVaultCard(
+          controller: ctrl,
+          provider: _syntheticProvider(),
+          storedKeys: const <String>['sk-primary-123456', 'sk-second-654321'],
+          revealedIndices: const <int>{1},
+          apiKeyCtrl: apiKeyCtrl,
+          apiKeyFocus: apiKeyFocus,
+          showKey: false,
+          autoFetchModels: false,
+          onToggleShowKey: () {},
+          onToggleRevealIndex: (_) {},
+          onFlushUnsavedConfig: () async {},
+          onReloadStoredKeys: () async {},
+          onClearRevealed: () {},
+        ),
+        size: const Size(640, 600),
+        settle: true,
+      );
+
+      final primary = l10n.t(L10nKey.providerKeyPrimaryBadge);
+      expect(
+        iconButtonByLabel(
+          l10n.t(L10nKey.providerKeyShowItem, <String, Object?>{
+            'label': primary,
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        iconButtonByLabel(
+          l10n.t(L10nKey.providerKeyHideItem, <String, Object?>{'label': '#2'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        iconButtonByLabel(
+          l10n.t(L10nKey.providerKeyRemove, <String, Object?>{
+            'label': primary,
+          }),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        iconButtonByLabel(
+          l10n.t(L10nKey.providerKeyRemove, <String, Object?>{'label': '#2'}),
+        ),
+        findsOneWidget,
+      );
+
+      final secondThread = gw.seedThread(
+        title: 'Reference chat',
+        updatedAtMs: 500,
+      );
+      await ctrl.bootstrap('/tmp/bistre_a11y_labels');
+      ctrl.toggleSplitView(secondaryThreadId: secondThread.id);
+
+      final splitL10n = await pumpFresh(
+        tester,
+        SplitSecondaryPane(controller: ctrl),
+        size: const Size(520, 640),
+        settle: true,
+      );
+      expect(
+        iconButtonByLabel(splitL10n.t(L10nKey.shellClose)),
+        findsOneWidget,
+      );
+      expect(
+        iconButtonByLabel(splitL10n.t(L10nKey.threadCancel)),
+        findsNothing,
+      );
     },
   );
 }

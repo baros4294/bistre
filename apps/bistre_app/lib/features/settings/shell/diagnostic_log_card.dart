@@ -74,6 +74,7 @@ class MobileSettingsCard extends StatelessWidget {
     required this.summary,
     required this.matches,
     required this.onTap,
+    this.focusNode,
   });
 
   final BistreUiIcon icon;
@@ -81,6 +82,7 @@ class MobileSettingsCard extends StatelessWidget {
   final String summary;
   final List<String> matches;
   final VoidCallback onTap;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +94,7 @@ class MobileSettingsCard extends StatelessWidget {
         hoverScale: 1,
         child: PressableArea(
           label: label,
+          focusNode: focusNode,
           borderRadius: BistreRadius.surface,
           onPressed: onTap,
           child: ExcludeSemantics(

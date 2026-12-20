@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -248,9 +249,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _confirmDelete = false;
     _nameCtrl.clear();
     _instructionsCtrl.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nameFocus.requestFocus();
-    });
+    restoreFocusNextFrame(_nameFocus);
   }
 
   Future<void> _save() async {
@@ -404,11 +403,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          creating
+        SettingsPageHeader(
+          title: creating
               ? l10n.t(L10nKey.settingsProjectsNew)
               : l10n.t(L10nKey.settingsProjectsEditTitle),
-          role: InkTextRole.titleLarge,
         ),
         const SizedBox(height: BistreSpacing.s16),
         if (!creating && _isDirty)

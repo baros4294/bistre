@@ -208,12 +208,14 @@ class PressableArea extends StatefulWidget {
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.focusNode,
   });
 
   final String label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;
+  final FocusNode? focusNode;
 
   @override
   State<PressableArea> createState() => _PressableAreaState();
@@ -229,6 +231,7 @@ class _PressableAreaState extends State<PressableArea> {
       button: true,
       label: widget.label,
       child: FocusableActionDetector(
+        focusNode: widget.focusNode,
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (v) {
           if (_focused != v) setState(() => _focused = v);

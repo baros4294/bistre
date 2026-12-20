@@ -350,18 +350,18 @@ class _CommandPaletteState extends State<CommandPalette> {
                         const FolioDivider(),
                         ColoredBox(
                           color: theme.bgSurface,
-                          child: const Padding(
-                            padding: EdgeInsetsDirectional.symmetric(
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
                               horizontal: 14,
                               vertical: 7,
                             ),
                             child: Row(
                               children: [
-                                _PaletteKeycaps(combo: _kArrowsKey),
-                                SizedBox(width: 10),
-                                _PaletteKeycaps(combo: _kEnterKey),
-                                Spacer(),
-                                _PaletteKeycaps(combo: _kEscKey),
+                                _paletteKeycaps(theme, _kArrowsKey),
+                                const SizedBox(width: 10),
+                                _paletteKeycaps(theme, _kEnterKey),
+                                const Spacer(),
+                                _paletteKeycaps(theme, _kEscKey),
                               ],
                             ),
                           ),
@@ -458,7 +458,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                     if (entry.isKeyCombo && isTouchPlatform)
                       const SizedBox.shrink()
                     else if (entry.isKeyCombo)
-                      _PaletteKeycaps(combo: entry.shortcut)
+                      _paletteKeycaps(theme, entry.shortcut)
                     else
                       InkText(
                         entry.shortcut,
@@ -476,47 +476,39 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 }
 
-class _PaletteKeycaps extends StatelessWidget {
-  const _PaletteKeycaps({required this.combo});
-
-  final String combo;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final keys = combo.split('+');
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < keys.length; i++) ...[
-            if (i > 0) const SizedBox(width: 3),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: theme.borderHairline),
+Widget _paletteKeycaps(BistreThemeData theme, String combo) {
+  final keys = combo.split('+');
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < keys.length; i++) ...[
+          if (i > 0) const SizedBox(width: 3),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.chip,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 6,
+                vertical: 2,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
-                child: Text(
-                  keys[i],
-                  style: BistreTypography.codeBlock(
-                    theme.inkMuted,
-                    config: theme.typography,
-                  ).copyWith(fontSize: 11, height: 14 / 11),
-                ),
+              child: Text(
+                keys[i],
+                style: BistreTypography.codeBlock(
+                  theme.inkMuted,
+                  config: theme.typography,
+                ).copyWith(fontSize: 11, height: 14 / 11),
               ),
             ),
-          ],
+          ),
         ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class _PaletteEntry {

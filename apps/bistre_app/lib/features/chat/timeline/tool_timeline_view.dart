@@ -350,10 +350,10 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                       if (split) {
                         final row = splitRows[index];
                         return row.header
-                            ? _DiffLine(line: row.left ?? '', theme: theme)
-                            : _SplitDiffRowView(row: row, theme: theme);
+                            ? _diffLine(row.left ?? '', theme)
+                            : _splitDiffRowView(row, theme);
                       }
-                      return _DiffLine(line: unifiedLines[index], theme: theme);
+                      return _diffLine(unifiedLines[index], theme);
                     },
                   ),
                 ),
@@ -366,75 +366,55 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
   }
 }
 
-class _SplitDiffRowView extends StatelessWidget {
-  const _SplitDiffRowView({required this.row, required this.theme});
-
-  final SplitDiffRow row;
-  final BistreThemeData theme;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget cell(String? line) => Expanded(
-      child: line == null
-          ? const SizedBox.shrink()
-          : _DiffLine(line: line, theme: theme),
-    );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        cell(row.left),
-        SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
-        cell(row.right),
-      ],
-    );
-  }
+Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
+  Widget cell(String? line) => Expanded(
+    child: line == null ? const SizedBox.shrink() : _diffLine(line, theme),
+  );
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      cell(row.left),
+      SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
+      cell(row.right),
+    ],
+  );
 }
 
-class _DiffLine extends StatelessWidget {
-  const _DiffLine({required this.line, required this.theme});
-
-  final String line;
-  final BistreThemeData theme;
-
-  @override
-  Widget build(BuildContext context) {
-    final isAdd = line.startsWith('+') && !line.startsWith('+++');
-    final isDel = line.startsWith('-') && !line.startsWith('---');
-    final isHunk = line.startsWith('@@');
-
-    final bg = isAdd
-        ? theme.statusOk.withValues(alpha: 0.12)
-        : isDel
-        ? theme.statusErr.withValues(alpha: 0.12)
-        : null;
-    final fg = isAdd
-        ? theme.statusOk
-        : isDel
-        ? theme.statusErr
-        : isHunk
-        ? theme.accentBrass
-        : theme.inkSecondary;
-
-    return ColoredBox(
-      color: bg ?? theme.bgCanvas.withValues(alpha: 0),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 6,
-          vertical: 1,
-        ),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: InkText(
-            line,
-            role: InkTextRole.codeBlock,
-            color: fg,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+Widget _diffLine(String line, BistreThemeData theme) {
+  final isAdd = line.startsWith('+') && !line.startsWith('+++');
+  final isDel = line.startsWith('-') && !line.startsWith('---');
+  final isHunk = line.startsWith('@@');
+  final bg = isAdd
+      ? theme.statusOk.withValues(alpha: 0.12)
+      : isDel
+      ? theme.statusErr.withValues(alpha: 0.12)
+      : null;
+  final fg = isAdd
+      ? theme.statusOk
+      : isDel
+      ? theme.statusErr
+      : isHunk
+      ? theme.accentBrass
+      : theme.inkSecondary;
+  return ColoredBox(
+    color: bg ?? theme.bgCanvas.withValues(alpha: 0),
+    child: Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 6,
+        vertical: 1,
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: InkText(
+          line,
+          role: InkTextRole.codeBlock,
+          color: fg,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Each tool's own icon, so a row says what kind of work it was at a glance.

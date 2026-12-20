@@ -156,7 +156,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                   icon: BistreUiIcon.close,
                   size: 13,
                   dimension: 28,
-                  semanticsLabel: l10n.t(L10nKey.threadCancel),
+                  semanticsLabel: l10n.t(L10nKey.shellClose),
                   onPressed: ctrl.toggleSplitView,
                 ),
               ],

@@ -134,7 +134,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             ),
           ),
         for (final f in shown) ...[
-          _ChatFileRow(
+          _chatFileRow(
+            theme,
+            l10n,
             file: f,
             onOpen: () => ctrl.openSentAttachment(f.attachment),
             onShowInChat: () {
@@ -247,78 +249,67 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
 }
 
 /// One sent or made file: its type, name, size and kind, Open, and Show in chat.
-class _ChatFileRow extends StatelessWidget {
-  const _ChatFileRow({
-    required this.file,
-    required this.onOpen,
-    required this.onShowInChat,
-  });
-
-  final EngineChatFile file;
-  final VoidCallback onOpen;
-  final VoidCallback onShowInChat;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
-      child: Row(
-        children: [
-          BistreIcon(
-            attachmentIconFor(file.mimeType, file.name),
-            size: 14,
-            color: theme.accentBrass,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  middleEllipsis(file.name, max: 40),
-                  role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                InkText(
-                  l10n.joinMeta(<String>[
-                    l10n.t(
-                      file.fromUser
-                          ? L10nKey.studioFilesSent
-                          : L10nKey.studioFilesMade,
-                    ),
-                    if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-                  ]),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                ),
-              ],
-            ),
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.eye,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, <String, Object?>{
-              'name': file.name,
-            }),
-            onPressed: onOpen,
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.chat,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-            onPressed: onShowInChat,
-          ),
-        ],
+Widget _chatFileRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineChatFile file,
+  required VoidCallback onOpen,
+  required VoidCallback onShowInChat,
+}) => FolioSurface(
+  tone: FolioTone.elevated,
+  borderRadius: 8,
+  padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+  child: Row(
+    children: [
+      BistreIcon(
+        attachmentIconFor(file.mimeType, file.name),
+        size: 14,
+        color: theme.accentBrass,
       ),
-    );
-  }
-}
+      const SizedBox(width: 8),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText(
+              middleEllipsis(file.name, max: 40),
+              role: InkTextRole.labelStrong,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            InkText(
+              l10n.joinMeta(<String>[
+                l10n.t(
+                  file.fromUser
+                      ? L10nKey.studioFilesSent
+                      : L10nKey.studioFilesMade,
+                ),
+                if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+              ]),
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+          ],
+        ),
+      ),
+      BistreIconButton(
+        icon: BistreUiIcon.eye,
+        size: 13,
+        semanticsLabel: l10n.t(L10nKey.studioFilesOpen, <String, Object?>{
+          'name': file.name,
+        }),
+        onPressed: onOpen,
+      ),
+      BistreIconButton(
+        icon: BistreUiIcon.chat,
+        size: 13,
+        semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
+        onPressed: onShowInChat,
+      ),
+    ],
+  ),
+);
 
 final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 

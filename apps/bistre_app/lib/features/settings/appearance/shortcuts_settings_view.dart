@@ -266,7 +266,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               title: l10n.t(L10nKey.settingsTabShortcuts),
               children: [
                 for (final spec in ShortcutActionSpec.defaults)
-                  _ShortcutRow(
+                  _shortcutRow(
+                    theme,
                     key: ValueKey<String>('shortcut_row_${spec.id}'),
                     label: l10n.t(spec.labelKey),
                     combo: ctrl.shortcutFor(spec.id),
@@ -301,7 +302,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                         ),
                       ],
                     ),
-                    trailing: const _KeycapStrip(combo: _kEscCombo),
+                    trailing: _keycapStrip(theme, _kEscCombo),
                   ),
                 ),
               ],
@@ -354,7 +355,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ShortcutRow(
+            _shortcutRow(
+              theme,
               label: l10n.t(L10nKey.shortcutsQuickEntry),
               combo: combo,
               emptyLabel: l10n.t(L10nKey.shortcutsOff),
@@ -414,124 +416,95 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   }
 }
 
-class _ShortcutRow extends StatelessWidget {
-  const _ShortcutRow({
-    super.key,
-    required this.label,
-    required this.combo,
-    required this.recording,
-    required this.recordHint,
-    required this.onTap,
-    this.isRefusal = false,
-    this.stacked = false,
-    this.emptyLabel = '',
-  });
-
-  final String label;
-
-  /// The keys in saved form; when empty the row shows [emptyLabel].
-  final String combo;
-  final String emptyLabel;
-  final bool recording;
-  final String recordHint;
-  final bool isRefusal;
-  final bool stacked;
-  final VoidCallback onTap;
-
-  Widget _buildStatus(BistreThemeData theme) {
-    if (recording) {
-      final badge = WaxSealBadge(label: recordHint, status: WaxSealStatus.warn);
-      return isRefusal
-          ? Semantics(liveRegion: true, child: badge)
-          : ExcludeSemantics(child: badge);
-    }
-    if (combo.isEmpty) {
-      return ExcludeSemantics(
-        child: InkText(
-          emptyLabel,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-        ),
-      );
-    }
-    return ExcludeSemantics(child: _KeycapStrip(combo: combo));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final labelText = ExcludeSemantics(
+Widget _shortcutRow(
+  BistreThemeData theme, {
+  Key? key,
+  required String label,
+  required String combo,
+  required bool recording,
+  required String recordHint,
+  required VoidCallback onTap,
+  bool isRefusal = false,
+  bool stacked = false,
+  String emptyLabel = '',
+}) {
+  final Widget status;
+  if (recording) {
+    final badge = WaxSealBadge(label: recordHint, status: WaxSealStatus.warn);
+    status = isRefusal
+        ? Semantics(liveRegion: true, child: badge)
+        : ExcludeSemantics(child: badge);
+  } else if (combo.isEmpty) {
+    status = ExcludeSemantics(
       child: InkText(
-        label,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
+        emptyLabel,
+        role: InkTextRole.captionMeta,
+        color: theme.inkMuted,
       ),
     );
-    return SettingsHoverTile(
-      label: label,
-      borderRadius: BorderRadius.zero,
-      semanticsValue: recording
-          ? recordHint
-          : (combo.isEmpty ? emptyLabel : combo),
-      onTap: onTap,
-      builder: (_, hovered) => ColoredBox(
-        color: recording || hovered ? theme.hoverTint : theme.bgElevated,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s16,
-            vertical: 13,
+  } else {
+    status = ExcludeSemantics(child: _keycapStrip(theme, combo));
+  }
+  return SettingsHoverTile(
+    key: key,
+    label: label,
+    borderRadius: BorderRadius.zero,
+    semanticsValue: recording
+        ? recordHint
+        : (combo.isEmpty ? emptyLabel : combo),
+    onTap: onTap,
+    builder: (_, hovered) => ColoredBox(
+      color: recording || hovered ? theme.hoverTint : theme.bgElevated,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: BistreSpacing.s16,
+          vertical: 13,
+        ),
+        child: _ShortcutsSettingsViewState._pairLayout(
+          stacked: stacked,
+          leading: ExcludeSemantics(
+            child: InkText(
+              label,
+              role: InkTextRole.bodyCompact,
+              color: theme.inkPrimary,
+            ),
           ),
-          child: _ShortcutsSettingsViewState._pairLayout(
-            stacked: stacked,
-            leading: labelText,
-            trailing: _buildStatus(theme),
-            flexTrailing: recording,
-          ),
+          trailing: status,
+          flexTrailing: recording,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
-class _KeycapStrip extends StatelessWidget {
-  const _KeycapStrip({required this.combo});
-
-  final String combo;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final keys = combo.split('+');
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (var i = 0; i < keys.length; i++)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: theme.borderHairline),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
-                child: Text(
-                  keys[i],
-                  style: BistreTypography.codeBlock(
-                    theme.inkPrimary,
-                    config: theme.typography,
-                  ).copyWith(fontSize: 11.5, height: 15 / 11.5),
-                ),
-              ),
+Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Wrap(
+    spacing: 4,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      for (final key in combo.split('+'))
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.bgSurface,
+            borderRadius: BistreRadius.chip,
+            border: Border.all(color: theme.borderHairline),
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 8,
+              vertical: 3,
             ),
-        ],
-      ),
-    );
-  }
-}
+            child: Text(
+              key,
+              style: BistreTypography.codeBlock(
+                theme.inkPrimary,
+                config: theme.typography,
+              ).copyWith(fontSize: 11.5, height: 15 / 11.5),
+            ),
+          ),
+        ),
+    ],
+  ),
+);

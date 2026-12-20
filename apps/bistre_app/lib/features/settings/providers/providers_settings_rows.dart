@@ -34,7 +34,6 @@ class ProviderListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final p = provider;
     return SettingsEntityTile(
       label: p.name,
@@ -50,16 +49,10 @@ class ProviderListRow extends StatelessWidget {
         providerName: p.name,
         size: 18,
       ),
-      trailing: SizedBox.square(
-        dimension: 7,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: isActiveGlobal
-                ? theme.accentWax
-                : (p.isReady ? theme.statusOk : theme.borderHairline),
-            shape: BoxShape.circle,
-          ),
-        ),
+      trailing: BistreStatusMark.providerStatus(
+        context,
+        isActiveGlobal: isActiveGlobal,
+        isReady: p.isReady,
       ),
     );
   }
@@ -372,7 +365,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(l10n.t(L10nKey.providerAddTitle), role: InkTextRole.titleLarge),
+        SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
         const SizedBox(height: 4),
         InkText(
           l10n.t(L10nKey.providerAddSubtitle),

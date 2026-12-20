@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -13,16 +14,8 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
 /// Section header with title and compact count badge for Studio Overview groups.
-class _StudioSectionHeader extends StatelessWidget {
-  const _StudioSectionHeader({required this.title, required this.count});
-
-  final String title;
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Row(
+Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
+    Row(
       children: [
         InkText(title, role: InkTextRole.captionMeta, color: theme.inkMuted),
         const SizedBox(width: 6),
@@ -45,8 +38,6 @@ class _StudioSectionHeader extends StatelessWidget {
         ),
       ],
     );
-  }
-}
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -83,9 +74,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     _objCtrl.text = widget.goal.objective;
     _editMaxChecks = widget.goal.maxChecks.clamp(1, 10);
     setState(() => _editing = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _objFocus.requestFocus();
-    });
+    restoreFocusNextFrame(_objFocus);
   }
 
   void _commitEdit() {
@@ -120,10 +109,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StudioSectionHeader(
-          title: l10n.t(L10nKey.studioSectionGoals),
-          count: 1,
-        ),
+        _studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
@@ -160,7 +146,9 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           icon: BistreUiIcon.chevronStart,
                           size: 12,
                           dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                          semanticsLabel: l10n.t(
+                            L10nKey.studioGoalDecreaseMaxChecks,
+                          ),
                           onPressed: _editMaxChecks > 1
                               ? () => setState(() => _editMaxChecks--)
                               : null,
@@ -178,7 +166,9 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           icon: BistreUiIcon.chevronEnd,
                           size: 12,
                           dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.studioGoalMaxChecks),
+                          semanticsLabel: l10n.t(
+                            L10nKey.studioGoalIncreaseMaxChecks,
+                          ),
                           onPressed: _editMaxChecks < 10
                               ? () => setState(() => _editMaxChecks++)
                               : null,
@@ -355,9 +345,10 @@ class _StudioBackgroundTasksSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StudioSectionHeader(
-          title: l10n.t(L10nKey.studioSectionBgTasks),
-          count: tasks.length,
+        _studioSectionHeader(
+          theme,
+          l10n.t(L10nKey.studioSectionBgTasks),
+          tasks.length,
         ),
         const SizedBox(height: 6),
         for (var i = 0; i < visible.length; i++) ...[
@@ -517,9 +508,10 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StudioSectionHeader(
-          title: l10n.t(L10nKey.studioSectionSubagents),
-          count: subs.length,
+        _studioSectionHeader(
+          theme,
+          l10n.t(L10nKey.studioSectionSubagents),
+          subs.length,
         ),
         const SizedBox(height: 6),
         for (var i = 0; i < subs.length; i++) ...[

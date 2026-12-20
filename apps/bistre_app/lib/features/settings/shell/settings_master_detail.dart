@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -139,11 +140,13 @@ class SettingsSubpageHeader extends StatelessWidget {
     required this.onBack,
     this.title,
     this.trailing,
+    this.headingFocusNode,
   });
 
   final VoidCallback onBack;
   final String? title;
   final Widget? trailing;
+  final FocusNode? headingFocusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -164,11 +167,12 @@ class SettingsSubpageHeader extends StatelessWidget {
         if (title case final heading?) ...[
           const SizedBox(width: 12),
           Expanded(
-            child: InkText(
-              heading,
+            child: SettingsPageHeader(
+              title: heading,
               role: InkTextRole.titleMedium,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              focusNode: headingFocusNode,
             ),
           ),
         ],
@@ -305,7 +309,7 @@ class SettingsEntityTile extends StatelessWidget {
 
 /// Settings master-detail shell that collapses nested rails cleanly at narrow effective
 /// widths / 200% text-scale zoom (`A-117`) and wraps both scroll panes in [ScrollEdgeFade].
-class SettingsMasterDetailPane extends StatelessWidget {
+class SettingsMasterDetailPane extends StatefulWidget {
   const SettingsMasterDetailPane({
     super.key,
     required this.masterChildrenBuilder,
@@ -330,6 +334,42 @@ class SettingsMasterDetailPane extends StatelessWidget {
   final ScrollController? detailScrollController;
   final String? mobileBackLabel;
   final VoidCallback? onMobileBack;
+
+  @override
+  State<SettingsMasterDetailPane> createState() =>
+      _SettingsMasterDetailPaneState();
+}
+
+class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
+  final FocusNode _masterPaneFocus = FocusNode(
+    debugLabel: 'settings_master_pane',
+  );
+  final FocusNode _detailPaneFocus = FocusNode(
+    debugLabel: 'settings_detail_pane',
+  );
+  FocusNode? _masterReturnFocus;
+  bool _lastWide = true;
+
+  @override
+  void didUpdateWidget(covariant SettingsMasterDetailPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_lastWide || oldWidget.showingDetail == widget.showingDetail) return;
+    if (widget.showingDetail) {
+      _masterReturnFocus = FocusManager.instance.primaryFocus;
+      restoreFocusNextFrame(_detailPaneFocus);
+    } else {
+      final backTarget = _masterReturnFocus;
+      _masterReturnFocus = null;
+      restoreFocusNextFrame(backTarget ?? _masterPaneFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _masterPaneFocus.dispose();
+    _detailPaneFocus.dispose();
+    super.dispose();
+  }
 
   static Widget _mutedOffstage({
     required bool offstage,
@@ -369,48 +409,59 @@ class SettingsMasterDetailPane extends StatelessWidget {
       builder: (context, constraints) {
         final effectiveWidth = constraints.maxWidth / textScaleOf(context);
         final wide = effectiveWidth >= BistreBreakpoints.phone;
-        onWideChanged?.call(wide);
-        final master = _scrollPane(
-          context,
-          controller: masterScrollController,
-          padding: wide
-              ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
-              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          children: masterChildrenBuilder(context, wide),
+        _lastWide = wide;
+        widget.onWideChanged?.call(wide);
+        final master = Focus(
+          focusNode: _masterPaneFocus,
+          skipTraversal: true,
+          child: _scrollPane(
+            context,
+            controller: widget.masterScrollController,
+            padding: wide
+                ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            children: widget.masterChildrenBuilder(context, wide),
+          ),
         );
-        final backLabel = mobileBackLabel;
-        final detail = _scrollPane(
-          context,
-          controller: detailScrollController,
-          padding: wide
-              ? settingsPagePadding(context, top: 22, bottom: 36)
-              : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          children: [
-            if (!wide && backLabel != null && onMobileBack != null) ...[
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: EngravedButton(
-                  label: backLabel,
-                  compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.arrowBack,
-                    size: 13,
-                    color: theme.inkPrimary,
+        final backLabel = widget.mobileBackLabel;
+        final detail = Focus(
+          focusNode: _detailPaneFocus,
+          skipTraversal: true,
+          child: _scrollPane(
+            context,
+            controller: widget.detailScrollController,
+            padding: wide
+                ? settingsPagePadding(context, top: 22, bottom: 36)
+                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            children: [
+              if (!wide &&
+                  backLabel != null &&
+                  widget.onMobileBack != null) ...[
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: EngravedButton(
+                    label: backLabel,
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.arrowBack,
+                      size: 13,
+                      color: theme.inkPrimary,
+                    ),
+                    onPressed: widget.onMobileBack,
                   ),
-                  onPressed: onMobileBack,
                 ),
-              ),
-              const SizedBox(height: BistreSpacing.s12),
+                const SizedBox(height: BistreSpacing.s12),
+              ],
+              ...widget.detailChildrenBuilder(context, wide),
             ],
-            ...detailChildrenBuilder(context, wide),
-          ],
+          ),
         );
         if (wide) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: textScaledWidth(context, desktopRailWidth),
+                width: textScaledWidth(context, widget.desktopRailWidth),
                 child: master,
               ),
               const FolioDivider(vertical: true),
@@ -421,8 +472,8 @@ class SettingsMasterDetailPane extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            _mutedOffstage(offstage: showingDetail, child: master),
-            _mutedOffstage(offstage: !showingDetail, child: detail),
+            _mutedOffstage(offstage: widget.showingDetail, child: master),
+            _mutedOffstage(offstage: !widget.showingDetail, child: detail),
           ],
         );
       },

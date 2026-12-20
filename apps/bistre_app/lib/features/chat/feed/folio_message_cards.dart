@@ -482,10 +482,8 @@ class GoalCheckNote extends StatelessWidget {
   const GoalCheckNote({super.key});
 
   @override
-  Widget build(BuildContext context) => const _FeedSystemNote(
-    icon: BistreUiIcon.check,
-    labelKey: L10nKey.chatGoalCheckNote,
-  );
+  Widget build(BuildContext context) =>
+      _feedSystemNote(context, BistreUiIcon.check, L10nKey.chatGoalCheckNote);
 }
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
@@ -493,41 +491,36 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
   const BackgroundTaskWakeupNote({super.key});
 
   @override
-  Widget build(BuildContext context) => const _FeedSystemNote(
-    icon: BistreUiIcon.terminal,
-    labelKey: L10nKey.chatBgTaskWakeupNote,
+  Widget build(BuildContext context) => _feedSystemNote(
+    context,
+    BistreUiIcon.terminal,
+    L10nKey.chatBgTaskWakeupNote,
   );
 }
 
-class _FeedSystemNote extends StatelessWidget {
-  const _FeedSystemNote({required this.icon, required this.labelKey});
-
-  final BistreUiIcon icon;
-  final L10nKey labelKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s8,
-      ),
-      child: Row(
-        children: [
-          BistreIcon(icon, size: 12, color: theme.inkMuted),
-          const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+Widget _feedSystemNote(
+  BuildContext context,
+  BistreUiIcon icon,
+  L10nKey labelKey,
+) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  return Padding(
+    padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s8),
+    child: Row(
+      children: [
+        BistreIcon(icon, size: 12, color: theme.inkMuted),
+        const SizedBox(width: BistreSpacing.s8),
+        Expanded(
+          child: InkText(
+            l10n.t(labelKey),
+            role: InkTextRole.captionMeta,
+            color: theme.inkMuted,
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 /// Mutes ink and accents for excluded messages without allocating an `Opacity` `saveLayer`.

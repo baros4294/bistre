@@ -192,7 +192,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           180.0,
           520.0,
         );
-    Widget buildRow(_ModelOption opt) => _ModelOptionRow(
+    Widget buildRow(_ModelOption opt) => _modelOptionRow(
+      theme,
+      l10n,
       option: opt,
       selected: opt.provider.id == activeProvId && opt.modelId == activeModelId,
       showProviderBadge: providerCounts.length > 1,
@@ -420,170 +422,144 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   }
 }
 
-class _ModelOptionRow extends StatelessWidget {
-  const _ModelOptionRow({
-    required this.option,
-    required this.selected,
-    required this.showProviderBadge,
-    required this.onSelect,
-  });
-
-  final _ModelOption option;
-  final bool selected;
-  final bool showProviderBadge;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final p = option.provider;
-    // Rows mark only the exceptions: a provider on this device, one that keeps replies,
-    // and the provider's name when its icon cannot say it.
-    final storesReplies = providerMayStoreReplies(p) && p.useServerStateCache;
-    final iconNamesProvider =
-        p.customIconPath.trim().isNotEmpty ||
-        LabIconCatalog.resolve(
-              iconSlug: p.iconSlug,
-              dialect: p.dialect,
-              providerName: p.name,
-            ) !=
-            null;
-    final showProviderName = showProviderBadge && !iconNamesProvider;
-    final hasBadges = showProviderName || p.isLocal || storesReplies;
-    return BistreInteractive(
-      selected: selected,
-      semanticsLabel: showProviderBadge
-          ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
-              'model': l10n.isolate(option.modelId),
-              'provider': l10n.isolate(p.name),
-            })
-          : option.modelId,
-      onTap: onSelect,
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentBrass.withValues(alpha: 0.12)
-              : hovered
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.8)
-              : null,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
-          child: Row(
-            crossAxisAlignment: hasBadges
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.center,
-            children: [
-              Padding(
-                padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-                child: LabIcon(
-                  iconSlug: p.iconSlug,
-                  customIconPath: p.customIconPath,
-                  dialect: p.dialect,
-                  providerName: p.name,
-                  modelId: option.modelId,
-                  size: 15,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      option.modelId,
-                      role: InkTextRole.bodyCompact,
-                      color: selected ? theme.accentBrass : theme.inkPrimary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (hasBadges)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(top: 3),
-                        child: Wrap(
-                          spacing: 5,
-                          runSpacing: 4,
-                          children: [
-                            if (showProviderName)
-                              _ModelBadge(
-                                label: p.name,
-                                color: theme.inkSecondary,
-                              ),
-                            if (p.isLocal)
-                              _ModelBadge(
-                                label: l10n.t(L10nKey.chatModelLocal),
-                                color: theme.statusOk,
-                              ),
-                            if (storesReplies)
-                              _ModelBadge(
-                                label: l10n.t(L10nKey.chatModelStored),
-                                color: theme.statusWarn,
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 6),
-                Padding(
-                  padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ModelBadge extends StatelessWidget {
-  const _ModelBadge({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
+Widget _modelOptionRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required _ModelOption option,
+  required bool selected,
+  required bool showProviderBadge,
+  required VoidCallback onSelect,
+}) {
+  final p = option.provider;
+  // Rows mark only the exceptions: a provider on this device, one that keeps replies,
+  // and the provider's name when its icon cannot say it.
+  final storesReplies = providerMayStoreReplies(p) && p.useServerStateCache;
+  final iconNamesProvider =
+      p.customIconPath.trim().isNotEmpty ||
+      LabIconCatalog.resolve(
+            iconSlug: p.iconSlug,
+            dialect: p.dialect,
+            providerName: p.name,
+          ) !=
+          null;
+  final showProviderName = showProviderBadge && !iconNamesProvider;
+  final hasBadges = showProviderName || p.isLocal || storesReplies;
+  return BistreInteractive(
+    selected: selected,
+    semanticsLabel: showProviderBadge
+        ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+            'model': l10n.isolate(option.modelId),
+            'provider': l10n.isolate(p.name),
+          })
+        : option.modelId,
+    onTap: onSelect,
+    builder: (_, hovered, focused) => DecoratedBox(
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.11),
-        borderRadius: BistreRadius.chip,
-        border: Border.all(color: color),
+        color: selected
+            ? theme.accentBrass.withValues(alpha: 0.12)
+            : hovered
+            ? theme.hoverTint
+            : null,
+        borderRadius: BistreRadius.control,
+        border: focused
+            ? Border.all(color: theme.accentBrass, width: 1.8)
+            : null,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 5,
-          vertical: 1,
+          horizontal: 10,
+          vertical: 7,
         ),
-        child: InkText(
-          label,
-          role: InkTextRole.captionMeta,
-          color: color,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
+        child: Row(
+          crossAxisAlignment: hasBadges
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
+              child: LabIcon(
+                iconSlug: p.iconSlug,
+                customIconPath: p.customIconPath,
+                dialect: p.dialect,
+                providerName: p.name,
+                modelId: option.modelId,
+                size: 15,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText(
+                    option.modelId,
+                    role: InkTextRole.bodyCompact,
+                    color: selected ? theme.accentBrass : theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (hasBadges)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 3),
+                      child: Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (showProviderName)
+                            _modelBadge(p.name, theme.inkSecondary),
+                          if (p.isLocal)
+                            _modelBadge(
+                              l10n.t(L10nKey.chatModelLocal),
+                              theme.statusOk,
+                            ),
+                          if (storesReplies)
+                            _modelBadge(
+                              l10n.t(L10nKey.chatModelStored),
+                              theme.statusWarn,
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (selected) ...[
+              const SizedBox(width: 6),
+              Padding(
+                padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
+                child: BistreIcon(
+                  BistreUiIcon.check,
+                  size: 13,
+                  color: theme.accentBrass,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
+
+Widget _modelBadge(String label, Color color) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: color.withValues(alpha: 0.11),
+    borderRadius: BistreRadius.chip,
+    border: Border.all(color: color),
+  ),
+  child: Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 5, vertical: 1),
+    child: InkText(
+      label,
+      role: InkTextRole.captionMeta,
+      color: color,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    ),
+  ),
+);
 
 /// Whether a provider may keep replies on its servers (the picker's storage badge). Dialect
 /// ids are core's (`google_gemini`, never `gemini`: the badge never showed for Gemini).

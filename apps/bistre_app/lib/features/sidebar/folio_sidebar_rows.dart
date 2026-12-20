@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -283,7 +284,7 @@ class ThreadListTile extends StatelessWidget {
                       ),
                     ),
                     if (runState != ThreadRunState.idle)
-                      _RunStateMark(state: runState),
+                      _runStateMark(theme, l10n, runState),
                     if (showActions) ...[
                       BistreIconButton(
                         icon: thread.isPinned
@@ -410,50 +411,45 @@ class QuietSidebarAction extends StatelessWidget {
   }
 }
 
-/// The sidebar's run mark: a 7 px dot whose colour and spoken label say whether the
+/// The sidebar's run mark: a distinct geometric glyph and spoken label saying whether the
 /// chat is replying, waiting for an approval, has a new reply, or stopped with a problem.
-class _RunStateMark extends StatelessWidget {
-  const _RunStateMark({required this.state});
-
-  final ThreadRunState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final (color, label) = switch (state) {
-      ThreadRunState.running => (
-        theme.accentBrass,
-        l10n.t(L10nKey.sidebarRunRunning),
-      ),
-      ThreadRunState.awaitingApproval => (
-        theme.statusWarn,
-        l10n.t(L10nKey.sidebarRunAwaiting),
-      ),
-      ThreadRunState.doneUnread => (
-        theme.accentWax,
-        l10n.t(L10nKey.sidebarRunDoneUnread),
-      ),
-      ThreadRunState.failed => (
-        theme.statusErr,
-        l10n.t(L10nKey.sidebarRunFailed),
-      ),
-      ThreadRunState.idle => (theme.inkMuted, ''),
-    };
-    return Semantics(
-      label: label,
-      container: true,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-        child: SizedBox.square(
-          dimension: 7,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-        ),
-      ),
-    );
-  }
+Widget _runStateMark(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  ThreadRunState state,
+) {
+  final (shape, color, label) = switch (state) {
+    ThreadRunState.running => (
+      BistreStatusShape.ring,
+      theme.accentBrass,
+      l10n.t(L10nKey.sidebarRunRunning),
+    ),
+    ThreadRunState.awaitingApproval => (
+      BistreStatusShape.triangle,
+      theme.statusWarn,
+      l10n.t(L10nKey.sidebarRunAwaiting),
+    ),
+    ThreadRunState.doneUnread => (
+      BistreStatusShape.dot,
+      theme.accentWax,
+      l10n.t(L10nKey.sidebarRunDoneUnread),
+    ),
+    ThreadRunState.failed => (
+      BistreStatusShape.cross,
+      theme.statusErr,
+      l10n.t(L10nKey.sidebarRunFailed),
+    ),
+    ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, ''),
+  };
+  return Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+    child: BistreStatusMark(
+      shape: shape,
+      color: color,
+      size: 9,
+      semanticsLabel: label,
+    ),
+  );
 }
 
 /// The assistant under a chat's title, only when it is not the default one (a subtitle that

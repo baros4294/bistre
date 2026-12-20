@@ -3949,6 +3949,17 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "provider.key.hide_item": {
+      "message": "Ẩn khóa API {label}",
+      "context": "Accessible label to mask a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
     "provider.key.make_primary": {
       "message": "Chính",
       "context": "Button promoting a secondary API key to be the primary key",
@@ -3964,11 +3975,26 @@
       "placeholders": {}
     },
     "provider.key.remove": {
-      "message": "Gỡ khóa API",
-      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "message": "Gỡ khóa API {label}",
+      "context": "Accessible label for removing a specific stored API key in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "provider.key.show_item": {
+      "message": "Hiện khóa API {label}",
+      "context": "Accessible label to reveal a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
     },
     "provider.model_settings": {
       "message": "Cài đặt mô hình",
@@ -8671,11 +8697,25 @@
         }
       }
     },
+    "studio.goal.decrease_max_checks": {
+      "message": "Giảm kiểm tra tối đa",
+      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "studio.goal.edit_objective": {
       "message": "Sửa mục tiêu",
       "context": "Button to edit the active chat goal objective in Studio",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.increase_max_checks": {
+      "message": "Tăng kiểm tra tối đa",
+      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "studio.goal.max_checks": {
