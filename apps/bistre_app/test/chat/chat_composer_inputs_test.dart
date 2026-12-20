@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -436,4 +437,72 @@ void main() {
       expect(enterSends, findsOne);
     });
   });
+
+  testWidgets(
+    'keyboard image insertion shows distinct error toasts for empty, oversized, unsupported, and staging failures',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        final ctrl = s.controller;
+        final ed = t.widget<EditableText>(_composerInput());
+        final st = t.state<EditableTextState>(_composerInput());
+
+        st.insertContent(
+          KeyboardInsertedContent(
+            mimeType: 'image/png',
+            uri: 'content://ime/empty',
+            data: Uint8List(0),
+          ),
+        );
+        await t.pump();
+        expect(ctrl.attachments, isEmpty);
+        expect(ctrl.toast.value?.key, L10nKey.toastImageEmpty);
+        expect(ctrl.toast.value?.tone, ToastTone.error);
+        expect(find.text(s.t(L10nKey.toastImageEmpty)), findsOneWidget);
+
+        st.insertContent(
+          KeyboardInsertedContent(
+            mimeType: 'image/png',
+            uri: 'content://ime/huge',
+            data: Uint8List(kMaxPastedImageBytes + 1),
+          ),
+        );
+        await t.pump();
+        expect(ctrl.toast.value?.key, L10nKey.toastImageTooLarge);
+        expect(ctrl.toast.value?.tone, ToastTone.error);
+
+        final unsupported = await t.runAsync(
+          () => ctrl.attachInsertedImage(
+            mimeType: 'image/bmp',
+            bytes: Uint8List.fromList(const <int>[0x42, 0x4D, 1, 2]),
+            imageFileName: 'Pasted picture',
+          ),
+        );
+        await t.pump();
+        expect(unsupported, isFalse);
+        expect(ctrl.toast.value?.key, L10nKey.toastImageUnsupported);
+        expect(ctrl.toast.value?.tone, ToastTone.error);
+        expect(find.text(s.t(L10nKey.toastImageUnsupported)), findsOneWidget);
+        expect(ed.controller.text, isEmpty);
+
+        // Simulate staging failure by pointing bootDataDir at a regular file.
+        final tmp = Directory.systemTemp.createTempSync('bistre_stage_fail_');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        final blocker = File('${tmp.path}${Platform.pathSeparator}not_a_dir')
+          ..writeAsStringSync('x');
+        ctrl.session.bootDataDir = blocker.path;
+        final staged = await t.runAsync(
+          () => ctrl.attachInsertedImage(
+            mimeType: 'image/png',
+            bytes: Uint8List.fromList(const <int>[0x89, 0x50, 0x4E, 0x47]),
+            imageFileName: 'Pasted picture',
+          ),
+        );
+        await t.pump();
+        expect(staged, isFalse);
+        expect(ctrl.toast.value?.key, L10nKey.toastImageAttachFailed);
+        expect(ctrl.toast.value?.tone, ToastTone.error);
+        expect(ctrl.attachments, isEmpty);
+      });
+    },
+  );
 }

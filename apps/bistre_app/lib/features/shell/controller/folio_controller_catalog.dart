@@ -11,6 +11,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 
 /// Provider, OTA/storage, and assistant actions of [FolioController].
 mixin FolioCatalogMixin on FolioControllerBase {
@@ -544,24 +545,12 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  Future<bool> backupDatabaseTo(
-    String destPath, {
-    bool notifySuccess = true,
-  }) async {
-    try {
-      await gateway.backupDatabase(destPath);
-      if (notifySuccess) showToast(L10nKey.toastBackupSaved);
-      return true;
-    } catch (e) {
-      fail(e);
-      showToast(
-        L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-            L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
+  Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
+      guardControllerBoolToast(
+        this,
+        () => gateway.backupDatabase(destPath),
+        notifySuccess ? L10nKey.toastBackupSaved : null,
       );
-      return false;
-    }
-  }
 
   void _reportSaveOutcome(
     SaveFileResult outcome,

@@ -57,19 +57,24 @@ mixin FolioChatMixin on FolioControllerBase {
     await updateSettings(prefs.settings.copyWith(persistentMode: enabled));
   }
 
-  Future<void> requestAndroidBatteryUnrestricted() async {
-    final state =
-        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
-    if (session.disposed) return;
+  Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
     session.chatState.androidPowerState = state;
     try {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-      notify();
     } catch (e) {
-      noteNonFatal('android_battery_state', e);
+      noteNonFatal(tag, e);
+    }
+    notify();
+  }
+
+  Future<void> requestAndroidBatteryUnrestricted() async {
+    final state =
+        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+    if (!session.disposed) {
+      await _syncAndroidPower(state, 'android_battery_state');
     }
   }
 
@@ -94,33 +99,16 @@ mixin FolioChatMixin on FolioControllerBase {
     ).wait;
     if (session.disposed) return;
     session.chatState
-      ..androidPowerState = power
       ..androidTermuxStatus = termux
       ..androidAccessibilityStatus = a11y;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: power.fgsActive,
-        batteryUnrestricted: power.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_power_sync', e);
-    }
-    notify();
+    await _syncAndroidPower(power, 'android_power_sync');
   }
 
   Future<void> requestAndroidNotificationPermission() async {
     final state = await BistrePowerGuardHost.requestNotificationPermission();
-    if (session.disposed) return;
-    session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-    } catch (e) {
-      noteNonFatal('android_notif_perm', e);
+    if (!session.disposed) {
+      await _syncAndroidPower(state, 'android_notif_perm');
     }
-    notify();
   }
 
   Future<AndroidTermuxPermissionResult> requestAndroidTermuxPermission() async {

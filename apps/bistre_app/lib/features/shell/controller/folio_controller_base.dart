@@ -404,14 +404,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
   void copyCode(String text) => unawaited(copyText(text));
-  Future<void> applySettingsPatch(
+  Future<bool> applySettingsPatch(
     EngineSettings Function(EngineSettings current) patch, {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
     Duration? debounce,
   });
-  Future<void> updateSettings(EngineSettings next, {bool quiet = false});
+  Future<bool> updateSettings(EngineSettings next, {bool quiet = false});
   Future<void> persistCurrentWindowBounds();
   Future<void> refreshPrices();
   Future<void> checkForUpdates({

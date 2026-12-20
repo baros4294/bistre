@@ -12,6 +12,7 @@ import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'ui_display_prefs.dart';
 
 /// Multi-key vault management, hidden model filters, live catalog fill, export/import,
@@ -188,15 +189,6 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Export / Import & Storage File Manager ---
 
-  void _failWithToast(Object error) {
-    fail(error);
-    showToast(
-      L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ??
-          L10nKey.diagStorageIoError,
-      tone: ToastTone.error,
-    );
-  }
-
   Future<bool> exportCurrentThreadToFile(
     String filePath, {
     required String format,
@@ -204,18 +196,13 @@ mixin FolioMediaMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return false;
-    try {
+    return guardControllerBoolToast(this, () async {
       final text = await gateway.exportThread(
         threadId: active.id,
         format: format,
       );
       await File(filePath).writeAsString(text);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
+    }, notifySuccess ? L10nKey.toastExported : null);
   }
 
   Future<int> importThreadsFromFile(String filePath) async {
@@ -232,7 +219,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       notify();
       return count;
     } catch (e) {
-      _failWithToast(e);
+      failControllerWithToast(this, e);
       return 0;
     }
   }
@@ -240,27 +227,19 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> exportSettingsToFile(
     String filePath, {
     bool notifySuccess = true,
-  }) async {
-    try {
-      final jsonText = await gateway.exportSettingsJson();
-      await File(filePath).writeAsString(jsonText);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
-  }
+  }) => guardControllerBoolToast(this, () async {
+    await File(filePath).writeAsString(await gateway.exportSettingsJson());
+  }, notifySuccess ? L10nKey.toastExported : null);
 
   Future<bool> importSettingsFromFile(String filePath) async {
-    final String raw;
     try {
-      raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
+      return await importSettingsJson(
+        await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+      );
     } catch (e) {
-      _failWithToast(e);
+      failControllerWithToast(this, e);
       return false;
     }
-    return importSettingsJson(raw);
   }
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
@@ -326,24 +305,17 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         return false;
       }
-      _failWithToast(e);
+      failControllerWithToast(this, e);
       return false;
     }
   }
 
   /// Resets all non-provider user settings to factory defaults while keeping chats and providers.
-  Future<bool> resetUserSettings() async {
-    try {
-      replaceSettings(await gateway.resetUserSettings());
-      await _reloadAfterSettingsMutation();
-      showToast(L10nKey.toastSettingsReset);
-      notify();
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
-  }
+  Future<bool> resetUserSettings() => guardControllerBoolToast(this, () async {
+    replaceSettings(await gateway.resetUserSettings());
+    await _reloadAfterSettingsMutation();
+    notify();
+  }, L10nKey.toastSettingsReset);
 
   // --- Per-Assistant Tool & Agent Overrides ---
 
@@ -368,18 +340,21 @@ mixin FolioMediaMixin on FolioControllerBase {
   String get effectiveWebSearchEndpoint =>
       activeAssistantTools.webSearchEndpoint ?? catalog.webSearchEndpoint;
 
+  void _setAssistantToolsEntry(String id, AssistantToolConfig? config) {
+    if (config == null || config.isEmpty) {
+      catalog.assistantTools.remove(id);
+    } else {
+      catalog.assistantTools[id] = config;
+    }
+  }
+
   Future<void> loadAllAssistantTools() async {
     for (final a in catalog.assistants) {
       try {
         final raw = await gateway.getKvMeta(
           '${AssistantToolConfig.kvPrefix}${a.id}',
         );
-        final parsed = AssistantToolConfig.fromJsonString(raw);
-        if (parsed.isEmpty) {
-          catalog.assistantTools.remove(a.id);
-        } else {
-          catalog.assistantTools[a.id] = parsed;
-        }
+        _setAssistantToolsEntry(a.id, AssistantToolConfig.fromJsonString(raw));
       } catch (e) {
         noteNonFatal('load_assistant_tools', e);
       }
@@ -392,21 +367,23 @@ mixin FolioMediaMixin on FolioControllerBase {
   ) async {
     final cleanId = assistantId.trim();
     if (cleanId.isEmpty) return;
-    if (config.isEmpty) {
-      catalog.assistantTools.remove(cleanId);
-    } else {
-      catalog.assistantTools[cleanId] = config;
-    }
+    final prev = catalog.assistantTools[cleanId];
+    _setAssistantToolsEntry(cleanId, config);
     notify();
-    try {
-      await gateway.setKvMeta(
-        '${AssistantToolConfig.kvPrefix}$cleanId',
-        config.isEmpty ? '' : config.toJsonString(),
-      );
+    final ok = await persistControllerKv(
+      this,
+      '${AssistantToolConfig.kvPrefix}$cleanId',
+      config.isEmpty ? '' : config.toJsonString(),
+      revert: () {
+        final still = config.isEmpty
+            ? !catalog.assistantTools.containsKey(cleanId)
+            : identical(catalog.assistantTools[cleanId], config);
+        if (still) _setAssistantToolsEntry(cleanId, prev);
+      },
+    );
+    if (ok && !session.disposed) {
       threadStore.contextUsageKey = null;
       syncContextUsage();
-    } catch (e) {
-      noteNonFatal('save_assistant_tools', e);
     }
   }
 

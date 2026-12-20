@@ -9061,6 +9061,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.image_attach_failed": {
+      "message": "تعذّر إرفاق تلك الصورة.",
+      "context": "Error toast when staging a keyboard-inserted image on disk fails",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_empty": {
+      "message": "كانت الصورة فارغة.",
+      "context": "Error toast when a keyboard-inserted image has no bytes",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_too_large": {
+      "message": "الصورة كبيرة جدًا (الحد الأقصى {maxMb} م.ب).",
+      "context": "Error toast when a keyboard-inserted image exceeds the size limit",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "maxMb": {
+          "type": "int",
+          "example": "32"
+        }
+      }
+    },
+    "toast.image_unsupported": {
+      "message": "تنسيق الصورة هذا غير مدعوم.",
+      "context": "Error toast when a keyboard-inserted image has an unsupported MIME type",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "toast.imported": {
       "message": "تم الاستيراد بنجاح",
       "context": "Toast shown after importing chats or settings from file",

@@ -14,6 +14,7 @@ import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 
@@ -117,13 +118,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<void> setHistoryMessageLimit(int limit) async {
     if (!kHistoryLimits.contains(limit)) return;
-    prefs.historyMessageLimit = limit;
-    notify();
-    try {
-      await gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
-    } catch (e) {
-      noteNonFatal('history_limit_save', e);
-    }
+    await persistOptimistic<int>(
+      this,
+      limit,
+      () => prefs.historyMessageLimit,
+      (v) => prefs.historyMessageLimit = v,
+      () => persistControllerKv(this, kHistoryLimitKvKey, '$limit'),
+    );
   }
 
   String get messageNavVisibility => prefs.uiPrefs.messageNavVisibility;
@@ -193,19 +194,16 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Saves the composer's format choice across image, video, and audio modalities.
-  Future<void> setMediaOptions(MediaOptions next) async {
-    prefs.mediaOptions = next;
-    notify();
-    await _saveKvJson(MediaOptions.kvKey, next.toJson(), 'media_options_save');
-  }
+  Future<void> setMediaOptions(MediaOptions next) => persistOptimistic(
+    this,
+    next,
+    () => prefs.mediaOptions,
+    (v) => prefs.mediaOptions = v,
+    () => _saveKvJson(MediaOptions.kvKey, next.toJson()),
+  );
 
-  Future<void> _saveKvJson(String key, Object value, String where) async {
-    try {
-      await gateway.setKvMeta(key, jsonEncode(value));
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<bool> _saveKvJson(String key, Object value) =>
+      persistControllerKv(this, key, jsonEncode(value));
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
@@ -218,23 +216,24 @@ mixin FolioExtrasMixin on FolioControllerBase {
     );
   }
 
-  Future<void> saveDefaultModels(DefaultModelsConfig next) async {
-    catalog.defaultModels = next;
-    notify();
-    await _saveKvJson(
-      'settings.default_models',
-      next.toJson(),
-      'save_default_models',
-    );
-    showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> saveDefaultModels(DefaultModelsConfig next) => persistOptimistic(
+    this,
+    next,
+    () => catalog.defaultModels,
+    (v) => catalog.defaultModels = v,
+    () => _saveKvJson('settings.default_models', next.toJson()),
+    savedToastKey: L10nKey.toastSettingsSaved,
+  );
 
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) async {
-    prefs.uiPrefs = next;
-    notify();
-    await _saveKvJson(kUiPrefsKvKey, next.toJson(), 'save_ui_prefs');
-    if (!quiet) showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) =>
+      persistOptimistic(
+        this,
+        next,
+        () => prefs.uiPrefs,
+        (v) => prefs.uiPrefs = v,
+        () => _saveKvJson(kUiPrefsKvKey, next.toJson()),
+        savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
+      );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
@@ -248,48 +247,31 @@ mixin FolioExtrasMixin on FolioControllerBase {
     return const ProviderAdvancedConfig();
   }
 
-  Future<void> saveProviderAdvanced(
+  Future<bool> saveProviderAdvanced(
     String providerId,
     ProviderAdvancedConfig cfg,
   ) async {
-    try {
-      await gateway.setKvMeta(
-        'provider.adv:$providerId',
-        jsonEncode(cfg.toJson()),
-      );
+    final ok = await _saveKvJson('provider.adv:$providerId', cfg.toJson());
+    if (ok && !session.disposed) {
       catalog.contextLimitModel = '';
       notify();
-    } catch (e) {
-      noteNonFatal('save_provider_adv', e);
     }
+    return ok;
   }
 
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId);
+    await fetchModelsForProvider(providerId, showErrorToast: true);
     sw.stop();
-    final models = modelsForProvider(providerId);
     if (session.lastDiagnosticKey == null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': models.length,
+          'count': modelsForProvider(providerId).length,
         },
         tone: ToastTone.ok,
-      );
-    } else {
-      // Name the URL that was tried; the typed reason shows with the provider.
-      final p = providers.where((x) => x.id == providerId).firstOrNull;
-      final url = p == null
-          ? ''
-          : gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
-      showToast(
-        L10nKey.toastProviderConnectionFailed,
-        args: <String, Object?>{'url': url},
-        tone: ToastTone.error,
-        duration: const Duration(seconds: 6),
       );
     }
   }
@@ -299,10 +281,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       'agent.workspace_folders',
       jsonEncode(threadStore.workspaceFolders),
     );
-    final first = threadStore.workspaceFolders.isEmpty
-        ? ''
-        : threadStore.workspaceFolders.first;
-    await setWorkspaceRootPath(first);
+    await setWorkspaceRootPath(threadStore.workspaceFolders.firstOrNull ?? '');
     unawaited(refreshGitBranch());
   }
 
@@ -333,7 +312,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<void> clearWorkspaceFolders() async {
     threadStore.workspaceFolders = const <String>[];
-    threadStore.activeGitBranch = '';
     await _syncWorkspaceFolders();
   }
 
@@ -446,6 +424,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
   @override
   Future<void> handleHostActionRequested(HostActionRequestedEvent event) async {
     if (event.requestId.isEmpty) return;
+    Future<void> reply(bool ok, String text, {String? image}) =>
+        gateway.respondHostAction(
+          requestId: event.requestId,
+          ok: ok,
+          outputText: text,
+          imageBase64: image,
+        );
     Map<String, Object?> parsed;
     try {
       final decoded = jsonDecode(event.actionJson);
@@ -453,11 +438,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
           ? decoded
           : const <String, Object?>{};
     } on FormatException {
-      await gateway.respondHostAction(
-        requestId: event.requestId,
-        ok: false,
-        outputText: 'Malformed host action payload.',
-      );
+      await reply(false, 'Malformed host action payload.');
       return;
     }
     if (parsed['action'] == 'termux_shell') {
@@ -466,19 +447,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         workDir: parsed['work_dir'] as String?,
         timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
       );
-      await gateway.respondHostAction(
-        requestId: event.requestId,
-        ok: res.ok,
-        outputText: res.outputText,
-      );
+      await reply(res.ok, res.outputText);
       return;
     }
     final res = await BistreDesktopHost.runComputerUseAction(parsed);
-    await gateway.respondHostAction(
-      requestId: event.requestId,
-      ok: res['ok'] as bool? ?? false,
-      outputText: res['outputText'] as String? ?? '',
-      imageBase64: res['imageBase64'] as String?,
+    await reply(
+      res['ok'] as bool? ?? false,
+      res['outputText'] as String? ?? '',
+      image: res['imageBase64'] as String?,
     );
   }
 

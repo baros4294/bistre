@@ -1,4 +1,7 @@
+import 'package:bistre_app/app/shell_notifiers.dart';
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -232,4 +235,143 @@ void main() {
       });
     },
   );
+
+  test('KV settings rollback and show error toast for default models, UI prefs, history limit, and media options', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    final initialModels = ctrl.defaultModels;
+    final initialUi = ctrl.uiPrefs;
+    final initialLimit = ctrl.historyMessageLimit;
+    final initialMedia = ctrl.mediaOptions;
+    gw.on<void>('setKvMeta', (_) => throw StateError('diag.storage.disk_full'));
+
+    await ctrl.saveDefaultModels(
+      initialModels.copyWith(titleModelId: 'test-chat-model'),
+    );
+    expect(ctrl.defaultModels, initialModels);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
+    expect(ctrl.toast.value?.tone, ToastTone.error);
+
+    ctrl.dismissToast();
+    await ctrl.saveUiPrefs(
+      initialUi.copyWith(showUserTimestamp: !initialUi.showUserTimestamp),
+    );
+    expect(ctrl.uiPrefs, initialUi);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
+
+    ctrl.dismissToast();
+    await ctrl.saveUiPrefs(
+      initialUi.copyWith(showUserName: !initialUi.showUserName),
+      quiet: true,
+    );
+    expect(ctrl.uiPrefs, initialUi);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
+    expect(ctrl.toast.value?.tone, ToastTone.error);
+
+    ctrl.dismissToast();
+    await ctrl.setHistoryMessageLimit(20);
+    expect(ctrl.historyMessageLimit, initialLimit);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
+
+    ctrl.dismissToast();
+    await ctrl.setMediaOptions(
+      const MediaOptions(image: ImageMediaOptions(aspectRatio: '16:9')),
+    );
+    expect(ctrl.mediaOptions, initialMedia);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
+    expect(ctrl.lastDiagnosticKey, 'diag.storage.disk_full');
+  });
+
+  test('KV settings rollback and show error toast for provider advanced, assistant tools, spend limit, and tool permissions', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    final providerId = ctrl.providers.first.id;
+    final assistantId = ctrl.assistants.first.id;
+    await ctrl.setToolPermission('shell', 'allow');
+    await ctrl.setActiveChatSpendLimitMicros(1500000);
+    await ctrl.saveAssistantTools(
+      assistantId,
+      const AssistantToolConfig(trustPreset: 'strict'),
+    );
+    ctrl.catalog.contextLimitModel = 'test-chat-model';
+    ctrl.dismissToast();
+
+    gw.on<void>('setKvMeta', (_) => throw StateError('diag.storage.io_error'));
+
+    final advOk = await ctrl.saveProviderAdvanced(
+      providerId,
+      const ProviderAdvancedConfig(endpointPathOverride: '/v1/custom'),
+    );
+    expect(advOk, isFalse);
+    expect(ctrl.catalog.contextLimitModel, 'test-chat-model');
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
+    expect(ctrl.toast.value?.tone, ToastTone.error);
+
+    ctrl.dismissToast();
+    await ctrl.saveAssistantTools(
+      assistantId,
+      const AssistantToolConfig(trustPreset: 'guided_craft'),
+    );
+    expect(ctrl.assistantToolsFor(assistantId).trustPreset, 'strict');
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
+
+    ctrl.dismissToast();
+    await ctrl.setActiveChatSpendLimitMicros(5000000);
+    expect(ctrl.activeChatSpendLimitMicros, 1500000);
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
+
+    ctrl.dismissToast();
+    await ctrl.setToolPermission('shell', 'off');
+    expect(ctrl.toolPermissionFor('shell'), 'allow');
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
+  });
+
+  test('setProfileAvatarPath confirms via saveSettings and reverts on persistence failure', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    await ctrl.setProfileAvatarPath('/tmp/good_avatar.png');
+    expect(ctrl.profileAvatarPath, '/tmp/good_avatar.png');
+    expect(ctrl.toast.value?.key, L10nKey.toastSettingsSaved);
+
+    ctrl.dismissToast();
+    gw.on<EngineSettings>(
+      'saveSettings',
+      (_) => throw StateError('diag.storage.io_error'),
+    );
+    await ctrl.setProfileAvatarPath('/tmp/failed_avatar.png');
+    expect(ctrl.profileAvatarPath, '/tmp/good_avatar.png');
+    expect(ctrl.settings.userAvatarPath, '/tmp/good_avatar.png');
+    expect(ctrl.toast.value?.key, L10nKey.diagStorageIoError);
+    expect(ctrl.toast.value?.tone, ToastTone.error);
+  });
 }

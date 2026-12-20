@@ -13,6 +13,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../chrome/shortcut_combo.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'ui_prefs_store.dart';
 
 /// Appearance, fonts, shortcuts, settings persistence, tabs, and navigation actions
@@ -446,16 +447,17 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Applies [patch] to the latest settings state (merging any pending quiet update) and
   /// serializes writes through `prefs.settingsSaveChain` keyed by `prefs.settingsSeq` (`A-045`).
-  Future<void> applySettingsPatch(
+  Future<bool> applySettingsPatch(
     EngineSettings Function(EngineSettings current) patch, {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
     Duration? debounce,
   }) async {
-    if (session.bootState != BootState.ready) return;
-    final prevLocale = prefs.settings.locale;
-    final base = prefs.pendingQuietSettings ?? prefs.settings;
+    if (session.bootState != BootState.ready) return false;
+    final prevSettings = prefs.settings;
+    final prevLocale = prevSettings.locale;
+    final base = prefs.pendingQuietSettings ?? prevSettings;
     final next = patch(base);
     final seq = ++prefs.settingsSeq;
     prefs.settings = next;
@@ -485,43 +487,54 @@ mixin FolioNavigationMixin on FolioControllerBase {
           }
         },
       );
-      return;
+      return true;
     }
     prefs.pendingQuietSettings = null;
-    await _enqueueSettingsPersist(
+    return _enqueueSettingsPersist(
       seq,
       next,
       showSavedToast: toast,
       notifyUi: notifyUi,
+      prevSettings: prevSettings,
     );
   }
 
   /// Applies [next] at once through the serialized settings patch pipeline (`A-045`).
-  Future<void> updateSettings(EngineSettings next, {bool quiet = false}) =>
+  Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
       applySettingsPatch((_) => next, quiet: quiet);
 
-  Future<void> _enqueueSettingsPersist(
+  Future<bool> _enqueueSettingsPersist(
     int seq,
     EngineSettings next, {
     required bool showSavedToast,
     required bool notifyUi,
+    EngineSettings? prevSettings,
   }) {
     final prev = prefs.settingsSaveChain;
-    Future<void> run() async {
-      if (session.disposed || seq != prefs.settingsSeq) return;
+    Future<bool> run() async {
+      if (session.disposed || seq != prefs.settingsSeq) return false;
       try {
         final saved = await gateway.saveSettings(next);
         // An older save's response never overwrites a newer value.
-        if (seq != prefs.settingsSeq) return;
+        if (seq != prefs.settingsSeq) return false;
         prefs.settings = saved;
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) notify();
+        return true;
       } catch (e) {
-        fail(e);
+        if (prevSettings != null &&
+            !session.disposed &&
+            seq == prefs.settingsSeq) {
+          prefs.settings = prevSettings;
+          prefs.sidebarOpen = prevSettings.sidebarOpen;
+          sidebarOpenNotifier.value = prevSettings.sidebarOpen;
+        }
+        failControllerWithToast(this, e);
+        return false;
       }
     }
 
-    late final Future<void> op;
+    late final Future<bool> op;
     op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
       if (identical(prefs.settingsSaveChain, op)) {
         prefs.settingsSaveChain = null;
