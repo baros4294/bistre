@@ -674,7 +674,7 @@ impl StorageHandle {
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
                 &thread_id,
             )?;
-            let deleted_nodes = exec_cached(
+            exec_cached(
                 &tx,
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
                 &thread_id,
@@ -693,7 +693,7 @@ impl StorageHandle {
                 params![now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            commit_node_delete_tx(tx, deleted_nodes > 0)
+            commit_node_delete_tx(tx, true)
         })?;
         self.finish_node_delete(removed_nodes);
         Ok(())
@@ -721,7 +721,7 @@ impl StorageHandle {
             )?;
             let deleted_nodes =
                 exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", &thread_id)?;
-            commit_node_delete_tx(tx, deleted_nodes > 0)
+            commit_node_delete_tx(tx, deleted_nodes != 0)
         })?;
         self.finish_node_delete(removed_nodes);
         Ok(())

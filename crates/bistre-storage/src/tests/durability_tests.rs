@@ -596,3 +596,73 @@ fn forensic_scrub_coalescing_deadline_and_single_node_delete() -> TestResult {
     );
     Ok(())
 }
+
+/// `clear_thread_messages` must skip pending forensic scrub on empty threads and purge trigrams
+/// when rows are deleted; `delete_from_node` must purge deleted subtree trigrams.
+#[test]
+fn delete_from_node_and_clear_thread_messages_forensic_scrub() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("clear_and_subtree_scrub.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+
+    let empty_thread = storage.create_thread(None, "Empty", ThreadMode::Act, None, None)?;
+    storage.clear_thread_messages(empty_thread.id)?;
+    assert_eq!(
+        storage.get_kv_meta(crate::forensic_scrub::KV_FORENSIC_SCRUB_PENDING_KEY)?,
+        None
+    );
+    assert!(
+        bistre_protocol::lock_or_recover(&storage.forensic_scrub_deadline, "test_empty_clear")
+            .is_none(),
+        "clearing an empty thread must not arm forensic scrub"
+    );
+
+    let clear_thread = storage.create_thread(None, "Clear", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        clear_thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Clear thread VKW_CANARY_918".to_owned(),
+        None,
+    )?;
+    storage.clear_thread_messages(clear_thread.id)?;
+    storage.flush_forensic_scrub()?;
+
+    let check_conn = open_writer_connection(&db_path, false)?;
+    let has_trigram = |needle: &[u8]| -> Result<bool, Box<dyn std::error::Error>> {
+        let mut stmt = check_conn.prepare("SELECT block FROM nodes_fts_tri_data")?;
+        let blocks = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(blocks
+            .iter()
+            .any(|b| b.windows(needle.len()).any(|w| w == needle)))
+    };
+    assert!(
+        !has_trigram(b"vkw")?,
+        "clear_thread_messages + flush_forensic_scrub must purge deleted trigrams"
+    );
+
+    let sub_thread = storage.create_thread(None, "Subtree", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        sub_thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Root ZPQ_CANARY_412".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        sub_thread.id.clone(),
+        Some(root.id.clone()),
+        NodeRole::Assistant,
+        "Child reply".to_owned(),
+        None,
+    )?;
+    storage.delete_from_node(sub_thread.id, root.id)?;
+    storage.flush_forensic_scrub()?;
+    assert!(
+        !has_trigram(b"zpq")?,
+        "delete_from_node + flush_forensic_scrub must purge deleted subtree trigrams"
+    );
+    Ok(())
+}
