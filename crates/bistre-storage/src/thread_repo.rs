@@ -325,58 +325,22 @@ impl StorageHandle {
         content: String,
         provider_meta_json: Option<String>,
     ) -> BistreResult<NodeRecord> {
-        let id = Uuid::now_v7().to_string();
-        let now = now_unix_ms();
-
+        let node = NodeRecord {
+            id: Uuid::now_v7().to_string(),
+            thread_id,
+            parent_id,
+            role,
+            content,
+            provider_meta_json,
+            created_at_ms: now_unix_ms(),
+        };
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            // A parent from another thread (or a missing one) would graft one chat onto
-            // another; refuse it in the same transaction as the insert.
-            if let Some(pid) = parent_id.as_deref() {
-                let parent_thread: Option<String> = tx
-                    .query_row("SELECT thread_id FROM nodes WHERE id = ?1", [pid], |row| row.get(0))
-                    .optional()
-                    .map_err(map_sqlite_err)?;
-                if parent_thread.as_deref() != Some(thread_id.as_str()) {
-                    return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
-                }
-            }
-            tx.execute(
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    id,
-                    thread_id,
-                    parent_id,
-                    role.as_str(),
-                    content,
-                    provider_meta_json,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            let updated = tx
-                .execute(
-                    "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-                    params![id, now, thread_id],
-                )
-                .map_err(map_sqlite_err)?;
-            if updated == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
+            crate::thread_commit::insert_node_and_advance_head(&tx, &node)?;
             tx.commit().map_err(map_sqlite_err)?;
-
-            Ok(NodeRecord {
-                id: id.clone(),
-                thread_id: thread_id.clone(),
-                parent_id: parent_id.clone(),
-                role,
-                content: content.clone(),
-                provider_meta_json: provider_meta_json.clone(),
-                created_at_ms: now,
-            })
+            Ok(node.clone())
         })
     }
 

@@ -3,3 +3,4 @@ mod durability_tests;
 mod pool_and_v16_tests;
 mod query_plan_tests;
 mod thread_tests;
+mod tool_commit_tests;

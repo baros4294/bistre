@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-fn verify_parent_belongs_to_thread(
+pub(crate) fn verify_parent_belongs_to_thread(
     tx: &Transaction<'_>,
     thread_id: &str,
     parent_id: Option<&str>,
@@ -31,38 +31,29 @@ fn verify_parent_belongs_to_thread(
     Ok(())
 }
 
-struct AssistantInsert<'a> {
-    id: &'a str,
-    thread_id: &'a str,
-    parent_id: Option<&'a str>,
-    content: &'a str,
-    provider_meta_json: Option<&'a str>,
-    created_at_ms: i64,
-}
-
-fn insert_assistant_node_and_advance_head(
+pub(crate) fn insert_node_and_advance_head(
     tx: &Transaction<'_>,
-    spec: &AssistantInsert<'_>,
+    node: &NodeRecord,
 ) -> BistreResult<()> {
-    verify_parent_belongs_to_thread(tx, spec.thread_id, spec.parent_id)?;
+    verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
     tx.execute(
         "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
-            spec.id,
-            spec.thread_id,
-            spec.parent_id,
-            NodeRole::Assistant.as_str(),
-            spec.content,
-            spec.provider_meta_json,
-            spec.created_at_ms,
+            &node.id,
+            &node.thread_id,
+            &node.parent_id,
+            node.role.as_str(),
+            &node.content,
+            &node.provider_meta_json,
+            node.created_at_ms,
         ],
     )
     .map_err(map_sqlite_err)?;
     let updated = tx
         .execute(
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![spec.id, spec.created_at_ms, spec.thread_id],
+            params![&node.id, node.created_at_ms, &node.thread_id],
         )
         .map_err(map_sqlite_err)?;
     if updated == 0 {
@@ -146,33 +137,23 @@ impl StorageHandle {
         &self,
         commit: AtomicAssistantCommit,
     ) -> BistreResult<NodeRecord> {
-        let id = Uuid::now_v7().to_string();
+        let node = NodeRecord {
+            id: Uuid::now_v7().to_string(),
+            thread_id: commit.thread_id,
+            parent_id: commit.parent_id,
+            role: NodeRole::Assistant,
+            content: commit.content,
+            provider_meta_json: commit.provider_meta_json,
+            created_at_ms: commit.created_at_ms,
+        };
         self.write_node_change(move |conn| {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            insert_assistant_node_and_advance_head(
-                &tx,
-                &AssistantInsert {
-                    id: &id,
-                    thread_id: &commit.thread_id,
-                    parent_id: commit.parent_id.as_deref(),
-                    content: &commit.content,
-                    provider_meta_json: commit.provider_meta_json.as_deref(),
-                    created_at_ms: commit.created_at_ms,
-                },
-            )?;
+            insert_node_and_advance_head(&tx, &node)?;
             clear_run_stream_chunks(&tx, &commit.run_id)?;
             tx.commit().map_err(map_sqlite_err)?;
-            Ok(NodeRecord {
-                id: id.clone(),
-                thread_id: commit.thread_id.clone(),
-                parent_id: commit.parent_id.clone(),
-                role: NodeRole::Assistant,
-                content: commit.content.clone(),
-                provider_meta_json: commit.provider_meta_json.clone(),
-                created_at_ms: commit.created_at_ms,
-            })
+            Ok(node.clone())
         })
     }
 
@@ -205,27 +186,18 @@ impl StorageHandle {
                 load_manual_continue_source(&tx, &source_node_id, &thread_id)?;
 
             let committed = if has_children {
-                let effective_parent = (!parent_id.trim().is_empty()).then_some(parent_id.as_str());
-                insert_assistant_node_and_advance_head(
-                    &tx,
-                    &AssistantInsert {
-                        id: &sibling_id,
-                        thread_id: &thread_id,
-                        parent_id: effective_parent,
-                        content: &content,
-                        provider_meta_json: provider_meta_json.as_deref(),
-                        created_at_ms,
-                    },
-                )?;
-                NodeRecord {
+                let effective_parent = (!parent_id.trim().is_empty()).then_some(parent_id.clone());
+                let sibling = NodeRecord {
                     id: sibling_id.clone(),
                     thread_id: thread_id.clone(),
-                    parent_id: effective_parent.map(str::to_owned),
+                    parent_id: effective_parent,
                     role: NodeRole::Assistant,
                     content: content.clone(),
                     provider_meta_json: provider_meta_json.clone(),
                     created_at_ms,
-                }
+                };
+                insert_node_and_advance_head(&tx, &sibling)?;
+                sibling
             } else {
                 update_assistant_node_in_place(
                     &tx,

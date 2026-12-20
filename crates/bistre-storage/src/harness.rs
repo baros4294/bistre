@@ -447,47 +447,24 @@ impl StorageHandle {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
         let (output_json, overflow) = spill_step_output(output_json);
+        let rec = RunStepRecord {
+            id,
+            run_id,
+            step_index,
+            kind,
+            tool_name,
+            risk_tier,
+            idempotency_key,
+            status,
+            input_json,
+            output_json,
+            duration_ms,
+            created_at_ms: now,
+            completed_at_ms,
+        };
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO run_steps (
-                    id, run_id, step_index, kind, tool_name, risk_tier,
-                    idempotency_key, status, input_json, output_json,
-                    duration_ms, created_at_ms, completed_at_ms, result_overflow
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                params![
-                    id,
-                    run_id,
-                    i64::from(step_index),
-                    kind.as_str(),
-                    tool_name,
-                    i64::from(risk_tier.as_u8()),
-                    idempotency_key,
-                    status,
-                    input_json,
-                    output_json,
-                    duration_ms,
-                    now,
-                    completed_at_ms,
-                    overflow
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
-            Ok(RunStepRecord {
-                id,
-                run_id,
-                step_index,
-                kind,
-                tool_name,
-                risk_tier,
-                idempotency_key,
-                status,
-                input_json,
-                output_json,
-                duration_ms,
-                created_at_ms: now,
-                completed_at_ms,
-            })
+            crate::tool_commit::insert_run_step_on(conn, &rec, overflow.as_deref())?;
+            Ok(rec)
         })
     }
 
@@ -500,17 +477,15 @@ impl StorageHandle {
         duration_ms: i64,
     ) -> BistreResult<()> {
         let now = now_unix_ms();
-        let (output_json, overflow) = spill_step_output(output_json);
         self.write(move |conn| {
-            conn.execute(
-                "UPDATE run_steps
-                 SET status = ?1, output_json = ?2, duration_ms = ?3, completed_at_ms = ?4,
-                     result_overflow = ?5
-                 WHERE id = ?6",
-                params![status, output_json, duration_ms, now, overflow, step_id],
+            crate::tool_commit::complete_run_step_on(
+                conn,
+                &step_id,
+                &status,
+                output_json,
+                duration_ms,
+                now,
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
         })
     }
 
@@ -643,23 +618,13 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            tx.execute(
-                "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
-                 VALUES (?1, ?2, ?3)",
-                params![thread_id, event_json, now],
-            )
-            .map_err(map_sqlite_err)?;
-            let cursor = tx.last_insert_rowid();
-            if cursor > MAX_RETAINED_EVENT_LOG_ROWS && cursor % 128 == 0 {
-                let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-                tx.execute(
-                    "DELETE FROM engine_events_log WHERE cursor <= ?1",
-                    [prune_before],
-                )
-                .map_err(map_sqlite_err)?;
-            }
+            let cursor_u64 = crate::tool_commit::append_event_log_on(
+                &tx,
+                thread_id.as_deref(),
+                &event_json,
+                now,
+            )?;
             tx.commit().map_err(map_sqlite_err)?;
-            let cursor_u64 = u64::try_from(cursor).unwrap_or(0);
             latest_cursor.fetch_max(cursor_u64, Ordering::Release);
             event_ring.push(CursorEventRecord {
                 cursor: cursor_u64,

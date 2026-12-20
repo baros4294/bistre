@@ -22,7 +22,7 @@ pub(crate) use crate::agent_approvals::{
 use crate::engine_runs::{StreamServices, utc_now_unix_ms};
 use crate::events::emit_logged;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
-use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
 use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
@@ -843,47 +843,23 @@ pub(crate) fn commit_tool_result_node(
     checkpoint_id: Option<String>,
     duration_ms: i64,
 ) -> String {
-    let attachments_val = if media_attachments.is_empty() {
-        None
-    } else {
-        match serde_json::to_value(&media_attachments) {
-            Ok(v) => Some(v),
-            Err(err) => {
-                tracing::warn!(%err, "tool result attachments not serialized");
-                None
-            }
-        }
-    };
-    let result_meta = StoredToolResult {
-        call_id: call.call_id.clone(),
-        name: call.name.clone(),
+    let meta = crate::durability::build_tool_result_meta(
+        run_id,
+        call,
+        risk_tier,
         is_error,
         media_attachments,
-    };
-    let mut meta = json!({
-        "run_id": run_id,
-        "tool_result": result_meta,
-        "risk_tier": risk_tier,
-        "duration_ms": duration_ms,
-        "recorded_at_ms": utc_now_unix_ms(),
-    });
-    if let Some(map) = meta.as_object_mut() {
-        if let Some(v) = attachments_val {
-            map.insert("attachments".to_owned(), v);
-        }
-        if let Some(diff) = diff_text {
-            map.insert("diff_text".to_owned(), Value::String(diff));
-        }
-        if let Some(cp) = checkpoint_id {
-            map.insert("checkpoint_id".to_owned(), Value::String(cp));
-        }
-    }
+        diff_text,
+        checkpoint_id,
+        duration_ms,
+        utc_now_unix_ms(),
+    );
     match storage.append_node(
         thread_id.to_owned(),
         Some(parent_id.to_owned()),
         NodeRole::Tool,
         output_text.to_owned(),
-        Some(meta.to_string()),
+        Some(meta),
     ) {
         Ok(node) => {
             let next_id = node.id.clone();

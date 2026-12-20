@@ -29,6 +29,7 @@ mod tests;
 mod thread_commit;
 mod thread_queries;
 mod thread_repo;
+mod tool_commit;
 pub mod wal_maintenance;
 mod wallet_repo;
 
@@ -77,6 +78,7 @@ pub use thread_commit::AtomicAssistantCommit;
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
+pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
 pub const CURRENT_SCHEMA_VERSION: u32 = 18;
@@ -137,6 +139,8 @@ pub struct StorageHandle {
     fts_stale: Arc<AtomicBool>,
     /// Whether `fts5(..., 'secure-delete', 1)` succeeded at open (skips O(DB) FTS5 `optimize` on delete).
     fts_secure_delete: bool,
+    /// Total synchronous write transactions executed on the writer thread.
+    write_commits: Arc<AtomicU64>,
 }
 
 impl StorageHandle {
@@ -219,7 +223,15 @@ impl StorageHandle {
             integrity_verified: AtomicBool::new(true),
             fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
             fts_secure_delete,
+            write_commits: Arc::new(AtomicU64::new(0)),
         }))
+    }
+
+    /// Total synchronous write transactions executed on the single-writer thread since `open`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn write_commit_count(&self) -> u64 {
+        self.write_commits.load(Ordering::Acquire)
     }
 
     /// Whether the one-time bootstrap integrity verification completed during `open`.
@@ -236,8 +248,12 @@ impl StorageHandle {
     {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         let db_path = self.db_path.clone();
+        let write_commits = Arc::clone(&self.write_commits);
         let task: WriteTask = Box::new(move |conn| {
             let outcome = f(conn);
+            if outcome.is_ok() {
+                write_commits.fetch_add(1, Ordering::Release);
+            }
             if outcome
                 .as_ref()
                 .is_err_and(|e| classify_storage_error(e) == StorageErrorKind::StorageIoError)
