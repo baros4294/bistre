@@ -495,11 +495,9 @@ pub(crate) fn clamp_settings(settings: &mut AppSettings) {
     settings.font_size_px = settings.font_size_px.clamp(12, 28);
     settings.line_height_bps = settings.line_height_bps.clamp(13_000, 20_000);
     settings.reading_width_px = settings.reading_width_px.clamp(600, 1120);
-    if let Some(ceiling) = settings.wallet_daily_ceiling_micros
-        && ceiling.as_micros() < 0
-    {
-        settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
-    }
+    settings.wallet_daily_ceiling_micros = settings
+        .wallet_daily_ceiling_micros
+        .map(|ceiling| ceiling.max(MoneyMicros::ZERO));
 }
 
 pub(crate) fn upsert_kv_meta_on(conn: &Connection, key: &str, value: &str) -> BistreResult<()> {

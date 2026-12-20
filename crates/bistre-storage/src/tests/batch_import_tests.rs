@@ -106,9 +106,12 @@ fn import_settings_bundle_normalizes_assistant_badges_and_icons_like_upsert() ->
     let storage_import = StorageHandle::open_test_ephemeral(dir.path().join("import.sqlite"))?;
     let storage_direct = StorageHandle::open_test_ephemeral(dir.path().join("direct.sqlite"))?;
 
+    let mut fallback_asst =
+        sample_assistant("asst-fallback", "Nova", "   ", "  emoji: \u{1F98A}  ");
+    fallback_asst.created_at_ms = 0;
     let inputs = vec![
         sample_assistant("  asst-slug  ", "  Quill  ", "  abcd  ", "  Sparkles  "),
-        sample_assistant("asst-fallback", "Nova", "   ", "  emoji: \u{1F98A}  "),
+        fallback_asst,
     ];
 
     let mut bundle = empty_bundle(AppSettings::default());
@@ -143,8 +146,10 @@ fn import_settings_bundle_normalizes_assistant_badges_and_icons_like_upsert() ->
         .ok_or("asst-fallback missing")?;
     assert_eq!(first.badge_code, "ABC");
     assert_eq!(first.icon_slug, "sparkles");
+    assert_eq!(first.created_at_ms, 1_700_000_000_000);
     assert_eq!(second.badge_code, "NO");
     assert_eq!(second.icon_slug, "emoji:\u{1F98A}");
+    assert!(second.created_at_ms > 0);
     Ok(())
 }
 
