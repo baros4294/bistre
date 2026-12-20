@@ -6,7 +6,7 @@
 
 pub(crate) mod archive;
 pub(crate) mod backend;
-mod engine_ops;
+pub(crate) mod engine_ops;
 pub(crate) mod s3;
 pub(crate) mod s3_sigv4;
 pub(crate) mod service;

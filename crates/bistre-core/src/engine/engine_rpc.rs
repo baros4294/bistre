@@ -21,6 +21,7 @@ use serde::de::DeserializeOwned;
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::engine::engine_failover::{FailoverSlot, activate_failover};
 use crate::engine_grounding::NodeGrounding;
 use crate::goal::ThreadGoal;
 use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
@@ -203,15 +204,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn data_wipe_pending() -> bool;
             Work Idempotent fn export_thread(thread_id: String, format: String) -> String;
             Work Mutating fn backup_database(dest_path: String) -> ();
-            Work Mutating fn restore_database(src_path: String) -> RestoreDatabaseResult;
-            Reply Idempotent fn get_sync_config() -> SyncConfigView;
-            Reply Mutating fn save_sync_config(input: SyncConfigInput) -> SyncConfigView;
-            Work Idempotent fn test_sync_connection() -> SyncTestResult;
-            Work Mutating fn push_sync_snapshot(
-                passphrase: Option<String>,
-                force_overwrite: bool,
-            ) -> SyncPushResult;
-            Work Mutating fn pull_sync_snapshot(passphrase: Option<String>) -> SyncPullResult;
             Reply Idempotent fn storage_stats() -> StorageStats;
             Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;
             Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
@@ -414,6 +406,25 @@ macro_rules! rpc_dispatch {
                     let blob = engine.get_checkpoint_blob(checkpoint_id).await?;
                     to_payload(&blob.map(|bytes| to_base64(&bytes)))
                 }
+                _ => dispatch_sync_rpc(engine, method, params).await,
+            }
+        }
+    };
+}
+with_engine_rpc_table!(rpc_dispatch);
+
+macro_rules! sync_rpc_dispatch {
+    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        async fn dispatch_sync_rpc(
+            engine: &dyn EngineClient,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BistreResult<serde_json::Value> {
+            match method {
+                $(stringify!($name) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    to_payload(&engine.$name($($arg),*).await?)
+                })*
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
                     "unknown_rpc_method",
@@ -422,16 +433,7 @@ macro_rules! rpc_dispatch {
         }
     };
 }
-with_engine_rpc_table!(rpc_dispatch);
-
-pub(crate) type FailoverSlot = Arc<
-    tokio::sync::RwLock<
-        Option<(
-            Arc<crate::InProcessEngine>,
-            crate::daemon_launch::WriterLock,
-        )>,
-    >,
->;
+crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
 
 enum RpcCallError {
     /// Failed before opening the pipe/socket: the daemon never saw the request.
@@ -666,6 +668,10 @@ macro_rules! rpc_client_methods {
     };
 }
 
+impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
+    crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
+}
+
 impl EngineClient for LocalIpcEngine {
     with_engine_rpc_table!(rpc_client_methods);
 
@@ -752,48 +758,4 @@ impl EngineClient for LocalIpcEngine {
             Ok(())
         })
     }
-}
-
-/// Acquires the folder's `WriterLock` and opens an in-process engine once when the daemon is
-/// permanently gone, bridging its events into `events_tx`.
-pub(crate) async fn activate_failover(
-    data_dir: &std::path::Path,
-    slot: &FailoverSlot,
-    lock: &tokio::sync::Mutex<()>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) -> Option<Arc<crate::InProcessEngine>> {
-    let _guard = lock.lock().await;
-    if let Some((existing, _)) = slot.read().await.as_ref() {
-        return Some(Arc::clone(existing));
-    }
-    let key = crate::vault_key::resolve_vault_key(data_dir).await;
-    let opened = match crate::daemon_launch::open_in_process(data_dir, key) {
-        Ok(engine) => engine,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "in-process failover unavailable while writer lock is held"
-            );
-            return None;
-        }
-    };
-    let crate::daemon_launch::DesktopEngine::InProcess(local, writer_lock) = opened else {
-        return None;
-    };
-    let mut rx = local.subscribe_events();
-    let tx = events_tx.clone();
-    tokio::spawn(async move {
-        loop {
-            match rx.recv().await {
-                Ok(event) => crate::events::emit(&tx, event),
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "failover event bridge lagged");
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    tracing::warn!("daemon unreachable; failed over to in-process engine");
-    *slot.write().await = Some((Arc::clone(&local), writer_lock));
-    Some(local)
 }
