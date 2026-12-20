@@ -58,6 +58,7 @@ class ComposerCircleAction extends StatelessWidget {
           semanticsLabel: semanticsLabel,
           pressScale: 0.96,
           hoverScale: 1.012,
+          showDefaultFocusRing: false,
           builder: (_, hovered, focused) {
             final bg = primary && enabled
                 ? theme.accentWax
@@ -138,6 +139,7 @@ class ComposerGhostChip extends StatelessWidget {
           semanticsLabel: semanticsLabel,
           pressScale: 0.96,
           hoverScale: 1.012,
+          showDefaultFocusRing: false,
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
             child: EaseDecoration(

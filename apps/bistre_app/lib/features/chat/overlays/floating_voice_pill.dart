@@ -241,14 +241,12 @@ class _PillTextAction extends StatelessWidget {
         message: label,
         child: BistreInteractive(
           semanticsLabel: label,
+          focusBorderRadius: BistreRadius.r16,
           onTap: onPressed,
-          builder: (_, hovered, focused) => DecoratedBox(
+          builder: (_, hovered, _) => DecoratedBox(
             decoration: BoxDecoration(
               color: hovered ? theme.hoverTint : null,
               borderRadius: BistreRadius.sheet,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 2)
-                  : null,
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 32),

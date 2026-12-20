@@ -49,6 +49,7 @@ class AssistantListTile extends StatelessWidget {
       child: BistreInteractive(
         selected: isSelected,
         shortcuts: _kEnterOnlyShortcut,
+        focusBorderRadius: BistreRadius.r10,
         onTap: onTap,
         builder: (_, hovered, focused) {
           final showActions =
@@ -59,9 +60,6 @@ class AssistantListTile extends StatelessWidget {
                   ? theme.bgElevated
                   : (hovered ? theme.hoverTint : null),
               borderRadius: BistreRadius.card,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 1.4)
-                  : null,
               boxShadow: isSelected ? theme.cardShadow : null,
             ),
             child: Padding(
@@ -216,6 +214,7 @@ class ThreadListTile extends StatelessWidget {
         child: BistreInteractive(
           selected: isSelected,
           shortcuts: _kEnterOnlyShortcut,
+          focusBorderRadius: BistreRadius.r10,
           onTap: onTap,
           builder: (_, hovered, focused) {
             // Touch has no hover: the open chat shows its actions.
@@ -230,9 +229,6 @@ class ThreadListTile extends StatelessWidget {
                     ? theme.bgElevated
                     : (hovered ? theme.hoverTint : null),
                 borderRadius: BistreRadius.card,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 1.4)
-                    : null,
                 boxShadow: isSelected ? theme.cardShadow : null,
               ),
               child: Padding(
@@ -370,15 +366,12 @@ class QuietSidebarAction extends StatelessWidget {
       semanticsLabel: label,
       excludeSemantics: true,
       onTap: onTap,
-      builder: (_, hovered, focused) => DecoratedBox(
+      builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.4)
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(

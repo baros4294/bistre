@@ -131,13 +131,11 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
             onHoverChanged: _onHover,
             semanticsLabel: widget.spokenLabel ?? widget.summaryText,
             semanticsHint: hint,
-            builder: (_, hovered, focused) => DecoratedBox(
+            focusBorderRadius: BistreRadius.r6,
+            builder: (_, hovered, _) => DecoratedBox(
               decoration: BoxDecoration(
                 color: hovered || _open ? theme.hoverTint : null,
                 borderRadius: BistreRadius.chip,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 1.5)
-                    : null,
               ),
               child: InkText(
                 visibleSummary,

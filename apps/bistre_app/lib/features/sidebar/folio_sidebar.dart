@@ -417,14 +417,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
               onTap: () => _closeThen(
                 () => unawaited(ctrl.revealNode(node.threadId, node.id)),
               ),
-              builder: (_, hovered, focused) => DecoratedBox(
+              builder: (_, hovered, _) => DecoratedBox(
                 decoration: BoxDecoration(
                   color: hovered ? theme.hoverTint : theme.bgCanvas,
                   borderRadius: BistreRadius.control,
-                  border: Border.all(
-                    color: focused ? theme.accentBrass : theme.borderHairline,
-                    width: focused ? 1.5 : 1,
-                  ),
+                  border: Border.all(color: theme.borderHairline),
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),

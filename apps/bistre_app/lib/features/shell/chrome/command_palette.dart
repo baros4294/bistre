@@ -419,13 +419,11 @@ class _CommandPaletteState extends State<CommandPalette> {
             }
           },
           onTap: () => _runEntry(entry),
-          builder: (_, _, focused) => DecoratedBox(
+          builder: (_, _, _) => DecoratedBox(
             decoration: BoxDecoration(
               color: isSelected ? theme.bgSurface : null,
               borderRadius: BistreRadius.control,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 1.5)
-                  : isSelected
+              border: isSelected
                   ? Border.all(color: theme.borderControl)
                   : null,
             ),

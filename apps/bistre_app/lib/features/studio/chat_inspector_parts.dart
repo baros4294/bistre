@@ -146,15 +146,12 @@ class _InspectorOverrideTile extends StatelessWidget {
       semanticsLabel: label,
       selected: selected,
       onTap: onTap,
-      builder: (_, hovered, focused) => DecoratedBox(
+      builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? theme.bgSurface
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(

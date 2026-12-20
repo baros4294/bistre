@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
@@ -313,5 +314,22 @@ final class IdleCursorController {
   void dispose() {
     _timer?.cancel();
     _timer = null;
+  }
+}
+
+class QuillSelectionGestureDetectorBuilder
+    extends TextSelectionGestureDetectorBuilder {
+  QuillSelectionGestureDetectorBuilder({
+    required super.delegate,
+    required FocusNode Function() focusNode,
+  }) : _focusNode = focusNode;
+
+  final FocusNode Function() _focusNode;
+
+  @override
+  void onSingleTapUp(TapDragUpDetails details) {
+    super.onSingleTapUp(details);
+    final node = _focusNode();
+    if (!node.hasFocus) node.requestFocus();
   }
 }

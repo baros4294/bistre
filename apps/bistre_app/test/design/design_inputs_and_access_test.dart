@@ -536,5 +536,111 @@ void main() {
         expect(triggerFocus.hasFocus, isTrue);
       },
     );
+
+    testWidgets(
+      'BistreInteractive default focus ring, opt-out, and frameless QuillInput focus stroke',
+      (tester) async {
+        const theme = BistreThemeData.warmSepia;
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(() {
+          FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic;
+        });
+
+        int countForegroundBrassRings(Finder scope) => tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: scope, matching: find.byType(DecoratedBox)),
+            )
+            .where((box) {
+              if (box.position != DecorationPosition.foreground) return false;
+              final dec = box.decoration;
+              if (dec is! BoxDecoration || dec.border is! Border) return false;
+              final b = dec.border! as Border;
+              return b.top.color == theme.accentBrass && b.top.width == 2;
+            })
+            .length;
+
+        final defFocus = FocusNode();
+        final optFocus = FocusNode();
+        final inputFocus = FocusNode();
+        final inputCtrl = TextEditingController();
+        addTearDown(() {
+          defFocus.dispose();
+          optFocus.dispose();
+          inputFocus.dispose();
+          inputCtrl.dispose();
+        });
+
+        await pumpFresh(
+          tester,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              BistreInteractive(
+                key: const Key('def_ring'),
+                focusNode: defFocus,
+                focusBorderRadius: 6,
+                onTap: () {},
+                builder: (_, _, _) => const Text('Default'),
+              ),
+              BistreInteractive(
+                key: const Key('opt_ring'),
+                focusNode: optFocus,
+                showDefaultFocusRing: false,
+                onTap: () {},
+                builder: (_, _, _) => const Text('OptOut'),
+              ),
+              SizedBox(
+                width: 280,
+                child: QuillInput(
+                  controller: inputCtrl,
+                  focusNode: inputFocus,
+                  placeholder: 'Frameless',
+                  frameless: true,
+                  onSubmitted: () {},
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final defFinder = find.byKey(const Key('def_ring'));
+        final optFinder = find.byKey(const Key('opt_ring'));
+        expect(countForegroundBrassRings(defFinder), 0);
+
+        defFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(countForegroundBrassRings(defFinder), 1);
+
+        optFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(countForegroundBrassRings(optFinder), 0);
+
+        final sizeBefore = tester.getSize(find.byType(QuillInput));
+        final bottomStroke = find.descendant(
+          of: find.byType(QuillInput),
+          matching: find.byWidgetPredicate((w) {
+            if (w is! DecoratedBox ||
+                w.position != DecorationPosition.foreground) {
+              return false;
+            }
+            final dec = w.decoration;
+            if (dec is! BoxDecoration || dec.border is! Border) return false;
+            final b = dec.border! as Border;
+            return b.bottom.color == theme.accentBrass && b.bottom.width == 2;
+          }),
+        );
+        expect(bottomStroke, findsNothing);
+
+        inputFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(bottomStroke, findsOneWidget);
+        expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
+      },
+    );
   });
 }

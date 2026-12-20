@@ -542,6 +542,7 @@ class _BistreSwitchState extends State<BistreSwitch>
         toggled: widget.value,
         semanticsLabel: widget.semanticsLabel,
         pressScale: 1.0,
+        showDefaultFocusRing: false,
         onTap: enabled ? _toggle : null,
         builder: (context, _, focused) {
           final offBorder = focused ? theme.accentBrass : theme.borderControl;
@@ -838,15 +839,13 @@ class _SegmentTile<T> extends StatelessWidget {
       inMutuallyExclusiveGroup: true,
       semanticsLabel: option.label,
       pressScale: 1.0,
-      builder: (context, hovered, focused) => DecoratedBox(
+      focusBorderRadius: BistreRadius.r6,
+      builder: (context, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.chip,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
           boxShadow: selected ? theme.cardShadow : null,
         ),
         child: ConstrainedBox(

@@ -460,7 +460,7 @@ class _ModelOptionRow extends StatelessWidget {
             })
           : option.modelId,
       onTap: onSelect,
-      builder: (_, hovered, focused) => DecoratedBox(
+      builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? theme.accentBrass.withValues(alpha: 0.12)
@@ -468,9 +468,6 @@ class _ModelOptionRow extends StatelessWidget {
               ? theme.hoverTint
               : null,
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.8)
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(

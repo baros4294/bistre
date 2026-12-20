@@ -1,12 +1,18 @@
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/fuzzy_search.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -418,6 +424,197 @@ void main() {
             ctrl.activeThread!.modelIdOverride,
           ),
           ('openai', 'picked-model'),
+        );
+      },
+    );
+
+    testWidgets(
+      'VerticalFuzzyPicker renders 2px accentBrass focus border when search query is empty',
+      (tester) async {
+        const theme = BistreThemeData.warmSepia;
+        await pumpFresh(
+          tester,
+          SizedBox(
+            width: 320,
+            child: VerticalFuzzyPicker<String>(
+              items: const ['Alpha', 'Beta', 'Gamma'],
+              labelOf: (s) => s,
+              searchFieldsOf: (s) => [s],
+              isSelected: (s) => s == 'Gamma',
+              onSelected: (_) {},
+              autofocus: true,
+            ),
+          ),
+          settle: true,
+        );
+
+        bool hasBrassBorder(String label) => find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byWidgetPredicate((w) {
+                if (w is! DecoratedBox) return false;
+                final dec = w.decoration;
+                if (dec is! BoxDecoration || dec.border is! Border) {
+                  return false;
+                }
+                final b = dec.border! as Border;
+                return b.top.color == theme.accentBrass && b.top.width == 2;
+              }),
+            )
+            .evaluate()
+            .isNotEmpty;
+
+        expect(hasBrassBorder('Alpha'), isTrue);
+        expect(hasBrassBorder('Beta'), isFalse);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(hasBrassBorder('Alpha'), isFalse);
+        expect(hasBrassBorder('Beta'), isTrue);
+      },
+    );
+
+    Future<int> focusAndCountRings(WidgetTester tester, Finder scope) async {
+      const theme = BistreThemeData.warmSepia;
+      final target = find.descendant(
+        of: scope,
+        matching: find.byType(GestureDetector),
+      );
+      Focus.of(tester.element(target.first)).requestFocus();
+      await tester.pump();
+      await tester.pump();
+      return tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: scope, matching: find.byType(DecoratedBox)),
+          )
+          .where((box) {
+            if (box.position != DecorationPosition.foreground) return false;
+            final dec = box.decoration;
+            if (dec is! BoxDecoration || dec.border is! Border) return false;
+            final b = dec.border! as Border;
+            return b.top.color == theme.accentBrass && b.top.width == 2;
+          })
+          .length;
+    }
+
+    testWidgets(
+      'ActivityRowTap and StudioGoalSection inherit foreground focus ring',
+      (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(() {
+          FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic;
+        });
+
+        await pumpFresh(
+          tester,
+          ActivityRowTap(
+            semanticsLabel: 'Timeline row',
+            onPressed: () {},
+            child: const Text('Tool call'),
+          ),
+        );
+        expect(
+          await focusAndCountRings(tester, find.byType(ActivityRowTap)),
+          1,
+        );
+
+        await pumpFresh(
+          tester,
+          SizedBox(
+            width: 320,
+            child: StudioGoalSection(
+              goal: const EngineThreadGoal(
+                objective: 'Ship focus indicators',
+                completed: false,
+                summary: 'Ensure every control has a focus ring',
+              ),
+              onClear: () {},
+            ),
+          ),
+        );
+        expect(
+          await focusAndCountRings(tester, find.byType(BistreInteractive)),
+          1,
+        );
+      },
+    );
+
+    testWidgets(
+      'ComposerTriggerMenu and ContextBreakdownPanel inherit foreground focus ring',
+      (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(() {
+          FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic;
+        });
+
+        await pumpFresh(
+          tester,
+          SizedBox(
+            width: 320,
+            child: ComposerTriggerMenu(
+              title: 'Commands',
+              items: const [
+                ComposerTriggerItem(
+                  token: '/goal',
+                  label: '/goal',
+                  description: 'Set a goal',
+                  icon: BistreUiIcon.think,
+                ),
+              ],
+              selectedIndex: 0,
+              onSelect: (_) {},
+              onHoverIndex: (_) {},
+            ),
+          ),
+        );
+        expect(
+          await focusAndCountRings(tester, find.byType(BistreInteractive)),
+          1,
+        );
+
+        await pumpFresh(
+          tester,
+          SizedBox(
+            width: 320,
+            child: ContextBreakdownPanel(
+              breakdown: const EngineContextBreakdown(
+                categories: [
+                  EngineContextCategory(
+                    kind: 'mcp_tools',
+                    tokens: 200,
+                    count: 1,
+                  ),
+                ],
+                totalSent: 1000,
+                limitTokens: 8000,
+                mcp: [
+                  EngineMcpServerUsage(
+                    serverId: 'srv1',
+                    label: 'Docs',
+                    tools: [
+                      EngineMcpToolUsage(
+                        name: 'search',
+                        tokens: 200,
+                        deferred: true,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              limitTokens: 8000,
+              sessionSpendMicros: 0,
+              uploadedFilesCount: 0,
+              onClose: () {},
+            ),
+          ),
+        );
+        expect(
+          await focusAndCountRings(tester, find.byType(BistreInteractive)),
+          1,
         );
       },
     );

@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -28,23 +27,6 @@ bool isPrimaryFocusImeComposing() {
   if (ctx == null || !ctx.mounted) return false;
   final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
   return editable != null && isImeComposing(editable.controller.value);
-}
-
-class QuillSelectionGestureDetectorBuilder
-    extends TextSelectionGestureDetectorBuilder {
-  QuillSelectionGestureDetectorBuilder({
-    required super.delegate,
-    required FocusNode Function() focusNode,
-  }) : _focusNode = focusNode;
-
-  final FocusNode Function() _focusNode;
-
-  @override
-  void onSingleTapUp(TapDragUpDetails details) {
-    super.onSingleTapUp(details);
-    final node = _focusNode();
-    if (!node.hasFocus) node.requestFocus();
-  }
 }
 
 /// 1. `BistreScaffold`: Edge-to-edge inset-safe page shell (Android 15/16 compliant).
@@ -317,10 +299,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               // never appears after a pointer click.
               onShowFocusHighlight: (v) => setState(() => _focused = v),
               onShowHoverHighlight: (v) => setState(() => _hovered = v),
-              shortcuts: const <ShortcutActivator, Intent>{
-                SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-              },
+              shortcuts: BistreInteractive.defaultShortcuts,
               actions: <Type, Action<Intent>>{
                 ActivateIntent: CallbackAction<ActivateIntent>(
                   onInvoke: (_) {
@@ -731,6 +710,16 @@ class _QuillInputState extends State<QuillInput>
           child: surface,
         ),
       );
+    } else if (_focused) {
+      surface = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: theme.accentBrass, width: 2),
+          ),
+        ),
+        child: surface,
+      );
     }
     if (trailing == null) surface = wrapEditor(surface);
 
@@ -791,17 +780,15 @@ class InkChip extends StatelessWidget {
         semanticsLabel: semanticsLabel ?? label,
         pressScale: 0.96,
         hoverScale: 1.012,
-        builder: (context, _, focused) => ConstrainedBox(
+        focusBorderRadius: 6,
+        builder: (context, _, _) => ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
           child: EaseDecoration(
             decoration: BoxDecoration(
               color: selected ? theme.bgElevated : theme.bgSurface,
               borderRadius: BorderRadius.circular(6),
               border: Border.all(
-                color: focused || selected
-                    ? theme.accentBrass
-                    : theme.borderControl,
-                width: focused ? 2 : 1,
+                color: selected ? theme.accentBrass : theme.borderControl,
               ),
             ),
             child: Padding(

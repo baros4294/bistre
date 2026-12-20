@@ -291,13 +291,11 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               semanticsLabel: label,
               expanded: _open,
               pressScale: 1.0,
+              focusBorderRadius: 0,
               onTap: _toggle,
-              builder: (_, hovered, focused) => DecoratedBox(
+              builder: (_, hovered, _) => DecoratedBox(
                 decoration: BoxDecoration(
                   color: hovered ? theme.hoverTint : null,
-                  border: focused
-                      ? Border.all(color: theme.accentBrass, width: 1.5)
-                      : null,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),

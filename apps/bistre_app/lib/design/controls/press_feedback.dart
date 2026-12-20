@@ -1,8 +1,8 @@
 import 'package:flutter/physics.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import 'bistre_interactive.dart';
 
 /// Press scale for wide rows (sidebar chats, list rows, tabs): the full 0.96 would shrink a
 /// 300 px row by 12 px, which reads as a jump rather than a press.
@@ -233,10 +233,7 @@ class _PressableAreaState extends State<PressableArea> {
         onShowFocusHighlight: (v) {
           if (_focused != v) setState(() => _focused = v);
         },
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
+        shortcuts: BistreInteractive.defaultShortcuts,
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
