@@ -38,16 +38,13 @@ impl StorageHandle {
              ORDER BY COALESCE(SUM(cost_micros), 0) DESC, COUNT(*) DESC, provider_id ASC",
             since_unix_ms,
         )?;
+        // `wallet_usage_by_purpose_on` already orders by `SpendPurpose::ALL`, and `sort_by` is
+        // stable, so ties on `(cost, requests)` preserve canonical `SpendPurpose::ALL` order.
         let mut by_purpose = wallet_usage_by_purpose_on(&conn, since_unix_ms)?;
         by_purpose.sort_by(|a, b| {
             b.cost
                 .cmp(&a.cost)
                 .then_with(|| b.requests.cmp(&a.requests))
-                .then_with(|| {
-                    let pa = SpendPurpose::ALL.iter().position(|p| *p == a.purpose);
-                    let pb = SpendPurpose::ALL.iter().position(|p| *p == b.purpose);
-                    pa.cmp(&pb)
-                })
         });
         let (mut total_requests, mut total_in, mut total_out, mut total_cost) =
             (0_u64, 0_u64, 0_u64, 0_i64);

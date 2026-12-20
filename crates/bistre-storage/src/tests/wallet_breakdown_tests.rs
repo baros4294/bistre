@@ -116,3 +116,42 @@ fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestR
     assert_eq!(empty.by_purpose.len(), 0);
     Ok(())
 }
+
+#[test]
+fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("breakdown_ties.db"))?;
+    let record = |purpose: SpendPurpose, micros: i64| {
+        storage.record_wallet_entry_with_usage(
+            None,
+            "prov-alpha".to_owned(),
+            "test-chat-model".to_owned(),
+            MoneyMicros::from_micros(micros),
+            10,
+            5,
+            "settled".to_owned(),
+            purpose,
+        )
+    };
+    // Insert in reverse canonical order so SQLite row order cannot accidentally match SpendPurpose::ALL.
+    record(SpendPurpose::Voice, 1_000)?;
+    record(SpendPurpose::Title, 500)?;
+    record(SpendPurpose::Title, 500)?;
+    record(SpendPurpose::Chat, 1_000)?;
+
+    let b = storage.wallet_spend_breakdown(0)?;
+    let purposes: Vec<_> = b
+        .by_purpose
+        .iter()
+        .map(|r| (r.purpose, r.requests, r.cost.as_micros()))
+        .collect();
+    assert_eq!(
+        purposes,
+        vec![
+            (SpendPurpose::Title, 2, 1_000),
+            (SpendPurpose::Chat, 1, 1_000),
+            (SpendPurpose::Voice, 1, 1_000),
+        ]
+    );
+    Ok(())
+}
