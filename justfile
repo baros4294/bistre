@@ -115,6 +115,50 @@ test-goldens:
 test-goldens:
   @$env:BISTRE_GOLDENS = "compare"; flutter test -P gallery test/gallery_test.dart
 
+# Download Linux golden baselines from the latest (or specified) CI run into test/goldens/linux/
+[group('test')]
+[unix]
+sync-goldens run_id='':
+  @set -euo pipefail; \
+  id="{{run_id}}"; \
+  if [ -z "$id" ]; then \
+    id="$(gh run list --workflow ci.yml --limit 10 --json databaseId --jq '.[].databaseId' | while read -r r; do \
+      if gh api "repos/{owner}/{repo}/actions/runs/$r/artifacts" --jq '.artifacts[].name' 2>/dev/null | grep -qx 'ui-gallery-linux'; then echo "$r"; break; fi; \
+    done)"; \
+  fi; \
+  if [ -z "$id" ]; then echo "ERROR: no recent ci.yml run has a ui-gallery-linux artifact (trigger: gh workflow run sync-goldens.yml)" >&2; exit 1; fi; \
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
+  gh run download "$id" -n ui-gallery-linux -D "$tmp"; \
+  count="$(find "$tmp" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')"; \
+  if [ "$count" -eq 0 ] || [ "$count" -gt 40 ]; then echo "ERROR: expected 1..40 PNGs in ui-gallery-linux, found $count" >&2; exit 1; fi; \
+  rm -f apps/bistre_app/test/goldens/linux/*.png; \
+  cp "$tmp"/*.png apps/bistre_app/test/goldens/linux/; \
+  echo "Synced $count Linux golden PNG(s) from CI run $id into apps/bistre_app/test/goldens/linux/."
+
+# Download Linux golden baselines from the latest (or specified) CI run into test/goldens/linux/
+[group('test')]
+[windows]
+sync-goldens run_id='':
+  @$id = "{{run_id}}"; \
+  if (-not $id) { \
+    $runs = (gh run list --workflow ci.yml --limit 10 --json databaseId --jq '.[].databaseId') -split "`r?`n" | Where-Object { $_ }; \
+    foreach ($r in $runs) { \
+      $arts = (gh api "repos/{owner}/{repo}/actions/runs/$r/artifacts" --jq '.artifacts[].name' 2>$null) -split "`r?`n"; \
+      if ($arts -contains 'ui-gallery-linux') { $id = $r; break } \
+    } \
+  }; \
+  if (-not $id) { Write-Error "No recent ci.yml run has a ui-gallery-linux artifact (trigger: gh workflow run sync-goldens.yml)"; exit 1 }; \
+  $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("bistre_goldens_" + [System.Guid]::NewGuid().ToString("N")); \
+  New-Item -ItemType Directory -Path $tmp | Out-Null; \
+  try { \
+    gh run download $id -n ui-gallery-linux -D $tmp; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    $pngs = Get-ChildItem -File -Filter '*.png' $tmp; \
+    if ($pngs.Count -eq 0 -or $pngs.Count -gt 40) { Write-Error "Expected 1..40 PNGs in ui-gallery-linux, found $($pngs.Count)"; exit 1 }; \
+    Remove-Item -Force -ErrorAction SilentlyContinue 'apps/bistre_app/test/goldens/linux/*.png'; \
+    Copy-Item -Path (Join-Path $tmp '*.png') -Destination 'apps/bistre_app/test/goldens/linux/' -Force; \
+    Write-Output "Synced $($pngs.Count) Linux golden PNG(s) from CI run $id into apps/bistre_app/test/goldens/linux/." \
+  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp }
+
 # Render and compare the UI gallery from scratch into apps/bistre_app/build/ui_gallery/
 [group('test')]
 [unix]

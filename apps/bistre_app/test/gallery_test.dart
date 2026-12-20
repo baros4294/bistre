@@ -49,13 +49,26 @@ void main() {
     g.verify();
     expect(g.written.length, lessThanOrEqualTo(kMaxGalleryBaselines));
     final goldenDir = Directory('test/goldens/linux');
+    final rendered = g.written.toSet();
+    if (Platform.environment['BISTRE_GOLDENS'] == 'write') {
+      goldenDir.createSync(recursive: true);
+      final outDir = Directory('build/ui_gallery');
+      for (final existing in goldenDir.listSync().whereType<File>()) {
+        if (existing.path.endsWith('.png') &&
+            !rendered.contains(existing.uri.pathSegments.last)) {
+          existing.deleteSync();
+        }
+      }
+      for (final name in rendered) {
+        File('${outDir.path}/$name').copySync('${goldenDir.path}/$name');
+      }
+    }
     final committed = goldenDir
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.png'))
         .map((f) => f.uri.pathSegments.last)
         .toSet();
-    final rendered = g.written.toSet();
     expect(
       committed.difference(rendered),
       isEmpty,

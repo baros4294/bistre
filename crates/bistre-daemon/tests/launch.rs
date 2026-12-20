@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-use bistre_core::process_util::{no_window_command, spawn_contained};
+use bistre_core::process_util::{desktop_host_command, spawn_contained};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -68,7 +68,8 @@ async fn daemon_stop_flag_drains_inflight_rpc_and_checkpoints_wal() -> TestResul
     let endpoint = daemon_ipc_endpoint(dir.path());
 
     // Start the daemon directly (non-active-scoped) so it stays resident until `--stop`.
-    let mut daemon_cmd = no_window_command(&exe);
+    // Retain session env (`XDG_RUNTIME_DIR`) so child and test compute the same Unix socket path.
+    let mut daemon_cmd = desktop_host_command(&exe);
     daemon_cmd.arg("--data-dir").arg(dir.path());
     let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
     assert!(
@@ -98,7 +99,7 @@ async fn daemon_stop_flag_drains_inflight_rpc_and_checkpoints_wal() -> TestResul
 
     // Invoke `bistre-daemon --stop --data-dir <dir>` while an RPC runs concurrently.
     let rpc_check = app.list_nodes(thread.id.clone());
-    let mut stop_cmd = no_window_command(&exe);
+    let mut stop_cmd = desktop_host_command(&exe);
     stop_cmd.arg("--stop").arg("--data-dir").arg(dir.path());
     let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
     let nodes = rpc_check.await?;
@@ -139,12 +140,12 @@ async fn unix_sigterm_gracefully_drains_and_checkpoints_wal() -> TestResult {
     let dir = tempfile::tempdir()?;
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
     let endpoint = daemon_ipc_endpoint(dir.path());
-    let mut daemon_cmd = no_window_command(&exe);
+    let mut daemon_cmd = desktop_host_command(&exe);
     daemon_cmd.arg("--data-dir").arg(dir.path());
     let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
     assert!(wait_for(true, &endpoint).await);
     let pid = child.id().ok_or("missing daemon pid")?.to_string();
-    let mut kill_cmd = no_window_command("kill");
+    let mut kill_cmd = bistre_core::process_util::no_window_command("kill");
     kill_cmd.args(["-TERM", &pid]);
     let (mut kill_child, _kill_guard) = spawn_contained(&mut kill_cmd)?;
     let sent = kill_child.wait().await?;

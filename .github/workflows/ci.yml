@@ -1072,13 +1072,17 @@ jobs:
             run_gate "Spec 11 Cold-Start & Idle RSS" "just perf" \
               "Measure Linux cold-start & idle RSS" yes \
               xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
-            # One profile build drives both streaming perf and app-owned idle memory checks.
+            # Measure app-owned idle memory on the real `lib/main.dart` profile bundle before
+            # `flutter drive` overwrites `build/linux/x64/profile/bundle` with its test entrypoint.
+            run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub" \
+              "Build Linux profile bundle" no \
+              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub'
+            run_gate "App-Owned Idle Memory" "just perf" \
+              "Verify app-owned idle memory budget" yes \
+              xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --skip-stream-probe --app-memory --strict
             run_gate "Streaming Frame Perf (profile)" "just perf" \
               "Run Linux streaming frame probe (profile)" yes \
               bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --driver=test_driver/integration_test.dart --target=integration_test/streaming_perf_test.dart'
-            run_gate "App-Owned Idle Memory" "just perf" \
-              "Verify app-owned idle memory budget" yes \
-              xvfb-run -a dart run tools/bistre_guard/bin/bistre_guard.dart perf --skip-streaming --skip-desktop --app-memory --strict
           else
             lib_win="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")"
             printf '{"prebuilt_ffi_lib":"%s"}\n' "$lib_win" > apps/bistre_app/.dart_tool/bistre_hook_mode.json
