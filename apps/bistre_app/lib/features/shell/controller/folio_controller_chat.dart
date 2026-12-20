@@ -7,6 +7,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
+import 'folio_controller_library.dart';
 import 'folio_controller_models.dart';
 
 mixin FolioChatMixin on FolioControllerBase {
@@ -153,14 +154,10 @@ mixin FolioChatMixin on FolioControllerBase {
     }
   }
 
-  Future<void> killBackgroundTask(String taskId) async {
-    try {
-      await gateway.killBackgroundTask(taskId);
-      await refreshBackgroundTasks();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> killBackgroundTask(String taskId) => guardVoid(() async {
+    await gateway.killBackgroundTask(taskId);
+    await refreshBackgroundTasks();
+  });
 
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) async {
     try {
@@ -206,7 +203,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
     final leaveOut = !isExcluded(nodeId);
-    try {
+    await guardVoid(() async {
       final ids = await gateway.setNodeExcluded(
         threadId: threadId,
         nodeId: nodeId,
@@ -216,9 +213,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.excluded = ids.toSet();
       showToast(leaveOut ? L10nKey.toastLeftOut : L10nKey.toastBroughtBack);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves [content] as a new version of the reply [nodeId] and shows it. Returns whether it
@@ -226,7 +221,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<bool> editReplyAsNewVersion(String nodeId, String content) async {
     final active = threadStore.activeThread;
     if (active == null || content.trim().isEmpty) return false;
-    try {
+    return guardBool(() async {
       final node = await gateway.editReply(
         threadId: active.id,
         nodeId: nodeId,
@@ -241,11 +236,7 @@ mixin FolioChatMixin on FolioControllerBase {
       }
       showToast(L10nKey.toastVersionSaved);
       notify();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
+    });
   }
 
   /// `/btw`: answers [question] about the open chat beside it; nothing joins the chat.
@@ -287,15 +278,13 @@ mixin FolioChatMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null || visibleBranchNodes.isEmpty) return;
     showToast(L10nKey.toastSummarizing);
-    try {
+    await guardVoid(() async {
       final fresh = await gateway.summarizeIntoNewChat(active.id);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       await activateThread(fresh);
       showToast(L10nKey.toastResumedFromSummary, tone: ToastTone.ok);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// `/goal`: sets a new goal for the open chat; blank [objective] clears it.
@@ -307,7 +296,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final encoded = (clean.isNotEmpty && maxChecks != null)
         ? '--checks ${maxChecks.clamp(1, 10)} $clean'
         : clean;
-    try {
+    await guardVoid(() async {
       final goal = await gateway.setThreadGoal(
         threadId: threadId,
         objective: encoded,
@@ -316,9 +305,7 @@ mixin FolioChatMixin on FolioControllerBase {
       session.chatState.goal = goal;
       showToast(goal == null ? L10nKey.toastGoalCleared : L10nKey.toastGoalSet);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The raw request and response of [node] while core keeps them, else null.

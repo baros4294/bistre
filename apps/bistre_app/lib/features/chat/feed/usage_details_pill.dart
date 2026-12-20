@@ -67,58 +67,47 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   bool _pillHovered = false;
   bool _surfaceHovered = false;
 
-  bool get _shouldTrapFocus => _pinned;
-
-  void _scheduleHoverDismiss() {
-    _hoverTimer?.cancel();
-    _hoverTimer = Timer(_exitGrace, () {
-      _hoverTimer = null;
-      if (!mounted || _pinned || _pillHovered || _surfaceHovered) return;
-      _dismissPopover();
-    });
-  }
-
-  void _onHover(bool inside) {
-    _pillHovered = inside;
+  void _cancelHoverTimer() {
     _hoverTimer?.cancel();
     _hoverTimer = null;
-    if (inside) {
-      if (_open) return;
-      _hoverTimer = Timer(_hoverDelay, () {
-        _hoverTimer = null;
-        if (!mounted || _open || !_pillHovered) return;
-        _openedByHover = true;
-        _open = true;
-        _popover.show();
-        setState(() {});
-      });
-    } else if (_openedByHover && !_pinned && !_surfaceHovered) {
-      _scheduleHoverDismiss();
-    }
   }
 
-  void _onSurfaceHoverChanged(bool inside) {
-    _surfaceHovered = inside;
-    if (inside) {
-      _hoverTimer?.cancel();
-      _hoverTimer = null;
-    } else if (_openedByHover && !_pinned && !_pillHovered) {
-      _scheduleHoverDismiss();
+  void _updateHover({bool? pill, bool? surface}) {
+    if (pill != null) _pillHovered = pill;
+    if (surface != null) _surfaceHovered = surface;
+    _cancelHoverTimer();
+    if (_pillHovered || _surfaceHovered) {
+      if (pill == true && !_open) {
+        _hoverTimer = Timer(_hoverDelay, () {
+          _hoverTimer = null;
+          if (!mounted || _open || !_pillHovered) return;
+          _openedByHover = true;
+          _open = true;
+          _popover.show();
+          setState(() {});
+        });
+      }
+      return;
+    }
+    if (_openedByHover && !_pinned) {
+      _hoverTimer = Timer(_exitGrace, () {
+        _hoverTimer = null;
+        if (!mounted || _pinned || _pillHovered || _surfaceHovered) return;
+        _dismissPopover();
+      });
     }
   }
 
   void _pinIfHoverOpened() {
     if (!_open || _pinned || !_openedByHover) return;
-    _hoverTimer?.cancel();
-    _hoverTimer = null;
+    _cancelHoverTimer();
     _pinned = true;
     _openedByHover = false;
     setState(() {});
   }
 
   void _dismissPopover() {
-    _hoverTimer?.cancel();
-    _hoverTimer = null;
+    _cancelHoverTimer();
     _pinned = false;
     _openedByHover = false;
     _surfaceHovered = false;
@@ -128,8 +117,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   }
 
   void _toggle() {
-    _hoverTimer?.cancel();
-    _hoverTimer = null;
+    _cancelHoverTimer();
     if (_open && (_pinned || !_openedByHover)) {
       _dismissPopover();
     } else {
@@ -167,8 +155,8 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
           minSize: minTapTarget,
           child: MouseRegion(
             opaque: false,
-            onEnter: (_) => _onHover(true),
-            onExit: (_) => _onHover(false),
+            onEnter: (_) => _updateHover(pill: true),
+            onExit: (_) => _updateHover(pill: false),
             child: BistreInteractive(
               onTap: _toggle,
               semanticsLabel: widget.spokenLabel ?? widget.summaryText,
@@ -207,8 +195,8 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       anchorContext: this.context,
       link: _link,
       onDismiss: _dismissPopover,
-      autofocus: _shouldTrapFocus,
-      onSurfaceHoverChanged: _onSurfaceHoverChanged,
+      autofocus: _pinned,
+      onSurfaceHoverChanged: (inside) => _updateHover(surface: inside),
       preferredWidth: 310,
       minWidth: 220,
       preferredMaxHeight: 360,

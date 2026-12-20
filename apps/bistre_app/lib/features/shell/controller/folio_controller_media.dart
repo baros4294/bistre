@@ -475,14 +475,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> deleteStorageFile(String relPath) async {
-    try {
-      await gateway.deleteStorageFile(relPath);
-      await refreshStorageFiles();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteStorageFile(String relPath) => guardVoid(() async {
+    await gateway.deleteStorageFile(relPath);
+    await refreshStorageFiles();
+  });
 
   Future<int> cleanUnusedStorageFiles() async {
     try {

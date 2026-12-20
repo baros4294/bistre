@@ -67,6 +67,34 @@ class HoverHint extends StatefulWidget {
   State<HoverHint> createState() => _HoverHintState();
 }
 
+/// Shared `HardwareKeyboard` Escape-key listener guard used by `HoverHint` and
+/// non-focus-stealing `BistreAnchoredPopover` previews.
+class EscapeKeyGuard {
+  EscapeKeyGuard(this._onEscape);
+
+  final bool Function(KeyEvent event) _onEscape;
+  bool _registered = false;
+
+  /// Returns `true` when [event] is an Escape key-down outside an active IME composition.
+  static bool isEscapeDown(KeyEvent event) =>
+      event is KeyDownEvent &&
+      event.logicalKey == LogicalKeyboardKey.escape &&
+      !isPrimaryFocusImeComposing();
+
+  /// Attaches or detaches the global Escape listener idempotently.
+  void setActive(bool active) {
+    if (active == _registered) return;
+    _registered = active;
+    if (active) {
+      HardwareKeyboard.instance.addHandler(_handle);
+    } else {
+      HardwareKeyboard.instance.removeHandler(_handle);
+    }
+  }
+
+  bool _handle(KeyEvent event) => isEscapeDown(event) && _onEscape(event);
+}
+
 class _HoverHintState extends State<HoverHint> {
   static const Duration _delay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
@@ -79,6 +107,7 @@ class _HoverHintState extends State<HoverHint> {
   final OverlayPortalController _portal = OverlayPortalController();
   final LayerLink _link = LayerLink();
   final GlobalKey _surfaceKey = GlobalKey();
+  late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard(_onEscape);
   Timer? _timer;
   Timer? _exitTimer;
   Alignment _target = Alignment.bottomCenter;
@@ -89,7 +118,6 @@ class _HoverHintState extends State<HoverHint> {
   bool _focused = false;
   bool _touchOpened = false;
   bool _suppressFocusFromPointer = false;
-  bool _keyHandlerRegistered = false;
   bool _pointerRouteRegistered = false;
   KeyEvent? _consumedEscapeEvent;
 
@@ -110,39 +138,25 @@ class _HoverHintState extends State<HoverHint> {
     HoverHint._mountedHints.remove(this);
     _timer?.cancel();
     _exitTimer?.cancel();
-    _unregisterGlobalListeners();
+    _setGlobalListeners(key: false, pointer: false);
     super.dispose();
   }
 
-  void _registerKeyHandler() {
-    if (_keyHandlerRegistered) return;
-    _keyHandlerRegistered = true;
-    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
-  }
-
-  void _registerPointerRoute() {
-    if (_pointerRouteRegistered) return;
-    _pointerRouteRegistered = true;
-    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointer);
-  }
-
-  void _unregisterGlobalListeners() {
-    if (_keyHandlerRegistered) {
-      _keyHandlerRegistered = false;
-      HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
-    }
-    if (_pointerRouteRegistered) {
-      _pointerRouteRegistered = false;
-      GestureBinding.instance.pointerRouter.removeGlobalRoute(
-        _handleGlobalPointer,
-      );
+  void _setGlobalListeners({bool? key, bool? pointer}) {
+    if (key != null) _escapeGuard.setActive(key);
+    if (pointer != null && pointer != _pointerRouteRegistered) {
+      _pointerRouteRegistered = pointer;
+      final router = GestureBinding.instance.pointerRouter;
+      if (pointer) {
+        router.addGlobalRoute(_handleGlobalPointer);
+      } else {
+        router.removeGlobalRoute(_handleGlobalPointer);
+      }
     }
   }
 
-  bool _handleKeyEvent(KeyEvent event) {
-    if (!_portal.isShowing || event is! KeyDownEvent) return false;
-    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
-    if (isPrimaryFocusImeComposing()) return false;
+  bool _onEscape(KeyEvent event) {
+    if (!_portal.isShowing) return false;
     _consumedEscapeEvent = event;
     _hide();
     return true;
@@ -153,7 +167,7 @@ class _HoverHintState extends State<HoverHint> {
       _consumedEscapeEvent = null;
       return KeyEventResult.handled;
     }
-    return _handleKeyEvent(event)
+    return EscapeKeyGuard.isEscapeDown(event) && _onEscape(event)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
@@ -164,8 +178,7 @@ class _HoverHintState extends State<HoverHint> {
     }
     final box = _surfaceKey.currentContext?.findRenderObject();
     if (box is RenderBox && box.hasSize && box.attached) {
-      final local = box.globalToLocal(event.position);
-      if (box.paintBounds.contains(local)) return;
+      if (box.paintBounds.contains(box.globalToLocal(event.position))) return;
     }
     _hide();
   }
@@ -185,8 +198,9 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (HoverHint._activeOverlayCount > 0) return;
-    if (!HoverHint._suppressedUntilMove) return;
+    if (HoverHint._activeOverlayCount > 0 || !HoverHint._suppressedUntilMove) {
+      return;
+    }
     final anchor = HoverHint._suppressedAtPosition;
     if (anchor == null) {
       HoverHint._suppressedAtPosition = event.position;
@@ -199,29 +213,25 @@ class _HoverHintState extends State<HoverHint> {
     }
   }
 
+  void _setSurfaceHover(bool inside) {
+    _surfaceHovered = inside;
+    if (inside) {
+      _exitTimer?.cancel();
+      _exitTimer = null;
+    } else {
+      _scheduleExitIfUnpinned();
+    }
+  }
+
   void _onTriggerExit() {
     _triggerHovered = false;
     _timer?.cancel();
     _timer = null;
-    if (_portal.isShowing && !_touchOpened && !_focused) {
-      _scheduleExit();
-    }
+    _scheduleExitIfUnpinned();
   }
 
-  void _onSurfaceEnter() {
-    _surfaceHovered = true;
-    _exitTimer?.cancel();
-    _exitTimer = null;
-  }
-
-  void _onSurfaceExit() {
-    _surfaceHovered = false;
-    if (_portal.isShowing && !_touchOpened && !_focused) {
-      _scheduleExit();
-    }
-  }
-
-  void _scheduleExit() {
+  void _scheduleExitIfUnpinned() {
+    if (!_portal.isShowing || _touchOpened || _focused) return;
     _exitTimer?.cancel();
     _exitTimer = Timer(_exitGrace, () {
       _exitTimer = null;
@@ -257,9 +267,7 @@ class _HoverHintState extends State<HoverHint> {
     _suppressFocusFromPointer = false;
     _timer?.cancel();
     _timer = null;
-    if (!_triggerHovered && !_surfaceHovered && !_touchOpened) {
-      _hide();
-    }
+    if (!_triggerHovered && !_surfaceHovered && !_touchOpened) _hide();
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -267,7 +275,7 @@ class _HoverHintState extends State<HoverHint> {
     if (!_touchDevices.contains(event.kind)) _leave();
   }
 
-  void _clearPointerFocusSuppressionNextFrame() {
+  void _clearPointerFocusSuppression() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _suppressFocusFromPointer = false;
     });
@@ -280,7 +288,7 @@ class _HoverHintState extends State<HoverHint> {
     _exitTimer = null;
     _touchOpened = false;
     _surfaceHovered = false;
-    _unregisterGlobalListeners();
+    _setGlobalListeners(key: false, pointer: false);
     if (_portal.isShowing) _portal.hide();
   }
 
@@ -316,8 +324,7 @@ class _HoverHintState extends State<HoverHint> {
     _target = Alignment(x, below ? 1 : -1);
     _follower = Alignment(x, below ? -1 : 1);
     _gap = Offset(0, below ? clearance : -clearance);
-    _registerKeyHandler();
-    if (_touchOpened) _registerPointerRoute();
+    _setGlobalListeners(key: true, pointer: _touchOpened ? true : null);
     _portal.show();
   }
 
@@ -336,8 +343,8 @@ class _HoverHintState extends State<HoverHint> {
           onExit: (_) => _onTriggerExit(),
           child: Listener(
             onPointerDown: _onPointerDown,
-            onPointerUp: (_) => _clearPointerFocusSuppressionNextFrame(),
-            onPointerCancel: (_) => _clearPointerFocusSuppressionNextFrame(),
+            onPointerUp: (_) => _clearPointerFocusSuppression(),
+            onPointerCancel: (_) => _clearPointerFocusSuppression(),
             child: Focus(
               canRequestFocus: false,
               skipTraversal: true,
@@ -371,8 +378,8 @@ class _HoverHintState extends State<HoverHint> {
           heightFactor: 1,
           child: MouseRegion(
             opaque: false,
-            onEnter: (_) => _onSurfaceEnter(),
-            onExit: (_) => _onSurfaceExit(),
+            onEnter: (_) => _setSurfaceHover(true),
+            onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
               child: ConstrainedBox(

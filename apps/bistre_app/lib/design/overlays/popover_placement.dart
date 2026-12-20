@@ -267,9 +267,12 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   final FocusScopeNode _scope = FocusScopeNode(
     debugLabel: 'bistre_anchored_popover',
   );
+  late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard((_) {
+    _dismiss();
+    return true;
+  });
   FocusNode? _returnFocus;
   bool _restored = false;
-  bool _keyHandlerRegistered = false;
 
   @override
   void initState() {
@@ -277,7 +280,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     if (widget.autofocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
     } else {
-      _setHardwareKeyHandler(true);
+      _escapeGuard.setActive(true);
     }
     AnchoredPopoverRegistry.register(_dismiss);
   }
@@ -286,29 +289,12 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   void didUpdateWidget(BistreAnchoredPopover oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.autofocus && widget.autofocus) {
-      _setHardwareKeyHandler(false);
+      _escapeGuard.setActive(false);
       _returnFocus ??= FocusManager.instance.primaryFocus;
       _scope.requestFocus();
     } else if (oldWidget.autofocus && !widget.autofocus) {
-      _setHardwareKeyHandler(true);
+      _escapeGuard.setActive(true);
     }
-  }
-
-  void _setHardwareKeyHandler(bool active) {
-    if (active == _keyHandlerRegistered) return;
-    _keyHandlerRegistered = active;
-    if (active) {
-      HardwareKeyboard.instance.addHandler(_handleHardwareKey);
-    } else {
-      HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
-    }
-  }
-
-  bool _handleHardwareKey(KeyEvent event) {
-    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) return false;
-    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
-    _dismiss();
-    return true;
   }
 
   void _restoreFocus() {
@@ -320,7 +306,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   }
 
   void _dismiss() {
-    _setHardwareKeyHandler(false);
+    _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus();
     widget.onDismiss();
@@ -328,7 +314,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
 
   @override
   void dispose() {
-    _setHardwareKeyHandler(false);
+    _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus();
     _scope.dispose();

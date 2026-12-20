@@ -8,6 +8,7 @@ import '../../../platform/desktop_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
+import 'folio_controller_library.dart';
 import 'folio_controller_models.dart';
 import 'thread_store.dart';
 
@@ -823,31 +824,27 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }();
   }
 
-  Future<void> setWorkspaceRootPath(String path) async {
+  Future<void> setWorkspaceRootPath(String path) {
     final clean = path.trim();
     threadStore.workspaceRootPath = clean;
     threadStore.workspaceEntriesRoot = null;
     threadStore.workspaceEntries = const <(String, bool)>[];
-    try {
+    return guardVoid(() async {
       // The folder's name on the Tools chip and in Settings is the confirmation.
       await gateway.setKvMeta('agent.workspace_root', clean);
       unawaited(refreshWorkspaceHooks());
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
-  Future<void> setWebSearchEndpoint(String url) async {
+  Future<void> setWebSearchEndpoint(String url) {
     final clean = url.trim();
     catalog.webSearchEndpoint = clean;
-    try {
+    return guardVoid(() async {
       await gateway.setKvMeta('agent.web_search', clean);
       showToast(L10nKey.toastSettingsSaved);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The Thinking chip shows the level, so saving it needs no toast.
@@ -866,7 +863,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';
     if (active == null || active.mode == normalized) return;
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: active.id,
         mode: normalized,
@@ -877,9 +874,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// The context breakdown with [draft] counted as the next message (the ring's popover).
@@ -899,7 +894,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.compactThread(
         threadId: active.id,
         keepRecentTurns: keepRecentTurns,
@@ -908,16 +903,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Saves the user's own text for a summary of the open chat. Returns whether it saved.
   Future<bool> rewriteCompactionSummary(String nodeId, String text) async {
     final active = threadStore.activeThread;
     if (active == null) return false;
-    try {
+    return guardBool(() async {
       await gateway.rewriteCompactionSummary(
         threadId: active.id,
         nodeId: nodeId,
@@ -926,17 +919,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       session.lastDiagnosticKey = null;
       notify();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
+    });
   }
 
   Future<void> undoCompaction(String compactionNodeId) async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await gateway.undoCompaction(
         threadId: active.id,
         compactionNodeId: compactionNodeId,
@@ -944,8 +933,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
       await reloadActiveNodes(active.id);
       showToast(L10nKey.toastNodeDeleted);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }
