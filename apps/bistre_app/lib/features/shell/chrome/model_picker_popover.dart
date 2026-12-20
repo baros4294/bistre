@@ -42,6 +42,7 @@ class ModelPickerPopover extends StatefulWidget {
     required this.link,
     required this.onDismiss,
     this.anchorKey,
+    this.onModelSelected,
   });
 
   final FolioController controller;
@@ -50,6 +51,9 @@ class ModelPickerPopover extends StatefulWidget {
   /// The trigger, so the picker stays inside the window (never past its edge).
   final GlobalKey? anchorKey;
   final VoidCallback onDismiss;
+
+  /// Optional override invoked when a ready model is picked (e.g. switch-and-retry).
+  final void Function(String providerId, String modelId)? onModelSelected;
 
   @override
   State<ModelPickerPopover> createState() => _ModelPickerPopoverState();
@@ -117,7 +121,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   void _selectOption(_ModelOption opt) {
     widget.onDismiss();
     if (!opt.provider.isReady) {
-      widget.controller.openSettings();
+      widget.controller.openSettings(SettingsTab.providers);
+      return;
+    }
+    final onSelected = widget.onModelSelected;
+    if (onSelected != null) {
+      onSelected(opt.provider.id, opt.modelId);
       return;
     }
     unawaited(

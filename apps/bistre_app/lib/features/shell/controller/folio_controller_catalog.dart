@@ -192,7 +192,8 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
   /// without mutating the global default model (Settings > Default models).
-  Future<void> setActiveProviderAndModel(
+  @override
+  Future<bool> setActiveProviderAndModel(
     String providerId,
     String modelId, {
     bool forOpenChat = false,
@@ -200,17 +201,19 @@ mixin FolioCatalogMixin on FolioControllerBase {
     try {
       final cleanModel = modelId.trim();
       final active = threadStore.activeThread;
-      if (forOpenChat && active != null) {
+      if (forOpenChat) {
+        if (active == null) return false;
         final updated = await gateway.updateThread(
           threadId: active.id,
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
+        if (session.disposed) return false;
         _replaceThread(updated);
-        session.lastDiagnosticKey = null;
+        session.clearDiagnosticFor(active.id);
         showToast(L10nKey.toastSettingsSaved);
         notify();
-        return;
+        return true;
       }
       if (cleanModel.isNotEmpty) {
         await gateway.updateProvider(
@@ -244,8 +247,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
       notify();
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     }
   }
 
