@@ -403,6 +403,32 @@ mixin FolioChatMixin on FolioControllerBase {
     await copyText(report);
   }
 
+  /// Builds a secret-redacted failure diagnostic snippet for the active notice, or null.
+  String? buildFailureDiagnosticSnippet() {
+    final diag = session.diagnosticFor(threadStore.activeThread?.id);
+    if (diag == null || diag.key == 'diag.provider.request_healed') {
+      return null;
+    }
+    final dialect = activeProvider?.dialect ?? 'none';
+    final model = activeModelId.trim().isEmpty ? 'none' : activeModelId.trim();
+    final buf = StringBuffer()
+      ..writeln('diagnostic=${diag.key}')
+      ..writeln('provider_dialect=$dialect')
+      ..writeln('model=$model');
+    final detail = diag.detail?.trim();
+    if (detail != null && detail.isNotEmpty) buf.writeln('detail=$detail');
+    final reason = diag.reason?.trim();
+    if (reason != null && reason.isNotEmpty) buf.writeln('reason=$reason');
+    return CrashRecorder.redactSecrets(buf.toString().trim());
+  }
+
+  /// Copies the redacted failure diagnostic snippet to the clipboard.
+  Future<void> copyFailureDiagnostic() async {
+    final snippet = buildFailureDiagnosticSnippet();
+    if (snippet == null) return;
+    await copyText(snippet);
+  }
+
   /// Clears both the core and UI in-memory diagnostic logs.
   Future<void> clearDebugLog() async {
     session.chatState.uiLogEntries.clear();
