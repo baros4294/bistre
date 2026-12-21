@@ -140,8 +140,9 @@ class _ChatTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return const EdgeInsetsDirectional.only(end: BistreSpacing.s4).pad(
-      ContextMenuRegion(
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
+      child: ContextMenuRegion(
         entries: <ContextMenuEntry>[
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
@@ -191,20 +192,24 @@ class _ChatTab extends StatelessWidget {
                               StreamingPulseDot(
                                 color: theme.accentBrass,
                                 reduceMotionOverride: reduceMotionOverride,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.sidebarRunRunning,
+                                ),
                               ),
                               const SizedBox(width: 6),
                             ],
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 200),
-                              child: OwnDirection(
-                                text: thread.title,
-                                child: InkText.caption(
-                                  thread.title,
-                                  color: selected
-                                      ? theme.inkPrimary
-                                      : theme.inkSecondary,
-                                  singleLine: true,
-                                  softWrap: false,
+                              child: ExcludeSemantics(
+                                child: OwnDirection(
+                                  text: thread.title,
+                                  child: InkText.caption(
+                                    thread.title,
+                                    color: selected
+                                        ? theme.inkPrimary
+                                        : theme.inkSecondary,
+                                    singleLine: true,
+                                  ),
                                 ),
                               ),
                             ),

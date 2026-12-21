@@ -27,8 +27,7 @@ class AssistantIconPickerRow extends StatelessWidget {
   final TextEditingController emojiController;
   final FocusNode emojiFocusNode;
   final VoidCallback onToggleOpen;
-  final ValueChanged<String> onSelectPreset;
-  final ValueChanged<String> onEmojiChanged;
+  final ValueChanged<String> onSelectPreset, onEmojiChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -68,13 +67,15 @@ class AssistantIconPickerRow extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => SizedBox.square(
         dimension: 36,
-        child: bistrePanel(
-          selected
+        child: BistreSelectionFrame(
+          selected: selected,
+          placement: BistreSelectionCheckPlacement.cornerBadge,
+          backgroundColor: selected
               ? theme.bgSurface
               : (hovered ? theme.hoverTint : theme.bgCanvas),
-          radius: BistreRadius.control,
-          border: selected ? theme.accentBrass : theme.borderHairline,
-          borderWidth: selected ? 1.5 : 1.0,
+          selectedBorderColor: theme.accentBrass,
+          badgeInset: -4,
+          checkSize: 8,
           child: Center(child: child),
         ),
       ),

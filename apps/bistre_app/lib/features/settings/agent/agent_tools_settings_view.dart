@@ -296,9 +296,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.all(16),
-            child: Column(
+          BistreSpacing.sym(16, 16).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (ctrl.activeGitBranch.isNotEmpty) ...[
@@ -306,9 +305,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                 ],
                 if (ctrl.workspaceFolders.isEmpty)
-                  InkText(
+                  InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                   )
                 else
@@ -323,8 +321,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                             child: InkText(
                               folder,
                               role: InkTextRole.codeBlock,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              singleLine: true,
                             ),
                           ),
                         ),
@@ -533,10 +530,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       const BistreIcon.accent(BistreUiIcon.server),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: InkText(
-                          tr(L10nKey.settingsAgentMcpTitle),
-                          role: InkTextRole.titleMedium,
-                        ),
+                        child: InkText.title(tr(L10nKey.settingsAgentMcpTitle)),
                       ),
                       if (!narrowMcp) ...[
                         const SizedBox(width: 8),

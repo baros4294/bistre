@@ -1,7 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -648,4 +651,71 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
+    (tester) async {
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
+        ),
+        settle: true,
+      );
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
+    },
+  );
 }

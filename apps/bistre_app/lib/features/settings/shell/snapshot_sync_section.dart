@@ -10,7 +10,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
 
@@ -24,22 +23,23 @@ class SnapshotSyncSection extends StatefulWidget {
   State<SnapshotSyncSection> createState() => _SnapshotSyncSectionState();
 }
 
+enum _SyncField {
+  endpoint,
+  prefix,
+  username,
+  secret,
+  bucket,
+  region,
+  passphrase,
+}
+
 class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   late SnapshotSyncController _sync;
-  final TextEditingController _endpointCtrl = TextEditingController();
-  final TextEditingController _prefixCtrl = TextEditingController();
-  final TextEditingController _usernameCtrl = TextEditingController();
-  final TextEditingController _secretCtrl = TextEditingController();
-  final TextEditingController _bucketCtrl = TextEditingController();
-  final TextEditingController _regionCtrl = TextEditingController();
-  final TextEditingController _passphraseCtrl = TextEditingController();
-  final FocusNode _endpointFocus = FocusNode();
-  final FocusNode _prefixFocus = FocusNode();
-  final FocusNode _usernameFocus = FocusNode();
-  final FocusNode _secretFocus = FocusNode();
-  final FocusNode _bucketFocus = FocusNode();
-  final FocusNode _regionFocus = FocusNode();
-  final FocusNode _passphraseFocus = FocusNode();
+  final Map<_SyncField, (TextEditingController, FocusNode)> _fields = {
+    for (final f in _SyncField.values)
+      f: (TextEditingController(), FocusNode()),
+  };
+  TextEditingController _ctrl(_SyncField f) => _fields[f]!.$1;
 
   String _backend = 'disabled';
   bool _includeProviders = false;
@@ -76,22 +76,10 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _sync
       ..removeListener(_onSyncChanged)
       ..dispose();
-    disposeNotifiers(<ChangeNotifier>[
-      _endpointCtrl,
-      _prefixCtrl,
-      _usernameCtrl,
-      _secretCtrl,
-      _bucketCtrl,
-      _regionCtrl,
-      _passphraseCtrl,
-      _endpointFocus,
-      _prefixFocus,
-      _usernameFocus,
-      _secretFocus,
-      _bucketFocus,
-      _regionFocus,
-      _passphraseFocus,
-    ]);
+    for (final (c, f) in _fields.values) {
+      c.dispose();
+      f.dispose();
+    }
     super.dispose();
   }
 
@@ -105,29 +93,30 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _backend = cfg.backend;
     _includeProviders = cfg.includeProviders;
     _rememberPassphrase = cfg.rememberPassphrase;
-    _syncField(_endpointCtrl, _endpointFocus, cfg.endpoint);
-    _syncField(_prefixCtrl, _prefixFocus, cfg.remotePrefix);
-    _syncField(_usernameCtrl, _usernameFocus, cfg.username);
-    _syncField(_bucketCtrl, _bucketFocus, cfg.bucket);
-    _syncField(_regionCtrl, _regionFocus, cfg.region);
+    _syncField(_SyncField.endpoint, cfg.endpoint);
+    _syncField(_SyncField.prefix, cfg.remotePrefix);
+    _syncField(_SyncField.username, cfg.username);
+    _syncField(_SyncField.bucket, cfg.bucket);
+    _syncField(_SyncField.region, cfg.region);
   }
 
-  void _syncField(TextEditingController c, FocusNode f, String desired) {
+  void _syncField(_SyncField field, String desired) {
+    final (c, f) = _fields[field]!;
     if (f.hasFocus || isImeComposing(c.value)) return;
     if (c.text != desired) c.text = desired;
   }
 
   Future<void> _saveConfig() async {
-    final secretText = _secretCtrl.text.trim();
-    final passText = _passphraseCtrl.text.trim();
+    final secretText = _ctrl(_SyncField.secret).text.trim();
+    final passText = _ctrl(_SyncField.passphrase).text.trim();
     final saved = await _sync.saveConfig(
       EngineSyncConfigInput(
         backend: _backend,
-        endpoint: _endpointCtrl.text.trim(),
-        remotePrefix: _prefixCtrl.text.trim(),
-        username: _usernameCtrl.text.trim(),
-        bucket: _bucketCtrl.text.trim(),
-        region: _regionCtrl.text.trim(),
+        endpoint: _ctrl(_SyncField.endpoint).text.trim(),
+        remotePrefix: _ctrl(_SyncField.prefix).text.trim(),
+        username: _ctrl(_SyncField.username).text.trim(),
+        bucket: _ctrl(_SyncField.bucket).text.trim(),
+        region: _ctrl(_SyncField.region).text.trim(),
         includeProviders: _includeProviders,
         rememberPassphrase: _rememberPassphrase,
         secret: secretText.isNotEmpty ? secretText : null,
@@ -140,8 +129,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     if (!mounted || !saved) return;
     setState(() {
       _dirty = false;
-      _secretCtrl.clear();
-      if (_rememberPassphrase) _passphraseCtrl.clear();
+      _ctrl(_SyncField.secret).clear();
+      if (_rememberPassphrase) _ctrl(_SyncField.passphrase).clear();
     });
   }
 
@@ -158,7 +147,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   Future<void> _push({bool forceOverwrite = false}) async {
     if (!await _ensureSaved()) return;
     await _sync.pushSnapshot(
-      passphrase: _passphraseCtrl.text.trim(),
+      passphrase: _ctrl(_SyncField.passphrase).text.trim(),
       forceOverwrite: forceOverwrite,
     );
   }
@@ -166,7 +155,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   Future<void> _pull() async {
     if (!await _ensureSaved()) return;
     setState(() => _confirmingPull = false);
-    await _sync.pullSnapshot(passphrase: _passphraseCtrl.text.trim());
+    await _sync.pullSnapshot(
+      passphrase: _ctrl(_SyncField.passphrase).text.trim(),
+    );
   }
 
   String _formatSyncTime(int unixMs) {
@@ -181,31 +172,34 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     BistreThemeData theme,
     String keyName,
     String label,
-    TextEditingController ctrl,
-    FocusNode focus, {
+    _SyncField field, {
     String placeholder = '',
     bool obscure = false,
-  }) => const EdgeInsetsDirectional.only(bottom: 10).pad(
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.caption(label, color: theme.inkMuted),
-        const SizedBox(height: 4),
-        QuillInput(
-          key: Key(keyName),
-          controller: ctrl,
-          focusNode: focus,
-          placeholder: placeholder,
-          semanticsLabel: label,
-          obscureText: obscure,
-          onChanged: (_) {
-            if (!_dirty) setState(() => _dirty = true);
-          },
-          onSubmitted: () => unawaited(_saveConfig()),
-        ),
-      ],
-    ),
-  );
+  }) {
+    final (ctrl, focus) = _fields[field]!;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+          const SizedBox(height: 4),
+          QuillInput(
+            key: Key(keyName),
+            controller: ctrl,
+            focusNode: focus,
+            placeholder: placeholder,
+            semanticsLabel: label,
+            obscureText: obscure,
+            onChanged: (_) {
+              if (!_dirty) setState(() => _dirty = true);
+            },
+            onSubmitted: () => unawaited(_saveConfig()),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildFields(
     BistreThemeData theme,
@@ -214,16 +208,16 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   ) {
     final isS3 = _backend == 's3';
     final savedHint = l10n.t(L10nKey.settingsSyncSecretSavedHint);
-    return BistreSpacing.steb(16, 16, 16, 6).pad(
-      Column(
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 6),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _field(
             theme,
             'sync.endpoint',
             l10n.t(L10nKey.settingsSyncEndpoint),
-            _endpointCtrl,
-            _endpointFocus,
+            _SyncField.endpoint,
             placeholder: l10n.t(L10nKey.settingsSyncEndpointPlaceholder),
           ),
           if (isS3) ...[
@@ -231,16 +225,14 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               theme,
               'sync.bucket',
               l10n.t(L10nKey.settingsSyncBucket),
-              _bucketCtrl,
-              _bucketFocus,
+              _SyncField.bucket,
               placeholder: 'my-bistre-snapshots',
             ),
             _field(
               theme,
               'sync.region',
               l10n.t(L10nKey.settingsSyncRegion),
-              _regionCtrl,
-              _regionFocus,
+              _SyncField.region,
               placeholder: 'us-east-1',
             ),
           ],
@@ -248,8 +240,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             theme,
             'sync.prefix',
             l10n.t(L10nKey.settingsSyncPrefix),
-            _prefixCtrl,
-            _prefixFocus,
+            _SyncField.prefix,
             placeholder: l10n.t(L10nKey.settingsSyncPrefixPlaceholder),
           ),
           _field(
@@ -260,8 +251,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
                   ? L10nKey.settingsSyncAccessKey
                   : L10nKey.settingsSyncUsername,
             ),
-            _usernameCtrl,
-            _usernameFocus,
+            _SyncField.username,
           ),
           _field(
             theme,
@@ -271,8 +261,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
                   ? L10nKey.settingsSyncSecretKey
                   : L10nKey.settingsSyncPassword,
             ),
-            _secretCtrl,
-            _secretFocus,
+            _SyncField.secret,
             placeholder: cfg.hasCredentials ? savedHint : '',
             obscure: true,
           ),
@@ -280,8 +269,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             theme,
             'sync.passphrase',
             l10n.t(L10nKey.settingsSyncPassphrase),
-            _passphraseCtrl,
-            _passphraseFocus,
+            _SyncField.passphrase,
             placeholder: cfg.hasCachedPassphrase
                 ? savedHint
                 : l10n.t(L10nKey.settingsSyncPassphrasePlaceholder),
@@ -299,15 +287,17 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     EngineRemoteSyncManifest conflict,
   ) => ColoredBox(
     color: theme.bgSurface.withValues(alpha: 0.55),
-    child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-      Column(
+    child: Padding(
+      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkText.caption(
+          InkText(
             l10n.t(L10nKey.settingsSyncConflictBanner, <String, Object?>{
               'rev': conflict.revision,
               'device': conflict.deviceId,
             }),
+            role: InkTextRole.captionMeta,
             color: theme.statusWarn,
           ),
           const SizedBox(height: 10),
@@ -342,8 +332,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-    BistreActionBar(
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+    child: BistreActionBar(
       breakpoint: 520,
       primary: EngravedButton(
         key: const Key('sync.save'),
@@ -445,8 +436,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             _buildConflictBanner(theme, l10n, ctrl, conflict),
           _buildActionBar(theme, l10n, ctrl),
         ] else if (_dirty)
-          const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-            Align(
+          Padding(
+            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+            child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: EngravedButton(
                 key: const Key('sync.save'),

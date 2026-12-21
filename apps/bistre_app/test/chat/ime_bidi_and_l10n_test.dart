@@ -2,17 +2,18 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
-import 'package:bistre_app/features/chat/composer/prompt_template_variables.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
@@ -563,104 +564,6 @@ void main() {
     },
   );
 
-  test('extractPromptVariables and renderPromptTemplate handle defaults', () {
-    const body =
-        'Explain {{topic}} to {{audience|general readers}} about {{ topic }}.';
-    final vars = extractPromptVariables(body);
-    expect(vars.map((v) => v.name).toList(), <String>['topic', 'audience']);
-    expect(vars[0].defaultValue, isEmpty);
-    expect(vars[1].defaultValue, 'general readers');
-    expect(
-      renderPromptTemplate(body, const <String, String>{'topic': 'SQLite'}),
-      'Explain SQLite to general readers about SQLite.',
-    );
-    expect(
-      renderPromptTemplate(body, const <String, String>{
-        'topic': 'WAL',
-        'audience': 'engineers',
-      }),
-      'Explain WAL to engineers about WAL.',
-    );
-    expect(extractPromptVariables('Plain prompt without vars'), isEmpty);
-    const sample = EnginePromptTemplate(
-      id: 'p1',
-      title: 'Architecture Review',
-      body: 'Audit lock contention and tail latency',
-      tags: <String>['rust', 'perf'],
-    );
-    expect(promptMatchesQuery(sample, ''), isTrue);
-    expect(promptMatchesQuery(sample, 'arch'), isTrue);
-    expect(promptMatchesQuery(sample, 'rust'), isTrue);
-    expect(promptMatchesQuery(sample, 'latency'), isTrue);
-    expect(promptMatchesQuery(sample, 'python'), isFalse);
-  });
-
-  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
-    t,
-  ) async {
-    final composerEd = find.descendant(
-      of: find.byKey(const Key('composer_input')),
-      matching: find.byType(EditableText),
-    );
-    await withShell(t, (s) async {
-      await s.controller.savePromptTemplate(
-        const EnginePromptTemplate(
-          title: 'Explain Topic',
-          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
-          tags: <String>['learn'],
-        ),
-        showSavedToast: false,
-      );
-      await t.tap(composerEd);
-      await t.enterText(composerEd, '/explain');
-      await t.pumpAndSettle();
-      await t.tap(find.text('Explain Topic'));
-      await t.pumpAndSettle();
-      expect(
-        find.byKey(const Key('prompt_variable_fill_dialog')),
-        findsOneWidget,
-      );
-      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
-
-      final topicField = find.descendant(
-        of: find.byKey(const Key('prompt_var_input_topic')),
-        matching: find.byType(EditableText),
-      );
-      await t.enterText(topicField, 'B-trees');
-      await t.pump();
-      expect(
-        find.text('Explain B-trees for beginners clearly.'),
-        findsOneWidget,
-      );
-
-      final composerCtrl = t.widget<EditableText>(composerEd).controller;
-      composerCtrl.value = const TextEditingValue(
-        text: '/explain',
-        selection: TextSelection.collapsed(offset: 8),
-        composing: TextRange(start: 0, end: 8),
-      );
-      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
-      await t.pumpAndSettle();
-      expect(composerCtrl.text, '/explain');
-
-      composerCtrl.value = const TextEditingValue(
-        text: '/ex',
-        selection: TextSelection.collapsed(offset: 3),
-      );
-      await t.enterText(composerEd, '/explain');
-      await t.pumpAndSettle();
-      await t.tap(find.text('Explain Topic'));
-      await t.pumpAndSettle();
-      await t.enterText(topicField, 'B-trees');
-      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
-      await t.pumpAndSettle();
-      expect(
-        t.widget<EditableText>(composerEd).controller.text,
-        'Explain B-trees for beginners clearly.',
-      );
-    });
-  });
-
   testWidgets('Studio file cards omit BLAKE3 hashes and show timestamps', (
     t,
   ) async {
@@ -717,4 +620,74 @@ void main() {
       });
     }
   });
+
+  testWidgets(
+    'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
+    (tester) async {
+      Finder checkIconsIn(Finder root) => find.descendant(
+        of: root,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+        ),
+      );
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AccentSwatchPill(
+                        label: 'Warm Sepia Accent Label',
+                        swatch: BistreThemeData.warmSepia.accentWax,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      AccentSwatchPill(
+                        label: 'Brass',
+                        swatch: BistreThemeData.warmSepia.accentBrass,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  ThemePresetChoices(
+                    activePresetId: 'night',
+                    l10n: BistreLocalizations.of(context),
+                    onSelectPreset: (_) {},
+                  ),
+                  AssistantIconPickerRow(
+                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                    open: true,
+                    emojiController: emojiController,
+                    emojiFocusNode: emojiFocusNode,
+                    onToggleOpen: () {},
+                    onSelectPreset: (_) {},
+                    onEmojiChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
+      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
+      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
+    },
+  );
 }

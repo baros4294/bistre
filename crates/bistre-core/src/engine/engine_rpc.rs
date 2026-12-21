@@ -13,34 +13,38 @@ use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
     IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, RpcMutabilityKind, RpcWaitKind,
-    SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
-    ToolApprovalDecision, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
+    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
+    SubagentTranscriptSlice, SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult,
+    SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown, WorktreeConflictResult,
+    classify_rpc_method, lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine::engine_failover::{FailoverSlot, activate_failover};
-use crate::engine_grounding::NodeGrounding;
-use crate::goal::ThreadGoal;
-use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
-use crate::ipc_pool::{IpcMuxPool, MuxCallError};
-use crate::ipc_relaunch::{
-    FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
-    subscribe_events,
-};
-use crate::mcp_registry::McpRegistryPage;
-use crate::raw_exchange::RawExchange;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
-    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, PromptLibraryCommand,
-    PromptLibraryResult, PromptScope, PromptTemplateRecord, ProviderDialect, ProviderModelInfo,
+    NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install,
+    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine::engine_failover::{FailoverSlot, activate_failover},
+    engine_grounding::NodeGrounding,
+    goal::ThreadGoal,
+    hooks,
+    ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT},
+    ipc_pool::{IpcMuxPool, MuxCallError},
+    ipc_relaunch::{
+        FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
+        subscribe_events,
+    },
+    mcp,
+    mcp_registry::McpRegistryPage,
+    ota_install,
+    raw_exchange::RawExchange,
     skills,
 };
 pub(crate) use bistre_ipc_client::{DaemonRelauncher, SUBSCRIBE_EVENTS};
@@ -66,8 +70,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn delete_project(project_id: String) -> ();
             Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
             Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
-            Reply Idempotent fn list_prompt_templates(scope: Option<PromptScope>, include_hidden: bool) -> Vec<PromptTemplateRecord>;
-            Reply Mutating fn prompt_library_command(command: PromptLibraryCommand) -> PromptLibraryResult;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
             Reply Mutating fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
@@ -319,6 +321,24 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
             Reply Idempotent fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
             Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
+            Reply Idempotent fn list_subagent_transcript(
+                sub_run_id: String,
+                cursor: Option<u32>,
+                mode: SubagentInspectMode,
+                step_range: Option<(u32, u32)>,
+                max_chars: Option<u32>,
+            ) -> SubagentTranscriptSlice;
+            Reply Mutating fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
+            Work Mutating fn manage_subagent_worktree(
+                action: String,
+                sub_run_id: Option<String>,
+            ) -> WorktreeConflictResult;
+            Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
+            Reply Mutating fn set_skill_enabled(
+                slug: String,
+                enabled: bool,
+                thread_id: Option<String>,
+            ) -> SkillStateEntry;
         }
     };
 }
@@ -398,6 +418,42 @@ macro_rules! rpc_dispatch {
                     let wav_bytes = from_base64(&wav_b64)?;
                     to_payload(&engine.transcribe_dictation_audio(wav_bytes).await?)
                 }
+                "respond_tool_approval_scoped" => {
+                    let (thread_id, run_id, call_id, decision): (
+                        String,
+                        String,
+                        String,
+                        ToolApprovalDecision,
+                    ) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .respond_tool_approval(thread_id, run_id, call_id, decision)
+                            .await?,
+                    )
+                }
+                "apply_subagent_worktree" => {
+                    let (sub_run_id,): (String,) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .manage_subagent_worktree("apply".to_owned(), Some(sub_run_id))
+                            .await?,
+                    )
+                }
+                "discard_subagent_worktree" => {
+                    let (sub_run_id,): (String,) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .manage_subagent_worktree("discard".to_owned(), Some(sub_run_id))
+                            .await?,
+                    )
+                }
+                "gc_subagent_worktrees" => {
+                    let res = engine
+                        .manage_subagent_worktree("gc".to_owned(), None)
+                        .await?;
+                    let pruned: u32 = res.message.parse().unwrap_or(0);
+                    to_payload(&pruned)
+                }
                 _ => dispatch_sync_rpc(engine, method, params).await,
             }
         }
@@ -417,10 +473,7 @@ macro_rules! sync_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
-                _ => Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unknown_rpc_method",
-                )),
+                _ => crate::catalog::prompts::dispatch_prompt_rpc(engine, method, params).await,
             }
         }
     };
@@ -655,6 +708,10 @@ macro_rules! rpc_client_methods {
 
 impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
     crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
+}
+
+impl crate::catalog::prompts::EnginePromptClient for LocalIpcEngine {
+    crate::catalog::prompts::with_prompt_rpc_table!(rpc_client_methods);
 }
 
 impl EngineClient for LocalIpcEngine {

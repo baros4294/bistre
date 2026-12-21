@@ -140,22 +140,17 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return parsed == null || parsed < 1 ? null : parsed.clamp(1, max);
   }
 
-  void _resetActive() {
-    switch (_kind) {
-      case MediaControlKind.image:
-        widget.onChanged(
-          widget.value.copyWith(image: const ImageMediaOptions()),
-        );
-      case MediaControlKind.video:
-        widget.onChanged(
-          widget.value.copyWith(video: const VideoMediaOptions()),
-        );
-      case MediaControlKind.audio:
-        widget.onChanged(
-          widget.value.copyWith(audio: const AudioMediaOptions()),
-        );
-    }
-  }
+  void _resetActive() => widget.onChanged(switch (_kind) {
+    MediaControlKind.image => widget.value.copyWith(
+      image: const ImageMediaOptions(),
+    ),
+    MediaControlKind.video => widget.value.copyWith(
+      video: const VideoMediaOptions(),
+    ),
+    MediaControlKind.audio => widget.value.copyWith(
+      audio: const AudioMediaOptions(),
+    ),
+  });
 
   Widget _col(List<Widget> children) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -183,8 +178,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           ),
         switch (_kind) {
           MediaControlKind.image => _buildImageControls(theme, l10n),
-          MediaControlKind.video => _buildVideoControls(theme, l10n),
-          MediaControlKind.audio => _buildAudioControls(theme, l10n),
+          MediaControlKind.video => _buildVideoControls(l10n),
+          MediaControlKind.audio => _buildAudioControls(l10n),
         },
         const SizedBox(height: BistreSpacing.s8),
         InkText.caption(l10n.t(L10nKey.chatMediaHint)),
@@ -302,7 +297,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         (c) =>
             emit(img.copyWith(outputFormat: c, clearOutputFormat: c == null)),
       ),
-      _moreDisclosure(theme, l10n, [
+      _moreDisclosure(l10n, [
         _chipGroup<String>(
           l10n,
           L10nKey.chatMediaBackground,
@@ -364,10 +359,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ]);
   }
 
-  Widget _buildVideoControls(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _buildVideoControls(BistreLocalizationController l10n) {
     final vid = widget.value.video;
     final ratios = widget.info.aspectRatios.isNotEmpty
         ? widget.info.aspectRatios
@@ -417,7 +409,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         (v) =>
             emit(vid.copyWith(generateAudio: v, clearGenerateAudio: v == null)),
       ),
-      _moreDisclosure(theme, l10n, [
+      _moreDisclosure(l10n, [
         _triBoolGroup(
           l10n,
           L10nKey.chatMediaCameraFixed,
@@ -459,10 +451,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ]);
   }
 
-  Widget _buildAudioControls(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _buildAudioControls(BistreLocalizationController l10n) {
     final aud = widget.value.audio;
     void emit(AudioMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(audio: next));
@@ -503,7 +492,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           },
         ),
       ),
-      _moreDisclosure(theme, l10n, [
+      _moreDisclosure(l10n, [
         _labeledCustomField(
           l10n,
           L10nKey.chatMediaInstructions,
@@ -538,7 +527,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
       };
 
   Widget _moreDisclosure(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     List<Widget> children,
   ) => _col([

@@ -63,6 +63,69 @@ fn validate_prompt(mut p: PromptTemplateRecord) -> BistreResult<PromptTemplateRe
     Ok(p)
 }
 
+/// Prompt library operations implemented by every `EngineClient`.
+pub trait EnginePromptClient: Send + Sync {
+    fn list_prompt_templates(
+        &self,
+        scope: Option<PromptScope>,
+        include_hidden: bool,
+    ) -> BoxFuture<'_, BistreResult<Vec<PromptTemplateRecord>>>;
+    fn prompt_library_command(
+        &self,
+        command: bistre_protocol::PromptLibraryCommand,
+    ) -> BoxFuture<'_, BistreResult<bistre_protocol::PromptLibraryResult>>;
+}
+
+/// Companion RPC table for [`EnginePromptClient`] methods dispatched over daemon IPC.
+macro_rules! with_prompt_rpc_table {
+    ($callback:ident) => {
+        $callback! {
+            Reply Idempotent fn list_prompt_templates(scope: Option<bistre_protocol::PromptScope>, include_hidden: bool) -> Vec<bistre_protocol::PromptTemplateRecord>;
+            Reply Mutating fn prompt_library_command(command: bistre_protocol::PromptLibraryCommand) -> bistre_protocol::PromptLibraryResult;
+        }
+    };
+}
+pub(crate) use with_prompt_rpc_table;
+
+impl EnginePromptClient for InProcessEngine {
+    fn list_prompt_templates(
+        &self,
+        scope: Option<PromptScope>,
+        include_hidden: bool,
+    ) -> BoxFuture<'_, BistreResult<Vec<PromptTemplateRecord>>> {
+        InProcessEngine::list_prompt_templates(self, scope, include_hidden)
+    }
+
+    fn prompt_library_command(
+        &self,
+        command: bistre_protocol::PromptLibraryCommand,
+    ) -> BoxFuture<'_, BistreResult<bistre_protocol::PromptLibraryResult>> {
+        InProcessEngine::prompt_library_command(self, command)
+    }
+}
+
+/// Dispatches prompt-library JSON-RPC methods for daemon IPC.
+pub(crate) async fn dispatch_prompt_rpc(
+    engine: &dyn crate::EngineClient,
+    method: &str,
+    params: serde_json::Value,
+) -> BistreResult<serde_json::Value> {
+    let enc = |_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode");
+    match method {
+        "list_prompt_templates" => {
+            let (scope, include_hidden) =
+                serde_json::from_value(params).map_err(|_| invalid("rpc_params"))?;
+            serde_json::to_value(engine.list_prompt_templates(scope, include_hidden).await?)
+                .map_err(enc)
+        }
+        "prompt_library_command" => {
+            let (cmd,) = serde_json::from_value(params).map_err(|_| invalid("rpc_params"))?;
+            serde_json::to_value(engine.prompt_library_command(cmd).await?).map_err(enc)
+        }
+        _ => Err(invalid("unknown_rpc_method")),
+    }
+}
+
 impl InProcessEngine {
     /// Lists prompt templates, optionally filtered by `scope` and hidden state.
     pub fn list_prompt_templates(

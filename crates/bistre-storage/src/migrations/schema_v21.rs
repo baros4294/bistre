@@ -20,56 +20,15 @@ const MAX_MIGRATED_PRESETS: usize = 200;
 
 const SCHEMA_V21_SQL: &str = "CREATE TABLE IF NOT EXISTS prompt_templates ( id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL CHECK(scope IN ('user', 'system')), is_builtin INTEGER NOT NULL DEFAULT 0, is_hidden INTEGER NOT NULL DEFAULT 0, usage_count INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL ); CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates(scope, is_hidden, updated_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);";
 
-const BUILTIN_STARTER_PROMPTS: [(&str, &str, &str, &str); 8] = [
-    (
-        "builtin_code_review",
-        "Code review",
-        "Review this {{language}} code with a focus on {{focus|correctness, edge cases, and maintainability}}. List concrete findings with brief fixes.",
-        r#"["coding","review"]"#,
-    ),
-    (
-        "builtin_explain_concept",
-        "Explain simply",
-        "Explain {{topic}} for {{audience|a practical newcomer}}. Use plain language, one concrete example, and end with 3 key takeaways.",
-        r#"["learning","writing"]"#,
-    ),
-    (
-        "builtin_summarize_notes",
-        "Summarize notes",
-        "Summarize the following notes as {{format|concise bullet points}}, highlighting decisions and open action items:\n\n{{notes}}",
-        r#"["summary","writing"]"#,
-    ),
-    (
-        "builtin_rewrite_polish",
-        "Rewrite and polish",
-        "Rewrite the text below in a {{tone|clear and concise}} tone while preserving the original meaning:\n\n{{text}}",
-        r#"["writing","editing"]"#,
-    ),
-    (
-        "builtin_debug_root_cause",
-        "Debug root cause",
-        "Help diagnose this issue.\nSymptom: {{symptom}}\nContext: {{context}}\nList the top hypotheses ranked by likelihood and the fastest check to isolate each.",
-        r#"["coding","debugging"]"#,
-    ),
-    (
-        "builtin_spec_outline",
-        "Technical outline",
-        "Draft a concise technical outline for {{topic}} aimed at {{audience|engineers}}. Include goals, constraints, trade-offs, and verification steps.",
-        r#"["planning","writing"]"#,
-    ),
-    (
-        "builtin_step_by_step",
-        "Step-by-step plan",
-        "Break the goal into clear, ordered steps with prerequisites, risks, and how to verify each step.",
-        r#"["planning"]"#,
-    ),
-    (
-        "builtin_concise_tldr",
-        "Concise summary",
-        "Summarize the key points in at most 5 short bullets, leading with the main conclusion.",
-        r#"["summary"]"#,
-    ),
-];
+const BUILTIN_STARTER_PROMPTS_TSV: &str = "\
+builtin_code_review\tCode review\tReview this {{language}} code with a focus on {{focus|correctness, edge cases, and maintainability}}. List concrete findings with brief fixes.\t[\"coding\",\"review\"]\n\
+builtin_explain_concept\tExplain simply\tExplain {{topic}} for {{audience|a practical newcomer}}. Use plain language, one concrete example, and end with 3 key takeaways.\t[\"learning\",\"writing\"]\n\
+builtin_summarize_notes\tSummarize notes\tSummarize the following notes as {{format|concise bullet points}}, highlighting decisions and open action items:\\n\\n{{notes}}\t[\"summary\",\"writing\"]\n\
+builtin_rewrite_polish\tRewrite and polish\tRewrite the text below in a {{tone|clear and concise}} tone while preserving the original meaning:\\n\\n{{text}}\t[\"writing\",\"editing\"]\n\
+builtin_debug_root_cause\tDebug root cause\tHelp diagnose this issue.\\nSymptom: {{symptom}}\\nContext: {{context}}\\nList the top hypotheses ranked by likelihood and the fastest check to isolate each.\t[\"coding\",\"debugging\"]\n\
+builtin_spec_outline\tTechnical outline\tDraft a concise technical outline for {{topic}} aimed at {{audience|engineers}}. Include goals, constraints, trade-offs, and verification steps.\t[\"planning\",\"writing\"]\n\
+builtin_step_by_step\tStep-by-step plan\tBreak the goal into clear, ordered steps with prerequisites, risks, and how to verify each step.\t[\"planning\"]\n\
+builtin_concise_tldr\tConcise summary\tSummarize the key points in at most 5 short bullets, leading with the main conclusion.\t[\"summary\"]";
 
 /// Applies the `v20 -> v21` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
@@ -154,7 +113,14 @@ fn seed_builtin_prompts_once_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<
     if read_kv_opt_tx(tx, KV_PROMPTS_SEEDED_KEY)?.is_some() {
         return Ok(());
     }
-    for (idx, (id, title, body, tags_json)) in BUILTIN_STARTER_PROMPTS.iter().enumerate() {
+    for (idx, line) in BUILTIN_STARTER_PROMPTS_TSV.lines().enumerate() {
+        let mut cols = line.split('\t');
+        let (Some(id), Some(title), Some(raw_body), Some(tags_json)) =
+            (cols.next(), cols.next(), cols.next(), cols.next())
+        else {
+            continue;
+        };
+        let body = raw_body.replace("\\n", "\n");
         let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
         tx.execute(
             "INSERT OR IGNORE INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",

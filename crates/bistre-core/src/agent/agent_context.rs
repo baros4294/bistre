@@ -8,13 +8,13 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::skills;
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
 
 const MAX_WORKSPACE_INSTRUCTIONS_BYTES: usize = 16 * 1024;
-const MAX_SKILLS_INDEX_BYTES: usize = 4 * 1024;
+const MAX_SKILLS_INDEX_BYTES: usize = crate::context::skills::SKILL_INDEX_BUDGET_BYTES;
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
 
 /// Loads all configured workspace roots (`agent.workspace_folders`, ensuring `agent.workspace_root`
@@ -273,36 +273,12 @@ pub(crate) fn append_agent_prompt_context(
 
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
-    json!({
-        "name": "skill_load",
-        "description": "Load the full instructions of an indexed workspace SKILL.md file.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" }
-            },
-            "required": ["path"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed workspace SKILL.md file.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#).unwrap_or(Value::Null)
 }
 
 /// JSON schema for the `agent_memory` built-in tool.
 pub(crate) fn agent_memory_schema() -> Value {
-    json!({
-        "name": "agent_memory",
-        "description": "List, save, or delete persistent cross-chat memory notes.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["list", "save", "delete"] },
-                "key": { "type": "string" },
-                "content": { "type": "string" },
-                "id": { "type": "string" },
-                "pinned": { "type": "boolean" }
-            },
-            "required": ["action"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"agent_memory","description":"List, search, save, or delete persistent memory notes across thread, project, or global scope.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
 fn ok_tool_output(
@@ -362,7 +338,7 @@ pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<To
     Err(last_err)
 }
 
-/// Executes `agent_memory` (`list`, `save`, or `delete`) against SQLite `memory_entries`.
+/// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
     thread_id: &str,
@@ -373,12 +349,17 @@ pub(crate) fn run_agent_memory(
         .and_then(Value::as_str)
         .unwrap_or("list")
         .trim();
+    let scope_opt = args
+        .get("scope")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| matches!(*s, "thread" | "project" | "global"));
     match action {
         "list" => {
-            let items = storage.list_memory_entries(None)?;
+            let items = storage.list_memory_entries(scope_opt)?;
             let lines: Vec<String> = items
                 .iter()
-                .map(|m| format!("[{}] {}: {}", m.id, m.key, m.content))
+                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
                 .collect();
             let output_text = if lines.is_empty() {
                 "(no saved memory entries)".to_owned()
@@ -392,6 +373,31 @@ pub(crate) fn run_agent_memory(
                 output_text,
             ))
         }
+        "search" => {
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let scope_id = (scope_opt == Some("thread")).then_some(thread_id);
+            let items = storage.search_memory_entries(query, scope_opt, scope_id, 12)?;
+            let lines: Vec<String> = items
+                .iter()
+                .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
+                .collect();
+            let output_text = if lines.is_empty() {
+                "(no matching memory entries)".to_owned()
+            } else {
+                lines.join("\n")
+            };
+            Ok(ok_tool_output(
+                "agent_memory",
+                ToolRiskTier::Tier0ReadOnly,
+                format!("Matched {} memory entries", items.len()),
+                output_text,
+            ))
+        }
         "save" => {
             let key = args
                 .get("key")
@@ -399,28 +405,48 @@ pub(crate) fn run_agent_memory(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let content = args
+            let raw_content = args
                 .get("content")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let rejected = args
+                .get("rejected_approach")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let content = if rejected && !raw_content.starts_with("[rejected_approach]") {
+                format!("[rejected_approach] {raw_content}")
+            } else {
+                raw_content.to_owned()
+            };
+            let scope = scope_opt.unwrap_or("global");
+            let scope_id = match scope {
+                "thread" => thread_id.to_owned(),
+                "project" => storage
+                    .get_kv_meta(&format!("thread_project:{thread_id}"))?
+                    .unwrap_or_else(|| "default".to_owned()),
+                _ => "default".to_owned(),
+            };
             let id = args.get("id").and_then(Value::as_str).map(str::to_owned);
             let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(false);
             let saved = storage.upsert_memory_entry(
                 id,
-                "global".to_owned(),
-                "default".to_owned(),
+                scope.to_owned(),
+                scope_id,
                 key.to_owned(),
-                content.to_owned(),
+                content,
                 Some(thread_id.to_owned()),
                 pinned,
             )?;
             Ok(ok_tool_output(
                 "agent_memory",
                 ToolRiskTier::Tier1ReversibleEdit,
-                format!("Saved memory `{}`", saved.key),
-                format!("Saved memory entry {} ({}).", saved.id, saved.key),
+                format!("Saved memory `{}` ({scope})", saved.key),
+                format!(
+                    "Saved memory entry {} ({}, scope={scope}).",
+                    saved.id, saved.key
+                ),
             ))
         }
         "delete" => {

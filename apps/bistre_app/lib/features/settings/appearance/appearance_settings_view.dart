@@ -56,10 +56,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       _proseFilterFocus = FocusNode(),
       _monoFilterFocus = FocusNode();
 
-  bool _prosePickerOpen = false,
-      _monoPickerOpen = false,
-      _moreDisplayOpen = false,
-      _hexInvalid = false;
+  bool _prosePickerOpen = false, _monoPickerOpen = false;
+  bool _moreDisplayOpen = false, _hexInvalid = false;
   String _proseFilter = '', _monoFilter = '', _syncedName = '', _syncedHex = '';
   int _syncedFontSize = 15;
 
@@ -77,15 +75,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
-    _nameFocus.addListener(() {
-      if (!_nameFocus.hasFocus) _commitName();
-    });
-    _fontSizeFocus.addListener(() {
-      if (!_fontSizeFocus.hasFocus) _commitTypedFontSize();
-    });
-    _hexFocus.addListener(() {
-      if (!_hexFocus.hasFocus) _applyCustomHex();
-    });
+    for (final (f, cb) in [
+      (_nameFocus, _commitName),
+      (_fontSizeFocus, _commitTypedFontSize),
+      (_hexFocus, _applyCustomHex),
+    ]) {
+      f.addListener(() => f.hasFocus ? null : cb());
+    }
     _syncTarget(fromInit: true);
   }
 
@@ -276,11 +272,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           scrollCacheExtent: const ScrollCacheExtent.pixels(960),
           slivers: [
             SliverPadding(
-              padding: EdgeInsetsDirectional.only(
-                start: pad.start,
-                end: pad.end,
-                top: pad.top,
-                bottom: isTypo ? 0 : pad.bottom,
+              padding: BistreSpacing.steb(
+                pad.start,
+                pad.top,
+                pad.end,
+                isTypo ? 0 : pad.bottom,
               ),
               sliver: SliverList.list(
                 children: [
@@ -313,11 +309,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
             if (isTypo)
               SliverPadding(
-                padding: EdgeInsetsDirectional.only(
-                  start: pad.start,
-                  end: pad.end,
-                  bottom: pad.bottom,
-                ),
+                padding: BistreSpacing.steb(pad.start, 0, pad.end, pad.bottom),
                 sliver: SliverDisclosureReveal(
                   open: _moreDisplayOpen,
                   reduceMotionOverride: ctrl.reduceMotionOverride,

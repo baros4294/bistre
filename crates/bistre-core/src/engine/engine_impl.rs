@@ -16,12 +16,11 @@ use crate::{
     AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
     CronJobRecord, CursorEventRecord, DiagnosticKey, DraftRecord, EngineClient, EngineEvent,
     InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
-    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, PromptLibraryCommand,
-    PromptLibraryResult, PromptScope, PromptTemplateRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
-    StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, credentials, hooks, mcp, ota,
-    ota_install, providers, skills,
+    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
+    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, credentials,
+    hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
@@ -309,7 +308,15 @@ impl InProcessEngine {
     }
 
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.delete_thread_inner(thread_id).await })
+        let data_dir = self.data_dir.clone();
+        Box::pin(async move {
+            let res = self.delete_thread_inner(thread_id.clone()).await;
+            if res.is_ok() {
+                let removed = crate::tool_spill::gc_thread_blobs(&data_dir, &thread_id);
+                tracing::debug!(%thread_id, removed, "thread blob gc completed");
+            }
+            res
+        })
     }
 
     pub fn list_threads(
@@ -550,8 +557,9 @@ impl InProcessEngine {
         thread_id: String,
         node_id: String,
     ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
+        let data_dir = self.data_dir.clone();
         Box::pin(off_worker(&self.storage, move |s| {
-            s.fork_thread(
+            let forked = s.fork_thread(
                 &thread_id,
                 &node_id,
                 &[
@@ -559,7 +567,11 @@ impl InProcessEngine {
                     crate::context_prune::MASKED_TOOL_KEY_PREFIX,
                     crate::goal::KEY_PREFIX,
                 ],
-            )
+            )?;
+            let copied =
+                crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id);
+            tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed");
+            Ok(forked)
         }))
     }
 
@@ -820,6 +832,11 @@ macro_rules! in_process_methods {
         })*
     };
 }
+
+use bistre_protocol::{
+    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
+    SubagentTranscriptSlice, WorktreeConflictResult,
+};
 
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);

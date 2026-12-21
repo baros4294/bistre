@@ -167,9 +167,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
+        InkText.caption(
           UpdateTopBanner.progressLabel(l10n, sample),
-          role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: 6),
@@ -374,9 +373,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ctrl.pendingUpdateVersion != check.latestVersion)
           ColoredBox(
             color: theme.bgSurface.withValues(alpha: 0.45),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Column(
+            child: BistreSpacing.sym(16, 16).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Wrap(
@@ -384,19 +382,17 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      InkText(
+                      InkText.label(
                         tr(L10nKey.settingsOtaUpdateAvailable, {
                           'version': check.latestVersion,
                         }),
-                        role: InkTextRole.labelStrong,
                         color: theme.inkPrimary,
                       ),
                       if (check.downloadSizeBytes > 0)
-                        InkText(
+                        InkText.caption(
                           UpdateDownloadProgress.formatBytes(
                             check.downloadSizeBytes,
                           ),
-                          role: InkTextRole.captionMeta,
                         ),
                       if (check.signatureVerified)
                         BistreStatusNote(
@@ -406,17 +402,15 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   ),
                   if (check.releaseNotes.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    InkText(
+                    InkText.compact(
                       check.releaseNotes,
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkSecondary,
                     ),
                   ],
                   if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
                     const SizedBox(height: 8),
-                    InkText(
+                    InkText.caption(
                       tr(L10nKey.settingsOtaActiveRunsNotice),
-                      role: InkTextRole.captionMeta,
                       color: theme.statusWarn,
                     ),
                   ],
@@ -445,22 +439,19 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ),
           ),
         if (ctrl.lastOtaDiagnostic case final otaDiag?)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
-            child: SettingsNoticeBox(
+          BistreSpacing.steb(16, 0, 16, 12).pad(
+            SettingsNoticeBox(
               isError: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  InkText(
+                  InkText.label(
                     tr(L10nKey.settingsOtaCheckErrorTitle),
-                    role: InkTextRole.labelStrong,
                     color: theme.statusErr,
                   ),
                   const SizedBox(height: 4),
-                  InkText(
+                  InkText.compact(
                     l10n.tRawKey(otaDiag),
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                   ),
                   const SizedBox(height: 6),
@@ -667,9 +658,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   })
                 : null,
             trailing: stats != null
-                ? InkText(
+                ? InkText.label(
                     l10n.fileSize(stats.dbSizeBytes),
-                    role: InkTextRole.labelStrong,
                     color: theme.inkSecondary,
                   )
                 : null,

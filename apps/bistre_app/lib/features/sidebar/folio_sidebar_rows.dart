@@ -216,20 +216,13 @@ class ThreadListTile extends StatelessWidget {
 
   /// What the chat's run is doing: a small labelled mark at the row's end.
   final ThreadRunState runState;
-  final bool isSelected;
-  final bool isConfirmingDelete;
-  final bool isGeneratingTitle;
+  final bool isSelected, isConfirmingDelete, isGeneratingTitle;
+  final bool selectionMode, isChecked;
   final String? subtitle;
-  final VoidCallback onTap;
-  final VoidCallback onTogglePin;
-  final VoidCallback onRename;
-  final VoidCallback onRegenerateTitle;
-  final VoidCallback onRequestDelete;
-  final VoidCallback? onMoveToProject;
-  final VoidCallback? onOpenInSplitView;
+  final VoidCallback onTap, onTogglePin, onRename;
+  final VoidCallback onRegenerateTitle, onRequestDelete;
+  final VoidCallback? onMoveToProject, onOpenInSplitView;
   final FocusNode? focusNode;
-  final bool selectionMode;
-  final bool isChecked;
 
   @override
   Widget build(BuildContext context) {

@@ -118,9 +118,7 @@ class PromptEditorDialog extends StatefulWidget {
 }
 
 class _PromptEditorDialogState extends State<PromptEditorDialog> {
-  late final TextEditingController _titleCtrl;
-  late final TextEditingController _tagsCtrl;
-  late final TextEditingController _bodyCtrl;
+  late final TextEditingController _titleCtrl, _tagsCtrl, _bodyCtrl;
   final _focus = List<FocusNode>.generate(3, (_) => FocusNode());
 
   @override
@@ -137,11 +135,13 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
 
   @override
   void dispose() {
-    for (final c in [_titleCtrl, _tagsCtrl, _bodyCtrl]) {
-      c.dispose();
-    }
-    for (final f in _focus) {
-      f.dispose();
+    for (final ChangeNotifier n in [
+      _titleCtrl,
+      _tagsCtrl,
+      _bodyCtrl,
+      ..._focus,
+    ]) {
+      n.dispose();
     }
     super.dispose();
   }
@@ -267,20 +267,15 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
       widget.variables.length,
       (_) => FocusNode(),
     );
-    if (_focusNodes.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _focusNodes.isNotEmpty) _focusNodes.first.requestFocus();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focusNodes.isNotEmpty) _focusNodes.first.requestFocus();
+    });
   }
 
   @override
   void dispose() {
-    for (final c in _controllers) {
-      c.dispose();
-    }
-    for (final f in _focusNodes) {
-      f.dispose();
+    for (final ChangeNotifier n in [..._controllers, ..._focusNodes]) {
+      n.dispose();
     }
     super.dispose();
   }

@@ -66,26 +66,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],
@@ -354,7 +342,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
       ),
       DisclosureReveal(
         open: open,
-        child: const EdgeInsetsDirectional.only(top: BistreSpacing.s8).pad(
+        child: BistreSpacing.steb(0, BistreSpacing.s8, 0, 0).pad(
           FolioSurface(
             borderRadius: 8,
             child: InkText(text, role: InkTextRole.codeBlock),
@@ -368,7 +356,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
-    return const EdgeInsetsDirectional.only(top: BistreSpacing.s12).pad(
+    return BistreSpacing.steb(0, BistreSpacing.s12, 0, 0).pad(
       widget.loading
           ? const SizedBox.shrink()
           : exchange == null
@@ -394,7 +382,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                 if (exchange.truncated)
                   BistreSpacing.steb(
                     0,
-                    BistreSpacing.s4,
+                    4,
                     0,
                     0,
                   ).pad(InkText.caption(l10n.t(L10nKey.chatTurnRawTruncated))),
@@ -435,16 +423,8 @@ class AttachmentViewerModal extends StatefulWidget {
   final bool reduceMotionOverride;
   final VoidCallback onClose;
 
-  /// Each action is shown only when set (the platform and file allow it).
-  final VoidCallback? onOpenFolder;
-  final VoidCallback? onOpenInApp;
-  final VoidCallback? onSaveCopy;
-  final VoidCallback? onCopyPicture;
-  final VoidCallback? onPlay;
-  final VoidCallback? onStop;
-
-  /// After the shown text was copied (the shell shows its notice).
-  final VoidCallback? onCopied;
+  final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
+  final VoidCallback? onPlay, onStop, onCopied;
 
   @override
   State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
@@ -506,38 +486,19 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
     final actions = <ViewerAction>[
-      if (widget.onPlay case final play?)
-        (label: L10nKey.viewerPlay, icon: BistreUiIcon.volume, onPressed: play),
-      if (widget.onStop case final stop?)
+      for (final (label, icon, fn) in [
+        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
+        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
+        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
+        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
+        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
         (
-          label: L10nKey.chatActionStop,
-          icon: BistreUiIcon.stop,
-          onPressed: stop,
+          L10nKey.settingsStorageOpenFolder,
+          BistreUiIcon.folder,
+          widget.onOpenFolder,
         ),
-      if (widget.onCopyPicture case final copy?)
-        (
-          label: L10nKey.viewerCopyPicture,
-          icon: BistreUiIcon.copy,
-          onPressed: copy,
-        ),
-      if (widget.onSaveCopy case final save?)
-        (
-          label: L10nKey.viewerSaveCopy,
-          icon: BistreUiIcon.download,
-          onPressed: save,
-        ),
-      if (widget.onOpenInApp case final open?)
-        (
-          label: L10nKey.viewerOpenApp,
-          icon: BistreUiIcon.exportIcon,
-          onPressed: open,
-        ),
-      if (widget.onOpenFolder case final folder?)
-        (
-          label: L10nKey.settingsStorageOpenFolder,
-          icon: BistreUiIcon.folder,
-          onPressed: folder,
-        ),
+      ])
+        if (fn != null) (label: label, icon: icon, onPressed: fn),
     ];
 
     return _overlayModalFrame(
@@ -683,7 +644,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ),
       ),
       if (cut)
-        const EdgeInsetsDirectional.only(top: BistreSpacing.s8).pad(
+        BistreSpacing.steb(0, 8, 0, 0).pad(
           InkText.caption(
             l10n.t(L10nKey.viewerTextCut, <String, Object?>{
               'size': l10n.fileSize(kMaxViewerTextBytes),
@@ -716,7 +677,7 @@ Widget _overlayModalFrame(
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: 12,
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        padding: BistreSpacing.sym(16, 16),
         boxShadow: theme.floatingShadow,
         child: Column(
           mainAxisSize: MainAxisSize.min,

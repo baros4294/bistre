@@ -85,6 +85,23 @@ class EnginePromptTemplate {
   }
 }
 
+/// Narrow prompt-template gateway implemented by [BistreEngineGateway].
+abstract interface class EnginePromptGateway {
+  Future<List<EnginePromptTemplate>> listPromptTemplates({
+    String? scope,
+    bool includeHidden = false,
+  });
+  Future<EnginePromptTemplate> savePromptTemplate(EnginePromptTemplate prompt);
+  Future<void> deletePromptTemplate(String id);
+  Future<EnginePromptTemplate> setPromptTemplateHidden(
+    String id, {
+    required bool isHidden,
+  });
+  Future<void> incrementPromptTemplateUsage(String id);
+  Future<String> exportPromptTemplatesJson();
+  Future<int> importPromptTemplatesJson(String rawJson);
+}
+
 /// Mixin implementing prompt library RPCs on [FrbBistreEngineGateway].
 mixin FrbPromptRpcMixin {
   Future<Object?> _promptRpc(String method, List<Object?> params) async =>

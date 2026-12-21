@@ -1,4 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
+import 'package:bistre_app/features/chat/composer/prompt_template_variables.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
@@ -6,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
+import '../support/test_helpers.dart';
 
 /// `just perf` streaming probe (Spec 11 §5): streams an ~87 KB code fence into a seeded chat in
 /// 16 ms delta batches and reports build + layout + paint time per frame (p50/p95).
@@ -32,6 +35,104 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  test('extractPromptVariables and renderPromptTemplate handle defaults', () {
+    const body =
+        'Explain {{topic}} to {{audience|general readers}} about {{ topic }}.';
+    final vars = extractPromptVariables(body);
+    expect(vars.map((v) => v.name).toList(), <String>['topic', 'audience']);
+    expect(vars[0].defaultValue, isEmpty);
+    expect(vars[1].defaultValue, 'general readers');
+    expect(
+      renderPromptTemplate(body, const <String, String>{'topic': 'SQLite'}),
+      'Explain SQLite to general readers about SQLite.',
+    );
+    expect(
+      renderPromptTemplate(body, const <String, String>{
+        'topic': 'WAL',
+        'audience': 'engineers',
+      }),
+      'Explain WAL to engineers about WAL.',
+    );
+    expect(extractPromptVariables('Plain prompt without vars'), isEmpty);
+    const sample = EnginePromptTemplate(
+      id: 'p1',
+      title: 'Architecture Review',
+      body: 'Audit lock contention and tail latency',
+      tags: <String>['rust', 'perf'],
+    );
+    expect(promptMatchesQuery(sample, ''), isTrue);
+    expect(promptMatchesQuery(sample, 'arch'), isTrue);
+    expect(promptMatchesQuery(sample, 'rust'), isTrue);
+    expect(promptMatchesQuery(sample, 'latency'), isTrue);
+    expect(promptMatchesQuery(sample, 'python'), isFalse);
+  });
+
+  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
+    t,
+  ) async {
+    final composerEd = find.descendant(
+      of: find.byKey(const Key('composer_input')),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await s.controller.savePromptTemplate(
+        const EnginePromptTemplate(
+          title: 'Explain Topic',
+          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
+          tags: <String>['learn'],
+        ),
+        showSavedToast: false,
+      );
+      await t.tap(composerEd);
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('prompt_variable_fill_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
+
+      final topicField = find.descendant(
+        of: find.byKey(const Key('prompt_var_input_topic')),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(topicField, 'B-trees');
+      await t.pump();
+      expect(
+        find.text('Explain B-trees for beginners clearly.'),
+        findsOneWidget,
+      );
+
+      final composerCtrl = t.widget<EditableText>(composerEd).controller;
+      composerCtrl.value = const TextEditingValue(
+        text: '/explain',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      );
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(composerCtrl.text, '/explain');
+
+      composerCtrl.value = const TextEditingValue(
+        text: '/ex',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      await t.enterText(topicField, 'B-trees');
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<EditableText>(composerEd).controller.text,
+        'Explain B-trees for beginners clearly.',
+      );
+    });
+  });
 }
 
 Future<({int frames, int streamedLen, int expectedLen})> _probe(

@@ -18,8 +18,7 @@ final RegExp _kPlaceholderRe = RegExp(
 class PromptVariableSpec {
   const PromptVariableSpec({required this.name, this.defaultValue = ''});
 
-  final String name;
-  final String defaultValue;
+  final String name, defaultValue;
 
   @override
   bool operator ==(Object other) =>

@@ -57,10 +57,8 @@ class SettingsOptionTile extends StatelessWidget {
   });
 
   final String label;
-  final bool selected;
-  final bool highlighted;
+  final bool selected, highlighted, compact;
   final Widget? leading;
-  final bool compact;
   final double? minHeight;
   final VoidCallback onTap;
 
@@ -76,32 +74,29 @@ class SettingsOptionTile extends StatelessWidget {
         child: bistrePanel(
           selected || highlighted || hovered ? theme.hoverTint : null,
           radius: BistreRadius.control,
-          child: Padding(
-            padding: compact
-                ? BistreSpacing.sym(8, 6)
-                : BistreSpacing.sym(10, 7),
-            child: Row(
-              children: [
-                if (leading case final lead?) ...[
-                  lead,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: compact
-                        ? InkTextRole.captionMeta
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: compact ? 1 : null,
-                    overflow: compact ? TextOverflow.ellipsis : null,
-                  ),
+          child: (compact ? BistreSpacing.sym(8, 6) : BistreSpacing.sym(10, 7))
+              .pad(
+                Row(
+                  children: [
+                    if (leading case final lead?) ...[
+                      lead,
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: InkText(
+                        label,
+                        role: compact
+                            ? InkTextRole.captionMeta
+                            : InkTextRole.bodyCompact,
+                        color: selected ? theme.inkPrimary : theme.inkSecondary,
+                        singleLine: compact,
+                      ),
+                    ),
+                    if (selected)
+                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                  ],
                 ),
-                if (selected)
-                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
-              ],
-            ),
-          ),
+              ),
         ),
       ),
     );
@@ -143,13 +138,10 @@ class SettingsEntityTile extends StatelessWidget {
     this.cardRow = false,
   });
 
-  final String label;
-  final String subtitle;
+  final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected;
-  final bool muted;
-  final bool cardRow;
+  final bool selected, muted, cardRow;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {

@@ -52,6 +52,19 @@ Future<void> cancelActiveRunsBounded(
       .then<void>((_) {}, onError: (Object e) => ctrl.noteNonFatal(logKey, e)),
 );
 
+/// Shared error-toast async guard extension on [FolioControllerBase].
+extension FolioControllerNonFatalExt on FolioControllerBase {
+  /// Runs [action], failing with an error toast and returning [fallback] on error.
+  Future<T> guardToastOr<T>(T fallback, Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (e) {
+      failControllerWithToast(this, e);
+      return fallback;
+    }
+  }
+}
+
 /// Refreshes engine health and storage stats concurrently unless disposed.
 Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
   final (health, stats) = await (
@@ -133,39 +146,6 @@ Future<bool> guardControllerBoolToast(
     return false;
   }
 }
-
-Future<T?> guardControllerOrNull<T>(
-  FolioControllerBase ctrl,
-  Future<T?> Function() run, {
-  String? threadId,
-}) => ctrl.guardNullable<T>(run, threadId);
-
-Future<bool> guardControllerBool(
-  FolioControllerBase ctrl,
-  Future<bool> Function() run, {
-  String? threadId,
-}) async {
-  try {
-    final ok = await run();
-    if (ok &&
-        !ctrl.session.disposed &&
-        ctrl.prefs.settingsOpen &&
-        (threadId == null || threadId.isEmpty)) {
-      ctrl.clearSettingsDiagnostic();
-    }
-    return ok;
-  } catch (e) {
-    ctrl.fail(e, threadId: threadId);
-    return false;
-  }
-}
-
-Future<T> runControllerNonFatal<T>(
-  FolioControllerBase ctrl,
-  String tag,
-  Future<T> Function() run,
-  T fallback,
-) => ctrl.runNonFatal<T>(tag, run, fallback);
 
 void showExtendableUndoToast(
   FolioControllerBase ctrl,

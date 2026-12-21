@@ -61,13 +61,11 @@ class ComposerPromptHost extends StatefulWidget {
 
 class ComposerPromptHostState extends State<ComposerPromptHost> {
   final OverlayPortalController _portal = OverlayPortalController();
-  EnginePromptTemplate? _fillPrompt;
+  EnginePromptTemplate? _fillPrompt, _editingPrompt;
   List<PromptVariableSpec> _fillVars = const <PromptVariableSpec>[];
-  bool _replaceSlashTrigger = false;
+  bool _replaceSlashTrigger = false, _editorOpen = false;
   String? _targetThreadId;
   int _targetDraftEpoch = 0;
-  bool _editorOpen = false;
-  EnginePromptTemplate? _editingPrompt;
   String _editorInitialBody = '';
 
   void selectPrompt(
@@ -186,18 +184,17 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
         },
       );
     }
-    if (_editorOpen) {
-      return PromptEditorDialog(
-        initial: _editingPrompt,
-        initialBody: _editorInitialBody,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onCancel: _dismissModal,
-        onSave: (draft) {
-          _dismissModal();
-          unawaited(widget.controller.savePromptTemplate(draft));
-        },
-      );
-    }
-    return const SizedBox.shrink();
+    return _editorOpen
+        ? PromptEditorDialog(
+            initial: _editingPrompt,
+            initialBody: _editorInitialBody,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            onCancel: _dismissModal,
+            onSave: (draft) {
+              _dismissModal();
+              unawaited(widget.controller.savePromptTemplate(draft));
+            },
+          )
+        : const SizedBox.shrink();
   }
 }

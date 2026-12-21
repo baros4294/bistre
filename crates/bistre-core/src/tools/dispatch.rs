@@ -20,7 +20,7 @@ use globset::Glob;
 use ignore::WalkBuilder;
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[cfg(test)]
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
@@ -169,15 +169,25 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
 
     match tool_name {
         "read" | "grep" | "glob" | "fs_list" | "diff" | "web_fetch" | "web_search"
-        | "skill_load" | "agent_delegate" | "ask_user" | "history_search" | "history_open"
-        | "goal_complete" | "context_prune" => ToolRiskTier::Tier0ReadOnly,
+        | "skill_load" | "skill_search" | "skill_unload" | "skill_resource" | "mcp_schema"
+        | "mcp_search" | "attachment_read" | "blob_grep" | "agent_delegate" | "ask_user"
+        | "history_search" | "history_open" | "goal_complete" | "context_prune" => {
+            ToolRiskTier::Tier0ReadOnly
+        }
+        "subagent_control" => match args.get("action").and_then(Value::as_str) {
+            Some("inspect") | None => ToolRiskTier::Tier0ReadOnly,
+            _ => ToolRiskTier::Tier1ReversibleEdit,
+        },
         "task_control" => match args.get("action").and_then(Value::as_str) {
             Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
             Some("send_input") => ToolRiskTier::Tier2ExternalSideEffect,
             _ => ToolRiskTier::Tier1ReversibleEdit,
         },
         "agent_memory" => {
-            if args.get("action").and_then(Value::as_str) == Some("list") {
+            if matches!(
+                args.get("action").and_then(Value::as_str),
+                Some("list" | "search")
+            ) {
                 ToolRiskTier::Tier0ReadOnly
             } else {
                 ToolRiskTier::Tier1ReversibleEdit
@@ -227,52 +237,22 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
-fn tool_schema(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "parameters": { "type": "object", "properties": properties, "required": required }
-    })
+fn parse_schema(raw: &str) -> Value {
+    serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 
 /// Deterministically sorted JSON tool schemas (alphabetical by name) for LLM prompt-cache stability.
 pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
-    let mut tools = vec![
-        tool_schema(
-            "glob",
-            "Find workspace files matching a glob pattern.",
-            &json!({ "pattern": { "type": "string" } }),
-            &["pattern"],
-        ),
-        tool_schema(
-            "grep",
-            "Search workspace text files with regex.",
-            &json!({ "pattern": { "type": "string" }, "subpath": { "type": "string" } }),
-            &["pattern"],
-        ),
-        tool_schema(
-            "read",
-            "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
-            &json!({
-                "path": { "type": "string" },
-                "start_line": { "type": "integer" },
-                "end_line": { "type": "integer" }
-            }),
-            &["path"],
-        ),
-        tool_schema(
-            "web_fetch",
-            "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
-            &json!({ "url": { "type": "string" } }),
-            &["url"],
-        ),
-        tool_schema(
-            "web_search",
-            "Search the public web and return ranked results.",
-            &json!({ "query": { "type": "string" }, "max_results": { "type": "integer" } }),
-            &["query"],
-        ),
-    ];
+    let mut tools: Vec<Value> = [
+        r#"{"name":"glob","description":"Find workspace files matching a glob pattern.","parameters":{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}}"#,
+        r#"{"name":"grep","description":"Search workspace text files with regex.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"subpath":{"type":"string"}},"required":["pattern"]}}"#,
+        r#"{"name":"read","description":"Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"}},"required":["path"]}}"#,
+        r#"{"name":"web_fetch","description":"Fetch a public HTTP/HTTPS URL as clean Markdown or text.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}"#,
+        r#"{"name":"web_search","description":"Search the public web and return ranked results.","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}}"#,
+    ]
+    .into_iter()
+    .map(parse_schema)
+    .collect();
 
     if include_write_tools {
         tools.extend(write_tool_schemas());
@@ -288,58 +268,20 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
 }
 
 fn write_tool_schemas() -> Vec<Value> {
-    vec![
-        tool_schema(
-            "edit",
-            "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
-            &json!({
-                "path": { "type": "string" },
-                "target": { "type": "string" },
-                "replacement": { "type": "string" },
-                "replace_all": { "type": "boolean" },
-                "edits": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "target": { "type": "string" },
-                            "replacement": { "type": "string" }
-                        },
-                        "required": ["target", "replacement"]
-                    }
-                }
-            }),
-            &["path"],
-        ),
-        tool_schema(
-            "shell",
-            "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
-            &json!({
-                "command": { "type": "string" },
-                "timeout_secs": { "type": "integer" },
-                "background": { "type": "boolean" },
-                "is_daemon": { "type": "boolean" }
-            }),
-            &["command"],
-        ),
+    [
+        r#"{"name":"edit","description":"Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.","parameters":{"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"edits":{"type":"array","items":{"type":"object","properties":{"target":{"type":"string"},"replacement":{"type":"string"}},"required":["target","replacement"]}}},"required":["path"]}}"#,
+        r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
     ]
+    .into_iter()
+    .map(parse_schema)
+    .collect()
 }
 
 /// Conditional `task_control` schema offered only when the chat has background tasks.
 pub(crate) fn task_control_schema() -> Value {
-    json!({
-        "name": "task_control",
-        "description": "List, inspect, send stdin to, or kill background shell tasks in this chat.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["list", "status", "send_input", "kill"] },
-                "task_id": { "type": "string" },
-                "input": { "type": "string" }
-            },
-            "required": ["action"]
-        }
-    })
+    parse_schema(
+        r#"{"name":"task_control","description":"List, inspect, send stdin to, or kill background shell tasks in this chat.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","send_input","kill"]},"task_id":{"type":"string"},"input":{"type":"string"}},"required":["action"]}}"#,
+    )
 }
 
 /// Appends one formatted line; formatting into a `String` cannot fail.

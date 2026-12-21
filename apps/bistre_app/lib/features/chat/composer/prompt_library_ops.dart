@@ -57,25 +57,28 @@ extension FolioPromptLibraryOps on FolioControllerBase {
     tone: ToastTone.ok,
   );
 
+  Future<bool> _runPromptBool(
+    Future<void> Function() op, {
+    L10nKey? toast,
+  }) async =>
+      (await _runPromptOp(() async {
+        await op();
+        return true;
+      }, toast: toast)) ??
+      false;
+
   Future<bool> deletePromptTemplate(
     String id, {
     bool showDeletedToast = true,
-  }) async =>
-      (await _runPromptOp(() async {
-        await gateway.deletePromptTemplate(id);
-        return true;
-      }, toast: showDeletedToast ? L10nKey.toastDeleted : null)) ??
-      false;
+  }) => _runPromptBool(
+    () => gateway.deletePromptTemplate(id),
+    toast: showDeletedToast ? L10nKey.toastDeleted : null,
+  );
 
-  Future<bool> setPromptTemplateHidden(
-    String id, {
-    required bool isHidden,
-  }) async =>
-      (await _runPromptOp(() async {
-        await gateway.setPromptTemplateHidden(id, isHidden: isHidden);
-        return true;
-      })) ??
-      false;
+  Future<bool> setPromptTemplateHidden(String id, {required bool isHidden}) =>
+      _runPromptBool(
+        () => gateway.setPromptTemplateHidden(id, isHidden: isHidden),
+      );
 
   Future<EnginePromptTemplate?> duplicatePromptTemplate(
     EnginePromptTemplate src,

@@ -1,28 +1,31 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine_grounding::NodeGrounding;
-use crate::goal::ThreadGoal;
-use crate::hooks::WorkspaceHooksStatus;
-use crate::mcp::{McpDiscoveryReport, McpServerConfig};
-use crate::mcp_registry::McpRegistryPage;
-use crate::ota_install::StagedInstall;
-use crate::raw_exchange::RawExchange;
-use crate::skills::SkillIndexEntry;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
-    NodeRole, PowerGuardStatus, ProjectRecord, PromptLibraryCommand, PromptLibraryResult,
-    PromptScope, PromptTemplateRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
+    NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
     SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
     UnreadDoneEntry, UpdateCheckResult, broadcast,
+    catalog::prompts::EnginePromptClient,
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine_grounding::NodeGrounding,
+    goal::ThreadGoal,
+    hooks::WorkspaceHooksStatus,
+    mcp::{McpDiscoveryReport, McpServerConfig},
+    mcp_registry::McpRegistryPage,
+    ota_install::StagedInstall,
+    raw_exchange::RawExchange,
+    skills::SkillIndexEntry,
+    sync::engine_ops::EngineSyncClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -30,7 +33,7 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
-pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
+pub trait EngineClient: EngineSyncClient + EnginePromptClient + Send + Sync {
     fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
     fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;
     fn list_projects(&self) -> EngineFuture<'_, Vec<ProjectRecord>>;
@@ -50,17 +53,6 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         thread_ids: Vec<String>,
         project_id: Option<String>,
     ) -> EngineFuture<'_, u32>;
-    /// Lists reusable prompt templates filtered by scope and visibility.
-    fn list_prompt_templates(
-        &self,
-        scope: Option<PromptScope>,
-        include_hidden: bool,
-    ) -> EngineFuture<'_, Vec<PromptTemplateRecord>>;
-    /// Executes a prompt library mutation or JSON import/export command.
-    fn prompt_library_command(
-        &self,
-        command: PromptLibraryCommand,
-    ) -> EngineFuture<'_, PromptLibraryResult>;
     fn list_providers(&self) -> EngineFuture<'_, Vec<ProviderProfile>>;
     fn update_provider(
         &self,
@@ -539,6 +531,33 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         &self,
         task_id: String,
     ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
+    fn list_subagent_transcript(
+        &self,
+        sub_run_id: String,
+        cursor: Option<u32>,
+        mode: SubagentInspectMode,
+        step_range: Option<(u32, u32)>,
+        max_chars: Option<u32>,
+    ) -> EngineFuture<'_, SubagentTranscriptSlice>;
+    fn control_subagent(
+        &self,
+        request: SubagentControlRequest,
+    ) -> EngineFuture<'_, SubagentControlResult>;
+    fn manage_subagent_worktree(
+        &self,
+        action: String,
+        sub_run_id: Option<String>,
+    ) -> EngineFuture<'_, WorktreeConflictResult>;
+    fn list_skills_state(
+        &self,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, Vec<SkillStateEntry>>;
+    fn set_skill_enabled(
+        &self,
+        slug: String,
+        enabled: bool,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, SkillStateEntry>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

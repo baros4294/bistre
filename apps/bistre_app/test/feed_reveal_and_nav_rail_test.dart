@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -537,6 +538,75 @@ void main() {
       } finally {
         handle.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'MessageNavRail Map popover scrolls selected row into view and announces active turn',
+    (tester) async {
+      final nodes = <EngineNode>[
+        for (var i = 0; i < 40; i++)
+          EngineNode(
+            id: 'n-$i',
+            threadId: 't-1',
+            role: i.isEven ? 'user' : 'assistant',
+            content: 'Turn payload #$i',
+            createdAtMs: i,
+          ),
+      ];
+      final l10n = await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: MessageNavRail(
+            nodes: nodes,
+            visible: true,
+            reduceMotionOverride: true,
+            onJumpTop: () {},
+            onJumpPrev: () {},
+            onJumpNext: () {},
+            onJumpLatest: () {},
+            onJumpToIndex: (_) {},
+          ),
+        ),
+        settle: true,
+      );
+      await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatNavMap)));
+      await tester.pumpAndSettle();
+      String liveText() => tester
+          .widget<BistreLiveStatus>(
+            find.descendant(
+              of: find.byType(BistreListboxLiveAnnouncement),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          )
+          .announcement;
+      expect(liveText(), '#1 Turn payload #0');
+      for (var i = 0; i < 15; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(liveText(), '#16 Turn payload #15');
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(liveText(), '#15 Turn payload #14');
     },
   );
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -55,22 +56,13 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   void _selectAndReveal(int index) {
     setState(() => _selectedIndex = index);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _itemKeys[index]?.currentContext;
-      if (ctx == null) return;
-      Scrollable.ensureVisible(
-        ctx,
-        duration:
-            BistreMotion.shouldReduceMotion(
-              context,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-            )
-            ? Duration.zero
-            : BistreMotion.leaving,
-        alignment: 0.5,
-      );
-    });
+    BistreListboxScroll.revealKeyedItem(
+      context,
+      _itemKeys[index],
+      alignment: 0.5,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
   }
 
   List<_PaletteEntry> _buildEntries(
@@ -229,16 +221,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                     isImeComposing(_queryController.value)) {
                   return KeyEventResult.ignored;
                 }
-                if (event.logicalKey == LogicalKeyboardKey.arrowDown &&
-                    entries.isNotEmpty) {
-                  _selectAndReveal((clampedIndex + 1) % entries.length);
-                  return KeyEventResult.handled;
-                }
-                if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                    entries.isNotEmpty) {
-                  _selectAndReveal(
-                    (clampedIndex - 1 + entries.length) % entries.length,
-                  );
+                final next = BistreListboxStep.nextIndex(
+                  event,
+                  currentIndex: clampedIndex,
+                  itemCount: entries.length,
+                  composingValue: _queryController.value,
+                );
+                if (next != null) {
+                  _selectAndReveal(next);
                   return KeyEventResult.handled;
                 }
                 if (event.logicalKey == LogicalKeyboardKey.enter &&
@@ -296,6 +286,11 @@ class _CommandPaletteState extends State<CommandPalette> {
                             ),
                           ),
                           const FolioDivider(),
+                          BistreListboxLiveAnnouncement(
+                            announcement: entries.isEmpty
+                                ? ''
+                                : entries[clampedIndex].label,
+                          ),
                           Flexible(
                             child: entries.isEmpty
                                 ? BistreLiveStatus.text(
@@ -317,15 +312,11 @@ class _CommandPaletteState extends State<CommandPalette> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
-                                        for (
-                                          var index = 0;
-                                          index < entries.length;
-                                          index++
-                                        )
+                                        for (var i = 0; i < entries.length; i++)
                                           _buildPaletteRow(
                                             theme,
                                             entries,
-                                            index,
+                                            i,
                                             clampedIndex,
                                           ),
                                       ],
@@ -394,21 +385,16 @@ class _CommandPaletteState extends State<CommandPalette> {
             }
           },
           onTap: () => _runEntry(entry),
-          builder: (_, _, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: isSelected ? theme.bgSurface : null,
-              borderRadius: BistreRadius.control,
-              border: isSelected
-                  ? Border.all(color: theme.borderControl)
-                  : null,
-            ),
+          builder: (_, _, _) => bistrePanel(
+            isSelected ? theme.bgSurface : null,
+            radius: BistreRadius.control,
+            border: isSelected ? theme.borderControl : null,
             child: BistreSpacing.sym(10, 7).pad(
               Row(
                 children: [
-                  BistreIcon(
-                    entry.icon,
-                    size: 14,
-                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
+                  entry.icon.glyph(
+                    14,
+                    isSelected ? theme.accentBrass : theme.inkSecondary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -418,7 +404,8 @@ class _CommandPaletteState extends State<CommandPalette> {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
-                      singleLine: true,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   if (entry.shortcut.isNotEmpty) ...[
@@ -449,12 +436,18 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
       children: [
         for (var i = 0; i < keys.length; i++) ...[
           if (i > 0) const SizedBox(width: 3),
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            child: BistreSpacing.sym(6, 2).pad(
-              Text(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.chip,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 6,
+                vertical: 2,
+              ),
+              child: Text(
                 keys[i],
                 style: BistreTypography.codeBlock(
                   theme.inkMuted,

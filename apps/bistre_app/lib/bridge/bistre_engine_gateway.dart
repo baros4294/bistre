@@ -256,7 +256,7 @@ abstract interface class EngineThreadGateway {
 
 /// Providers, models, assistants, projects, wallet/prices, storage, OTA updates,
 /// skills, MCP, memory, and scheduled jobs (`CatalogStore`).
-abstract interface class EngineCatalogGateway {
+abstract interface class EngineCatalogGateway implements EnginePromptGateway {
   Future<List<EngineProvider>> listProviders();
   Future<EngineProvider> createProvider({
     required String name,
@@ -342,19 +342,6 @@ abstract interface class EngineCatalogGateway {
     List<String> threadIds,
     String? projectId,
   );
-  Future<List<EnginePromptTemplate>> listPromptTemplates({
-    String? scope,
-    bool includeHidden = false,
-  });
-  Future<EnginePromptTemplate> savePromptTemplate(EnginePromptTemplate prompt);
-  Future<void> deletePromptTemplate(String id);
-  Future<EnginePromptTemplate> setPromptTemplateHidden(
-    String id, {
-    required bool isHidden,
-  });
-  Future<void> incrementPromptTemplateUsage(String id);
-  Future<String> exportPromptTemplatesJson();
-  Future<int> importPromptTemplatesJson(String rawJson);
   Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);
@@ -382,6 +369,12 @@ abstract interface class EngineCatalogGateway {
   Future<String> installStagedUpdate();
   Future<List<EngineChatFile>> listChatFiles(String threadId);
   Future<List<EngineSkillIndex>> listAppSkills();
+  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId});
+  Future<EngineSkillStateEntry> setSkillEnabled({
+    required String slug,
+    required bool enabled,
+    String? threadId,
+  });
   Future<EngineSkillIndex> installSkill(String source);
   Future<EngineSkillIndex> saveReplyAsSkill({
     required String threadId,
@@ -456,6 +449,7 @@ abstract interface class EnginePrefsGateway {
 abstract interface class BistreEngineGateway
     implements
         EngineSessionGateway,
+        EngineSubagentGateway,
         EngineThreadGateway,
         EngineCatalogGateway,
         EngineMediaGateway,

@@ -53,12 +53,17 @@ class CompactTabBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final active = backgroundStreaming;
+    final streamingLabel = BistreLocalizations.of(context)
+        .t(L10nKey.shellTabsReplyingBackground);
+    final label = active && !semanticsLabel.contains(streamingLabel)
+        ? '$semanticsLabel · $streamingLabel'
+        : semanticsLabel;
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: semanticsLabel,
+        message: label,
         child: BistreInteractive(
-          semanticsLabel: semanticsLabel,
+          semanticsLabel: label,
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
