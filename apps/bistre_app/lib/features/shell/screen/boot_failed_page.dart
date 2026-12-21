@@ -39,9 +39,9 @@ class BootFailedPage extends StatefulWidget {
     String? diagnosticDetail,
     String? bootDataDir,
   }) {
-    final key = (diagnosticKey ?? '').trim();
-    final detail = (diagnosticDetail ?? '').trim();
-    final dir = (bootDataDir ?? '').trim();
+    final key = diagnosticKey?.trim() ?? '';
+    final detail = diagnosticDetail?.trim() ?? '';
+    final dir = bootDataDir?.trim() ?? '';
     final hasDir = dir.isNotEmpty && dir != 'memory';
     final crash = hasDir ? CrashRecorder.peekCrashReport(dir) : null;
     return CrashRecorder.redactSecrets(
@@ -51,7 +51,7 @@ class BootFailedPage extends StatefulWidget {
         'platform=${Platform.operatingSystem}',
         if (detail.isNotEmpty) 'detail=$detail',
         if (hasDir) 'data_dir=$dir',
-        if (crash != null && crash.isNotEmpty) ...<String>['', crash],
+        if (crash != null && crash.isNotEmpty) '\n$crash',
       ].join('\n'),
     );
   }
@@ -64,49 +64,43 @@ class _BootFailedPageState extends State<BootFailedPage> {
   bool _copied = false;
 
   Future<void> _copyDetails() async {
-    await Clipboard.setData(
-      ClipboardData(
-        text: BootFailedPage.buildDiagnosticReport(
-          diagnosticKey: widget.diagnosticKey,
-          diagnosticDetail: widget.diagnosticDetail,
-          bootDataDir: widget.bootDataDir,
-        ),
-      ),
+    final text = BootFailedPage.buildDiagnosticReport(
+      diagnosticKey: widget.diagnosticKey,
+      diagnosticDetail: widget.diagnosticDetail,
+      bootDataDir: widget.bootDataDir,
     );
+    await Clipboard.setData(ClipboardData(text: text));
     if (mounted) setState(() => _copied = true);
   }
 
-  Widget _buildActions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String? dataDir,
-  ) {
-    Widget icon(BistreUiIcon i) =>
-        BistreIcon(i, size: 13, color: theme.inkSecondary);
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      alignment: WrapAlignment.center,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.bootTryAgain),
-          primary: true,
-          onPressed: widget.onRetry,
-        ),
-        EngravedButton(
-          label: l10n.t(_copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails),
-          leading: icon(_copied ? BistreUiIcon.check : BistreUiIcon.copy),
-          onPressed: () => unawaited(_copyDetails()),
-        ),
-        if (dataDir != null)
+  Widget _buildActions(BistreLocalizationController l10n, String? dataDir) =>
+      Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        alignment: WrapAlignment.center,
+        children: [
           EngravedButton(
-            label: l10n.t(L10nKey.bootOpenDataFolder),
-            leading: icon(BistreUiIcon.folder),
-            onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            label: l10n.t(L10nKey.bootTryAgain),
+            primary: true,
+            onPressed: widget.onRetry,
           ),
-      ],
-    );
-  }
+          EngravedButton(
+            label: l10n.t(
+              _copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails,
+            ),
+            icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+            iconSize: 13,
+            onPressed: () => unawaited(_copyDetails()),
+          ),
+          if (dataDir != null)
+            EngravedButton(
+              label: l10n.t(L10nKey.bootOpenDataFolder),
+              icon: BistreUiIcon.folder,
+              iconSize: 13,
+              onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +148,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
                   ),
                 ),
                 const SizedBox(height: BistreSpacing.s16),
-                _buildActions(theme, l10n, dataDir),
+                _buildActions(l10n, dataDir),
                 const SizedBox(height: BistreSpacing.s16),
                 InkText(
                   l10n.t(L10nKey.bootSupportHint),
@@ -169,16 +163,11 @@ class _BootFailedPageState extends State<BootFailedPage> {
                     BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
                   ),
                   builder: (_, _, _) => Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: Text(
+                    padding: const EdgeInsets.all(4),
+                    child: InkText(
                       l10n.t(L10nKey.bootSupportLink),
-                      style: BistreTypography.captionMeta(
-                        theme.accentBrass,
-                        config: theme.typography,
-                      ).copyWith(decoration: TextDecoration.underline),
+                      role: InkTextRole.captionMeta,
+                      color: theme.accentBrass,
                       textAlign: TextAlign.center,
                     ),
                   ),

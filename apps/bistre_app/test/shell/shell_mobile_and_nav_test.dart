@@ -14,8 +14,10 @@ import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/file_transfer_host.dart';
 import 'package:flutter/services.dart';
@@ -617,6 +619,102 @@ void main() {
         expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    'BootFailedPage offers Try again, redacted Copy details, desktop Open data folder, and support link',
+    (t) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_boot_ui_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      CrashRecorder.recordSync(
+        tempDir.path,
+        StateError('boot failed bearer sk-proj-secret1234567890'),
+        StackTrace.current,
+      );
+      final writes = mockClipboard(t);
+      final hostCalls = <(String, Map<Object?, Object?>)>[];
+      final folderOpened = Completer<void>();
+      void recordHostCall(String name, Map<Object?, Object?> args) {
+        hostCalls.add((name, args));
+        if ((name == 'openFolder' || name == 'open_folder') &&
+            !folderOpened.isCompleted) {
+          folderOpened.complete();
+        }
+      }
+
+      mockHostChannel(t, (call) {
+        if (call.arguments is Map<Object?, Object?>) {
+          recordHostCall(call.method, call.arguments as Map<Object?, Object?>);
+        }
+        return true;
+      });
+      BistreDesktopHost.debugLinuxHostCallOverride = (action, args) async {
+        recordHostCall(action, args);
+        return true;
+      };
+      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
+      var retried = false;
+      final l10n = await pumpFresh(
+        t,
+        BootFailedPage(
+          diagnosticKey: 'diag.storage.migration_failed',
+          diagnosticDetail: 'schema_v18',
+          bootDataDir: tempDir.path,
+          isDesktopOverride: true,
+          onRetry: () => retried = true,
+        ),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootTryAgain)),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootCopyDetails)),
+      );
+      await t.tap(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
+      );
+      await t.tap(find.text(l10n.t(L10nKey.bootSupportLink)));
+      for (var i = 0; i < 40 && !folderOpened.isCompleted; i++) {
+        await t.runAsync(() => Future<void>.delayed(Duration.zero));
+        await t.pump();
+      }
+
+      expect(retried, isTrue);
+      expect(writes.last, contains('diagnostic=diag.storage.migration_failed'));
+      expect(writes.last, contains('detail=schema_v18'));
+      expect(writes.last, contains('[REDACTED]'));
+      expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
+      expect(
+        hostCalls.any(
+          (c) =>
+              (c.$1 == 'openFolder' || c.$1 == 'open_folder') &&
+              c.$2['path'] == tempDir.path,
+        ),
+        isTrue,
+      );
+      expect(
+        hostCalls.any(
+          (c) =>
+              (c.$1 == 'openWebLink' || c.$1 == 'open_web_link') &&
+              c.$2['url'] == BootFailedPage.supportUrl,
+        ),
+        isTrue,
+      );
+
+      await pumpFresh(
+        t,
+        BootFailedPage(
+          diagnosticKey: 'diag.storage.migration_failed',
+          bootDataDir: tempDir.path,
+          isDesktopOverride: false,
+          onRetry: () {},
+        ),
+      );
+      expect(
+        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
+        findsNothing,
+      );
     },
   );
 }

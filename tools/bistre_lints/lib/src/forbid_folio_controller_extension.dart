@@ -16,9 +16,6 @@ class ForbidFolioControllerExtensionRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Legacy FolioController extensions allowlist (fully drained in Session 2C).
-  static const Set<String> _pre2bLegacyExtensions = <String>{};
-
   ForbidFolioControllerExtensionRule()
     : super(
         name: 'bistre_forbid_folio_controller_extension',
@@ -34,46 +31,29 @@ class ForbidFolioControllerExtensionRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    registry.addExtensionDeclaration(
-      this,
-      _FolioExtensionVisitor(this, allowLegacyBaseline: true),
-    );
+    registry.addExtensionDeclaration(this, _FolioExtensionVisitor(this));
   }
 
   /// Pure helper for unit tests and plugin visitor.
-  static bool isViolation(
-    ExtensionDeclaration node, {
-    bool allowLegacyBaseline = false,
-  }) {
+  static bool isViolation(ExtensionDeclaration node) {
     final onClause = node.onClause;
     if (onClause == null) return false;
     final extendedType = onClause.extendedType;
     final typeName = extendedType is NamedType
         ? extendedType.name.lexeme
         : extendedType.toSource().trim();
-    if (typeName != 'FolioController') return false;
-    final extName = node.name?.lexeme;
-    if (allowLegacyBaseline &&
-        extName != null &&
-        _pre2bLegacyExtensions.contains(extName)) {
-      return false;
-    }
-    return true;
+    return typeName == 'FolioController';
   }
 }
 
 class _FolioExtensionVisitor extends SimpleAstVisitor<void> {
-  _FolioExtensionVisitor(this.rule, {required this.allowLegacyBaseline});
+  _FolioExtensionVisitor(this.rule);
 
   final AnalysisRule rule;
-  final bool allowLegacyBaseline;
 
   @override
   void visitExtensionDeclaration(ExtensionDeclaration node) {
-    if (ForbidFolioControllerExtensionRule.isViolation(
-      node,
-      allowLegacyBaseline: allowLegacyBaseline,
-    )) {
+    if (ForbidFolioControllerExtensionRule.isViolation(node)) {
       rule.reportAtNode(node);
     }
   }

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -9,22 +8,25 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/crash_recorder.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
+import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+
+Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
   await tester.runAsync(() async {
@@ -330,133 +332,128 @@ void main() {
   );
 
   testWidgets(
-    'BootFailedPage offers Try again, redacted Copy details, desktop Open data folder, and support link',
+    'Sidebar assistant buttons open inline modal over chat, save, and link to Settings',
     (t) async {
-      final tempDir = Directory.systemTemp.createTempSync('bistre_boot_ui_');
-      addTearDown(() => tempDir.deleteSync(recursive: true));
-      CrashRecorder.recordSync(
-        tempDir.path,
-        StateError('boot failed bearer sk-proj-secret1234567890'),
-        StackTrace.current,
-      );
-      final writes = mockClipboard(t);
-      final hostCalls = <(String, Map<Object?, Object?>)>[];
-      final folderOpened = Completer<void>();
-      void recordHostCall(String name, Map<Object?, Object?> args) {
-        hostCalls.add((name, args));
-        if ((name == 'openFolder' || name == 'open_folder') &&
-            !folderOpened.isCompleted) {
-          folderOpened.complete();
-        }
-      }
-
-      mockHostChannel(t, (call) {
-        if (call.arguments is Map<Object?, Object?>) {
-          recordHostCall(call.method, call.arguments as Map<Object?, Object?>);
-        }
-        return true;
+      final (gw, _) = wireLibraryActionGateway();
+      gw.on<EngineAssistant>('updateAssistant', (c) {
+        final id = c.named['assistantId']! as String;
+        final idx = gw.assistants.indexWhere((a) => a.id == id);
+        final prev = gw.assistants[idx];
+        final next = EngineAssistant(
+          id: prev.id,
+          name: (c.named['name'] as String?) ?? prev.name,
+          roleSubtitle:
+              (c.named['roleSubtitle'] as String?) ?? prev.roleSubtitle,
+          systemPrompt:
+              (c.named['systemPrompt'] as String?) ?? prev.systemPrompt,
+          defaultMode: prev.defaultMode,
+          badgeCode: prev.badgeCode,
+          isBuiltin: prev.isBuiltin,
+          createdAtMs: prev.createdAtMs,
+          defaultProviderId:
+              (c.named['defaultProviderId'] as String?) ??
+              prev.defaultProviderId,
+          defaultModelId:
+              (c.named['defaultModelId'] as String?) ?? prev.defaultModelId,
+        );
+        gw.assistants[idx] = next;
+        return next;
       });
-      BistreDesktopHost.debugLinuxHostCallOverride = (action, args) async {
-        recordHostCall(action, args);
-        return true;
-      };
-      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
-      var retried = false;
-      final l10n = await pumpFresh(
-        t,
-        BootFailedPage(
-          diagnosticKey: 'diag.storage.migration_failed',
-          diagnosticDetail: 'schema_v18',
-          bootDataDir: tempDir.path,
-          isDesktopOverride: true,
-          onRetry: () => retried = true,
-        ),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootTryAgain)),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootCopyDetails)),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
-      );
-      await t.tap(find.text(l10n.t(L10nKey.bootSupportLink)));
-      for (var i = 0; i < 40 && !folderOpened.isCompleted; i++) {
-        await t.runAsync(() => Future<void>.delayed(Duration.zero));
-        await t.pump();
-      }
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final sb = find.byType(FolioSidebar);
+        await tapSettled(
+          t,
+          _in(sb, find.text(s.t(L10nKey.sidebarTabAssistant))),
+        );
+        await tapSettled(t, _in(sb, _btn(s.t(L10nKey.sidebarAssistantNew))));
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistantEditorOpen, isTrue);
+        final modal = find.byType(InlineAssistantEditorModal);
+        expect(modal, findsOneWidget);
 
-      expect(retried, isTrue);
-      expect(writes.last, contains('diagnostic=diag.storage.migration_failed'));
-      expect(writes.last, contains('detail=schema_v18'));
-      expect(writes.last, contains('[REDACTED]'));
-      expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
-      expect(
-        hostCalls.any(
-          (c) =>
-              (c.$1 == 'openFolder' || c.$1 == 'open_folder') &&
-              c.$2['path'] == tempDir.path,
-        ),
-        isTrue,
-      );
-      expect(
-        hostCalls.any(
-          (c) =>
-              (c.$1 == 'openWebLink' || c.$1 == 'open_web_link') &&
-              c.$2['url'] == BootFailedPage.supportUrl,
-        ),
-        isTrue,
-      );
+        final fields = _in(modal, find.byType(EditableText));
+        await t.enterText(fields.at(0), 'Editor Helper');
+        await t.enterText(fields.at(1), 'Concise reviewer');
+        await t.enterText(fields.at(2), 'Be brief.');
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsCreateAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistants.any((a) => a.name == 'Editor Helper'), isTrue);
 
-      await pumpFresh(
-        t,
-        BootFailedPage(
-          diagnosticKey: 'diag.storage.migration_failed',
-          bootDataDir: tempDir.path,
-          isDesktopOverride: false,
-          onRetry: () {},
-        ),
-      );
-      expect(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
-        findsNothing,
-      );
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(modal, findsOneWidget);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Renamed Assistant',
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsSaveAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.assistants.first.name, 'Renamed Assistant');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.assistants);
+        expect(find.byType(AssistantsSettingsView), findsOneWidget);
+      });
     },
   );
 
   testWidgets(
-    'FolioShellScreen shows safe-mode banner after 3 startup crashes and Exit safe mode clears it',
+    'Unsaved changes guard warns on close, Discard closes, and Escape/Back dismiss modals',
     (t) async {
-      final tempDir = Directory.systemTemp.createTempSync('bistre_safe_ui_');
-      addTearDown(() => tempDir.deleteSync(recursive: true));
-      for (var i = 0; i < CrashRecorder.safeModeCrashThreshold; i++) {
-        CrashRecorder.recordStartupCrashSync(tempDir.path);
-      }
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final (gw, _) = seedProjectGateway(folderPath: '/books/novel');
       await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        await ctrl.bootstrap(tempDir.path);
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 250));
-        expect(ctrl.safeMode, isTrue);
-        expect(CrashRecorder.isSafeModeActive(tempDir.path), isTrue);
+        final c = s.controller;
+        final activeId = c.activeThread?.id;
 
-        final banner = find.byKey(const Key('shell.safe_mode_banner'));
-        expect(banner, findsOneWidget);
-        final exitBtn = find.descendant(
-          of: banner,
-          matching: find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.shellSafeModeExit),
-          ),
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        expect(find.byType(InlineProjectEditorModal), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
+
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        final modal = find.byType(InlineProjectEditorModal);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Edited',
         );
-        expect(exitBtn, findsOneWidget);
-        await t.tap(exitBtn);
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 250));
-        expect(ctrl.safeMode, isFalse);
-        expect(CrashRecorder.isSafeModeActive(tempDir.path), isFalse);
+        await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isTrue);
+        expect(
+          _in(modal, find.text(s.t(L10nKey.settingsUnsavedChanges))),
+          findsOneWidget,
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsDiscardChanges))),
+        );
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.projects.first.name, 'Novel');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(find.byType(InlineAssistantEditorModal), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
       });
     },
   );
