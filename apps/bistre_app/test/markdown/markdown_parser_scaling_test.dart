@@ -1,7 +1,11 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Tristate;
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
@@ -13,13 +17,18 @@ import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/runs_dock_panel.dart';
+import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 bool _mathFontLoaded = false;
 
@@ -633,4 +642,80 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'RunsDockPanel and StudioGoalSection expose header semantics cleanly',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final gw = wireShareCodeGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_studio_headers');
+      final l10n = loadShellCatalogs();
+      Finder ink(String s) =>
+          find.byWidgetPredicate((w) => w is InkText && w.data == s);
+      try {
+        await pumpFresh(
+          tester,
+          RunsDockPanel(controller: ctrl),
+          size: const Size(360, 900),
+          settle: true,
+        );
+        expect(
+          tester
+              .getSemantics(ink(l10n.t(L10nKey.studioTitle)))
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+        );
+
+        final nextReqTitle = l10n.t(L10nKey.studioTabPrompt);
+        final sectionBtn = find.ancestor(
+          of: ink(nextReqTitle),
+          matching: find.byType(PressableArea),
+        );
+        final collapsed = tester.getSemantics(sectionBtn).getSemanticsData();
+        expect(collapsed.flagsCollection.isHeader, isTrue);
+        expect(collapsed.flagsCollection.isButton, isTrue);
+        expect(collapsed.flagsCollection.isExpanded, Tristate.isFalse);
+        expect(collapsed.label, nextReqTitle);
+
+        await tester.tap(sectionBtn);
+        await tester.pumpAndSettle();
+        final expanded = tester.getSemantics(sectionBtn).getSemanticsData();
+        expect(expanded.flagsCollection.isHeader, isTrue);
+        expect(expanded.flagsCollection.isExpanded, Tristate.isTrue);
+        expect(expanded.label, nextReqTitle);
+
+        await pumpFresh(
+          tester,
+          StudioGoalSection(
+            goal: const EngineThreadGoal(
+              objective: 'Ship heading semantics',
+              completed: false,
+              checkCount: 1,
+              updatedAtMs: 1000,
+            ),
+            onClear: () {},
+          ),
+          size: const Size(360, 400),
+          settle: true,
+        );
+        expect(
+          tester
+              .getSemantics(ink(l10n.t(L10nKey.studioSectionGoals)))
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+        );
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
 }

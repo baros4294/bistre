@@ -302,13 +302,18 @@ class _StudioBackgroundTasksSectionState
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioBgTasksStatusRunning,
-    'completed' => L10nKey.studioBgTasksStatusCompleted,
-    'killed' => L10nKey.studioBgTasksStatusKilled,
-    'timed_out' => L10nKey.studioBgTasksStatusTimedOut,
-    _ => L10nKey.studioBgTasksStatusFailed,
-  };
+  static (L10nKey, WaxSealStatus) _taskStatusMeta(String status) =>
+      switch (status) {
+        'running' => (L10nKey.studioBgTasksStatusRunning, WaxSealStatus.warn),
+        'completed' => (L10nKey.studioBgTasksStatusCompleted, WaxSealStatus.ok),
+        'killed' => (L10nKey.studioBgTasksStatusKilled, WaxSealStatus.neutral),
+        'timed_out' => (
+          L10nKey.studioBgTasksStatusTimedOut,
+          WaxSealStatus.error,
+        ),
+        'failed' => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.error),
+        _ => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.neutral),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -358,12 +363,7 @@ class _StudioBackgroundTasksSectionState
     EngineBackgroundTask task,
   ) {
     final expanded = _expandedIds.contains(task.id);
-    final badgeStatus = switch (task.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'timed_out' => WaxSealStatus.error,
-      'running' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = _taskStatusMeta(task.status);
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
 
     return FolioSurface(
@@ -384,7 +384,7 @@ class _StudioBackgroundTasksSectionState
               active: task.isRunning,
               title: title,
               expanded: expanded,
-              badgeLabel: l10n.t(_statusKey(task.status)),
+              badgeLabel: l10n.t(statusKey),
               badgeStatus: badgeStatus,
             ),
           ),

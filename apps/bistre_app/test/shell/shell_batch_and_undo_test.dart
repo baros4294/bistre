@@ -1,16 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -621,84 +624,79 @@ void main() {
     },
   );
 
-  testWidgets('Sidebar and CommandPalette visual headings expose isHeader', (
+  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
     tester,
   ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final pinned = gw.seedThread(
-      title: 'Pinned thread',
-      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    gw.threads[gw.threads.indexOf(pinned)] = EngineThread(
-      id: pinned.id,
-      workspaceId: pinned.workspaceId,
-      title: pinned.title,
-      mode: pinned.mode,
-      createdAtMs: pinned.createdAtMs,
-      updatedAtMs: pinned.updatedAtMs,
-      isPinned: true,
-    );
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_sidebar_palette_headers');
-    await ctrl.submitPassage('Pinned reply check');
-    if (ctrl.visibleBranchNodes.isNotEmpty) {
-      await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);
-    }
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    final sem = tester.ensureSemantics();
     try {
-      await pumpFresh(
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(t2.id);
+      await ctrl.selectThread(t1.id);
+
+      final l10n = await pumpFresh(
         tester,
         ListenableBuilder(
           listenable: ctrl,
-          builder: (_, _) =>
-              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
-        ),
-        size: const Size(320, 900),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.appTitle))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.settingsTabProjects))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.sidebarGroupToday))), isTrue);
-
-      ctrl.setSidebarTab(SidebarTab.pinned);
-      await tester.pumpAndSettle();
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.sidebarTabChat)),
+          builder: (_, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
+              ChatHeaderActions(
+                controller: ctrl,
+                isWide: false,
+                canDockInspector: false,
+                sidebarOpen: false,
+                stacked: false,
+                onToggleSearch: () {},
+              ),
+            ],
           ),
         ),
-        isTrue,
-      );
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.chatPinnedRepliesTitle)),
-          ),
-        ),
-        isTrue,
-      );
-
-      await pumpFresh(
-        tester,
-        CommandPalette(controller: ctrl, onTriggerSearch: () {}),
-        size: const Size(960, 720),
         settle: true,
       );
-      expect(isHdr(ink(l10n.t(L10nKey.paletteSectionActions))), isTrue);
+
+      final tabBtn = find.descendant(
+        of: find.byKey(ValueKey<String>(t2.id)),
+        matching: find.byType(BistreInteractive),
+      );
+      final badge = find.byType(CompactTabBadge);
+      final badgeBtn = find.descendant(
+        of: badge,
+        matching: find.byType(BistreInteractive),
+      );
+      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
+      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+      expect(
+        tester.getSemantics(tabBtn.first).getSemanticsData().label,
+        'Beta Draft',
+      );
+      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
+
+      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+      await tester.pump();
+      await tester.pump();
+
+      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
+      expect(tabSem, contains('Beta Draft'));
+      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
+
+      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
+      expect(badgeSem, contains(countText));
+      expect(badgeSem, contains(replyingBg));
+      final hint = tester.widget<HoverHint>(
+        find.descendant(of: badge, matching: find.byType(HoverHint)),
+      );
+      expect(hint.message, contains(replyingBg));
     } finally {
-      handle.dispose();
+      sem.dispose();
     }
   });
 }

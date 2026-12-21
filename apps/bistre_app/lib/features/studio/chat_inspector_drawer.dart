@@ -33,9 +33,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   String? _syncedThreadId;
   int? _syncedChatCap;
 
-  bool _chatLimitInvalid = false;
-  bool _generationOpen = false;
-  bool _actionsOpen = false;
+  bool _chatLimitInvalid = false, _generationOpen = false, _actionsOpen = false;
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
@@ -63,14 +61,11 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     super.dispose();
   }
 
-  static int _numericOverrideCount(EngineThread? t) {
-    if (t == null) return 0;
-    var count = 0;
-    if (t.temperatureMilli != null) count++;
-    if (t.maxOutputTokens != null) count++;
-    if (t.topPMilli != null) count++;
-    return count;
-  }
+  static int _numericOverrideCount(EngineThread? t) => t == null
+      ? 0
+      : (t.temperatureMilli != null ? 1 : 0) +
+            (t.maxOutputTokens != null ? 1 : 0) +
+            (t.topPMilli != null ? 1 : 0);
 
   void _flushPendingPrompt() {
     _promptDebounce?.cancel();

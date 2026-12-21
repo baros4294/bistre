@@ -1,28 +1,23 @@
-import 'dart:ui' show Tristate;
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
-import 'package:bistre_app/features/studio/runs_dock_panel.dart';
-import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
 import '../support/gallery_harness.dart';
-import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -567,98 +562,80 @@ void main() {
   });
 
   testWidgets(
-    'RunsDockPanel, StudioGoalSection, and TabSwitcherModal expose header semantics cleanly',
+    'BistreDropdown moves roving platform focus, scrolls long menu, and restores trigger focus',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      final gw = wireShareCodeGateway();
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_studio_tabs_headers');
-      final l10n = loadShellCatalogs();
-      Finder ink(String s) =>
-          find.byWidgetPredicate((w) => w is InkText && w.data == s);
-      try {
-        await pumpFresh(
-          tester,
-          RunsDockPanel(controller: ctrl),
-          size: const Size(360, 900),
-          settle: true,
-        );
-        expect(
-          tester
-              .getSemantics(ink(l10n.t(L10nKey.studioTitle)))
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-        );
-
-        final nextReqTitle = l10n.t(L10nKey.studioTabPrompt);
-        final sectionBtn = find.ancestor(
-          of: ink(nextReqTitle),
-          matching: find.byType(PressableArea),
-        );
-        final collapsed = tester.getSemantics(sectionBtn).getSemanticsData();
-        expect(collapsed.flagsCollection.isHeader, isTrue);
-        expect(collapsed.flagsCollection.isButton, isTrue);
-        expect(collapsed.flagsCollection.isExpanded, Tristate.isFalse);
-        expect(collapsed.label, nextReqTitle);
-
-        await tester.tap(sectionBtn);
-        await tester.pumpAndSettle();
-        final expanded = tester.getSemantics(sectionBtn).getSemanticsData();
-        expect(expanded.flagsCollection.isHeader, isTrue);
-        expect(expanded.flagsCollection.isExpanded, Tristate.isTrue);
-        expect(expanded.label, nextReqTitle);
-
-        await pumpFresh(
-          tester,
-          StudioGoalSection(
-            goal: const EngineThreadGoal(
-              objective: 'Ship heading semantics',
-              completed: false,
-              checkCount: 1,
-              updatedAtMs: 1000,
+      var selected = 'opt-0';
+      final options = <BistreDropdownOption<String>>[
+        for (var i = 0; i < 14; i++)
+          BistreDropdownOption<String>(value: 'opt-$i', label: 'Option $i'),
+      ];
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(24),
+            child: StatefulBuilder(
+              builder: (_, setState) => BistreDropdown<String>(
+                options: options,
+                selected: selected,
+                semanticsLabel: 'Choice',
+                onSelected: (v) => setState(() => selected = v),
+              ),
             ),
-            onClear: () {},
           ),
-          size: const Size(360, 400),
-          settle: true,
-        );
-        expect(
-          tester
-              .getSemantics(ink(l10n.t(L10nKey.studioSectionGoals)))
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-        );
-
-        await pumpFresh(
-          tester,
-          TabSwitcherModal(controller: ctrl, isWide: true, onClose: () {}),
-          size: const Size(960, 720),
-          settle: true,
-        );
-        final modalHeader = find.descendant(
-          of: find.byType(TabSwitcherModal),
-          matching: find.byWidgetPredicate((w) => w is InkText && w.isHeader),
-        );
-        expect(modalHeader, findsOneWidget);
-        expect(
-          tester
-              .getSemantics(modalHeader)
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-        );
-      } finally {
-        handle.dispose();
-      }
+        ),
+        settle: true,
+      );
+      final trigger = find.byType(BistreDropdown<String>);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      final menuScroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: menu, matching: find.byType(Scrollable)),
+          )
+          .position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_1',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_13',
+      );
+      expect(menuScroll.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      expect(menuScroll.pixels, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final triggerNode = Focus.of(
+        tester.element(
+          find.descendant(of: trigger, matching: find.byType(InkText)).first,
+        ),
+      );
+      expect(triggerNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(selected, 'opt-1');
+      expect(triggerNode.hasFocus, isTrue);
     },
   );
 }

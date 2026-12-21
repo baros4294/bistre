@@ -146,6 +146,22 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       ),
       child: child,
     );
+    Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
+        count == 0
+        ? InkText(
+            l10n.t(emptyKey),
+            role: InkTextRole.bodyCompact,
+            color: theme.inkMuted,
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < count; i++) ...[
+                if (i > 0) const SizedBox(height: BistreSpacing.s8),
+                row(i),
+              ],
+            ],
+          );
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -216,49 +232,28 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         count: sources.length,
         open: sourcesOpen,
         onToggle: () => _toggle('sources', current: sourcesOpen),
-        child: sources.isEmpty
-            ? InkText(
-                l10n.t(L10nKey.studioSourcesEmpty),
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < sources.length; i++) ...[
-                    if (i > 0) const SizedBox(height: BistreSpacing.s8),
-                    GroundingSourceRow(
-                      source: sources[i],
-                      citationIndex: i + 1,
-                      turnNumber: turnByNode[sources[i].nodeId],
-                      onOpenLink: () => ctrl.openLink(sources[i].url),
-                      onCopyLink: () =>
-                          unawaited(ctrl.copyText(sources[i].url)),
-                    ),
-                  ],
-                ],
-              ),
+        child: listOrEmpty(
+          sources.length,
+          L10nKey.studioSourcesEmpty,
+          (i) => GroundingSourceRow(
+            source: sources[i],
+            citationIndex: i + 1,
+            turnNumber: turnByNode[sources[i].nodeId],
+            onOpenLink: () => ctrl.openLink(sources[i].url),
+            onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
+          ),
+        ),
       ),
       CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabRuns),
         count: runs.length,
         open: runsOpen,
         onToggle: () => _toggle('runs', current: runsOpen),
-        child: runs.isEmpty
-            ? InkText(
-                l10n.t(L10nKey.studioRunsEmpty),
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < runs.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    StudioRunCard(run: runs[i], controller: ctrl),
-                  ],
-                ],
-              ),
+        child: listOrEmpty(
+          runs.length,
+          L10nKey.studioRunsEmpty,
+          (i) => StudioRunCard(run: runs[i], controller: ctrl),
+        ),
       ),
       CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabPrompt),
@@ -421,8 +416,7 @@ class _KeepAwakeFooter extends StatelessWidget {
     required this.controller,
   });
 
-  final bool isAwake;
-  final bool needsBatteryAction;
+  final bool isAwake, needsBatteryAction;
   final FolioController controller;
 
   @override
@@ -477,10 +471,8 @@ class GroundingSourceRow extends StatelessWidget {
   });
 
   final EngineGroundingSource source;
-  final int? citationIndex;
-  final int? turnNumber;
-  final VoidCallback onOpenLink;
-  final VoidCallback onCopyLink;
+  final int? citationIndex, turnNumber;
+  final VoidCallback onOpenLink, onCopyLink;
 
   @override
   Widget build(BuildContext context) {

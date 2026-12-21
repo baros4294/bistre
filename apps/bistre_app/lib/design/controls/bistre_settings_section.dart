@@ -82,8 +82,7 @@ class BistreSettingsSection extends StatelessWidget {
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
-  final String? subtitle;
-  final String? anchorKey;
+  final String? subtitle, anchorKey;
   final List<Widget> children;
 
   @override
@@ -194,18 +193,31 @@ class BistreSettingRow extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
-  final Widget? trailing;
-  final Widget? bottom;
+  final String? description, anchorKey;
+  final Widget? trailing, bottom;
   final double bottomSpacing;
 
   /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final labels = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkText(label, role: InkTextRole.bodyCompact, color: theme.inkPrimary),
+        if (description != null && description!.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          InkText(
+            description!,
+            role: InkTextRole.captionMeta,
+            color: theme.inkMuted,
+          ),
+        ],
+      ],
+    );
     final row = Padding(
       padding: const EdgeInsetsDirectional.symmetric(
         horizontal: BistreSpacing.s16,
@@ -217,35 +229,13 @@ class BistreSettingRow extends StatelessWidget {
           // The control stays on its label's row whenever its real width fits beside a
           // readable label (a switch, a compact picker, a short button), on a phone and at
           // 200% text alike; only a control too wide for that drops below the label.
-          Builder(
-            builder: (context) {
-              final labels = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    label,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                  ),
-                  if (description != null && description!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
-              );
-              if (trailing == null) return labels;
-              return LabelControlLayout(
-                label: labels,
-                control: trailing!,
-                forceStacked: forceStacked,
-              );
-            },
-          ),
+          trailing == null
+              ? labels
+              : LabelControlLayout(
+                  label: labels,
+                  control: trailing!,
+                  forceStacked: forceStacked,
+                ),
           if (bottom != null) ...[
             if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
             bottom!,
@@ -312,16 +302,14 @@ class BistreActionBar extends StatelessWidget {
 
   final Widget? primary;
   final List<Widget> secondary;
-  final double breakpoint;
-  final double spacing;
+  final double breakpoint, spacing;
 
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= breakpoint && scale < 1.35;
-        if (wide) {
+        if (constraints.maxWidth >= breakpoint && scale < 1.35) {
           return Wrap(
             spacing: spacing,
             runSpacing: spacing,
@@ -330,31 +318,23 @@ class BistreActionBar extends StatelessWidget {
           );
         }
         final stackEvery = constraints.maxWidth < 260 || scale >= 1.5;
-        final rows = <Widget>[];
-        if (primary != null) {
-          rows.add(primary!);
-        }
-        if (secondary.isNotEmpty) {
-          if (stackEvery) {
-            rows.addAll(secondary);
-          } else {
-            for (var i = 0; i < secondary.length; i += 2) {
-              if (i + 1 < secondary.length) {
-                rows.add(
-                  Row(
-                    children: [
-                      Expanded(child: secondary[i]),
-                      SizedBox(width: spacing),
-                      Expanded(child: secondary[i + 1]),
-                    ],
-                  ),
-                );
-              } else {
-                rows.add(secondary[i]);
-              }
-            }
-          }
-        }
+        final rows = <Widget>[
+          if (primary != null) primary!,
+          if (stackEvery)
+            ...secondary
+          else
+            for (var i = 0; i < secondary.length; i += 2)
+              if (i + 1 < secondary.length)
+                Row(
+                  children: [
+                    Expanded(child: secondary[i]),
+                    SizedBox(width: spacing),
+                    Expanded(child: secondary[i + 1]),
+                  ],
+                )
+              else
+                secondary[i],
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
