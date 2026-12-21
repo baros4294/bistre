@@ -1,6 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
@@ -469,4 +471,134 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'local server presets prefill canonical URLs, roll back unreachable Ollama, and connect when reachable',
+    (t) async {
+      final gw = RecordingStubGateway();
+      var reachable = false;
+      gw.on<List<EngineProviderModel>>('fetchProviderModels', (_) {
+        if (!reachable) {
+          throw StateError('diag.network.unreachable');
+        }
+        return const <EngineProviderModel>[
+          EngineProviderModel(
+            id: 'test-ollama-model',
+            displayName: 'Ollama Test',
+          ),
+        ];
+      });
+
+      await withShell(t, gw: gw, (s) async {
+        String urlText() => t
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('quick_setup_server_url_input')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text;
+
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_chip_custom')),
+        );
+        expect(urlText(), 'http://127.0.0.1:11434/v1');
+        expect(
+          find.text(
+            'Models are loaded automatically after connection is verified.',
+          ),
+          findsOneWidget,
+        );
+
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_preset_lmstudio')),
+        );
+        expect(urlText(), 'http://127.0.0.1:1234/v1');
+
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_preset_vllm')),
+        );
+        expect(urlText(), 'http://127.0.0.1:8000/v1');
+
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_preset_ollama')),
+        );
+        expect(urlText(), 'http://127.0.0.1:11434/v1');
+
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('deleteProvider'), isNotEmpty);
+        expect(s.controller.hasConfiguredProvider, isFalse);
+        expect(
+          find.text(
+            'Could not reach Ollama at 127.0.0.1:11434. Start Ollama and try again.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_save_anyway')),
+          findsOneWidget,
+        );
+
+        reachable = true;
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(s.controller.providers.last.dialect, 'custom_openai');
+        expect(s.controller.providers.last.iconSlug, 'ollama');
+        expect(s.controller.settings.activeModelId, 'test-ollama-model');
+      });
+    },
+  );
+
+  testWidgets(
+    'starter API key verification rolls back on failure and allows Save without verifying',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<List<EngineProviderModel>>(
+        'fetchProviderModels',
+        (_) => throw StateError('diag.provider.auth_failed'),
+      );
+      gw.gate('fetchProviderModels');
+
+      await withShell(t, gw: gw, (s) async {
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('quick_setup_api_key_input')),
+            matching: find.byType(EditableText),
+          ),
+          'sk-bad-1',
+        );
+        await t.pump();
+        await t.tap(find.byKey(const Key('quick_setup_submit')));
+        await t.pump();
+        expect(find.text('Verifying...'), findsOneWidget);
+
+        gw.release('fetchProviderModels');
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('clearProviderApiKey'), isNotEmpty);
+        expect(s.controller.hasConfiguredProvider, isFalse);
+        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        expect(
+          find.byKey(const Key('quick_setup_save_anyway')),
+          findsOneWidget,
+        );
+
+        await tapVisible(t, find.byKey(const Key('quick_setup_save_anyway')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(FolioComposer), findsOneWidget);
+      });
+    },
+  );
 }

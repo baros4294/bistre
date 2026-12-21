@@ -17,6 +17,7 @@ Widget buildQuickSetupField(
   required FocusNode focusNode,
   required String label,
   required String placeholder,
+  String? errorText,
   required ValueChanged<String> onChanged,
   required VoidCallback onSubmitted,
   bool? revealed,
@@ -33,6 +34,7 @@ Widget buildQuickSetupField(
       focusNode: focusNode,
       placeholder: placeholder,
       semanticsLabel: label,
+      errorText: errorText,
       obscureText: revealed == false,
       maxLines: 1,
       onChanged: onChanged,
@@ -51,6 +53,46 @@ Widget buildQuickSetupField(
               ),
               onPressed: onToggle,
             ),
+    ),
+  ],
+);
+
+/// Starter provider chip row + local/custom server option for [ProviderQuickSetupCard].
+Widget buildQuickSetupProviderChips(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required List<EngineProvider> starters,
+  required EngineProvider? selected,
+  required String customId,
+  required ValueChanged<String> onSelected,
+}) => Wrap(
+  spacing: BistreSpacing.s8,
+  runSpacing: BistreSpacing.s8,
+  children: [
+    for (final p in starters)
+      InkChip(
+        key: ValueKey('quick_setup_chip_${p.id}'),
+        label: p.name,
+        selected: selected?.id == p.id,
+        leading: LabIcon(
+          iconSlug: p.iconSlug,
+          customIconPath: p.customIconPath,
+          dialect: p.dialect,
+          providerName: p.name,
+          size: 15,
+        ),
+        onSelected: () => onSelected(p.id),
+      ),
+    InkChip(
+      key: const ValueKey('quick_setup_chip_custom'),
+      label: l10n.t(L10nKey.providerSetupLocalOption),
+      selected: selected == null,
+      leading: BistreIcon(
+        BistreUiIcon.server,
+        size: 14,
+        color: selected == null ? theme.accentBrass : theme.inkSecondary,
+      ),
+      onSelected: () => onSelected(customId),
     ),
   ],
 );
@@ -95,26 +137,20 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
       constraints: const BoxConstraints(minHeight: 20),
       child: message == null
           ? const SizedBox.shrink()
-          : Semantics(
-              liveRegion: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  BistreIcon(
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 7),
+                  child: BistreIcon(
                     BistreUiIcon.info,
                     size: 14,
                     color: theme.statusErr,
                   ),
-                  const SizedBox(width: BistreSpacing.s8),
-                  Expanded(
-                    child: InkText(
-                      message,
-                      role: InkTextRole.captionMeta,
-                      color: theme.statusErr,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: BistreSpacing.s8),
+                Expanded(child: QuillInlineError(message: message)),
+              ],
             ),
     );
 

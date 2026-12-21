@@ -83,7 +83,14 @@ fn deleting_a_chat_removes_its_event_log_and_run_journal() -> TestResult {
         unattended_policy: UnattendedPolicy::default(),
         worktree_path: None,
     })?;
-    storage.append_agent_run_partial_text(run.id.clone(), "partial secret".to_owned())?;
+    assert!(
+        storage.append_agent_run_chunks_queued(vec![wal_maintenance::StagedChunkWrite {
+            run_id: run.id.clone(),
+            kind: wal_maintenance::ChunkKind::Text,
+            seq: 0,
+            payload: "partial secret".to_owned(),
+        }])?
+    );
 
     storage.delete_thread(thread.id.clone())?;
     assert_eq!(
@@ -588,17 +595,7 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
         "a2".to_owned(),
         None,
     )?;
-    storage.save_attachment(
-        tid.clone(),
-        Some(q1.id.clone()),
-        "file".to_owned(),
-        "map.txt".to_owned(),
-        "text/plain".to_owned(),
-        3,
-        "abc".to_owned(),
-        "files/map.txt".to_owned(),
-        String::new(),
-    )?;
+    super::seed_attachment_row(&storage, &tid, Some(&q1.id), "abc", "files/map.txt", "")?;
 
     // Branch at the first reply: two messages with new ids, the reference remapped, and the
     // carried per-chat values copied with the same rewrite (others stay behind).
@@ -617,10 +614,10 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
     assert_eq!(c1.parent_id.as_deref(), Some(c0.id.as_str()));
     let meta = c1.provider_meta_json.clone().unwrap_or_default();
     assert!(meta.contains(&c0.id) && !meta.contains(&q1.id), "{meta}");
-    let files = storage.list_attachments(&fork.id)?;
+    let files = super::list_attachment_ids_and_nodes(&storage, &fork.id)?;
     assert_eq!(files.len(), 1);
     assert_eq!(
-        files.first().and_then(|f| f.node_id.as_deref()),
+        files.first().and_then(|(_, node_id)| node_id.as_deref()),
         Some(c0.id.as_str())
     );
     let carry_key = format!("carry:{}", fork.id);
@@ -647,7 +644,7 @@ fn a_branch_copies_into_a_new_chat_and_a_turn_deletes_with_what_follows() -> Tes
 
     // Clearing keeps the chat and its title, with no messages or message files left.
     storage.clear_thread_messages(tid.clone())?;
-    assert!(storage.list_nodes(&tid)?.is_empty() && storage.list_attachments(&tid)?.is_empty());
+    assert!(storage.list_nodes(&tid)?.is_empty() && storage.list_attachment_refs(&tid)?.is_empty());
     assert_eq!(
         storage
             .get_thread(&tid)?

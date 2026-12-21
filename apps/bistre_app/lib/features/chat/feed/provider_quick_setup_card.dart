@@ -44,6 +44,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   bool _showCustomKey = false;
   bool _saving = false;
   bool _verificationFailed = false;
+  (int, String)? _fieldError;
   String? _errorMessage;
 
   @override
@@ -65,10 +66,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   List<EngineProvider> _starterProviders() {
     final all = widget.controller.providers;
     final byId = {for (final p in all) p.id: p};
-    final ordered = [
-      for (final id in _kStarterOrder)
-        if (byId[id] case final p?) p,
-    ];
+    final ordered = [for (final id in _kStarterOrder) ?byId[id]];
     return ordered.isNotEmpty
         ? ordered
         : all.where((p) => p.requiresApiKey).toList(growable: false);
@@ -79,10 +77,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       for (final p in widget.controller.gateway.providerPresets())
         if (!p.requiresApiKey) p.iconSlug: p,
     };
-    return [
-      for (final slug in _kLocalPresetSlugs)
-        if (bySlug[slug] case final p?) p,
-    ];
+    return [for (final slug in _kLocalPresetSlugs) ?bySlug[slug]];
   }
 
   EngineProviderPreset? _resolveLocalPreset(List<EngineProviderPreset> list) =>
@@ -105,6 +100,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             starters.firstOrNull;
 
   void _resetError() {
+    _fieldError = null;
     _errorMessage = null;
     _verificationFailed = false;
   }
@@ -127,8 +123,14 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     });
   }
 
-  void _clearError() {
-    if (_errorMessage != null || _verificationFailed) setState(_resetError);
+  void _clearFieldError(int index) {
+    final clearField = _fieldError?.$1 == index;
+    if (!clearField && _errorMessage == null && !_verificationFailed) return;
+    setState(() {
+      if (clearField) _fieldError = null;
+      _errorMessage = null;
+      _verificationFailed = false;
+    });
   }
 
   static bool _isValidServerUrl(String raw) {
@@ -144,9 +146,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
   }
 
-  bool _fail(String message, int focusIndex) {
+  bool _failField(String message, int focusIndex) {
     setState(() {
-      _errorMessage = message;
+      _fieldError = (focusIndex, message);
+      _errorMessage = null;
       _verificationFailed = false;
     });
     _focus[focusIndex].requestFocus();
@@ -159,7 +162,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final selected = _resolveSelected(_starterProviders());
     if (selected != null) {
       final key = _ctrls[0].text.trim();
-      if (key.isEmpty && _fail(l10n.t(L10nKey.providerSetupErrorKey), 0)) {
+      if (key.isEmpty && _failField(l10n.t(L10nKey.providerSetupErrorKey), 0)) {
         return;
       }
       await _runSave(
@@ -173,7 +176,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     }
     final url = _ctrls[1].text.trim();
     if (!_isValidServerUrl(url) &&
-        _fail(l10n.t(L10nKey.providerSetupErrorUrl), 1)) {
+        _failField(l10n.t(L10nKey.providerSetupErrorUrl), 1)) {
       return;
     }
     final preset = _resolveLocalPreset(_localPresets());
@@ -222,10 +225,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         'host': localHost,
       });
     }
-    return l10n.t(
-      (diag == null ? null : L10nKey.byKey[diag]) ??
-          L10nKey.providerSetupErrorSave,
-    );
+    return l10n.t(L10nKey.byKey[diag] ?? L10nKey.providerSetupErrorSave);
   }
 
   Future<void> _runSave(
@@ -237,6 +237,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   }) async {
     setState(() {
       _saving = true;
+      _fieldError = null;
       _errorMessage = null;
     });
     final ok = await action();
@@ -273,7 +274,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     focusNode: _focus[index],
     label: label,
     placeholder: placeholder,
-    onChanged: (_) => _clearError(),
+    errorText: _fieldError?.$1 == index ? _fieldError!.$2 : null,
+    onChanged: (_) => _clearFieldError(index),
     onSubmitted: () => unawaited(_submit()),
     revealed: revealed,
     toggleKey: toggleKey,
@@ -400,43 +402,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     ],
   );
 
-  Widget _buildProviderChips(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    List<EngineProvider> starters,
-    EngineProvider? selected,
-  ) => Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    children: [
-      for (final p in starters)
-        InkChip(
-          key: ValueKey('quick_setup_chip_${p.id}'),
-          label: p.name,
-          selected: selected?.id == p.id,
-          leading: LabIcon(
-            iconSlug: p.iconSlug,
-            customIconPath: p.customIconPath,
-            dialect: p.dialect,
-            providerName: p.name,
-            size: 15,
-          ),
-          onSelected: () => _selectOption(p.id),
-        ),
-      InkChip(
-        key: const ValueKey('quick_setup_chip_custom'),
-        label: l10n.t(L10nKey.providerSetupLocalOption),
-        selected: selected == null,
-        leading: BistreIcon(
-          BistreUiIcon.server,
-          size: 14,
-          color: selected == null ? theme.accentBrass : theme.inkSecondary,
-        ),
-        onSelected: () => _selectOption(_kCustomId),
-      ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -473,7 +438,14 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             color: theme.inkSecondary,
           ),
           const SizedBox(height: BistreSpacing.s24),
-          _buildProviderChips(theme, l10n, starters, selected),
+          buildQuickSetupProviderChips(
+            theme,
+            l10n,
+            starters: starters,
+            selected: selected,
+            customId: _kCustomId,
+            onSelected: _selectOption,
+          ),
           const SizedBox(height: BistreSpacing.s24),
           ..._buildFields(theme, l10n, selected),
           const SizedBox(height: BistreSpacing.s12),

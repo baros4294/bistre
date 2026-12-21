@@ -3,10 +3,11 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -270,11 +271,15 @@ void main() {
           ),
         );
         await t.pump();
-        expect(t.widget<QuillInput>(keyInput).hasError, isTrue);
-        expect(t.widget<QuillInput>(valInput).hasError, isTrue);
-        expect(_hasLiveRegion(find.text(reqErr)), isTrue);
+        expect(t.widget<QuillInput>(keyInput).errorText, reqErr);
+        expect(t.widget<QuillInput>(valInput).errorText, reqErr);
+        expect(_hasLiveRegion(_in(keyInput, find.text(reqErr))), isTrue);
 
         await t.enterText(_in(keyInput, find.byType(EditableText)), 'TOKEN');
+        await t.pump();
+        expect(t.widget<QuillInput>(keyInput).errorText, isNull);
+        expect(t.widget<QuillInput>(valInput).errorText, reqErr);
+        await t.enterText(_in(valInput, find.byType(EditableText)), 'secret');
         await t.pump();
         expect(find.text(reqErr), findsNothing);
 
@@ -525,89 +530,72 @@ void main() {
   );
 
   testWidgets(
-    'local server presets prefill canonical URLs, roll back unreachable Ollama, and connect when reachable',
+    'ProviderShareImportCard and ProviderModelConfigSubpage bind inline errorText and clear on edit',
     (t) async {
-      final gw = RecordingStubGateway();
-      var reachable = false;
-      gw.on<List<EngineProviderModel>>('fetchProviderModels', (_) {
-        if (!reachable) {
-          throw StateError('diag.network.unreachable');
-        }
-        return const <EngineProviderModel>[
-          EngineProviderModel(
-            id: 'test-ollama-model',
-            displayName: 'Ollama Test',
-          ),
-        ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
       });
+      await c.bootstrap('/tmp/bistre_test');
+      final l = await pumpFresh(
+        t,
+        ProviderShareImportCard(controller: c, onImported: (_) {}),
+        size: const Size(720, 480),
+        settle: true,
+      );
+      final importBtn = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.providerImportAction),
+      );
+      final shareInput = find.byType(QuillInput).first;
+      await t.enterText(_in(shareInput, find.byType(EditableText)), 'bad');
+      await tapSettled(t, importBtn);
+      expect(t.widget<QuillInput>(shareInput).errorText, isNotNull);
+      expect(
+        _hasLiveRegion(find.text(t.widget<QuillInput>(shareInput).errorText!)),
+        isTrue,
+      );
+      await t.enterText(_in(shareInput, find.byType(EditableText)), 'next');
+      await t.pump();
+      expect(t.widget<QuillInput>(shareInput).errorText, isNull);
 
-      await withShell(t, gw: gw, (s) async {
-        String urlText() => t
-            .widget<EditableText>(
-              _in(
-                find.byKey(const Key('quick_setup_server_url_input')),
-                find.byType(EditableText),
-              ),
-            )
-            .controller
-            .text;
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_chip_custom')),
-        );
-        expect(urlText(), 'http://127.0.0.1:11434/v1');
-        expect(
-          find.text(
-            'Models are loaded automatically after connection is verified.',
+      final provider = c.providers.firstWhere((p) => p.id == 'openai');
+      final l2 = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ProviderModelConfigSubpage(
+            controller: c,
+            provider: provider,
+            modelId: kTestChatModel,
+            config: const ModelConfigOverride(),
+            onBack: () {},
+            onSaveOverride: (_) async {},
           ),
-          findsOneWidget,
-        );
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_lmstudio')),
-        );
-        expect(urlText(), 'http://127.0.0.1:1234/v1');
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_vllm')),
-        );
-        expect(urlText(), 'http://127.0.0.1:8000/v1');
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_ollama')),
-        );
-        expect(urlText(), 'http://127.0.0.1:11434/v1');
-
-        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('deleteProvider'), isNotEmpty);
-        expect(s.controller.hasConfiguredProvider, isFalse);
-        expect(
-          find.text(
-            'Could not reach Ollama at 127.0.0.1:11434. Start Ollama and try again.',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('quick_setup_save_anyway')),
-          findsOneWidget,
-        );
-
-        reachable = true;
-        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
-        await t.pumpAndSettle();
-
-        expect(s.controller.hasConfiguredProvider, isTrue);
-        expect(find.byType(FolioComposer), findsOneWidget);
-        expect(s.controller.providers.last.dialect, 'custom_openai');
-        expect(s.controller.providers.last.iconSlug, 'ollama');
-        expect(s.controller.settings.activeModelId, 'test-ollama-model');
-      });
+        ),
+        size: const Size(720, 1400),
+        settle: true,
+      );
+      final ctxInput = _quillWithLabel(l2.t(L10nKey.settingsModelContextLimit));
+      final priceInput = _quillWithLabel(l2.t(L10nKey.settingsModelPriceInput));
+      await t.enterText(_in(ctxInput, find.byType(EditableText)), '0');
+      await t.enterText(_in(priceInput, find.byType(EditableText)), '-1');
+      final saveBtn = find.widgetWithText(
+        EngravedButton,
+        l2.t(L10nKey.threadSave),
+      );
+      await t.ensureVisible(saveBtn);
+      await tapSettled(t, saveBtn);
+      expect(t.widget<QuillInput>(ctxInput).errorText, isNotNull);
+      await t.enterText(_in(ctxInput, find.byType(EditableText)), '8192');
+      await t.pump();
+      expect(t.widget<QuillInput>(ctxInput).errorText, isNull);
+      await tapSettled(t, saveBtn);
+      expect(t.widget<QuillInput>(priceInput).errorText, isNotNull);
+      await t.enterText(_in(priceInput, find.byType(EditableText)), '1.5');
+      await t.pump();
+      expect(t.widget<QuillInput>(priceInput).errorText, isNull);
     },
   );
 }

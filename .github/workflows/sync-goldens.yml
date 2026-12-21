@@ -1,9 +1,12 @@
 name: Sync Linux Goldens
 
 # Re-renders Linux UI gallery baselines (`apps/bistre_app/test/goldens/linux/*.png`),
-# verifies byte-exact determinism, commits them back, and dispatches CI when opted in:
+# verifies byte-exact determinism, and dispatches CI when opted in:
 #   1. Push to `main` whose HEAD commit message contains `Sync-Goldens: true`, or
-#   2. Manual dispatch (`gh workflow run sync-goldens.yml` / GitHub Actions UI).
+#      manual dispatch on `main`: pushes `chore/sync-linux-goldens-<short-sha>`,
+#      opens a pull request against `main`, and dispatches `ci.yml`.
+#   2. Manual dispatch (`gh workflow run sync-goldens.yml --ref <branch>`) on a
+#      feature branch: commits and pushes directly to `<branch>` and dispatches `ci.yml`.
 on:
   push:
     branches: ["main"]
@@ -13,7 +16,7 @@ permissions: {}
 
 concurrency:
   group: sync-goldens-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   sync:
@@ -25,6 +28,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # commit and push refreshed Linux golden PNGs
+      pull-requests: write # open a pull request against main when syncing on main
       actions: write # dispatch CI on the synced commit (GITHUB_TOKEN push starts no workflow)
     steps:
       - name: Checkout repository
@@ -84,10 +88,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TARGET_BRANCH: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if ! [[ "$TARGET_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$TARGET_BRANCH" == -* ]] || [[ "$TARGET_BRANCH" == *".."* ]]; then
             echo "ERROR: invalid target branch: ${TARGET_BRANCH}"
+            exit 1
+          fi
+          if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: invalid source SHA: ${SOURCE_SHA}"
             exit 1
           fi
           if [ -z "$(git status --porcelain -- apps/bistre_app/test/goldens/linux)" ]; then
@@ -98,9 +107,34 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- apps/bistre_app/test/goldens/linux
           changed_count="$(git diff --cached --name-only -- apps/bistre_app/test/goldens/linux | wc -l | tr -d ' ')"
-          git commit -m "chore(goldens): sync Linux UI gallery baselines (${changed_count} PNGs)"
+          commit_title="chore(goldens): sync Linux UI gallery baselines (${changed_count} PNGs)"
+          git commit -m "$commit_title"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
-            push origin "HEAD:refs/heads/${TARGET_BRANCH}"
-          gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"
-          echo "Synced ${changed_count} Linux golden PNG(s) to ${TARGET_BRANCH} and dispatched CI."
+          if [ "$TARGET_BRANCH" = "main" ]; then
+            short_sha="${SOURCE_SHA:0:7}"
+            SYNC_BRANCH="chore/sync-linux-goldens-${short_sha}"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+              push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
+            existing_pr="$(gh pr list --repo "$REPO" --base main --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url // empty')"
+            if [ -z "$existing_pr" ]; then
+              pr_body="$(cat <<EOF
+          Automated Linux UI gallery golden baseline sync for \`${SOURCE_SHA}\`.
+
+          - Updated ${changed_count} PNG(s) under \`apps/bistre_app/test/goldens/linux/\`.
+          - Verified byte-exact determinism with \`BISTRE_GOLDENS=compare\`.
+          - Dispatched \`.github/workflows/ci.yml\` on \`${SYNC_BRANCH}\` so \`ci-gate\` runs on the synced commit.
+          EOF
+          )"
+              pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$commit_title" --body "$pr_body")"
+              echo "Opened pull request: ${pr_url}"
+            else
+              echo "Updated existing pull request: ${existing_pr}"
+            fi
+            gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"
+            echo "Synced ${changed_count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI."
+          else
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+              push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+            gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"
+            echo "Synced ${changed_count} Linux golden PNG(s) to ${TARGET_BRANCH} and dispatched CI."
+          fi

@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -53,7 +52,6 @@ class _FencedCodeCardState extends State<FencedCodeCard>
     with CopiedFeedbackMixin<FencedCodeCard> {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
-  final ScrollController _hScrollCtrl = ScrollController();
 
   final CodeChunkController _chunks = CodeChunkController();
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
@@ -67,12 +65,6 @@ class _FencedCodeCardState extends State<FencedCodeCard>
     if (oldWidget.startFolded != widget.startFolded) {
       _folded = widget.startFolded;
     }
-  }
-
-  @override
-  void dispose() {
-    _hScrollCtrl.dispose();
-    super.dispose();
   }
 
   String get _resolvedCode => widget.sourceRope != null
@@ -313,24 +305,10 @@ class _FencedCodeCardState extends State<FencedCodeCard>
                         textDirection: TextDirection.ltr,
                         child: wrap
                             ? const Padding(padding: codePad, child: codeText)
-                            : ScrollEdgeFade(
-                                axis: Axis.horizontal,
+                            : FocusableHorizontalScroller(
                                 fadeColor: codeSurface,
-                                child: RawScrollbar(
-                                  controller: _hScrollCtrl,
-                                  thumbColor: theme.inkMuted.withValues(
-                                    alpha: 0.28,
-                                  ),
-                                  radius: const Radius.circular(999),
-                                  thickness: 4,
-                                  scrollbarOrientation:
-                                      ScrollbarOrientation.bottom,
-                                  child: FocusableHorizontalScroller(
-                                    controller: _hScrollCtrl,
-                                    padding: codePad,
-                                    child: codeText,
-                                  ),
-                                ),
+                                padding: codePad,
+                                child: codeText,
                               ),
                       ),
                   ],

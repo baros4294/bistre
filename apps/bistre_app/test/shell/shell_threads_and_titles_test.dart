@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -572,45 +573,87 @@ void main() {
   );
 
   testWidgets(
-    'starter API key verification rolls back on failure and allows Save without verifying',
+    'ProviderQuickSetupCard binds inline errorText, clears on edit/switch, and shows backend error',
     (t) async {
-      final gw = RecordingStubGateway();
-      gw.on<List<EngineProviderModel>>(
-        'fetchProviderModels',
-        (_) => throw StateError('diag.provider.auth_failed'),
-      );
-      gw.gate('fetchProviderModels');
-
-      await withShell(t, gw: gw, (s) async {
-        await t.enterText(
-          find.descendant(
-            of: find.byKey(const Key('quick_setup_api_key_input')),
-            matching: find.byType(EditableText),
-          ),
-          'sk-bad-1',
+      final gw = RecordingStubGateway()
+        ..on<EngineProvider>(
+          'setProviderApiKey',
+          (_) => throw StateError('diag.provider.auth_failed'),
         );
-        await t.pump();
-        await t.tap(find.byKey(const Key('quick_setup_submit')));
-        await t.pump();
-        expect(find.text('Verifying...'), findsOneWidget);
-
-        gw.release('fetchProviderModels');
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('clearProviderApiKey'), isNotEmpty);
-        expect(s.controller.hasConfiguredProvider, isFalse);
-        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
-        expect(
-          find.byKey(const Key('quick_setup_save_anyway')),
-          findsOneWidget,
-        );
-
-        await tapVisible(t, find.byKey(const Key('quick_setup_save_anyway')));
-        await t.pumpAndSettle();
-
-        expect(s.controller.hasConfiguredProvider, isTrue);
-        expect(find.byType(FolioComposer), findsOneWidget);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
       });
+      await c.bootstrap('/tmp/bistre_quick_setup_err');
+      final l = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ProviderQuickSetupCard(controller: c, onOpenProviders: () {}),
+        ),
+        size: const Size(640, 720),
+        settle: true,
+      );
+      final submit = find.byKey(const Key('quick_setup_submit'));
+      final keyField = find.byKey(const Key('quick_setup_api_key_input'));
+
+      // Empty API key binds inline errorText directly on the input.
+      await tapSettled(t, submit);
+      expect(
+        t.widget<QuillInput>(keyField).errorText,
+        l.t(L10nKey.providerSetupErrorKey),
+      );
+      // Typing clears inline error.
+      await t.enterText(
+        find.descendant(of: keyField, matching: find.byType(EditableText)),
+        'sk-test',
+      );
+      await t.pump();
+      expect(t.widget<QuillInput>(keyField).errorText, isNull);
+
+      // Re-trigger error then switch to custom/local option -> clears error.
+      await t.enterText(
+        find.descendant(of: keyField, matching: find.byType(EditableText)),
+        '',
+      );
+      await tapSettled(t, submit);
+      expect(t.widget<QuillInput>(keyField).errorText, isNotNull);
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey('quick_setup_chip_custom')),
+      );
+      final urlField = find.byKey(const Key('quick_setup_server_url_input'));
+      expect(t.widget<QuillInput>(urlField).errorText, isNull);
+
+      // Invalid server URL binds inline errorText and clears on edit.
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey('quick_setup_preset_custom')),
+      );
+      await tapSettled(t, submit);
+      expect(
+        t.widget<QuillInput>(urlField).errorText,
+        l.t(L10nKey.providerSetupErrorUrl),
+      );
+      await t.enterText(
+        find.descendant(of: urlField, matching: find.byType(EditableText)),
+        'http://localhost:11434/v1',
+      );
+      await t.pump();
+      expect(t.widget<QuillInput>(urlField).errorText, isNull);
+
+      // Backend save failure renders form-level error without field errorText.
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey('quick_setup_chip_openai')),
+      );
+      await t.enterText(
+        find.descendant(of: keyField, matching: find.byType(EditableText)),
+        'sk-fail',
+      );
+      await tapSettled(t, submit);
+      expect(t.widget<QuillInput>(keyField).errorText, isNull);
+      expect(find.byType(QuillInlineError), findsOneWidget);
     },
   );
 }

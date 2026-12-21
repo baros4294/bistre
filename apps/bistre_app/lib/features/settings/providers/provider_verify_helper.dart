@@ -68,7 +68,8 @@ Future<bool> verifyProviderApiKeyFlow(
 ) async {
   final trimmed = rawKey.trim();
   if (trimmed.isEmpty) return false;
-  return _runVerifiedFlow(
+  await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, providerId);
+  final ok = await _runVerifiedFlow(
     ctrl,
     stage: () async {
       await ctrl.gateway.setProviderApiKey(
@@ -82,6 +83,8 @@ Future<bool> verifyProviderApiKeyFlow(
     toastKey: L10nKey.toastKeySaved,
     autoSelect: autoSelect,
   );
+  if (ok) ctrl.catalog.providerKeysRevision++;
+  return ok;
 }
 
 /// Creates a local/custom provider, verifies via `fetchProviderModels`, and deletes it on failure.
@@ -118,7 +121,19 @@ Future<EngineProvider?> verifyCustomProviderFlow(
     toastKey: L10nKey.toastProviderAdded,
     autoSelect: autoSelect,
   );
-  if (!ok || created == null) return null;
-  final id = created!.id;
-  return ctrl.catalog.providers.where((p) => p.id == id).firstOrNull ?? created;
+  return !ok || created == null
+      ? null
+      : ctrl.catalog.providers.where((p) => p.id == created!.id).firstOrNull ??
+            created;
+}
+
+/// Consumes a one-shot Settings provider deep-link request and returns the matched provider.
+EngineProvider? consumePendingProviderSelection(
+  FolioControllerBase ctrl,
+  List<EngineProvider> providers,
+) {
+  final requestedId = ctrl.prefs.pendingSettingsProviderId;
+  if (requestedId == null) return null;
+  ctrl.prefs.pendingSettingsProviderId = null;
+  return providers.where((p) => p.id == requestedId).firstOrNull;
 }

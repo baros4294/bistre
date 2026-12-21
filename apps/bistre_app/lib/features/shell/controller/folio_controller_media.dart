@@ -40,11 +40,15 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) => nonFatalOr(
-    'load_provider_api_keys',
-    const <String>[],
-    () => gateway.getProviderApiKeys(providerId),
-  );
+  Future<List<String>> loadProviderApiKeys(String providerId) async {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return pending;
+    return nonFatalOr(
+      'load_provider_api_keys',
+      const <String>[],
+      () => gateway.getProviderApiKeys(providerId),
+    );
+  }
 
   int _ttsEpoch = 0;
 
@@ -57,6 +61,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
     if (clean.isEmpty) return false;
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null) return false;
     final merged = <String>[
@@ -69,18 +74,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     return saveProviderApiKey(providerId, merged.join('\n'));
   }
 
-  Future<bool> removeProviderApiKeyAt(String providerId, int index) async {
-    final existing = await _readProviderKeysOrFail(providerId);
-    if (existing == null || index < 0 || index >= existing.length) return false;
-    existing.removeAt(index);
-    if (existing.isEmpty) {
-      await clearProviderApiKey(providerId);
-      return true;
-    }
-    return saveProviderApiKey(providerId, existing.join('\n'));
-  }
+  Future<bool> removeProviderApiKeyAt(String providerId, int index) => catalog
+      .pendingDeletes
+      .stageApiKeyDelete(this, providerId, removeIndex: index);
 
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
+    await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
     if (existing == null || index <= 0 || index >= existing.length) {
       return false;
@@ -136,16 +135,18 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) => nonFatalVoid('cached_models_save', () {
-    final payload = jsonEncode(<String, Object?>{
-      'v': _kCachedModelsFormatVersion,
-      'models': <Map<String, String>>[
-        for (final m in models)
-          <String, String>{'id': m.id, 'displayName': m.displayName},
-      ],
-    });
-    return gateway.setKvMeta('provider.cached_models:$providerId', payload);
-  });
+  ) => nonFatalVoid(
+    'cached_models_save',
+    () => gateway.setKvMeta(
+      'provider.cached_models:$providerId',
+      jsonEncode(<String, Object?>{
+        'v': _kCachedModelsFormatVersion,
+        'models': [
+          for (final m in models) {'id': m.id, 'displayName': m.displayName},
+        ],
+      }),
+    ),
+  );
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(

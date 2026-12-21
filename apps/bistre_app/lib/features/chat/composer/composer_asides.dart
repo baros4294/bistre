@@ -240,14 +240,15 @@ Widget _sideAnswerCard(
   FolioController ctrl,
 ) {
   final answer = ctrl.sideAnswer;
-  final mq = MediaQuery.of(context);
-  final avail = math.max(
-    0.0,
-    mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
+  final height = MediaQuery.sizeOf(context).height;
+  final insetB = MediaQuery.viewInsetsOf(context).bottom;
+  final padV = MediaQuery.paddingOf(context).vertical;
+  final viewportCap = math.min(
+    420.0,
+    math.max(0.0, height - insetB - padV) * 0.38,
   );
-  final viewportCap = math.min(420.0, avail * 0.38);
   final maxBodyHeight = math.min(
-    mq.textScaler.scale(kSideAnswerMaxHeight),
+    MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
     viewportCap,
   );
   final questionText = InkText(

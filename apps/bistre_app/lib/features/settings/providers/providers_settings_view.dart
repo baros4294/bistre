@@ -19,6 +19,7 @@ import 'provider_api_keys_section.dart';
 import 'provider_model_config_row.dart';
 import 'provider_share_import.dart';
 import 'provider_subpages.dart';
+import 'provider_verify_helper.dart';
 import 'providers_settings_rows.dart';
 
 /// Full-window Providers & Keys Studio:
@@ -57,7 +58,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
-  bool _confirmDelete = false;
   bool _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
@@ -66,6 +66,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   int _advLoadEpoch = 0;
   bool _advLoaded = false;
   List<String> _storedKeys = const <String>[];
+  int _lastKeysRevision = -1;
   final Set<int> _revealedKeyIndices = <int>{};
   String _syncedName = '';
   String _syncedBaseUrl = '';
@@ -199,7 +200,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void _onControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
-    if (_syncSelection()) setState(() {});
+    final changed = _syncSelection();
+    final rev = widget.controller.catalog.providerKeysRevision;
+    if (rev != _lastKeysRevision) {
+      _lastKeysRevision = rev;
+      if (_selectedId != null) {
+        unawaited(_reloadStoredKeys(_selectedId!));
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
@@ -222,12 +231,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       isImeComposing(_ctrl(_ProviderField.apiKey).value);
 
   void _applyProviderFields(EngineProvider p) {
-    _syncedName = p.name;
-    _syncedBaseUrl = p.baseUrl;
-    _syncedModel = p.defaultModel;
-    _ctrl(_ProviderField.name).text = p.name;
-    _ctrl(_ProviderField.baseUrl).text = p.baseUrl;
-    _ctrl(_ProviderField.model).text = p.defaultModel;
+    _ctrl(_ProviderField.name).text = _syncedName = p.name;
+    _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = p.baseUrl;
+    _ctrl(_ProviderField.model).text = _syncedModel = p.defaultModel;
   }
 
   bool _syncSelection() {
@@ -237,16 +243,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       _selectedId = null;
       return true;
     }
-    final requestedId = widget.controller.prefs.pendingSettingsProviderId;
-    if (requestedId != null) {
-      final match = providers.where((p) => p.id == requestedId).firstOrNull;
-      widget.controller.prefs.pendingSettingsProviderId = null;
-      if (match != null) {
-        _flushIfDirty(exceptId: match.id);
-        _loadProviderIntoForm(match);
-        if (!_lastWide) _mobileShowingDetail = true;
-        return true;
-      }
+    if (consumePendingProviderSelection(widget.controller, providers)
+        case final match?) {
+      _flushIfDirty(exceptId: match.id);
+      _loadProviderIntoForm(match);
+      if (!_lastWide) _mobileShowingDetail = true;
+      return true;
     }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
       if (_isComposingAny()) return false;
@@ -275,7 +277,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
     _creating = false;
-    _confirmDelete = false;
     _shareWithKey = false;
     _iconPickerOpen = false;
     _showKey = false;
@@ -322,7 +323,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     _flushIfDirty();
     setState(() {
       _creating = false;
-      _confirmDelete = false;
       _subpage = 'import';
       _mobileShowingDetail = true;
     });
@@ -369,7 +369,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     setState(() {
       _creating = true;
       _mobileShowingDetail = true;
-      _confirmDelete = false;
       _createPreset = tpl;
     });
   }
@@ -766,21 +765,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               controller: _ctrl(_ProviderField.baseUrl),
               focusNode: _node(_ProviderField.baseUrl),
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
-              trailing: EngravedButton(
-                label: l10n.t(L10nKey.settingsAppearanceFontReset),
-                compact: true,
-                onPressed: () {
-                  final def =
-                      ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                  setState(() {
-                    _ctrl(_ProviderField.baseUrl).text = def;
-                    _syncedBaseUrl = def;
-                  });
-                  unawaited(
-                    ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
-                  );
-                },
-              ),
+              trailing: buildProviderBaseUrlResetButton(l10n, () {
+                final def =
+                    ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
+                setState(() {
+                  _ctrl(_ProviderField.baseUrl).text = def;
+                  _syncedBaseUrl = def;
+                });
+                unawaited(
+                  ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
+                );
+              }),
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
@@ -819,23 +814,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               provider: p,
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
-              confirmDelete: _confirmDelete,
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeletePressed: () async {
-                if (!_confirmDelete) {
-                  setState(() => _confirmDelete = true);
-                  return;
-                }
+              onDeletePressed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {
-                    _confirmDelete = false;
                     _selectedId = null;
                     _mobileShowingDetail = false;
                     _syncSelection();
                   });
                 }
-              },
+              }()),
             ),
           ],
         ),

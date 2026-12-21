@@ -195,12 +195,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final mq = MediaQuery.of(context);
-    final usableHeight =
-        (mq.size.height - mq.viewInsets.bottom - mq.padding.top - 96).clamp(
-          180.0,
-          520.0,
-        );
+    final height = MediaQuery.sizeOf(context).height;
+    final insetB = MediaQuery.viewInsetsOf(context).bottom;
+    final padTop = MediaQuery.paddingOf(context).top;
+    final usableHeight = (height - insetB - padTop - 96).clamp(180.0, 520.0);
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
       link: widget.link,
