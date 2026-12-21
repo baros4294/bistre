@@ -113,6 +113,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     super.deactivate();
   }
 
+  void _clearHexInvalid() =>
+      _hexInvalid ? setState(() => _hexInvalid = false) : null;
+
   void _onControllerChanged() {
     if (!mounted) return;
     _syncFieldsFromSettings();
@@ -498,7 +501,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       contrastAgainst: theme.bgCanvas,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onChanged: (hex) {
-                        if (_hexInvalid) setState(() => _hexInvalid = false);
+                        _clearHexInvalid();
                         if (!_hexFocus.hasFocus &&
                             !isImeComposing(_hexCtrl.value)) {
                           _hexCtrl.text = hex;
@@ -527,9 +530,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                             : null,
                         maxLines: 1,
                         submitOnEnter: false,
-                        onChanged: (_) => _hexInvalid
-                            ? setState(() => _hexInvalid = false)
-                            : null,
+                        onChanged: (_) => _clearHexInvalid(),
                         onSubmitted: _applyCustomHex,
                       ),
                     ),

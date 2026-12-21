@@ -206,14 +206,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
     final report = await widget.controller.discoverMcpServer(server);
-    if (mounted) {
-      setState(() {
-        _discoveringIdBusy = false;
-        if (report != null) {
-          _mcpReports[server.id] = report;
-        }
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _discoveringIdBusy = false;
+      if (report != null) _mcpReports[server.id] = report;
+    });
   }
 
   /// Cached width measurement for the per-tool permission section (`TextPainter` memoization).
