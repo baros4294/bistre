@@ -2,7 +2,9 @@
 //! and Unicode case-fold-safe search snippet builder (`A-174`).
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
+
+use crate::path_utils::{canonicalize_existing_ancestor, normalize_windows_verbatim};
 
 /// Sentinel prefix marking paths stored relative to the active `data_dir` so moving `data_dir`
 /// preserves workspace and project bindings (`A-159`).
@@ -10,56 +12,6 @@ pub const DATA_DIR_PATH_PREFIX: &str = "${DATA_DIR}/";
 const DATA_DIR_SENTINEL: &str = "${DATA_DIR}";
 const KV_WORKSPACE_ROOT: &str = "agent.workspace_root";
 const KV_WORKSPACE_FOLDERS: &str = "agent.workspace_folders";
-
-fn normalize_path_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(comp.as_os_str()),
-            Component::Normal(seg) => out.push(seg),
-        }
-    }
-    out
-}
-
-fn strip_win_verbatim(path: PathBuf) -> PathBuf {
-    let raw = path.to_string_lossy();
-    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{rest}"));
-    }
-    if let Some(rest) = raw.strip_prefix(r"\\?\") {
-        return PathBuf::from(rest);
-    }
-    path
-}
-
-fn normalize_for_relocation(path: &Path) -> PathBuf {
-    let lexical = normalize_path_lexical(path);
-    if let Ok(canon) = std::fs::canonicalize(&lexical) {
-        return strip_win_verbatim(canon);
-    }
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cur = lexical.as_path();
-    while let Some(parent) = cur.parent() {
-        if let Some(name) = cur.file_name() {
-            tail.push(name.to_os_string());
-        }
-        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
-            let mut base = strip_win_verbatim(canon_parent);
-            for seg in tail.into_iter().rev() {
-                base.push(seg);
-            }
-            return base;
-        }
-        cur = parent;
-    }
-    strip_win_verbatim(lexical)
-}
 
 /// Converts `raw` to `${DATA_DIR}/<rel>` when it points at or inside `data_dir`, leaving external
 /// workspace folders untouched so relocating `data_dir` keeps internal paths valid (`A-159`).
@@ -72,8 +24,8 @@ pub fn relativize_under_data_dir(data_dir: &Path, raw: &str) -> String {
     {
         return trimmed.to_owned();
     }
-    let base = normalize_for_relocation(data_dir);
-    let candidate = normalize_for_relocation(Path::new(trimmed));
+    let base = normalize_windows_verbatim(canonicalize_existing_ancestor(data_dir));
+    let candidate = normalize_windows_verbatim(canonicalize_existing_ancestor(Path::new(trimmed)));
     let Ok(rel) = candidate.strip_prefix(&base) else {
         return trimmed.to_owned();
     };
@@ -301,6 +253,8 @@ fn find_casefold_char_range(content: &str, needle_lower: &str) -> (usize, usize)
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]
