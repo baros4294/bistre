@@ -10,15 +10,42 @@ use crate::{
     NodeRole, ProviderProfile, RunStepKind, StorageHandle, StreamChunk, SystemTime, ThreadMode,
     ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
-use bistre_protocol::{AppSettings, BistreResult, UsageMetrics};
+use bistre_protocol::{BistreResult, UsageMetrics};
 #[cfg(test)]
 pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
-    TurnHistoryOptions, append_ephemeral_goal_reminder, has_goal_chain_drift,
-    history_has_client_filter, is_human_user_turn, load_turn_context,
-    load_turn_context_with_options, project_turn_history, resolve_turn_tool_catalog_strict,
-    tools_wire_has_tool,
+    TurnHistoryOptions, append_ephemeral_goal_reminder, build_frozen_system_prompt,
+    has_goal_chain_drift, history_has_client_filter, history_open_permitted, is_human_user_turn,
+    load_thread_mode, load_turn_context, project_turn_history, project_turn_history_with_mode,
+    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
+
+/// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
+/// branch token estimate (system prompt plus active branch history).
+pub(crate) enum PromptBudget<'a> {
+    Prompt(&'a str),
+    Tokens(u64),
+}
+
+fn emit_diag(tx: &broadcast::Sender<EngineEvent>, key: DiagnosticKey, detail: impl Into<String>) {
+    emit(
+        tx,
+        EngineEvent::DiagnosticRaised {
+            key,
+            detail_code: Some(detail.into()),
+        },
+    );
+}
+
+fn warn_err<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
+    match res {
+        Ok(v) => Some(v),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "{msg}");
+            None
+        }
+    }
+}
 
 /// Rate limits, transient server failures (including transient HTTP 400), and streams that died
 /// before any output retry automatically; auth, quota/billing, spend caps, and bad requests never do.
@@ -146,13 +173,7 @@ pub(crate) fn finalize_step_usage_and_heals(
             wallet::billable_usage(&res.usage, estimated_input_tokens, counted_output);
         billable.usage_estimated |= estimated || reconciled_est;
         if estimated {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::WalletUsageEstimated,
-                    detail_code: Some(run_id.to_owned()),
-                },
-            );
+            emit_diag(events_tx, DiagnosticKey::WalletUsageEstimated, run_id);
         }
         res.usage = billable;
     }
@@ -177,13 +198,7 @@ pub(crate) fn finalize_step_usage_and_heals(
             )
             .insert((provider.id.clone(), model.to_owned()));
         }
-        emit(
-            events_tx,
-            EngineEvent::DiagnosticRaised {
-                key,
-                detail_code: Some(detail),
-            },
-        );
+        emit_diag(events_tx, key, detail);
     }
 }
 
@@ -230,16 +245,10 @@ fn find_audio_fallback_provider(
     storage: &StorageHandle,
     services: &StreamServices,
 ) -> Option<(ProviderProfile, String)> {
-    let providers = match storage.list_providers() {
-        Ok(list) => list,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "audio fallback provider lookup failed"
-            );
-            return None;
-        }
-    };
+    let providers = warn_err(
+        storage.list_providers(),
+        "audio fallback provider lookup failed",
+    )?;
     let preferred = [
         bistre_protocol::ProviderDialect::GoogleGemini,
         bistre_protocol::ProviderDialect::OpenAi,
@@ -249,16 +258,14 @@ fn find_audio_fallback_provider(
             if !p.is_enabled || p.dialect != wanted || p.default_model.trim().is_empty() {
                 continue;
             }
-            let raw = match services
-                .vault
-                .get(&crate::InProcessEngine::vault_key(&p.id))
-            {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => continue,
-                Err(err) => {
-                    tracing::warn!(key = err.key.as_key(), "audio fallback vault read failed");
-                    continue;
-                }
+            let Some(raw) = warn_err(
+                services
+                    .vault
+                    .get(&crate::InProcessEngine::vault_key(&p.id)),
+                "audio fallback vault read failed",
+            )
+            .flatten() else {
+                continue;
             };
             let Ok(text) = String::from_utf8(raw.to_vec()) else {
                 continue;
@@ -295,11 +302,11 @@ pub(crate) fn with_user_name(system_prompt: String, name: &str, _mode: ThreadMod
     }
 }
 
-/// Reserves Wallet Shield spend for one paid request. Prices the prompt's model-matched BPE
-/// input tokens when live rates are known; output is settled afterwards.
+/// Reserves Wallet Shield spend for one paid request using a precomputed `branch_tokens`
+/// estimate (system prompt plus active branch history).
 #[expect(
     clippy::too_many_arguments,
-    reason = "Reservation needs storage, services, thread, provider, advanced overrides, model, prompt, history, and purpose."
+    reason = "Reservation needs storage, services, thread, provider, advanced overrides, model, history, branch_tokens, and purpose."
 )]
 pub(crate) async fn reserve_paid_request(
     storage: &Arc<StorageHandle>,
@@ -308,7 +315,7 @@ pub(crate) async fn reserve_paid_request(
     provider: &ProviderProfile,
     prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
     model: &str,
-    system_prompt: &str,
+    prompt: PromptBudget<'_>,
     history: &[NodeRecord],
     purpose: bistre_protocol::SpendPurpose,
 ) -> BistreResult<(wallet::SpendReservation, u64)> {
@@ -319,10 +326,7 @@ pub(crate) async fn reserve_paid_request(
         );
         BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
     })?;
-    // Per-chat cap: fails closed on a storage error or a malformed value; checked in the
-    // reservation transaction against the chat's ledger spend.
     let chat_cap = crate::provider_prefs::load_thread_spend_limit(storage, thread_id)?;
-    // Counting a text attachment reads its file.
     let attachment_tokens = crate::off_worker::in_place(|| {
         history
             .iter()
@@ -332,17 +336,16 @@ pub(crate) async fn reserve_paid_request(
             .map(|att| crate::attachments::estimate_attachment_tokens(&services.data_dir, &att))
             .fold(0_u64, u64::saturating_add)
     });
+    let branch_tokens = match prompt {
+        PromptBudget::Prompt(p) => {
+            compaction::estimate_branch_tokens_for_model(p, history, Some(model))
+        }
+        PromptBudget::Tokens(tokens) => tokens,
+    };
     let estimate_usage = UsageMetrics {
-        input_tokens: compaction::estimate_branch_tokens_for_model(
-            system_prompt,
-            history,
-            Some(model),
-        )
-        .saturating_add(attachment_tokens),
+        input_tokens: branch_tokens.saturating_add(attachment_tokens),
         ..UsageMetrics::default()
     };
-    // The run waited once for an in-flight price sync before its first step; each
-    // reservation reads the newest table without waiting again.
     let rates = prov_adv.resolve_rates(
         model,
         services
@@ -357,8 +360,6 @@ pub(crate) async fn reserve_paid_request(
             let scaled = cost.as_micros().saturating_mul(mult).saturating_add(999) / 1_000;
             MoneyMicros::from_micros(scaled)
         }
-        // An unpriced request cannot be checked against a cap, so it is blocked while
-        // any cap is active, unless the user allowed this chat's next run once.
         None if capped && !unpriced_allowed(services, thread_id) => {
             return Err(BistreError::with_detail(
                 DiagnosticKey::WalletPriceUnknown,
@@ -426,16 +427,12 @@ pub(crate) fn unpriced_allowed(services: &StreamServices, thread_id: &str) -> bo
 /// Whether `tokens` reach the auto-compaction point (Settings > Default models) of a window of
 /// `ctx_limit` tokens. Unreadable settings use the default point.
 pub(crate) fn near_context_limit(storage: &StorageHandle, tokens: u64, ctx_limit: u64) -> bool {
-    let at_percent = match storage.load_settings() {
-        Ok(s) => s.auto_compact_at_percent,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable; auto compaction uses its default point"
-            );
-            AppSettings::default().auto_compact_at_percent
-        }
-    };
+    let at_percent = warn_err(
+        storage.load_settings(),
+        "settings unreadable; auto compaction uses its default point",
+    )
+    .unwrap_or_default()
+    .auto_compact_at_percent;
     compaction::should_auto_compact(
         tokens,
         ctx_limit,
@@ -451,16 +448,10 @@ pub(crate) fn compact_before_send(
     thread_id: &str,
     parent_id: &str,
 ) -> Option<String> {
-    let branch = match storage.list_branch(thread_id, parent_id) {
-        Ok(branch) => branch,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "proactive compaction list_nodes failed"
-            );
-            return None;
-        }
-    };
+    let branch = warn_err(
+        storage.list_branch(thread_id, parent_id),
+        "proactive compaction list_nodes failed",
+    )?;
     let created = compaction::create_hierarchical_compaction(
         storage,
         thread_id,
@@ -469,18 +460,11 @@ pub(crate) fn compact_before_send(
         None,
     )
     .or_else(|_| compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None));
-    match created {
-        Ok(summary) => {
-            let id = summary.id.clone();
-            let ev = EngineEvent::NodeCommitted { node: summary };
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-            Some(id)
-        }
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "proactive compaction skipped");
-            None
-        }
-    }
+    let summary = warn_err(created, "proactive compaction skipped")?;
+    let id = summary.id.clone();
+    let ev = EngineEvent::NodeCommitted { node: summary };
+    emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
+    Some(id)
 }
 
 /// What the run does after a reply: go on with the follow-up the user queued meanwhile, stop,
@@ -557,13 +541,7 @@ pub(crate) fn take_steering(
         Ok(steers) => steers,
         Err(err) => {
             // The reply is committed; the queued follow-up could not be read. Surface it.
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: Some("steering_queue_unavailable".to_owned()),
-                },
-            );
+            emit_diag(events_tx, err.key, "steering_queue_unavailable");
             return Steering::Failed(None);
         }
     };
@@ -676,13 +654,7 @@ impl RunTurn<'_> {
             Err(err) => {
                 // The turn (a drained queue, or a work check) could not be saved: stop, say so.
                 let key = err.key.as_key().to_owned();
-                emit(
-                    events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: err.key,
-                        detail_code: Some("steering_append_failed".to_owned()),
-                    },
-                );
+                emit_diag(events_tx, err.key, "steering_append_failed");
                 return Steering::Failed(Some(key));
             }
         };
@@ -777,13 +749,7 @@ pub(crate) fn finish_run(
         }
         Err(err) => {
             tracing::error!(key = err.key.as_key(), "final run state write failed");
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: Some("run_final_state_write_failed".to_owned()),
-                },
-            );
+            emit_diag(events_tx, err.key, "run_final_state_write_failed");
         }
     }
 }
