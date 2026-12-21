@@ -52,15 +52,13 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   int _ttsEpoch = 0;
 
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) async {
-    try {
-      return List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
       // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      fail(e);
-      return null;
-    }
-  }
+      guardOr<List<String>?>(
+        null,
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -202,23 +200,17 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, notifySuccess ? L10nKey.toastExported : null);
   }
 
-  Future<int> importThreadsFromFile(String filePath) async {
-    try {
-      final raw = await readFileStringCapped(
-        File(filePath),
-        kMaxImportJsonBytes,
-      );
-      final count = await gateway.importThreadsJson(raw);
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await refreshHealthAndStorageStats(this);
-      showToast(L10nKey.toastImported);
-      notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
-      return count;
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return 0;
-    }
-  }
+  Future<int> importThreadsFromFile(
+    String filePath,
+  ) => guardToastOr<int>(0, () async {
+    final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
+    final count = await gateway.importThreadsJson(raw);
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await refreshHealthAndStorageStats(this);
+    showToast(L10nKey.toastImported);
+    notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+    return count;
+  });
 
   Future<bool> exportSettingsToFile(
     String filePath, {
@@ -227,16 +219,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) async {
-    try {
-      return await importSettingsJson(
-        await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
-      );
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return false;
-    }
-  }
+  Future<bool> importSettingsFromFile(String filePath) => guardToastOr<bool>(
+    false,
+    () async => importSettingsJson(
+      await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+    ),
+  );
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -612,16 +600,13 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> stopDictation() async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(true);
+      return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
 

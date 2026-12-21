@@ -342,10 +342,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
     Future<void> Function() action, {
     required L10nKey toast,
     bool refreshStorage = false,
-  }) async {
+  }) {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    await guardVoid(() async {
+    return guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();

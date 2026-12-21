@@ -58,7 +58,24 @@ extension FolioControllerNonFatalExt on FolioControllerBase {
     String where,
     Future<T> Function() action,
     T fallback,
-  ) => runControllerNonFatal(this, where, action, fallback);
+  ) async {
+    try {
+      return await action();
+    } catch (e) {
+      noteNonFatal(where, e);
+      return fallback;
+    }
+  }
+
+  /// Runs [action], failing with an error toast and returning [fallback] on error.
+  Future<T> guardToastOr<T>(T fallback, Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (e) {
+      failControllerWithToast(this, e);
+      return fallback;
+    }
+  }
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
@@ -116,20 +133,6 @@ Future<bool> guardControllerBoolToast(
   } catch (e) {
     failControllerWithToast(ctrl, e);
     return false;
-  }
-}
-
-Future<T> runControllerNonFatal<T>(
-  FolioControllerBase ctrl,
-  String tag,
-  Future<T> Function() run,
-  T fallback,
-) async {
-  try {
-    return await run();
-  } catch (e) {
-    ctrl.noteNonFatal(tag, e);
-    return fallback;
   }
 }
 

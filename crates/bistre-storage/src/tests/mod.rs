@@ -3,6 +3,7 @@ mod core_tests;
 mod durability_tests;
 mod grounding_query_tests;
 mod pool_and_v16_tests;
+mod post_boot_tests;
 mod query_plan_tests;
 mod restore_tests;
 mod schema_v19_tests;
