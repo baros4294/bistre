@@ -103,6 +103,7 @@ fn seeded_malformed_db_bitflip_fuzz_never_panics_and_fails_closed() -> TestResul
             Ok(handle) => match handle.verify_integrity_now() {
                 Ok(()) => {
                     assert!(handle.bootstrap_integrity_verified());
+                    assert!(handle.health()?.wal_mode_active);
                     opened_clean += 1;
                     let _stats = handle.shutdown()?;
                 }

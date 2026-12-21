@@ -43,7 +43,7 @@ use durability::{
 #[cfg(test)]
 use maintenance::restore;
 use maintenance::{backup, forensic_scrub, post_boot};
-use migrations::{schema_v16, schema_v17, schema_v18, schema_v19};
+use migrations::{schema_v16, schema_v17, schema_v18, schema_v19, schema_v20};
 use read_pool::{PooledReader, ReadPool};
 use schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -85,7 +85,7 @@ pub use thread_queries::{
 pub use tool_commit::{AtomicToolPostDispatch, AtomicToolPreDispatch, ToolStepSettlement};
 
 /// Current canonical SQLite schema version (`PRAGMA user_version`).
-pub const CURRENT_SCHEMA_VERSION: u32 = 19;
+pub const CURRENT_SCHEMA_VERSION: u32 = 20;
 
 /// Default assistant identifier seeded strictly when a fresh install has zero assistants.
 pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
@@ -347,11 +347,6 @@ impl StorageHandle {
     /// truncation (`wal_checkpoint(TRUNCATE)`) never gets pinned by cached statements.
     pub fn quiesce_read_pool(&self) -> ReadPoolQuiesceGuard {
         self.read_pool.quiesce()
-    }
-
-    /// Drops idle pooled readers immediately without blocking subsequent reads.
-    pub fn drain_read_pool(&self) {
-        self.read_pool.drain_idle();
     }
 
     /// Returns live WAL and count diagnostics.

@@ -502,16 +502,11 @@ fn seed_2000_node_attachment_thread(
         .clone();
     let big_text = "extracted document text ".repeat(10_922);
     for idx in 0..3_usize {
-        storage.save_attachment(
-            tid.clone(),
-            None,
-            "document".to_owned(),
-            format!("doc-{idx}.pdf"),
-            "application/pdf".to_owned(),
-            u64::try_from(big_text.len()).unwrap_or(0),
-            format!("{:016x}", idx + 100),
-            format!("attachments/{:016x}.pdf", idx + 100),
-            big_text.clone(),
+        storage.seed_legacy_attachment_for_test(
+            &tid,
+            &format!("{:016x}", idx + 100),
+            &format!("attachments/{:016x}.pdf", idx + 100),
+            &big_text,
         )?;
     }
     let all_nodes = storage.list_nodes(&tid)?;
@@ -533,11 +528,7 @@ fn measure_projection_bytes(
         .ok_or("missing get_node")?;
     let opt_node_bytes =
         single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
-    let base_att_bytes: usize = storage
-        .list_attachments(tid)?
-        .iter()
-        .map(|a| a.sha256.len() + a.storage_rel_path.len() + a.extracted_text.len())
-        .sum();
+    let (_, base_att_bytes) = storage.read_legacy_attachments_bytes_for_test(tid)?;
     let opt_att_bytes: usize = storage
         .list_attachment_refs(tid)?
         .iter()
@@ -600,7 +591,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
         );
         opt_roles_us.push(t2.elapsed().as_micros());
         let t3 = Instant::now();
-        assert_eq!(storage.list_attachments(&tid)?.len(), 3);
+        assert_eq!(storage.read_legacy_attachments_bytes_for_test(&tid)?.0, 3);
         base_att_us.push(t3.elapsed().as_micros());
         let t4 = Instant::now();
         assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
@@ -622,7 +613,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
     report_ms("baseline_list_nodes_2000", &base_node_us);
     report_ms("targeted_get_node_2000", &opt_node_us);
     report_ms("targeted_get_node_roles_16_of_2000", &opt_roles_us);
-    report_ms("baseline_list_attachments_3x256k", &base_att_us);
+    report_ms("baseline_full_attachments_sql_3x256k", &base_att_us);
     report_ms("targeted_list_attachment_refs_3", &opt_att_us);
     report_ms(
         "targeted_list_thread_attachment_meta_jsons_2000",
@@ -630,7 +621,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
     );
     report_ms("targeted_collect_live_attachment_refs_2000", &opt_live_us);
     emit_line(&format!(
-        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B list_attachments={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
+        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B full_attachments_sql={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
     ));
     assert!(opt_node_b * 100 < base_node_b);
     assert!(opt_att_b * 100 < base_att_b);
