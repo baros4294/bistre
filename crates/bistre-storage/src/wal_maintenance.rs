@@ -217,7 +217,6 @@ impl StreamingWalCheckpointer {
         self.unsaved.remove(&key);
         self.unsaved_bytes.remove(&key);
         self.first_unsaved_ms.remove(&key);
-        self.next_seq.remove(&key);
         (tail, batch)
     }
 }

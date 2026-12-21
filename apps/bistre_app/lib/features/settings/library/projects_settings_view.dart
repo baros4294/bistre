@@ -87,10 +87,16 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _syncFromController();
   }
 
-  bool get _isDirty =>
-      _nameCtrl.text != _syncedName ||
-      _instructionsCtrl.text != _syncedInstructions ||
-      _folderPath != _syncedFolder;
+  bool get _isDirty {
+    if (_selectedId.isEmpty) {
+      return _nameCtrl.text.isNotEmpty ||
+          _instructionsCtrl.text.isNotEmpty ||
+          _folderPath.isNotEmpty;
+    }
+    return _nameCtrl.text != _syncedName ||
+        _instructionsCtrl.text != _syncedInstructions ||
+        _folderPath != _syncedFolder;
+  }
 
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
@@ -104,8 +110,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   );
 
   void _flushDirtyExisting() {
-    if (_selectedId.isEmpty || !_isDirty) return;
-    if (_nameCtrl.text.trim().isEmpty) return;
+    if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
+      return;
+    }
     final ctrl = widget.controller;
     _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
@@ -384,6 +391,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     FolioController ctrl,
   ) {
     final creating = _selectedId.isEmpty;
+    final folder = _folderPath.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -423,7 +431,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             buildProjectFolderRow(
               theme: theme,
               l10n: l10n,
-              folder: _folderPath.trim(),
+              folder: folder,
               onChoose: () => unawaited(_pickFolder(l10n)),
               onClear: () => setState(() {
                 _folderPath = '';
