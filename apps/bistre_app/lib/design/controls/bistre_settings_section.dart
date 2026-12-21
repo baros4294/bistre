@@ -67,7 +67,7 @@ Widget _buildSectionHeading(
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
     if (subtitle != null && subtitle.isNotEmpty) ...[
       const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+      InkText.caption(subtitle, color: theme.inkMuted),
     ],
   ],
 );
@@ -209,10 +209,7 @@ class BistreSettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -225,18 +222,10 @@ class BistreSettingRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkText(
-                    label,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                  ),
+                  InkText.compact(label, color: theme.inkPrimary),
                   if (description != null && description!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    InkText.caption(description!, color: theme.inkMuted),
                   ],
                 ],
               );
@@ -284,12 +273,10 @@ class BistreStatusNote extends StatelessWidget {
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
         Flexible(
-          child: InkText(
+          child: InkText.caption(
             label,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
       ],
@@ -307,7 +294,7 @@ class BistreActionBar extends StatelessWidget {
   const BistreActionBar({
     super.key,
     this.primary,
-    this.secondary = const <Widget>[],
+    this.secondary = const [],
     this.breakpoint = 460,
     this.spacing = BistreSpacing.s8,
   });

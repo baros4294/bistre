@@ -103,7 +103,7 @@ class BistreAccentOption {
   final Color nightPrimary;
   final Color nightBrass;
 
-  static const List<BistreAccentOption> presets = <BistreAccentOption>[
+  static const List<BistreAccentOption> presets = [
     BistreAccentOption(
       id: 'wax',
       dayPrimary: Color(0xFF8B281A),
@@ -448,7 +448,7 @@ class BistreThemeData {
     (double, double, double) dark,
     (double, double, double) light,
   ) {
-    if (reducedEffects) return const <BoxShadow>[];
+    if (reducedEffects) return const [];
     final key = (floating, isDark, scrim, inkPrimary);
     return _shadowCache[key] ??= () {
       if (_shadowCache.length >= 16) _shadowCache.clear();
@@ -593,7 +593,7 @@ class BistreThemePreset {
   final String id;
   final BistreThemeData theme;
 
-  static const List<BistreThemePreset> presets = <BistreThemePreset>[
+  static const List<BistreThemePreset> presets = [
     BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
     BistreThemePreset(
       id: 'blue_cream',

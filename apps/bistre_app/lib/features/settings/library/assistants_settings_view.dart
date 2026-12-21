@@ -46,7 +46,8 @@ enum _AssistantField {
   emoji,
 }
 
-class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
+class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
+    with SettingsControllerListenerMixin<AssistantsSettingsView> {
   String? _selectedId;
   bool _creating = false;
   bool _mobileShowingDetail = false;
@@ -99,10 +100,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
     final targetId = widget.controller.editingAssistantId;
     if (targetId != null && targetId.isNotEmpty) {
       final target = widget.controller.assistants
@@ -128,14 +137,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   @override
   void didUpdateWidget(covariant AssistantsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
-      oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleMobileBack);
-    }
     if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
       _mobileShowingDetail = true;
     }
@@ -158,7 +159,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   EngineAssistant? _selectedAssistant(FolioController ctrl) =>
       ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     if (widget.controller.prefs.pendingSettingsAnchorKey != null &&
         !_mobileShowingDetail) {
@@ -185,9 +187,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
 
   @override
   void dispose() {
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    disposeNotifiers([..._ctrls, ..._focus]);
     super.dispose();
   }
 
@@ -601,9 +601,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           ],
                         ),
                         const SizedBox(height: BistreSpacing.s12),
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.settingsAssistantCustomEmoji),
-                          role: InkTextRole.captionMeta,
                         ),
                         const SizedBox(height: 6),
                         ConstrainedBox(
@@ -774,10 +773,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     if (source == null) return;
                     final ok = await ctrl.duplicateAssistant(
                       source.id,
-                      l10n.t(
-                        L10nKey.settingsAssistantsCopyName,
-                        <String, Object?>{'name': source.name},
-                      ),
+                      l10n.t(L10nKey.settingsAssistantsCopyName, {
+                        'name': source.name,
+                      }),
                     );
                     final copy = ctrl.activeAssistant;
                     if (ok && mounted && copy != null) {

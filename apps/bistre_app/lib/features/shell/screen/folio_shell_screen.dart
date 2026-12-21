@@ -560,7 +560,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: isWide
-          ? ValueListenableBuilder<bool>(
+          ? ValueListenableBuilder(
               valueListenable: ctrl.sidebarOpenNotifier,
               child: mainArea,
               builder: (context, open, child) => SidebarDock(
@@ -679,10 +679,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final activeProv = ctrl.activeProvider;
 
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -696,7 +693,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               final stackActions =
                   scale >= kHeaderStackTextScale && headerW / scale < 600;
               final modelSubtitle = hasProvider && activeProv != null
-                  ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                  ? l10n.t(L10nKey.shellModelOnProvider, {
                       'model': l10n.isolate(modelDisplay),
                       'provider': l10n.isolate(activeProv.name),
                     })
@@ -750,9 +747,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Flexible(
-                                    child: InkText(
+                                    child: InkText.caption(
                                       modelSubtitle,
-                                      role: InkTextRole.captionMeta,
                                       color: theme.inkSecondary,
                                       maxLines: stackActions || !isWide ? 2 : 1,
                                       overflow: TextOverflow.ellipsis,
@@ -773,7 +769,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ),
                 ),
               ];
-              return ValueListenableBuilder<bool>(
+              return ValueListenableBuilder(
                 valueListenable: ctrl.sidebarOpenNotifier,
                 builder: (context, sidebarOpen, _) {
                   final trailing = ChatHeaderActions(

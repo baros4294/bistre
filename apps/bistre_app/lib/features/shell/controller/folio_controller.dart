@@ -10,7 +10,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/host_memory.dart';
 import '../../chat/composer/media_options_control.dart';
-import '../chrome/inline_find_helper.dart';
+import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_boot.dart';
 import 'folio_controller_catalog.dart';
@@ -28,7 +28,7 @@ import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
-export '../chrome/inline_find_helper.dart' show InlineFindMatch;
+export '../chrome/shell_search_coordinator.dart' show InlineFindMatch;
 export '../chrome/shortcut_combo.dart'
     show ShortcutActionSpec, kDefaultQuickEntryShortcut;
 export 'assistant_tool_config.dart';
@@ -58,6 +58,7 @@ class FolioController extends FolioControllerBase
         FolioMediaMixin,
         FolioNavigationMixin,
         FolioRunsMixin,
+        FolioSearchMixin,
         FolioSessionMixin,
         FolioStudioMixin,
         FolioThreadsMixin {
@@ -167,12 +168,6 @@ class FolioController extends FolioControllerBase
   SidebarTab get sidebarTab => prefs.sidebarTab;
   String get sidebarFilter => prefs.sidebarFilterQuery.value;
   bool get searchPanelOpen => prefs.searchPanelOpen;
-  bool get globalSearchOpen => prefs.globalSearchOpen;
-  String get searchQuery => threadStore.search.query;
-  List<EngineSearchHit> get searchHits => threadStore.search.hits;
-  List<InlineFindMatch> get searchMatches => threadStore.search.matches;
-  int get activeSearchMatchIndex => threadStore.search.activeMatchIndex;
-  InlineFindMatch? get activeSearchMatch => threadStore.search.activeMatch;
   String? get quotedExcerpt => threadStore.quotedExcerpt;
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
@@ -355,17 +350,13 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() async {
-    try {
-      session.agentRuns = await gateway.listAgentRuns(
-        limit: SessionStore.kAgentRunsPageLimit,
-      );
-      return true;
-    } catch (e) {
-      noteNonFatal('list_agent_runs', e);
-      return false;
-    }
-  }
+  Future<bool> refreshAgentRuns() =>
+      nonFatalOr('list_agent_runs', false, () async {
+        session.agentRuns = await gateway.listAgentRuns(
+          limit: SessionStore.kAgentRunsPageLimit,
+        );
+        return true;
+      });
 
   // --- Quick Entry & Projects ---
 
@@ -393,28 +384,20 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    try {
-      catalog.projects = await gateway.listProjects();
-    } catch (e) {
-      noteNonFatal('load_projects', e);
-    }
-  }
+  Future<void> loadProjects() => nonFatalVoid('load_projects', () async {
+    catalog.projects = await gateway.listProjects();
+  });
 
-  Future<EngineProject?> saveProject(EngineProject project) async {
-    try {
-      final saved = await gateway.saveProject(project);
-      catalog.projects = await gateway.listProjects();
-      if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-      syncChatFolder();
-      showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.thread | StoreMask.catalog);
-      return saved;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  Future<EngineProject?> saveProject(EngineProject project) =>
+      guardOr<EngineProject?>(null, () async {
+        final saved = await gateway.saveProject(project);
+        catalog.projects = await gateway.listProjects();
+        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
+        syncChatFolder();
+        showToast(L10nKey.toastSettingsSaved);
+        notify(StoreMask.thread | StoreMask.catalog);
+        return saved;
+      });
 
   Future<void> deleteProject(String projectId) => guardVoid(() async {
     await gateway.deleteProject(projectId);
@@ -564,15 +547,11 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    try {
-      final changed = await loader(tid, () => isStillOn(tid, gen));
-      if (!changed) return 0;
+    return nonFatalOr(tag, 0, () async {
+      if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return 0;
-    }
+    });
   }
 
   @override

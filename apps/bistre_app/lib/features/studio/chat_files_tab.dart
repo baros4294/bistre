@@ -94,12 +94,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: BistreDropdown<ChatFileFilter>(
-            key: const ValueKey<String>('studio_files_filter_dropdown'),
+            key: const ValueKey('studio_files_filter_dropdown'),
             alignStart: true,
             semanticsLabel: l10n.t(L10nKey.studioTabFiles),
             selected: _filter,
             onSelected: (v) => setState(() => _filter = v),
-            options: <BistreDropdownOption<ChatFileFilter>>[
+            options: [
               BistreDropdownOption<ChatFileFilter>(
                 value: ChatFileFilter.all,
                 label: l10n.t(L10nKey.studioFilesAll),
@@ -124,13 +124,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           FolioSurface(
             tone: FolioTone.elevated,
             padding: const EdgeInsetsDirectional.all(14),
-            child: InkText(
+            child: InkText.compact(
               l10n.t(
                 _filter == ChatFileFilter.all
                     ? L10nKey.studioFilesEmpty
                     : L10nKey.studioFilesNoneOfKind,
               ),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
           ),
@@ -169,8 +168,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                       child: InkText(
                         cp.filePath,
                         role: InkTextRole.labelStrong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                   ],
@@ -179,22 +177,20 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 if (cp.preHashBlake3 == kAbsentFileDigest)
                   Row(
                     children: [
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.studioFilesMade),
-                        role: InkTextRole.captionMeta,
                         color: theme.statusOk,
                       ),
                       const SizedBox(width: 8),
-                      InkText(
+                      InkText.caption(
                         cp.postHashBlake3.length <= 8
                             ? cp.postHashBlake3
                             : cp.postHashBlake3.substring(0, 8),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   )
                 else
-                  InkText(_hashPair(cp), role: InkTextRole.captionMeta),
+                  InkText.caption(_hashPair(cp)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -213,7 +209,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                       },
                     ),
                     BistreTwoPressConfirmButton.labeled(
-                      key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+                      key: ValueKey('checkpoint_rewind_${cp.id}'),
                       label: l10n.t(L10nKey.toolRewind),
                       confirmLabel: l10n.t(L10nKey.toolRewindConfirm),
                       icon: BistreUiIcon.rewind,
@@ -274,10 +270,9 @@ class _ChatFileRow extends StatelessWidget {
                 InkText(
                   middleEllipsis(file.name, max: 40),
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
-                InkText(
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     l10n.t(
                       file.fromUser
@@ -286,7 +281,6 @@ class _ChatFileRow extends StatelessWidget {
                     ),
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),
@@ -294,7 +288,7 @@ class _ChatFileRow extends StatelessWidget {
           BistreIconButton(
             icon: BistreUiIcon.eye,
             size: 13,
-            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, <String, Object?>{
+            semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
               'name': file.name,
             }),
             onPressed: onOpen,

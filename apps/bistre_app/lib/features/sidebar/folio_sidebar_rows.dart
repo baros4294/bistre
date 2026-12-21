@@ -16,10 +16,9 @@ import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_bulk_bar.dart';
 
-const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
-    <ShortcutActivator, Intent>{
-      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-    };
+const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut = {
+  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+};
 
 Widget _rowActionBtn(
   BistreUiIcon icon,
@@ -162,16 +161,10 @@ class AssistantListTile extends StatelessWidget {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                   if (preview.isNotEmpty)
-                    InkText(
-                      preview,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    InkText.caption(preview, singleLine: true),
                 ],
               ),
             ),
@@ -279,9 +272,9 @@ class ThreadListTile extends StatelessWidget {
                     width: kRubricMarkWidth,
                     height: 18,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
+                      decoration: bistreBox(
                         color: theme.accentWax,
-                        borderRadius: BistreRadius.tiny,
+                        radius: BistreRadius.tiny,
                       ),
                     ),
                   ),
@@ -299,17 +292,11 @@ class ThreadListTile extends StatelessWidget {
                             ? InkTextRole.labelStrong
                             : InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     if (subtitle != null && subtitle!.isNotEmpty)
-                      InkText(
-                        subtitle!,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      InkText.caption(subtitle!, singleLine: true),
                   ],
                 ),
               ),
@@ -399,10 +386,7 @@ class QuietSidebarAction extends StatelessWidget {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.xy(10, 8),
           child: Row(
             children: [
               BistreIcon(
@@ -412,12 +396,10 @@ class QuietSidebarAction extends StatelessWidget {
               ),
               const SizedBox(width: 9),
               Expanded(
-                child: InkText(
+                child: InkText.compact(
                   label,
-                  role: InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],

@@ -13,7 +13,7 @@ class MathFractionBox extends MultiChildRenderObjectWidget {
     required this.barColor,
     this.barHeight = 1.2,
     this.gap = 2.0,
-  }) : super(children: <Widget>[numerator, denominator]);
+  }) : super(children: [numerator, denominator]);
 
   final Color barColor;
   final double barHeight;
@@ -213,7 +213,7 @@ final class MathMatrixNode extends MathNode {
 final class MathParseBudget {
   int remainingNodes = kMaxMathAstNodes;
   int remainingMatrixCells = kMaxMathMatrixCells;
-  final Set<String> unclosedEnvs = <String>{};
+  final Set<String> unclosedEnvs = {};
 
   bool takeNode() {
     if (remainingNodes <= 0) return false;
@@ -292,7 +292,7 @@ int countMathMatrixCells(List<MathNode> nodes) {
 }
 
 /// Shared TeX command to Unicode symbol table rendered in `NotoSansMath`.
-const Map<String, String> kMathSymbols = <String, String>{
+const Map<String, String> kMathSymbols = {
   r'\alpha': 'α',
   r'\beta': 'β',
   r'\gamma': 'γ',

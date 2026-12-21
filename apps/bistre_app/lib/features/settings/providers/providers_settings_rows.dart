@@ -90,10 +90,7 @@ class SelectableModelRow extends StatelessWidget {
               : null,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 6,
-          ),
+          padding: BistreSpacing.xy(10, 6),
           child: Row(
             children: [
               Expanded(
@@ -104,14 +101,12 @@ class SelectableModelRow extends StatelessWidget {
                   builder: (_, _, _) => Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           model.id,
-                          role: InkTextRole.captionMeta,
                           color: selected
                               ? theme.inkPrimary
                               : theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ),
                       if (selected) ...[
@@ -263,9 +258,8 @@ Widget buildProviderEmptyState(
         role: InkTextRole.titleMedium,
       ),
       const SizedBox(height: 6),
-      InkText(
+      InkText.compact(
         l10n.t(L10nKey.providerEmptyBody),
-        role: InkTextRole.bodyCompact,
         color: theme.inkSecondary,
       ),
       const SizedBox(height: BistreSpacing.s16),
@@ -347,7 +341,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
+    disposeNotifiers([
       _nameCtrl,
       _urlCtrl,
       _modelCtrl,
@@ -384,9 +378,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
       children: [
         SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
         const SizedBox(height: 4),
-        InkText(
+        InkText.compact(
           l10n.t(L10nKey.providerAddSubtitle),
-          role: InkTextRole.bodyCompact,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -417,12 +410,12 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               focusNode: _nameFocus,
               placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
-            SettingsDropdownRow<String>(
+            SettingsDropdownRow(
               dropdownKey: const ValueKey('provider_add_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _dialect,
               onSelected: (v) => setState(() => _dialect = v),
-              options: settingsDropdownOptions<String>(l10n, const [
+              options: settingsDropdownOptions(l10n, const [
                 ('openai', L10nKey.providerDialectOpenai),
                 ('google_gemini', L10nKey.providerDialectGemini),
                 ('anthropic', L10nKey.providerDialectAnthropic),
@@ -505,10 +498,7 @@ List<Widget> buildProviderFooterActions({
       onChanged: onShareWithKeyChanged,
       bottom: shareWithKey
           ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
-          : InkText(
-              l10n.t(L10nKey.providerShareStripNote),
-              role: InkTextRole.captionMeta,
-            ),
+          : InkText.caption(l10n.t(L10nKey.providerShareStripNote)),
     ),
   Padding(
     padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
@@ -534,7 +524,7 @@ List<Widget> buildProviderFooterActions({
           ),
         ),
         BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('provider_delete_${provider.id}'),
+          key: ValueKey('provider_delete_${provider.id}'),
           label: l10n.t(L10nKey.providerDeleteButton),
           confirmLabel: l10n.t(L10nKey.providerDeleteConfirm),
           icon: BistreUiIcon.trash,

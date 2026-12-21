@@ -271,7 +271,7 @@ mixin FolioBootMixin on FolioControllerBase {
       session.chatState.backgroundTasks = bgTasks;
       // Run independent post-boot KV/workspace/font hydrations concurrently instead of
       // paying serial FFI roundtrips after first paint; defer cached models & library.
-      await Future.wait<void>(<Future<void>>[
+      await Future.wait([
         restoreUnreadDone(),
         loadAgentWorkspaceConfig(),
         loadExtendedKvPrefs(),

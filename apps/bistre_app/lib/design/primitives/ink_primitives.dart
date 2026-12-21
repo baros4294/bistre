@@ -134,15 +134,39 @@ class InkText extends StatelessWidget {
     this.color,
     this.maxLines,
     this.overflow,
+    this.singleLine = false,
     this.softWrap,
     this.textAlign,
   });
+
+  const InkText.caption(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+  }) : role = InkTextRole.captionMeta;
+
+  const InkText.compact(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+  }) : role = InkTextRole.bodyCompact;
 
   final String data;
   final InkTextRole role;
   final Color? color;
   final int? maxLines;
   final TextOverflow? overflow;
+  final bool singleLine;
   final bool? softWrap;
   final TextAlign? textAlign;
 
@@ -157,8 +181,8 @@ class InkText extends StatelessWidget {
     return Text(
       data,
       style: effectiveStyle,
-      maxLines: maxLines,
-      overflow: overflow,
+      maxLines: maxLines ?? (singleLine ? 1 : null),
+      overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
     );
@@ -287,9 +311,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                         : theme.cardShadow,
                   ),
                   child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                      horizontal: widget.compact ? 12 : 14,
-                      vertical: widget.compact ? 6 : 8,
+                    padding: BistreSpacing.xy(
+                      widget.compact ? 12 : 14,
+                      widget.compact ? 6 : 8,
                     ),
                     child: Center(
                       widthFactor: 1,
@@ -355,16 +379,13 @@ class WaxSealBadge extends StatelessWidget {
     return Semantics(
       label: label,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgSurface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: accent),
+          borderColor: accent,
+          radius: BorderRadius.circular(999),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 6,
-          ),
+          padding: BistreSpacing.xy(BistreSpacing.s12, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -374,13 +395,7 @@ class WaxSealBadge extends StatelessWidget {
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
-                child: InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: accent,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: InkText.caption(label, color: accent, singleLine: true),
               ),
             ],
           ),
@@ -569,9 +584,8 @@ class _QuillInputState extends State<QuillInput>
           IgnorePointer(
             // The field carries the name; the drawn placeholder is not read twice.
             child: ExcludeSemantics(
-              child: InkText(
+              child: InkText.compact(
                 widget.placeholder,
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
                 maxLines: wrapsPlaceholder ? widget.maxLines : 1,
                 overflow: TextOverflow.ellipsis,
@@ -767,10 +781,7 @@ class InkChip extends StatelessWidget {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: BistreSpacing.s12,
-                  vertical: 6,
-                ),
+                padding: BistreSpacing.xy(BistreSpacing.s12, 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
@@ -782,9 +793,8 @@ class InkChip extends StatelessWidget {
                         const SizedBox(width: 6),
                       ],
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           label,
-                          role: InkTextRole.captionMeta,
                           color: selected
                               ? theme.inkPrimary
                               : theme.inkSecondary,

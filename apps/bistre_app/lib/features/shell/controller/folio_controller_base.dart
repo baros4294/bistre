@@ -238,7 +238,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   );
   List<EngineProvider> get providers => catalog.providers;
   List<EngineProviderModel> modelsForProvider(String providerId) =>
-      catalog.modelsByProvider[providerId] ?? const <EngineProviderModel>[];
+      catalog.modelsByProvider[providerId] ?? const [];
   List<EngineAssistant> get assistants => catalog.assistants;
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
@@ -426,7 +426,10 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   Future<void> updateSearch(String query);
   Future<void> revealNode(String threadId, String nodeId);
-  void refreshInlineFindMatches({String? preferredNodeId});
+  void refreshInlineFindMatches({
+    String? preferredNodeId,
+    List<EngineSearchHit>? hits,
+  });
   Future<void> setWorkspaceRootPath(String path);
   Future<void> setWebSearchEndpoint(String endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server);

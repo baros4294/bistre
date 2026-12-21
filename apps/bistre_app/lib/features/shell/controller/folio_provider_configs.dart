@@ -84,7 +84,7 @@ class DefaultModelsConfig {
     sttModelId: sttModelId ?? this.sttModelId,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'globalProviderId': globalProviderId,
     'globalModelId': globalModelId,
     'titleFollowGlobal': titleFollowGlobal,
@@ -152,7 +152,7 @@ class ModelConfigOverride {
   final String reasoningPerMillion;
   final String outputKind;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'contextLimit': contextLimit,
     'maxOutputTokens': maxOutputTokens,
     'inputPerMillion': inputPerMillion,
@@ -196,7 +196,7 @@ class ProviderAdvancedConfig {
     this.paidProviderTools = false,
     this.serviceTier = 'auto',
     this.backgroundLongDecode = false,
-    this.modelOverrides = const <String, ModelConfigOverride>{},
+    this.modelOverrides = const {},
   });
 
   final String customDialect;
@@ -254,7 +254,7 @@ class ProviderAdvancedConfig {
     modelOverrides: modelOverrides ?? this.modelOverrides,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'customDialect': customDialect,
     'endpointPathOverride': endpointPathOverride,
     'authHeaderMode': authHeaderMode,

@@ -31,7 +31,7 @@ class RunsDockPanel extends StatefulWidget {
 }
 
 class _RunsDockPanelState extends State<RunsDockPanel> {
-  final Map<String, bool> _sectionOverrides = <String, bool>{};
+  final Map<String, bool> _sectionOverrides = {};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
 
@@ -140,13 +140,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
-    Widget padded(Widget child) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 14,
-        vertical: 12,
-      ),
-      child: child,
-    );
+    Widget padded(Widget child) =>
+        Padding(padding: BistreSpacing.xy(14, 12), child: child);
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -168,7 +163,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         ),
       if (steering.isNotEmpty)
         _CollapsibleStudioSection(
-          title: l10n.t(L10nKey.composerSteerQueued, <String, Object?>{
+          title: l10n.t(L10nKey.composerSteerQueued, {
             'count': steering.length,
           }),
           count: steering.length,
@@ -183,9 +178,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 Row(
                   children: [
                     Expanded(
-                      child: InkText(
+                      child: InkText.compact(
                         steering[i].content,
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -218,9 +212,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: sourcesOpen,
         onToggle: () => _toggle('sources', current: sourcesOpen),
         child: sources.isEmpty
-            ? InkText(
+            ? InkText.compact(
                 l10n.t(L10nKey.studioSourcesEmpty),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
               )
             : Column(
@@ -246,9 +239,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: runsOpen,
         onToggle: () => _toggle('runs', current: runsOpen),
         child: runs.isEmpty
-            ? InkText(
+            ? InkText.compact(
                 l10n.t(L10nKey.studioRunsEmpty),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
               )
             : Column(
@@ -379,25 +371,20 @@ class _CollapsibleStudioSection extends StatelessWidget {
                     title,
                     role: InkTextRole.labelStrong,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 if (count != null && count! > 0) ...[
                   const SizedBox(width: 6),
                   DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: bistreBox(
                       color: theme.bgCanvas,
-                      borderRadius: BistreRadius.full,
+                      radius: BistreRadius.full,
                     ),
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 7,
-                        vertical: 1,
-                      ),
-                      child: InkText(
+                      padding: BistreSpacing.xy(7, 1),
+                      child: InkText.caption(
                         '$count',
-                        role: InkTextRole.captionMeta,
                         color: theme.inkSecondary,
                       ),
                     ),
@@ -449,12 +436,10 @@ class _NextRequestSectionBody extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: InkText(
+              child: InkText.caption(
                 '${req.method} ${req.model}',
-                role: InkTextRole.captionMeta,
                 color: theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
             BistreIconButton(
@@ -474,12 +459,7 @@ class _NextRequestSectionBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        InkText(
-          req.url,
-          role: InkTextRole.captionMeta,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 240),
@@ -527,14 +507,12 @@ class _KeepAwakeFooter extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: InkText(
+            child: InkText.caption(
               isAwake
                   ? l10n.t(L10nKey.studioPowerActive)
                   : l10n.t(L10nKey.studioPowerGuardTitle),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           if (needsBatteryAction) ...[
@@ -584,11 +562,7 @@ class GroundingSourceRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: citationIndex != null
-                ? InkText(
-                    '[$citationIndex]',
-                    role: InkTextRole.captionMeta,
-                    color: theme.accentBrass,
-                  )
+                ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
                 : BistreIcon(
                     BistreUiIcon.globe,
                     size: 13,
@@ -610,29 +584,22 @@ class GroundingSourceRow extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: InkText(
-                        source.host,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: InkText.caption(source.host, singleLine: true),
                     ),
                     if (turnNumber != null) ...[
                       const SizedBox(width: 6),
-                      InkText(
-                        l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                      InkText.caption(
+                        l10n.t(L10nKey.chatSourcesTurnLabel, {
                           'turn': turnNumber,
                         }),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   ],
                 ),
                 if (cited != null && cited.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  InkText(
+                  InkText.compact(
                     cited,
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,

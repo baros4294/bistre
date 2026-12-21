@@ -35,7 +35,8 @@ class ProjectsSettingsView extends StatefulWidget {
   State<ProjectsSettingsView> createState() => _ProjectsSettingsViewState();
 }
 
-class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
+class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
+    with SettingsControllerListenerMixin<ProjectsSettingsView> {
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _instructionsCtrl = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
@@ -58,24 +59,24 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   String? _followedRequest;
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
     _followRequest();
   }
 
   @override
   void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
-      oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleMobileBack);
-    }
     _syncFromController();
   }
 
@@ -139,7 +140,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     return false;
   }
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (mounted && _syncFromController()) setState(() {});
   }
 
@@ -205,9 +207,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
 
   @override
   void dispose() {
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
+    disposeNotifiers([
       _nameCtrl,
       _instructionsCtrl,
       _nameFocus,
@@ -514,7 +514,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                 },
               ),
               BistreTwoPressConfirmButton.labeled(
-                key: ValueKey<String>('project_delete_$_selectedId'),
+                key: ValueKey('project_delete_$_selectedId'),
                 label: l10n.t(L10nKey.settingsProjectsDelete),
                 confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
                 icon: BistreUiIcon.trash,

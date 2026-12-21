@@ -17,11 +17,11 @@ export 'markdown_table_parser.dart'
 final class MdHtmlScanState {
   bool noHtmlCommentClose = false;
   bool noDetailsClose = false;
-  final Set<String> unclosedGenericTags = <String>{};
+  final Set<String> unclosedGenericTags = {};
 }
 
 final RegExp _kHtmlOpenTag = RegExp(r'<([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)');
-const Set<String> _kVoidHtmlTags = <String>{
+const Set<String> _kVoidHtmlTags = {
   'area',
   'base',
   'br',

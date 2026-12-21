@@ -53,7 +53,7 @@ class BistreTypography {
 
   static const String fontProse = 'Inter';
   static const String fontMono = 'JetBrainsMono';
-  static const List<String> _proseFallback = <String>[
+  static const List<String> _proseFallback = [
     'Inter',
     'BistreArabicFallback',
     'Segoe UI',
@@ -61,7 +61,7 @@ class BistreTypography {
     'Tahoma',
     'Arial',
   ];
-  static const List<String> _monoFallback = <String>[
+  static const List<String> _monoFallback = [
     'JetBrainsMono',
     'Cascadia Mono',
     'Consolas',
@@ -303,4 +303,26 @@ class BistreSpacing {
   static const double readingWidthMin = 600;
   static const double readingWidthDefault = 760;
   static const double readingWidthMax = 1120;
+
+  static EdgeInsetsDirectional xy(double h, double v) =>
+      EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
+
+  static EdgeInsetsDirectional steb(double s, double t, double e, double b) =>
+      EdgeInsetsDirectional.fromSTEB(s, t, e, b);
 }
+
+/// Rounded surface decoration with optional border and shadow.
+BoxDecoration bistreBox({
+  Color? color,
+  Color? borderColor,
+  double borderWidth = 1,
+  BorderRadius? radius,
+  List<BoxShadow>? boxShadow,
+}) => BoxDecoration(
+  color: color,
+  borderRadius: radius ?? BistreRadius.control,
+  border: borderColor == null
+      ? null
+      : Border.all(color: borderColor, width: borderWidth),
+  boxShadow: boxShadow,
+);

@@ -39,8 +39,8 @@ class UpdatesStorageSettingsView extends StatefulWidget {
       _UpdatesStorageSettingsViewState();
 }
 
-class _UpdatesStorageSettingsViewState
-    extends State<UpdatesStorageSettingsView> {
+class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
+    with SettingsControllerListenerMixin<UpdatesStorageSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _feedUrlCtrl = TextEditingController();
   final FocusNode _feedUrlFocus = FocusNode();
@@ -48,10 +48,12 @@ class _UpdatesStorageSettingsViewState
   bool _feedUrlInvalid = false;
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_syncFeedUrl);
-    _syncFeedUrl();
+    onListenedControllerChanged();
     unawaited(widget.controller.ensureLibraryLoaded());
     unawaited(widget.controller.refreshStorageFiles());
   }
@@ -59,14 +61,11 @@ class _UpdatesStorageSettingsViewState
   @override
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_syncFeedUrl);
-      widget.controller.addListener(_syncFeedUrl);
-    }
-    _syncFeedUrl();
+    onListenedControllerChanged();
   }
 
-  void _syncFeedUrl() {
+  @override
+  void onListenedControllerChanged() {
     if (_feedUrlFocus.hasFocus || isImeComposing(_feedUrlCtrl.value)) return;
     final desired = widget.controller.settings.otaFeedUrl.isEmpty
         ? _kDefaultRepoSlug
@@ -76,12 +75,7 @@ class _UpdatesStorageSettingsViewState
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncFeedUrl);
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _feedUrlCtrl,
-      _feedUrlFocus,
-    ]);
+    disposeNotifiers([_scrollCtrl, _feedUrlCtrl, _feedUrlFocus]);
     super.dispose();
   }
 
@@ -163,11 +157,7 @@ class _UpdatesStorageSettingsViewState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          label,
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-        ),
+        InkText.caption(label, color: theme.inkSecondary),
         const SizedBox(height: 6),
         FolioProgressBar(
           progress: sample.isVerifying ? -1 : (sample.fraction ?? -1),
@@ -281,14 +271,13 @@ class _UpdatesStorageSettingsViewState
                     : 'v$installedVersion',
                 trailing: isUpToDate
                     ? BistreStatusNote(
-                        label: l10n.t(
-                          L10nKey.settingsOtaUpToDate,
-                          <String, Object?>{'version': check.currentVersion},
-                        ),
+                        label: l10n.t(L10nKey.settingsOtaUpToDate, {
+                          'version': check.currentVersion,
+                        }),
                       )
                     : checkButton,
                 bottom: isUpToDate
-                    ? ValueListenableBuilder<UpdateDownloadProgress?>(
+                    ? ValueListenableBuilder(
                         valueListenable: ctrl.updateDownloadProgress,
                         builder: (context, progress, _) {
                           final activeDownload =
@@ -320,10 +309,9 @@ class _UpdatesStorageSettingsViewState
               ),
               if (ctrl.pendingUpdateVersion case final pending?)
                 BistreSettingRow(
-                  label: l10n.t(
-                    L10nKey.settingsOtaStagedReady,
-                    <String, Object?>{'version': pending},
-                  ),
+                  label: l10n.t(L10nKey.settingsOtaStagedReady, {
+                    'version': pending,
+                  }),
                   description: l10n.t(
                     BistrePowerGuardHost.isAndroid
                         ? L10nKey.settingsOtaInstallAndroidHint
@@ -356,21 +344,17 @@ class _UpdatesStorageSettingsViewState
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             InkText(
-                              l10n.t(
-                                L10nKey.settingsOtaUpdateAvailable,
-                                <String, Object?>{
-                                  'version': check.latestVersion,
-                                },
-                              ),
+                              l10n.t(L10nKey.settingsOtaUpdateAvailable, {
+                                'version': check.latestVersion,
+                              }),
                               role: InkTextRole.labelStrong,
                               color: theme.inkPrimary,
                             ),
                             if (check.downloadSizeBytes > 0)
-                              InkText(
+                              InkText.caption(
                                 UpdateDownloadProgress.formatBytes(
                                   check.downloadSizeBytes,
                                 ),
-                                role: InkTextRole.captionMeta,
                               ),
                             if (check.signatureVerified)
                               BistreStatusNote(
@@ -382,23 +366,21 @@ class _UpdatesStorageSettingsViewState
                         ),
                         if (check.releaseNotes.isNotEmpty) ...[
                           const SizedBox(height: 6),
-                          InkText(
+                          InkText.compact(
                             check.releaseNotes,
-                            role: InkTextRole.bodyCompact,
                             color: theme.inkSecondary,
                           ),
                         ],
                         if (ctrl.hasAnyActiveRun ||
                             check.activeRunsBlocking) ...[
                           const SizedBox(height: 8),
-                          InkText(
+                          InkText.caption(
                             l10n.t(L10nKey.settingsOtaActiveRunsNotice),
-                            role: InkTextRole.captionMeta,
                             color: theme.statusWarn,
                           ),
                         ],
                         const SizedBox(height: 10),
-                        ValueListenableBuilder<UpdateDownloadProgress?>(
+                        ValueListenableBuilder(
                           valueListenable: ctrl.updateDownloadProgress,
                           builder: (context, progress, _) {
                             if (!ctrl.stagingUpdate && progress == null) {
@@ -425,7 +407,7 @@ class _UpdatesStorageSettingsViewState
                 ),
               if (ctrl.lastOtaDiagnostic case final otaDiag?)
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
+                  padding: BistreSpacing.steb(
                     BistreSpacing.s16,
                     0,
                     BistreSpacing.s16,
@@ -442,9 +424,8 @@ class _UpdatesStorageSettingsViewState
                           color: theme.statusErr,
                         ),
                         const SizedBox(height: 4),
-                        InkText(
+                        InkText.compact(
                           l10n.tRawKey(otaDiag),
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkSecondary,
                         ),
                         const SizedBox(height: 6),
@@ -482,22 +463,17 @@ class _UpdatesStorageSettingsViewState
                 onChanged: (v) =>
                     unawaited(ctrl.updateSettings(s.copyWith(otaAutoCheck: v))),
               ),
-              SettingsDropdownRow<String>(
+              SettingsDropdownRow(
                 anchorKey: 'updates.channel',
-                dropdownKey: const ValueKey<String>(
-                  'updates_ota_channel_dropdown',
-                ),
+                dropdownKey: const ValueKey('updates_ota_channel_dropdown'),
                 label: l10n.t(L10nKey.settingsOtaChannel),
                 selected: s.otaChannel,
                 onSelected: (v) =>
                     unawaited(ctrl.updateSettings(s.copyWith(otaChannel: v))),
-                options: settingsDropdownOptions<String>(
-                  l10n,
-                  const <(String, L10nKey)>[
-                    ('stable', L10nKey.settingsOtaChannelStable),
-                    ('beta', L10nKey.settingsOtaChannelBeta),
-                  ],
-                ),
+                options: settingsDropdownOptions(l10n, const [
+                  ('stable', L10nKey.settingsOtaChannelStable),
+                  ('beta', L10nKey.settingsOtaChannelBeta),
+                ]),
               ),
               SettingsInputRow(
                 anchorKey: 'updates.feed_url',
@@ -655,7 +631,7 @@ class _UpdatesStorageSettingsViewState
                 anchorKey: 'updates.db_size',
                 label: l10n.t(L10nKey.settingsStorageDbSize),
                 description: health != null
-                    ? l10n.t(L10nKey.settingsEngineMetrics, <String, Object?>{
+                    ? l10n.t(L10nKey.settingsEngineMetrics, {
                         'version': health.coreVersion,
                         'schema': health.schemaVersion,
                         'threads': health.threadCount,
@@ -691,10 +667,9 @@ class _UpdatesStorageSettingsViewState
                   label: l10n.t(L10nKey.settingsStorageDeleteAllChats),
                   trailing: BistreTwoPressConfirmButton.labeled(
                     label: l10n.t(L10nKey.sidebarClearAll),
-                    confirmLabel: l10n.t(
-                      L10nKey.sidebarClearAllConfirm,
-                      <String, Object?>{'count': ctrl.threads.length},
-                    ),
+                    confirmLabel: l10n.t(L10nKey.sidebarClearAllConfirm, {
+                      'count': ctrl.threads.length,
+                    }),
                     icon: BistreUiIcon.trash,
                     iconSize: 13,
                     onConfirmed: () => unawaited(ctrl.clearAllThreads()),

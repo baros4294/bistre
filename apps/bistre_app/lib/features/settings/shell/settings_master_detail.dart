@@ -74,20 +74,11 @@ class SettingsOptionTile extends StatelessWidget {
       builder: (_, hovered) => ConstrainedBox(
         constraints: BoxConstraints(minHeight: minHeight ?? minTapTarget),
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: selected || highlighted || hovered ? theme.hoverTint : null,
-            borderRadius: BistreRadius.control,
           ),
           child: Padding(
-            padding: compact
-                ? const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  )
-                : const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
+            padding: compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7),
             child: Row(
               children: [
                 if (leading case final lead?) ...[
@@ -127,13 +118,13 @@ List<Widget> buildSettingsEntityList<T>(
   required Widget Function(T item, bool cardRow) itemBuilder,
 }) {
   if (phone) {
-    return <Widget>[
+    return [
       BistreSettingsSection(
         children: [for (final item in items) itemBuilder(item, true)],
       ),
     ];
   }
-  return <Widget>[
+  return [
     for (final item in items) ...[
       itemBuilder(item, false),
       const SizedBox(height: 4),
@@ -194,16 +185,10 @@ class SettingsEntityTile extends StatelessWidget {
                     ? InkTextRole.labelStrong
                     : InkTextRole.bodyCompact,
                 color: muted ? theme.inkMuted : theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
               if (subtitle.isNotEmpty)
-                InkText(
-                  subtitle,
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(subtitle, singleLine: true),
             ],
           ),
         ),
@@ -233,9 +218,9 @@ class SettingsEntityTile extends StatelessWidget {
         child: DecoratedBox(
           decoration: _decoration(theme, hovered),
           child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: cardRow ? BistreSpacing.s16 : 10,
-              vertical: cardRow ? 12 : 9,
+            padding: BistreSpacing.xy(
+              cardRow ? BistreSpacing.s16 : 10,
+              cardRow ? 12 : 9,
             ),
             child: _buildRow(theme),
           ),

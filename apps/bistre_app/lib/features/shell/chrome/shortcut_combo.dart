@@ -20,7 +20,7 @@ class ShortcutActionSpec {
   final L10nKey labelKey;
   final String defaultCombo;
 
-  static const List<ShortcutActionSpec> defaults = <ShortcutActionSpec>[
+  static const List<ShortcutActionSpec> defaults = [
     ShortcutActionSpec(
       id: 'palette',
       labelKey: L10nKey.shortcutPalette,

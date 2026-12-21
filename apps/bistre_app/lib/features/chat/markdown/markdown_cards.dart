@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
@@ -22,7 +23,7 @@ import 'search_highlight_spans.dart';
 
 export 'code_wrap_scope.dart' show MdDisplay, typedMath;
 
-class GfmTableCard extends StatefulWidget {
+class GfmTableCard extends StatelessWidget {
   const GfmTableCard({
     super.key,
     required this.headers,
@@ -38,20 +39,6 @@ class GfmTableCard extends StatefulWidget {
   final String rawMarkdown;
   final ValueChanged<String> onCopy;
 
-  @override
-  State<GfmTableCard> createState() => _GfmTableCardState();
-}
-
-class _GfmTableCardState extends State<GfmTableCard> {
-  String _copiedMode = '';
-  Timer? _copiedTimer;
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
   String _buildCsv() {
     String escape(String raw) {
       final cell = markdownToPlainText(raw);
@@ -61,27 +48,18 @@ class _GfmTableCardState extends State<GfmTableCard> {
       return cell;
     }
 
-    final buf = StringBuffer()..writeln(widget.headers.map(escape).join(','));
-    for (final row in widget.rows) {
+    final buf = StringBuffer()..writeln(headers.map(escape).join(','));
+    for (final row in rows) {
       buf.writeln(row.map(escape).join(','));
     }
     return buf.toString().trimRight();
-  }
-
-  void _copy(String mode, String text) {
-    widget.onCopy(text);
-    setState(() => _copiedMode = mode);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMode = '');
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final colCount = widget.headers.length;
+    final colCount = headers.length;
     final maxCellWidth =
         300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     final headerStyle = BistreTypography.labelStrong(
@@ -93,7 +71,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
       config: theme.typography,
     );
     final headerLabels = <String?>[
-      for (final h in widget.headers)
+      for (final h in headers)
         switch (markdownToPlainText(h).trim()) {
           '' => null,
           final t => t,
@@ -105,17 +83,14 @@ class _GfmTableCardState extends State<GfmTableCard> {
     );
 
     Widget cell(String text, TextStyle style, int col) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 14,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.xy(14, 8),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxCellWidth),
         child: InlineRichText(
           text: text,
           baseStyle: style,
-          textAlign: col < widget.alignments.length
-              ? widget.alignments[col]
+          textAlign: col < alignments.length
+              ? alignments[col]
               : TextAlign.start,
         ),
       ),
@@ -124,10 +99,10 @@ class _GfmTableCardState extends State<GfmTableCard> {
     return ClipRRect(
       borderRadius: BistreRadius.card,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: cardBg,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
+          borderColor: theme.borderHairline,
+          radius: BistreRadius.card,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,27 +120,16 @@ class _GfmTableCardState extends State<GfmTableCard> {
                         color: theme.accentBrass,
                       ),
                       const Spacer(),
-                      BistreIconButton(
-                        icon: _copiedMode == 'csv'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.exportIcon,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'csv'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyCsv),
-                        onPressed: () => _copy('csv', _buildCsv()),
+                      BistreCopyIconButton(
+                        icon: BistreUiIcon.exportIcon,
+                        semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
+                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                        onCopy: () => onCopy(_buildCsv()),
                       ),
-                      BistreIconButton(
-                        icon: _copiedMode == 'md'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.copy,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: _copiedMode == 'md'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyMd),
-                        onPressed: () => _copy('md', widget.rawMarkdown),
+                      BistreCopyIconButton(
+                        semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
+                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                        onCopy: () => onCopy(rawMarkdown),
                       ),
                     ],
                   ),
@@ -197,11 +161,11 @@ class _GfmTableCardState extends State<GfmTableCard> {
                           for (var c = 0; c < colCount; c++)
                             Semantics(
                               header: true,
-                              child: cell(widget.headers[c], headerStyle, c),
+                              child: cell(headers[c], headerStyle, c),
                             ),
                         ],
                       ),
-                      for (var r = 0; r < widget.rows.length; r++)
+                      for (var r = 0; r < rows.length; r++)
                         TableRow(
                           decoration: r.isOdd ? altRowDec : null,
                           children: [
@@ -210,9 +174,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
                                 container: true,
                                 label: headerLabels[c],
                                 child: cell(
-                                  c < widget.rows[r].length
-                                      ? widget.rows[r][c]
-                                      : '',
+                                  c < rows[r].length ? rows[r][c] : '',
                                   cellStyle,
                                   c,
                                 ),
@@ -250,13 +212,11 @@ class TaskCheckbox extends StatelessWidget {
             width: side,
             height: side,
             child: DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: checked ? theme.accentWax : theme.bgCanvas,
-                borderRadius: BistreRadius.tiny,
-                border: Border.all(
-                  color: checked ? theme.accentWax : theme.borderHairline,
-                  width: 1.2,
-                ),
+                borderColor: checked ? theme.accentWax : theme.borderHairline,
+                borderWidth: 1.2,
+                radius: BistreRadius.tiny,
               ),
               child: checked
                   ? Center(

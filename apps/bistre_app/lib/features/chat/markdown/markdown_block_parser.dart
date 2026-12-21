@@ -183,8 +183,7 @@ bool isGfmTableSeparator(String line, int expectedCols) {
 }
 
 List<TextAlign> parseGfmTableAlignments(String sepLine) =>
-    MdParserCaches().parseTableDelimiter(sepLine, splitGfmTableRow) ??
-    const <TextAlign>[];
+    MdParserCaches().parseTableDelimiter(sepLine, splitGfmTableRow) ?? const [];
 
 /// Checks whether [line] is a valid closing fence for [fenceChar] of length >= [fenceLen].
 bool isClosingFenceLine(String line, String fenceChar, int fenceLen) {

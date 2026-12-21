@@ -29,7 +29,7 @@ class UiPrefsStore extends ChangeNotifier {
 
   String loadedProseFontFamily = BistreTypography.fontProse;
   String loadedMonoFontFamily = BistreTypography.fontMono;
-  List<LocalFontEntry> systemFonts = const <LocalFontEntry>[];
+  List<LocalFontEntry> systemFonts = const [];
   bool systemFontsLoaded = false;
   bool loadingSystemFonts = false;
 

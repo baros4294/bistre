@@ -29,7 +29,7 @@ class FloatingVoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
+    return ValueListenableBuilder(
       valueListenable: controller.voiceState,
       builder: (context, _, _) => _buildBody(context),
     );
@@ -55,7 +55,7 @@ class FloatingVoicePill extends StatelessWidget {
     final statusText = hasError
         ? l10n.tRawKey(ctrl.liveVoiceError!)
         : isLive && ctrl.liveVoiceTranscript.isNotEmpty
-        ? l10n.t(L10nKey.composerLiveVoiceLine, <String, Object?>{
+        ? l10n.t(L10nKey.composerLiveVoiceLine, {
             'speaker': l10n.t(
               ctrl.liveVoiceTranscriptIsUser
                   ? L10nKey.shellRoleUser
@@ -239,26 +239,21 @@ class _PillTextAction extends StatelessWidget {
           focusBorderRadius: BistreRadius.r16,
           onTap: onPressed,
           builder: (_, hovered, _) => DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: hovered ? theme.hoverTint : null,
-              borderRadius: BistreRadius.sheet,
+              radius: BistreRadius.sheet,
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 32),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
+                padding: BistreSpacing.xy(10, 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: InkText(
+                  child: InkText.caption(
                     label,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ),

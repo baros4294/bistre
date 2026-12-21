@@ -24,6 +24,50 @@ void disposeNotifiers(Iterable<ChangeNotifier> items) {
   }
 }
 
+/// Manages [Listenable] controller subscriptions and optional mobile/subpage back-handler
+/// registration across `initState`, `didUpdateWidget`, and `dispose` for Settings views.
+mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {
+  Listenable get listenedController;
+  void onListenedControllerChanged();
+  void Function(bool Function()? handler)? get backHandlerRegistrar => null;
+  bool Function()? get registeredBackHandler => null;
+
+  Listenable? _attachedController;
+  void Function(bool Function()? handler)? _attachedBackRegistrar;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachedController = listenedController
+      ..addListener(onListenedControllerChanged);
+    _attachedBackRegistrar = backHandlerRegistrar;
+    _attachedBackRegistrar?.call(registeredBackHandler);
+  }
+
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = listenedController;
+    if (!identical(_attachedController, next)) {
+      _attachedController?.removeListener(onListenedControllerChanged);
+      _attachedController = next..addListener(onListenedControllerChanged);
+    }
+    final nextRegistrar = backHandlerRegistrar;
+    if (_attachedBackRegistrar != nextRegistrar) {
+      _attachedBackRegistrar?.call(null);
+      _attachedBackRegistrar = nextRegistrar;
+      _attachedBackRegistrar?.call(registeredBackHandler);
+    }
+  }
+
+  @override
+  void dispose() {
+    _attachedController?.removeListener(onListenedControllerChanged);
+    _attachedBackRegistrar?.call(null);
+    super.dispose();
+  }
+}
+
 /// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
 Widget settingsScrollPage(
   BuildContext context, {
@@ -218,10 +262,7 @@ class SettingsDirtyBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
       child: FolioSurface(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s12,
-          vertical: BistreSpacing.s8,
-        ),
+        padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
         child: Wrap(
           spacing: BistreSpacing.s8,
           runSpacing: BistreSpacing.s8,

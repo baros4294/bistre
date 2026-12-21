@@ -188,7 +188,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           MediaControlKind.audio => _buildAudioControls(theme, l10n),
         },
         const SizedBox(height: BistreSpacing.s8),
-        InkText(l10n.t(L10nKey.chatMediaHint), role: InkTextRole.captionMeta),
+        InkText.caption(l10n.t(L10nKey.chatMediaHint)),
       ]),
     );
   }
@@ -319,9 +319,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         if (img.background == 'transparent')
           Padding(
             padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-            child: InkText(
+            child: InkText.caption(
               l10n.t(L10nKey.chatMediaTransparentPngNote),
-              role: InkTextRole.captionMeta,
               color: theme.accentBrass,
             ),
           ),

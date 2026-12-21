@@ -47,9 +47,7 @@ class ComposerFolderButton extends StatelessWidget {
       active: controller.workspaceRootPath.isNotEmpty,
       semanticsLabel: project == null
           ? l10n.t(L10nKey.settingsAgentAddFolder)
-          : l10n.t(L10nKey.sidebarProjectSettings, <String, Object?>{
-              'name': project.name,
-            }),
+          : l10n.t(L10nKey.sidebarProjectSettings, {'name': project.name}),
       onPressed: () => unawaited(
         chooseChatFolder(
           controller,

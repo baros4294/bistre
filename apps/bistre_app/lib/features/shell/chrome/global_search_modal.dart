@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -43,12 +41,12 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
   );
   final FocusNode _queryFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
-  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
+  final Map<int, GlobalKey> _itemKeys = {};
 
   String? _selectedProjectId;
   String? _selectedRole;
   int? _selectedDays;
-  List<EngineSearchHit> _hits = const <EngineSearchHit>[];
+  List<EngineSearchHit> _hits = const [];
   int _selectedIndex = 0;
   int _searchSeq = 0;
   Timer? _debounce;
@@ -59,9 +57,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _queryFocus.requestFocus();
     });
-    if (widget.initialQuery.trim().isNotEmpty) {
-      unawaited(_runSearch());
-    }
+    if (widget.initialQuery.trim().isNotEmpty) unawaited(_runSearch());
   }
 
   @override
@@ -73,14 +69,16 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     super.dispose();
   }
 
+  void _clearHits() => setState(() {
+    _hits = const <EngineSearchHit>[];
+    _selectedIndex = 0;
+  });
+
   void _scheduleSearch() {
     _debounce?.cancel();
     if (_queryController.text.trim().isEmpty) {
       _searchSeq++;
-      setState(() {
-        _hits = const <EngineSearchHit>[];
-        _selectedIndex = 0;
-      });
+      _clearHits();
       return;
     }
     _debounce = Timer(_kDebounce, () => unawaited(_runSearch()));
@@ -91,11 +89,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     final q = _queryController.text.trim();
     final seq = ++_searchSeq;
     if (q.isEmpty) {
-      if (!mounted) return;
-      setState(() {
-        _hits = const <EngineSearchHit>[];
-        _selectedIndex = 0;
-      });
+      if (mounted) _clearHits();
       return;
     }
     final createdAfterMs = _selectedDays == null
@@ -117,22 +111,11 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
 
   void _selectAndReveal(int index) {
     setState(() => _selectedIndex = index);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _itemKeys[index]?.currentContext;
-      if (ctx == null) return;
-      Scrollable.ensureVisible(
-        ctx,
-        duration:
-            BistreMotion.shouldReduceMotion(
-              context,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-            )
-            ? Duration.zero
-            : BistreMotion.leaving,
-        alignment: 0.5,
-      );
-    });
+    ensurePaletteItemVisible(
+      contextOf: () => context,
+      itemKey: _itemKeys[index],
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
   }
 
   void _activateHit(EngineSearchHit hit) {
@@ -141,26 +124,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     widget.onSelectHit(hit, q);
   }
 
-  KeyEventResult _handleKeyEvent(KeyEvent event, int clampedIndex) {
-    if (event is! KeyDownEvent || isImeComposing(_queryController.value)) {
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown && _hits.isNotEmpty) {
-      _selectAndReveal((clampedIndex + 1) % _hits.length);
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp && _hits.isNotEmpty) {
-      _selectAndReveal((clampedIndex - 1 + _hits.length) % _hits.length);
-      return KeyEventResult.handled;
-    }
-    if ((event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
-        _hits.isNotEmpty) {
-      _activateHit(_hits[clampedIndex]);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
+  Widget _filterChip(String label, bool selected, VoidCallback apply) =>
+      InkChip(
+        label: label,
+        selected: selected,
+        onSelected: () {
+          setState(apply);
+          unawaited(_runSearch());
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -170,58 +142,29 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     final clampedIndex = _hits.isEmpty
         ? 0
         : _selectedIndex.clamp(0, _hits.length - 1);
-    return FolioModalBackdrop(
+    return PaletteModalFrame(
       onDismiss: widget.onClose,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s16,
-          56,
-          BistreSpacing.s16,
-          BistreSpacing.s16,
-        ),
-        child: Focus(
-          onKeyEvent: (_, event) => _handleKeyEvent(event, clampedIndex),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BistreRadius.surface,
-                boxShadow: theme.floatingShadow,
-              ),
-              child: ClipRRect(
-                borderRadius: BistreRadius.surface,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: EdgeInsetsDirectional.zero,
-                  borderRadius: 14,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildSearchHeader(theme, l10n, clampedIndex),
-                      const FolioDivider(),
-                      _buildFilterBar(l10n, ctrl),
-                      const FolioDivider(),
-                      Flexible(
-                        child: _buildResultsBody(
-                          context,
-                          theme,
-                          l10n,
-                          ctrl,
-                          clampedIndex,
-                        ),
-                      ),
-                      if (!isTouchPlatform) const GlobalSearchKeycapFooter(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+      onKeyEvent: (_, event) => handlePaletteKeyEvent(
+        event: event,
+        editingValue: _queryController.value,
+        itemCount: _hits.length,
+        selectedIndex: clampedIndex,
+        onSelect: _selectAndReveal,
+        onActivate: () => _activateHit(_hits[clampedIndex]),
       ),
+      topPadding: 56,
+      maxWidth: 640,
+      maxHeight: 540,
+      children: [
+        _buildSearchHeader(theme, l10n, clampedIndex),
+        const FolioDivider(),
+        _buildFilterBar(l10n, ctrl),
+        const FolioDivider(),
+        Flexible(
+          child: _buildResultsBody(context, theme, l10n, ctrl, clampedIndex),
+        ),
+      ],
     );
   }
 
@@ -229,40 +172,37 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     int clampedIndex,
-  ) {
-    final placeholder = l10n.t(L10nKey.searchGlobalPlaceholder);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
-      child: Row(
-        children: [
-          BistreIcon(BistreUiIcon.search, size: 16, color: theme.accentBrass),
-          const SizedBox(width: BistreSpacing.s12),
-          Expanded(
-            child: QuillInput(
-              controller: _queryController,
-              focusNode: _queryFocus,
-              placeholder: placeholder,
-              semanticsLabel: l10n.t(L10nKey.searchGlobalTitle),
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              onSubmitted: () {
-                if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
-              },
-              onChanged: (_) => _scheduleSearch(),
-            ),
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+    child: Row(
+      children: [
+        BistreIcon(BistreUiIcon.search, size: 16, color: theme.accentBrass),
+        const SizedBox(width: BistreSpacing.s12),
+        Expanded(
+          child: QuillInput(
+            controller: _queryController,
+            focusNode: _queryFocus,
+            placeholder: l10n.t(L10nKey.searchGlobalPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.searchGlobalTitle),
+            maxLines: 1,
+            submitOnEnter: false,
+            frameless: true,
+            onSubmitted: () {
+              if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
+            },
+            onChanged: (_) => _scheduleSearch(),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 14,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.shellClose),
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+        BistreIconButton(
+          icon: BistreUiIcon.close,
+          size: 14,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.shellClose),
+          onPressed: widget.onClose,
+        ),
+      ],
+    ),
+  );
 
   Widget _buildFilterBar(
     BistreLocalizationController l10n,
@@ -277,71 +217,49 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (projects.isNotEmpty) ...[
-            InkChip(
-              label: l10n.t(L10nKey.searchFilterAllProjects),
-              selected: _selectedProjectId == null,
-              onSelected: () {
-                if (_selectedProjectId == null) return;
-                setState(() => _selectedProjectId = null);
-                unawaited(_runSearch());
-              },
+            _filterChip(
+              l10n.t(L10nKey.searchFilterAllProjects),
+              _selectedProjectId == null,
+              () => _selectedProjectId = null,
             ),
             for (final p in projects)
-              InkChip(
-                label: p.name,
-                selected: _selectedProjectId == p.id,
-                onSelected: () {
-                  final next = _selectedProjectId == p.id ? null : p.id;
-                  setState(() => _selectedProjectId = next);
-                  unawaited(_runSearch());
-                },
+              _filterChip(
+                p.name,
+                _selectedProjectId == p.id,
+                () => _selectedProjectId = _selectedProjectId == p.id
+                    ? null
+                    : p.id,
               ),
           ],
-          InkChip(
-            label: l10n.t(L10nKey.searchFilterAllRoles),
-            selected: _selectedRole == null,
-            onSelected: () {
-              if (_selectedRole == null) return;
-              setState(() => _selectedRole = null);
-              unawaited(_runSearch());
-            },
+          _filterChip(
+            l10n.t(L10nKey.searchFilterAllRoles),
+            _selectedRole == null,
+            () => _selectedRole = null,
           ),
-          InkChip(
-            label: l10n.t(L10nKey.shellRoleUser),
-            selected: _selectedRole == 'user',
-            onSelected: () {
-              final next = _selectedRole == 'user' ? null : 'user';
-              setState(() => _selectedRole = next);
-              unawaited(_runSearch());
-            },
-          ),
-          InkChip(
-            label: l10n.t(L10nKey.shellRoleAssistant),
-            selected: _selectedRole == 'assistant',
-            onSelected: () {
-              final next = _selectedRole == 'assistant' ? null : 'assistant';
-              setState(() => _selectedRole = next);
-              unawaited(_runSearch());
-            },
-          ),
-          _dateChip(l10n.t(L10nKey.searchFilterAnyTime), null),
-          _dateChip(l10n.t(L10nKey.searchFilterLast7Days), 7),
-          _dateChip(l10n.t(L10nKey.searchFilterLast30Days), 30),
-          _dateChip(l10n.t(L10nKey.searchFilterLast90Days), 90),
+          for (final (roleId, key) in const [
+            ('user', L10nKey.shellRoleUser),
+            ('assistant', L10nKey.shellRoleAssistant),
+          ])
+            _filterChip(
+              l10n.t(key),
+              _selectedRole == roleId,
+              () => _selectedRole = _selectedRole == roleId ? null : roleId,
+            ),
+          for (final (days, key) in const [
+            (null, L10nKey.searchFilterAnyTime),
+            (7, L10nKey.searchFilterLast7Days),
+            (30, L10nKey.searchFilterLast30Days),
+            (90, L10nKey.searchFilterLast90Days),
+          ])
+            _filterChip(
+              l10n.t(key),
+              _selectedDays == days,
+              () => _selectedDays = _selectedDays == days ? null : days,
+            ),
         ],
       ),
     );
   }
-
-  Widget _dateChip(String label, int? days) => InkChip(
-    label: label,
-    selected: _selectedDays == days,
-    onSelected: () {
-      final next = _selectedDays == days ? null : days;
-      setState(() => _selectedDays = next);
-      unawaited(_runSearch());
-    },
-  );
 
   Widget _buildResultsBody(
     BuildContext context,
@@ -350,19 +268,17 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     FolioController ctrl,
     int clampedIndex,
   ) {
-    final query = _queryController.text.trim();
-    if (query.isEmpty) {
+    if (_queryController.text.trim().isEmpty) {
       return Padding(
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-        child: InkText(
+        child: InkText.compact(
           l10n.t(L10nKey.searchEmptyPrompt),
-          role: InkTextRole.bodyCompact,
           color: theme.inkMuted,
           textAlign: TextAlign.center,
         ),
       );
     }
-    final statusLabel = l10n.t(L10nKey.shellSearchResults, <String, Object?>{
+    final statusLabel = l10n.t(L10nKey.shellSearchResults, {
       'count': _hits.length,
     });
     if (_hits.isEmpty) {

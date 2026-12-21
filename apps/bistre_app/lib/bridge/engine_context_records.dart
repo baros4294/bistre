@@ -241,11 +241,11 @@ class EngineMcpServerUsage {
 
 class EngineContextBreakdown {
   const EngineContextBreakdown({
-    this.categories = const <EngineContextCategory>[],
+    this.categories = const [],
     this.totalSent = 0,
     this.limitTokens,
     this.reserveTokens = 0,
-    this.mcp = const <EngineMcpServerUsage>[],
+    this.mcp = const [],
     this.mcpTruncated = false,
   });
 

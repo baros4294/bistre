@@ -19,7 +19,10 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
-    show disposeNotifiers, scrollToPendingSettingsSection;
+    show
+        SettingsControllerListenerMixin,
+        disposeNotifiers,
+        scrollToPendingSettingsSection;
 import '../shell/settings_rows.dart';
 import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
 import 'appearance_font_picker_row.dart';
@@ -43,7 +46,8 @@ class AppearanceSettingsView extends StatefulWidget {
   State<AppearanceSettingsView> createState() => _AppearanceSettingsViewState();
 }
 
-class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
+class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
+    with SettingsControllerListenerMixin<AppearanceSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final GlobalKey _shortcutsKey = GlobalKey();
   final TextEditingController _hexCtrl = TextEditingController();
@@ -68,9 +72,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   String _syncedHex = '';
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
     _nameFocus.addListener(() {
@@ -90,8 +96,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   void didUpdateWidget(covariant AppearanceSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
       _syncFieldsFromSettings(force: true);
     }
     _maybeExpandDisclosure();
@@ -111,7 +115,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   void _clearHexInvalid() =>
       _hexInvalid ? setState(() => _hexInvalid = false) : null;
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     _syncFieldsFromSettings();
     _maybeExpandDisclosure();
@@ -191,8 +196,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
+    disposeNotifiers([
       _scrollCtrl,
       _hexCtrl,
       _nameCtrl,
@@ -386,10 +390,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       label: l10n.t(
                         L10nKey.settingsAppearanceReadingWidthLabel,
                       ),
-                      valueText: l10n.t(
-                        L10nKey.settingsAppearancePixels,
-                        <String, Object?>{'px': s.readingWidthPx},
-                      ),
+                      valueText: l10n.t(L10nKey.settingsAppearancePixels, {
+                        'px': s.readingWidthPx,
+                      }),
                       value: s.readingWidthPx.toDouble().clamp(
                         BistreSpacing.readingWidthMin,
                         BistreSpacing.readingWidthMax,
@@ -484,17 +487,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 BistreSettingsSection(
                   title: l10n.t(L10nKey.settingsAppearanceThemeSection),
                   children: [
-                    SettingsDropdownRow<String>(
+                    SettingsDropdownRow(
                       anchorKey: 'appearance.theme',
-                      dropdownKey: const ValueKey<String>(
-                        'appearance_theme_dropdown',
-                      ),
+                      dropdownKey: const ValueKey('appearance_theme_dropdown'),
                       label: l10n.t(L10nKey.settingsAppearanceTheme),
                       selected: s.theme == 'system'
                           ? 'system'
                           : (ctrl.isDark ? 'night' : 'day'),
                       onSelected: (v) => _patchSettings(s.copyWith(theme: v)),
-                      options: <BistreDropdownOption<String>>[
+                      options: [
                         for (final (v, k, icon) in const [
                           (
                             'system',
@@ -504,7 +505,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           ('day', L10nKey.shellThemeDay, BistreUiIcon.sun),
                           ('night', L10nKey.shellThemeNight, BistreUiIcon.moon),
                         ])
-                          BistreDropdownOption<String>(
+                          BistreDropdownOption(
                             value: v,
                             label: l10n.t(k),
                             leading: BistreIcon(icon, size: 13),
@@ -557,7 +558,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                 : WrapCrossAlignment.center,
                             children: [
                               BistreColorPickerButton(
-                                key: const ValueKey<String>(
+                                key: const ValueKey(
                                   'appearance_accent_picker_toggle',
                                 ),
                                 color:
@@ -622,16 +623,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                     ),
                     AppearanceThemeCustomizer(controller: ctrl),
-                    SettingsDropdownRow<String>(
+                    SettingsDropdownRow(
                       anchorKey: 'appearance.layout',
-                      dropdownKey: const ValueKey<String>(
-                        'appearance_layout_dropdown',
-                      ),
+                      dropdownKey: const ValueKey('appearance_layout_dropdown'),
                       label: l10n.t(L10nKey.settingsAppearanceLayout),
                       selected: s.layoutMode,
                       onSelected: (v) =>
                           _patchSettings(s.copyWith(layoutMode: v)),
-                      options: <BistreDropdownOption<String>>[
+                      options: [
                         for (final (v, k, icon) in const [
                           (
                             'open_folio',
@@ -644,16 +643,16 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                             BistreUiIcon.bubbles,
                           ),
                         ])
-                          BistreDropdownOption<String>(
+                          BistreDropdownOption(
                             value: v,
                             label: l10n.t(k),
                             leading: BistreIcon(icon, size: 13),
                           ),
                       ],
                     ),
-                    SettingsDropdownRow<String>(
+                    SettingsDropdownRow(
                       anchorKey: 'appearance.code_wrap',
-                      dropdownKey: const ValueKey<String>(
+                      dropdownKey: const ValueKey(
                         'appearance_code_wrap_dropdown',
                       ),
                       label: l10n.t(L10nKey.settingsAppearanceCodeWrap),
@@ -662,14 +661,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                       selected: s.codeWrapMode,
                       onSelected: (v) => unawaited(ctrl.setCodeWrapMode(v)),
-                      options: settingsDropdownOptions<String>(
-                        l10n,
-                        const <(String, L10nKey)>[
-                          ('auto', L10nKey.settingsAppearanceCodeWrapAuto),
-                          ('on', L10nKey.settingsAppearanceCodeWrapOn),
-                          ('off', L10nKey.settingsAppearanceCodeWrapOff),
-                        ],
-                      ),
+                      options: settingsDropdownOptions(l10n, const [
+                        ('auto', L10nKey.settingsAppearanceCodeWrapAuto),
+                        ('on', L10nKey.settingsAppearanceCodeWrapOn),
+                        ('off', L10nKey.settingsAppearanceCodeWrapOff),
+                      ]),
                     ),
                     SettingsToggleRow(
                       anchorKey: 'appearance.show_tokens',
@@ -681,9 +677,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                     ),
                     SettingsDropdownRow<bool>(
                       anchorKey: 'appearance.motion',
-                      dropdownKey: const ValueKey<String>(
-                        'appearance_motion_dropdown',
-                      ),
+                      dropdownKey: const ValueKey('appearance_motion_dropdown'),
                       label: l10n.t(L10nKey.settingsAppearanceMotion),
                       selected: s.reduceMotionOverride,
                       onSelected: (v) =>
@@ -716,10 +710,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                   onPressed: () =>
                       setState(() => _moreDisplayOpen = !_moreDisplayOpen),
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 4,
-                      vertical: 10,
-                    ),
+                    padding: BistreSpacing.xy(4, 10),
                     child: Row(
                       children: [
                         BistreIcon(
@@ -753,7 +744,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
             ),
           ),
           SliverPadding(
-            padding: EdgeInsetsDirectional.fromSTEB(
+            padding: BistreSpacing.steb(
               pad.start,
               BistreSpacing.s24,
               pad.end,

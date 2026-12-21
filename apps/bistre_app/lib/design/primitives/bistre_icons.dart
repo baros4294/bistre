@@ -362,6 +362,9 @@ class LabIconEntry {
     this.isMonochromeBrand = false,
   });
 
+  const LabIconEntry.mono(this.slug, this.displayName)
+    : isMonochromeBrand = true;
+
   final String slug;
   final String displayName;
   final bool isMonochromeBrand;
@@ -373,33 +376,21 @@ class LabIconEntry {
 class LabIconCatalog {
   const LabIconCatalog._();
 
-  static const List<LabIconEntry> all = <LabIconEntry>[
-    LabIconEntry(
-      slug: 'openai',
-      displayName: 'OpenAI',
-      isMonochromeBrand: true,
-    ),
+  static const List<LabIconEntry> all = [
+    LabIconEntry.mono('openai', 'OpenAI'),
     LabIconEntry(slug: 'gemini', displayName: 'Gemini'),
     LabIconEntry(slug: 'google', displayName: 'Google'),
     LabIconEntry(slug: 'claude', displayName: 'Claude'),
-    LabIconEntry(
-      slug: 'anthropic',
-      displayName: 'Anthropic',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('anthropic', 'Anthropic'),
     LabIconEntry(slug: 'deepseek', displayName: 'DeepSeek'),
     LabIconEntry(slug: 'qwen', displayName: 'Qwen'),
     LabIconEntry(slug: 'mistral', displayName: 'Mistral'),
     LabIconEntry(slug: 'meta', displayName: 'Meta'),
-    LabIconEntry(
-      slug: 'ollama',
-      displayName: 'Ollama',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('ollama', 'Ollama'),
     LabIconEntry(slug: 'openrouter', displayName: 'OpenRouter'),
-    LabIconEntry(slug: 'xai', displayName: 'xAI', isMonochromeBrand: true),
-    LabIconEntry(slug: 'grok', displayName: 'Grok', isMonochromeBrand: true),
-    LabIconEntry(slug: 'groq', displayName: 'Groq', isMonochromeBrand: true),
+    LabIconEntry.mono('xai', 'xAI'),
+    LabIconEntry.mono('grok', 'Grok'),
+    LabIconEntry.mono('groq', 'Groq'),
     LabIconEntry(slug: 'cohere', displayName: 'Cohere'),
     LabIconEntry(slug: 'perplexity', displayName: 'Perplexity'),
     LabIconEntry(slug: 'together', displayName: 'Together'),
@@ -410,47 +401,27 @@ class LabIconCatalog {
     LabIconEntry(slug: 'bedrock', displayName: 'Bedrock'),
     LabIconEntry(slug: 'vertexai', displayName: 'Vertex AI'),
     LabIconEntry(slug: 'kimi', displayName: 'Kimi'),
-    LabIconEntry(
-      slug: 'moonshot',
-      displayName: 'Moonshot',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('moonshot', 'Moonshot'),
     LabIconEntry(slug: 'zhipu', displayName: 'Zhipu'),
     LabIconEntry(slug: 'nvidia', displayName: 'NVIDIA'),
     LabIconEntry(slug: 'cloudflare', displayName: 'Cloudflare'),
-    LabIconEntry(
-      slug: 'github',
-      displayName: 'GitHub',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(
-      slug: 'lmstudio',
-      displayName: 'LM Studio',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('github', 'GitHub'),
+    LabIconEntry.mono('lmstudio', 'LM Studio'),
     LabIconEntry(slug: 'vllm', displayName: 'vLLM'),
     LabIconEntry(slug: 'sambanova', displayName: 'SambaNova'),
     LabIconEntry(slug: 'cerebras', displayName: 'Cerebras'),
-    LabIconEntry(slug: 'reka', displayName: 'Reka', isMonochromeBrand: true),
+    LabIconEntry.mono('reka', 'Reka'),
     LabIconEntry(slug: 'yi', displayName: 'Yi'),
     LabIconEntry(slug: 'minimax', displayName: 'MiniMax'),
     LabIconEntry(slug: 'siliconcloud', displayName: 'SiliconCloud'),
-    LabIconEntry(
-      slug: 'vercel',
-      displayName: 'Vercel',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('vercel', 'Vercel'),
     LabIconEntry(slug: 'deepinfra', displayName: 'DeepInfra'),
     LabIconEntry(slug: 'novita', displayName: 'Novita'),
-    LabIconEntry(
-      slug: 'replicate',
-      displayName: 'Replicate',
-      isMonochromeBrand: true,
-    ),
+    LabIconEntry.mono('replicate', 'Replicate'),
     LabIconEntry(slug: 'hyperbolic', displayName: 'Hyperbolic'),
   ];
 
-  static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
+  static final Map<String, LabIconEntry> _bySlug = {
     for (final e in all) e.slug: e,
   };
 
@@ -545,7 +516,7 @@ class LabIcon extends StatelessWidget {
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = <String, bool>{};
+  static final Map<String, bool> _existsCache = {};
 
   static bool _customIconExists(String path) {
     if (_existsCache.length > 128) _existsCache.clear();
@@ -599,10 +570,10 @@ class LabIcon extends StatelessWidget {
     return SizedBox.square(
       dimension: size + 12,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.borderHairline),
+          borderColor: theme.borderHairline,
+          radius: BorderRadius.circular(8),
         ),
         child: Center(child: mark),
       ),

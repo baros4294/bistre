@@ -88,7 +88,7 @@ String _skillLoadedLabel(
     return l10n.t(L10nKey.toolNameLoadedSkill, const <String, Object?>{
       'name': 'SKILL',
     });
-  return l10n.t(L10nKey.toolNameLoadedSkill, <String, Object?>{'name': clean});
+  return l10n.t(L10nKey.toolNameLoadedSkill, {'name': clean});
 }
 
 String _subagentLabel(
@@ -196,29 +196,29 @@ String _prettyUrl(String raw) {
   return clipText('${uri.host}$path', 84);
 }
 
+String? readLineRangeLabel(Map<String, Object?> args) {
+  final start =
+      (args['start_line'] as num?)?.toInt() ??
+      (args['offset'] as num?)?.toInt();
+  final end = (args['end_line'] as num?)?.toInt();
+  final limit = (args['limit'] as num?)?.toInt();
+  if (start != null && end != null && end >= start) {
+    return start == end ? 'L$start' : 'L$start-$end';
+  }
+  if (start != null && limit != null && limit > 0) {
+    final computedEnd = start + limit - 1;
+    return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
+  }
+  return start != null ? 'L$start+' : null;
+}
+
 String? _rangeForEntry(
   String lower,
   Map<String, Object?> args,
   String? diffText,
 ) {
-  if (isReadTool(lower)) {
-    final start =
-        (args['start_line'] as num?)?.toInt() ??
-        (args['offset'] as num?)?.toInt();
-    final end = (args['end_line'] as num?)?.toInt();
-    final limit = (args['limit'] as num?)?.toInt();
-    if (start != null && end != null && end >= start) {
-      return start == end ? 'L$start' : 'L$start-$end';
-    }
-    if (start != null && limit != null && limit > 0) {
-      final computedEnd = start + limit - 1;
-      return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
-    }
-    if (start != null) return 'L$start+';
-  }
-  if (isEditTool(lower)) {
-    return diffLineRangeLabel(diffText);
-  }
+  if (isReadTool(lower)) return readLineRangeLabel(args);
+  if (isEditTool(lower)) return diffLineRangeLabel(diffText);
   return null;
 }
 
@@ -246,7 +246,7 @@ String consequenceHeaderLabel({
     if (isStreaming) return l10n.t(L10nKey.chatThinkingLabel);
     if (totalDurationMs > 0) {
       final roundedMs = totalDurationMs < 1000 ? 1000 : totalDurationMs;
-      return l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+      return l10n.t(L10nKey.chatThinkingDuration, {
         'duration': l10n.formatDuration(roundedMs),
       });
     }
@@ -301,7 +301,7 @@ String consequenceHeaderLabel({
 
   List<String> explorationParts({required bool useFileNoun}) {
     final fileCount = readFiles.isNotEmpty ? readFiles.length : readCount;
-    return <String>[
+    return [
       if (fileCount > 0)
         l10n.t(
           useFileNoun
@@ -323,28 +323,20 @@ String consequenceHeaderLabel({
   String lead;
   if (editedFiles.isNotEmpty) {
     lead = editedFiles.length == 1
-        ? l10n.t(L10nKey.chatActivityEditedFile, <String, Object?>{
-            'file': editedFiles.first,
-          })
-        : l10n.t(L10nKey.chatActivityEditedFiles, <String, Object?>{
+        ? l10n.t(L10nKey.chatActivityEditedFile, {'file': editedFiles.first})
+        : l10n.t(L10nKey.chatActivityEditedFiles, {
             'count': editedFiles.length,
           });
     if (shellCount > 0) {
       secondary.add(
-        l10n.t(L10nKey.chatActivityRanCommands, <String, Object?>{
-          'count': shellCount,
-        }),
+        l10n.t(L10nKey.chatActivityRanCommands, {'count': shellCount}),
       );
     }
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (shellCount > 0) {
     lead = shellCount == 1 && firstShellCmd != null && firstShellCmd.isNotEmpty
-        ? l10n.t(L10nKey.chatActivityRanCommand, <String, Object?>{
-            'command': firstShellCmd,
-          })
-        : l10n.t(L10nKey.chatActivityRanCommands, <String, Object?>{
-            'count': shellCount,
-          });
+        ? l10n.t(L10nKey.chatActivityRanCommand, {'command': firstShellCmd})
+        : l10n.t(L10nKey.chatActivityRanCommands, {'count': shellCount});
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (leadOtherTool != null) {
     final args = memoizedDecodeToolArgs(
@@ -367,7 +359,7 @@ String consequenceHeaderLabel({
     final parts = explorationParts(useFileNoun: true);
     lead = parts.isEmpty
         ? l10n.t(L10nKey.chatActivityExplored)
-        : l10n.t(L10nKey.chatActivityExploredSummary, <String, Object?>{
+        : l10n.t(L10nKey.chatActivityExploredSummary, {
             'items': parts.join(', '),
           });
   }
@@ -466,7 +458,7 @@ final RegExp _kBareUrlRe = RegExp(r'https?://[^\s<>()"\]]+');
 /// or numbered title + URL lines).
 List<ParsedWebSearchHit> parseWebSearchResults(String outputText) {
   final clean = outputText.trim();
-  if (clean.isEmpty) return const <ParsedWebSearchHit>[];
+  if (clean.isEmpty) return const [];
   final hits = <ParsedWebSearchHit>[];
   final seen = <String>{};
 

@@ -114,10 +114,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         ? theme.statusWarn
         : theme.accentBrass;
     final label = limit == null
-        ? l10n.t(L10nKey.chatContextGaugeUsed, <String, Object?>{
+        ? l10n.t(L10nKey.chatContextGaugeUsed, {
             'used': l10n.compactCount(used),
           })
-        : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
+        : l10n.t(L10nKey.chatContextGaugeOfLimit, {
             'used': l10n.compactCount(used),
             'limit': l10n.compactCount(limit),
           });
@@ -141,7 +141,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
     final shortLabel = (limit == null || limit <= 0)
         ? (used == 0 ? null : l10n.compactCount(used))
-        : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
+        : l10n.t(L10nKey.chatContextGaugeShort, {
             'used': l10n.compactCount(used),
             'limit': l10n.compactCount(limit),
             'percent': contextPercent(used, limit),
@@ -155,7 +155,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
           minSize: minTapTarget,
           child: HoverHint(
             message: l10n.t(L10nKey.chatContextOpen),
-            child: ValueListenableBuilder<bool>(
+            child: ValueListenableBuilder(
               valueListenable: _popover.openListenable,
               builder: (_, isOpen, _) => BistreInteractive(
                 onTap: _toggle,
@@ -166,9 +166,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                 pressScale: 0.96,
                 hoverScale: 1.012,
                 builder: (_, hovered, _) => DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: hovered ? theme.hoverTint : null,
-                    borderRadius: BistreRadius.control,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -176,9 +175,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                       ring,
                       if (widget.showLabel && shortLabel != null) ...[
                         const SizedBox(width: 6),
-                        InkText(
+                        InkText.caption(
                           shortLabel,
-                          role: InkTextRole.captionMeta,
                           color: hovered ? theme.inkSecondary : theme.inkMuted,
                         ),
                       ],

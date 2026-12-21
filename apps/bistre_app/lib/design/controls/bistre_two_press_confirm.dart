@@ -191,7 +191,7 @@ class _BistreTwoPressConfirmButtonState
           );
     return Stack(
       fit: StackFit.passthrough,
-      children: <Widget>[
+      children: [
         Focus(
           focusNode: _focusNode,
           skipTraversal: true,

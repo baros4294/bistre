@@ -83,13 +83,13 @@ const String kHistoryLimitKvKey = 'settings.history_message_limit';
 const String kUiPrefsKvKey = 'settings.ui_prefs';
 
 /// The history limits Settings offers, in messages; 0 sends every message.
-const List<int> kHistoryLimits = <int>[0, 10, 20, 50, 100];
+const List<int> kHistoryLimits = [0, 10, 20, 50, 100];
 
 /// Pasted text longer than this many characters joins the message as a text file.
 const int kPasteAsFileChars = 8000;
 
 /// Image MIME types accepted from Android soft keyboards (`InputConnection.commitContent`).
-const List<String> kComposerInsertedImageMimeTypes = <String>[
+const List<String> kComposerInsertedImageMimeTypes = [
   'image/png',
   'image/jpeg',
   'image/jpg',
@@ -97,7 +97,7 @@ const List<String> kComposerInsertedImageMimeTypes = <String>[
   'image/gif',
 ];
 
-const Map<String, String> kImageMimeExt = <String, String>{
+const Map<String, String> kImageMimeExt = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
@@ -121,10 +121,7 @@ class PromptPreset {
   final String name;
   final String text;
 
-  Map<String, Object?> toJson() => <String, Object?>{
-    'name': name,
-    'text': text,
-  };
+  Map<String, Object?> toJson() => {'name': name, 'text': text};
 }
 
 /// The open chat's left-out messages and goal, and the side question shown beside it.
@@ -137,10 +134,10 @@ class FolioChatActionState {
   String sideQuestion = '';
   String? sideAnswer;
   bool sideBusy = false;
-  final Set<String> generatingTitleThreads = <String>{};
-  final List<String> uiLogEntries = <String>[];
+  final Set<String> generatingTitleThreads = {};
+  final List<String> uiLogEntries = [];
   String? lastDiagnosticDetail;
-  List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
+  List<EngineBackgroundTask> backgroundTasks = const [];
   bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
@@ -155,9 +152,9 @@ class FolioChatActionState {
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
   String filesThreadId = '';
-  List<EngineChatFile> chatFiles = const <EngineChatFile>[];
-  List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
-  List<PromptPreset> presets = const <PromptPreset>[];
+  List<EngineChatFile> chatFiles = const [];
+  List<EngineSkillIndex> appSkills = const [];
+  List<PromptPreset> presets = const [];
   String? presetsSourceJson;
   bool loaded = false;
   bool wipePending = false;
@@ -215,7 +212,7 @@ AndroidServicePlan androidServicePlan({
 
 /// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
-const Set<String> kVolatilePortableMetaKeys = <String>{
+const Set<String> kVolatilePortableMetaKeys = {
   'server_state',
   'reasoning_blocks',
   'signature',

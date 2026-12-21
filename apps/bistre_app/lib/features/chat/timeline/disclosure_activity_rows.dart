@@ -48,7 +48,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = widget.durationMs > 0
-        ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+        ? l10n.t(L10nKey.chatThinkingDuration, {
             'duration': l10n.formatDuration(
               widget.durationMs < 1000 ? 1000 : widget.durationMs,
             ),
@@ -127,7 +127,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
           for (var i = 0; i < widget.entries.length; i++) ...[
             if (i > 0) const SizedBox(height: 4),
             ToolTimelineRow(
-              key: ValueKey<String>(widget.entries[i].id),
+              key: ValueKey(widget.entries[i].id),
               entry: widget.entries[i],
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
@@ -182,13 +182,7 @@ class _DisclosureActivityRow extends StatelessWidget {
                   chevron,
                 const SizedBox(width: 6),
                 Expanded(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    color: color,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: InkText.caption(label, color: color, singleLine: true),
                 ),
                 if (leadingIcon != null) chevron,
               ],

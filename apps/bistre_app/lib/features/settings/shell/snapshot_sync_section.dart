@@ -75,7 +75,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _sync
       ..removeListener(_onSyncChanged)
       ..dispose();
-    disposeNotifiers(<ChangeNotifier>[
+    disposeNotifiers([
       _endpointCtrl,
       _prefixCtrl,
       _usernameCtrl,
@@ -189,7 +189,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
           key: Key(keyName),
@@ -305,12 +305,11 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkText(
-            l10n.t(L10nKey.settingsSyncConflictBanner, <String, Object?>{
+          InkText.caption(
+            l10n.t(L10nKey.settingsSyncConflictBanner, {
               'rev': conflict.revision,
               'device': conflict.deviceId,
             }),
-            role: InkTextRole.captionMeta,
             color: theme.statusWarn,
           ),
           const SizedBox(height: 10),
@@ -402,7 +401,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     final ctrl = widget.controller;
     final cfg = _sync.config;
     final statusText = cfg.lastSyncedRevision > 0
-        ? l10n.t(L10nKey.settingsSyncStatusSynced, <String, Object?>{
+        ? l10n.t(L10nKey.settingsSyncStatusSynced, {
             'rev': cfg.lastSyncedRevision,
             'time': _formatSyncTime(cfg.lastSyncedAtMs),
           })
@@ -416,9 +415,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         BistreSettingRow(
           label: l10n.t(L10nKey.settingsSyncBackend),
           description: statusText,
-          trailing: BistreSegmentedControl<String>(
+          trailing: BistreSegmentedControl(
             selected: _backend,
-            options: settingsSegmentedOptions<String>(l10n, const [
+            options: settingsSegmentedOptions(l10n, const [
               ('disabled', L10nKey.settingsSyncBackendOff),
               ('webdav', L10nKey.settingsSyncBackendWebdav),
               ('s3', L10nKey.settingsSyncBackendS3),

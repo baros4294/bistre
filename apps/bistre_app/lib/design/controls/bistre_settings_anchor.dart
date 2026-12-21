@@ -46,7 +46,7 @@ class SettingsAnchorScope extends StatefulWidget {
 }
 
 class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
-  final Map<String, GlobalKey> _anchors = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _anchors = {};
   ScrollController? Function()? _scrollProvider;
 
   String? _highlightedAnchorKey;
@@ -391,7 +391,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       return KeyedSubtree(
         key: _targetKey,
         child: DecoratedBox(
-          key: ValueKey<String>('setting_highlight_static_${widget.anchorKey}'),
+          key: ValueKey('setting_highlight_static_${widget.anchorKey}'),
           decoration: BoxDecoration(
             color: theme.accentBrass.withValues(
               alpha: theme.isDark ? 0.16 : 0.11,
@@ -416,9 +416,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
           final baseAlpha = theme.isDark ? 0.18 : 0.14;
           final alpha = (baseAlpha + peak * 0.12).clamp(0.0, 0.35);
           return DecoratedBox(
-            key: ValueKey<String>(
-              'setting_highlight_pulse_${widget.anchorKey}',
-            ),
+            key: ValueKey('setting_highlight_pulse_${widget.anchorKey}'),
             decoration: BoxDecoration(
               color: theme.accentBrass.withValues(alpha: alpha),
               borderRadius: widget.borderRadius,

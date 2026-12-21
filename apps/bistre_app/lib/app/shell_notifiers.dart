@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../bridge/bistre_engine.dart';
 import '../features/chat/markdown/search_highlight_spans.dart'
     show SearchHighlightSpec;
-import '../features/shell/chrome/inline_find_helper.dart' show InlineFindMatch;
+import '../features/shell/chrome/shell_search_coordinator.dart'
+    show InlineFindMatch;
 import '../l10n/l10n_keys.g.dart';
 
 /// Semantic tone for a floating pill toast.
@@ -211,8 +212,8 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
 /// rebuilds only those two regions.
 class SearchNotifier extends ChangeNotifier {
   String _query = '';
-  List<EngineSearchHit> _hits = const <EngineSearchHit>[];
-  List<InlineFindMatch> _matches = const <InlineFindMatch>[];
+  List<EngineSearchHit> _hits = const [];
+  List<InlineFindMatch> _matches = const [];
   int _activeMatchIndex = -1;
   Set<String> _matchingNodeIds = const <String>{};
 
@@ -283,8 +284,8 @@ class SearchNotifier extends ChangeNotifier {
   /// Clears the query, hits, and active match state.
   void clear() => update(
     query: '',
-    hits: const <EngineSearchHit>[],
-    matches: const <InlineFindMatch>[],
+    hits: const [],
+    matches: const [],
     activeMatchIndex: -1,
   );
 }

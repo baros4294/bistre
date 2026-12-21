@@ -238,10 +238,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
+                padding: BistreSpacing.xy(10, 7),
                 child: Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
@@ -253,9 +250,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     ],
                     if (widget.expand)
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           currentLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkPrimary,
                           maxLines: 1,
                           softWrap: false,
@@ -264,9 +260,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                       )
                     else
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           currentLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkPrimary,
                           maxLines: 1,
                           softWrap: false,
@@ -302,7 +297,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       alignStart: widget.alignStart,
       preferAbove: widget.preferAbove,
       preferBelow: !widget.preferAbove,
-      surfaceKey: const ValueKey<String>('bistre_dropdown_menu'),
+      surfaceKey: const ValueKey('bistre_dropdown_menu'),
       padding: const EdgeInsetsDirectional.all(5),
       borderRadius: 10,
       verticalGap: 4,
@@ -375,10 +370,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
             border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
+            padding: BistreSpacing.xy(10, 8),
             child: Row(
               children: [
                 if (option.leading != null) ...[

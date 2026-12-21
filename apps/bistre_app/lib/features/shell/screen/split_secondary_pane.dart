@@ -31,7 +31,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
   String? _loadedThreadId;
-  List<EngineNode> _nodes = const <EngineNode>[];
+  List<EngineNode> _nodes = const [];
   int _loadGen = 0;
 
   @override
@@ -123,7 +123,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     final threads = ctrl.threads;
     final options = <BistreDropdownOption<String>>[
       for (final t in threads)
-        BistreDropdownOption<String>(value: t.id, label: t.title),
+        BistreDropdownOption(value: t.id, label: t.title),
     ];
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
@@ -136,12 +136,11 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                 ? InkText(
                     l10n.t(L10nKey.paletteSplitView),
                     role: InkTextRole.labelStrong,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   )
                 : Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: BistreDropdown<String>(
+                    child: BistreDropdown(
                       options: options,
                       selected: thread?.id ?? options.first.value,
                       alignStart: true,
@@ -197,11 +196,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       body = Directionality(
         textDirection:
             contentDirection(node.content) ?? Directionality.of(context),
-        child: InkText(
-          node.content,
-          role: InkTextRole.bodyCompact,
-          color: theme.inkPrimary,
-        ),
+        child: InkText.compact(node.content, color: theme.inkPrimary),
       );
     } else if (!isUser && node.content.trim().isEmpty) {
       body = const SizedBox.shrink();
@@ -224,11 +219,10 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkText(
+            InkText.caption(
               isUser
                   ? l10n.t(L10nKey.shellRoleUser)
                   : l10n.t(L10nKey.shellRoleAssistant),
-              role: InkTextRole.captionMeta,
               color: isUser ? theme.accentBrass : theme.inkMuted,
             ),
             const SizedBox(height: 4),
@@ -257,9 +251,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
           Expanded(
             child: _nodes.isEmpty
                 ? Center(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.chatEmptyIntro),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                   )

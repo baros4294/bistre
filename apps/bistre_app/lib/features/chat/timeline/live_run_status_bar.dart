@@ -9,7 +9,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart';
 import 'activity_timeline_helpers.dart';
 import 'tool_timeline_view.dart';
 
@@ -101,7 +100,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
 
     return SelectionContainer.disabled(
       child: RepaintBoundary(
-        child: ValueListenableBuilder<LiveTurn?>(
+        child: ValueListenableBuilder(
           valueListenable: ctrl.liveTurn,
           builder: (context, turn, _) {
             final startedMs =
@@ -128,10 +127,9 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             final String phaseAnnouncement;
             var immediateAnnounce = false;
             if (awaiting != null) {
-              message = l10n.t(
-                L10nKey.chatStatusWaitingApproval,
-                <String, Object?>{'elapsed': elapsedStr},
-              );
+              message = l10n.t(L10nKey.chatStatusWaitingApproval, {
+                'elapsed': elapsedStr,
+              });
               dotColor = theme.accentWax;
               phaseAnnouncement = l10n.t(
                 L10nKey.studioRunStatusWaitingApproval,
@@ -146,15 +144,15 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   runningTool.argumentsJson,
                 ),
               );
-              message = l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
+              message = l10n.t(L10nKey.chatStatusRunningTool, {
                 'tool': toolLabel,
                 'elapsed': elapsedStr,
               });
               dotColor = theme.accentBrass;
-              phaseAnnouncement = l10n.t(
-                L10nKey.chatStatusRunningTool,
-                <String, Object?>{'tool': toolLabel, 'elapsed': ''},
-              );
+              phaseAnnouncement = l10n.t(L10nKey.chatStatusRunningTool, {
+                'tool': toolLabel,
+                'elapsed': '',
+              });
             } else {
               final textWords = turn?.resolvedTextWordCount ?? 0;
               final hasAnswer = textWords > 0;
@@ -192,9 +190,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 _lastWordFrameStamp = frameStamp;
                 final parts = <String>[
                   if (words > 0)
-                    l10n.t(L10nKey.chatStatusWordCount, <String, Object?>{
-                      'count': words,
-                    }),
+                    l10n.t(L10nKey.chatStatusWordCount, {'count': words}),
                   elapsedStr,
                 ];
                 final meta = l10n.joinMeta(parts);
@@ -226,12 +222,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               return _cachedBody!;
             }
             _cachedBodyKey = bodyKey;
-            final label = InkText(
-              message,
-              role: InkTextRole.captionMeta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            );
+            final label = InkText.caption(message, singleLine: true);
             final inner = widget.compactMetaOnly
                 ? label
                 : Row(

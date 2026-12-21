@@ -39,17 +39,16 @@ class BistreDesktopHost {
   BistreDesktopHost._();
 
   static const MethodChannel _channel = MethodChannel('bistre/desktop_host');
-  static final Set<VoidCallback> _systemThemeListeners = <VoidCallback>{};
+  static final Set<VoidCallback> _systemThemeListeners = {};
   static final Set<void Function(DesktopWindowBounds bounds)>
   _windowBoundsListeners = <void Function(DesktopWindowBounds bounds)>{};
   static final Set<void Function(String pcmBase64)> _micPcmListeners =
       <void Function(String pcmBase64)>{};
   static final Set<void Function(List<String> paths)> _filesDroppedListeners =
       <void Function(List<String> paths)>{};
-  static final Set<VoidCallback> _quickEntryListeners = <VoidCallback>{};
-  static final Set<VoidCallback> _mediaPlaybackFailedListeners =
-      <VoidCallback>{};
-  static final Set<VoidCallback> _hostPasteListeners = <VoidCallback>{};
+  static final Set<VoidCallback> _quickEntryListeners = {};
+  static final Set<VoidCallback> _mediaPlaybackFailedListeners = {};
+  static final Set<VoidCallback> _hostPasteListeners = {};
   static bool _channelHandlerAttached = false;
   static File? _chimeTempFile;
   static const String _kChimeTempPrefix = 'bistre_chime_';
@@ -215,7 +214,7 @@ class BistreDesktopHost {
     if (!Platform.isWindows) return;
     final ok = await _invoke<bool?>(
       'setQuickEntryHotkey',
-      args: <String, Object?>{'combo': combo},
+      args: {'combo': combo},
       fallback: null,
     );
     // Only the host's `false` means another app holds the combo; the notice says so.
@@ -327,7 +326,7 @@ class BistreDesktopHost {
     if (!canSaveFiles) return null;
     return _invoke<String?>(
       'pickLocalFile',
-      args: <String, Object?>{
+      args: {
         'title': title,
         'filterLabel': filterLabel,
         'filterSpec': filterSpec,
@@ -342,7 +341,7 @@ class BistreDesktopHost {
     if (!canSaveFiles) return null;
     final chosen = await _invoke<String?>(
       'pickLocalFolder',
-      args: <String, Object?>{'title': title},
+      args: {'title': title},
       fallback: null,
     );
     return chosen != null && chosen.trim().isNotEmpty ? chosen.trim() : null;
@@ -364,15 +363,7 @@ class BistreDesktopHost {
     required String body,
     bool playSound = false,
   }) async {
-    if (Platform.isWindows) {
-      await _invokeBool('showNotification', {
-        'title': title,
-        'body': body,
-        'playSound': playSound,
-      });
-      return;
-    }
-    if (Platform.isAndroid) {
+    if (Platform.isWindows || Platform.isAndroid) {
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
@@ -510,7 +501,7 @@ class BistreDesktopHost {
     if (!canSaveFiles) return null;
     return _invoke<String?>(
       'saveLocalFile',
-      args: <String, Object?>{
+      args: {
         'title': title,
         'defaultName': defaultName,
         'filterLabel': filterLabel,
@@ -522,7 +513,7 @@ class BistreDesktopHost {
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
   /// `process_util::BLOCKED_OPEN_EXTENSIONS` and Windows runner `IsBlockedOpenExtension`).
-  static const Set<String> blockedOpenExtensions = <String>{
+  static const Set<String> blockedOpenExtensions = {
     'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', //
     'wsf', 'wsh', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'jar', 'lnk',
     'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'msc', 'sh', 'appimage',

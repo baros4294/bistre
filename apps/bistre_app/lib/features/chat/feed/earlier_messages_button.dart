@@ -29,16 +29,13 @@ class PassageBranchPager extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgSurface,
-        borderRadius: BistreRadius.full,
-        border: Border.all(color: theme.borderHairline),
+        borderColor: theme.borderHairline,
+        radius: BistreRadius.full,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 3,
-          vertical: 1,
-        ),
+        padding: BistreSpacing.xy(3, 1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -51,12 +48,11 @@ class PassageBranchPager extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
-              child: InkText(
-                l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
+              child: InkText.caption(
+                l10n.t(L10nKey.chatBranchIndicator, {
                   'current': index + 1,
                   'total': total,
                 }),
-                role: InkTextRole.captionMeta,
                 color: theme.accentBrass,
               ),
             ),
@@ -89,7 +85,7 @@ List<ContextMenuEntry> buildPassageMenuEntries({
   final inspectTurn = w.onInspectTurnDetails;
   final delete = w.onDelete;
   final exclude = w.onToggleExcluded;
-  return <ContextMenuEntry>[
+  return [
     if (isAssistant)
       ContextMenuEntry(
         label: l10n.t(L10nKey.chatActionReply),

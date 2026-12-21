@@ -71,8 +71,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             child: InkText(
               revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
               role: InkTextRole.codeBlock,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           const SizedBox(width: 4),

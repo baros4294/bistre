@@ -21,7 +21,7 @@ typedef _TokenSpec = (
 
 typedef _TokenGroup = (L10nKey titleKey, List<_TokenSpec> tokens);
 
-final List<_TokenGroup> _kSurfaceGroups = <_TokenGroup>[
+final List<_TokenGroup> _kSurfaceGroups = [
   (
     L10nKey.settingsAppearanceSurfaceGroupSurfaces,
     <_TokenSpec>[
@@ -150,7 +150,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     return BistreSettingRow(
       label: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
       trailing: EngravedButton(
-        key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
+        key: const ValueKey('appearance_customize_surfaces_toggle'),
         label: l10n.t(L10nKey.settingsAppearancePickColor),
         compact: true,
         expanded: _open,
@@ -173,9 +173,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.settingsAppearanceAutoContrast),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -195,7 +194,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: EngravedButton(
-                    key: const ValueKey<String>('appearance_reset_all_colors'),
+                    key: const ValueKey('appearance_reset_all_colors'),
                     label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
                     compact: true,
                     onPressed: () {
@@ -215,10 +214,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     top: BistreSpacing.s8,
                     bottom: BistreSpacing.s4,
                   ),
-                  child: InkText(
-                    l10n.t(titleKey),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  child: InkText.caption(l10n.t(titleKey)),
                 ),
                 for (final token in tokens)
                   _buildTokenRow(
@@ -275,7 +271,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                 children: [
                   Expanded(
                     child: PressableArea(
-                      key: ValueKey<String>('surface_token_$tokenKey'),
+                      key: ValueKey('surface_token_$tokenKey'),
                       label: l10n.t(labelKey),
                       expanded: isOpen,
                       onPressed: toggle,
@@ -284,26 +280,24 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           SizedBox.square(
                             dimension: 22,
                             child: DecoratedBox(
-                              decoration: BoxDecoration(
+                              decoration: bistreBox(
                                 color: liveColor,
-                                borderRadius: BistreRadius.chip,
-                                border: Border.all(color: theme.borderHairline),
+                                borderColor: theme.borderHairline,
+                                radius: BistreRadius.chip,
                               ),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: InkText(
+                            child: InkText.compact(
                               l10n.t(labelKey),
-                              role: InkTextRole.bodyCompact,
                               color: theme.inkPrimary,
                             ),
                           ),
                           Directionality(
                             textDirection: TextDirection.ltr,
-                            child: InkText(
+                            child: InkText.caption(
                               hexLabel,
-                              role: InkTextRole.captionMeta,
                               color: isOverridden
                                   ? theme.accentWax
                                   : theme.inkMuted,
@@ -329,7 +323,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                       dimension: 28,
                       semanticsLabel: l10n.t(
                         L10nKey.settingsAppearanceResetColor,
-                        <String, Object?>{'name': l10n.t(labelKey)},
+                        {'name': l10n.t(labelKey)},
                       ),
                       onPressed: () =>
                           _updateOverrides(overrides.withToken(tokenKey, null)),

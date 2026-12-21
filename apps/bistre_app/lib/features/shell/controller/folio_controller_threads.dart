@@ -5,7 +5,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
-import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -271,7 +270,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid == null) return;
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       session.clearDiagnosticFor(tid);
       final created = await gateway.translateNode(
         threadId: tid,
@@ -298,16 +297,14 @@ mixin FolioThreadsMixin on FolioControllerBase {
       catalog.walletDailySpendMicros = spend;
       showToast(L10nKey.toastTranslated);
       notify(StoreMask.thread | StoreMask.sessionComposer | StoreMask.catalog);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// Copies the conversation up to [nodeId] into a new chat and opens it.
   Future<void> branchIntoNewChat(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    try {
+    await guardVoid(() async {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
       threadStore.upsertThread(fork, reorder: true);
@@ -315,9 +312,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
       notify(StoreMask.threadSwitch);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   Future<void> _finishBranchMutation({
@@ -352,7 +347,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   }) async {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    await guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
@@ -363,9 +358,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         toast: toast,
         refreshStorage: refreshStorage,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// `/rewind`: removes the last message the user sent with everything after it.
@@ -515,52 +508,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid != null) await cancelStreamingFor(tid);
   }
 
-  Future<void> updateSearch(
-    String query, {
-    String? preferredNodeId,
-    bool revealMatch = true,
-  }) => runInlineFindUpdate(
-    this,
-    query,
-    preferredNodeId: preferredNodeId,
-    revealMatch: revealMatch,
-  );
-
-  @override
-  void refreshInlineFindMatches({String? preferredNodeId}) =>
-      refreshInlineFindForController(this, preferredNodeId: preferredNodeId);
-
-  Future<void> stepInlineFind(int delta) =>
-      stepInlineFindForController(this, delta);
-
-  Future<void> seedInlineFindFromGlobalHit({
-    required String query,
-    required String threadId,
-    required String nodeId,
-  }) => seedInlineFindFromHitForController(
-    this,
-    query: query,
-    threadId: threadId,
-    nodeId: nodeId,
-  );
-
-  Future<List<EngineSearchHit>> searchGlobalMessages(
-    String query, {
-    String? workspaceId,
-    String? role,
-    int? createdAfterMs,
-    int? createdBeforeMs,
-    int limit = 50,
-  }) => searchGlobalMessagesForController(
-    this,
-    query,
-    workspaceId: workspaceId,
-    role: role,
-    createdAfterMs: createdAfterMs,
-    createdBeforeMs: createdBeforeMs,
-    limit: limit,
-  );
-
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
 
   /// The app's open folder (Settings); a chat works in [workspaceRootPath].
@@ -574,8 +521,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
   /// The open chat's tool rows: never another chat's.
   List<ToolActivityEntry> get toolActivities =>
-      session.toolActivitiesByThread[threadStore.activeThread?.id] ??
-      const <ToolActivityEntry>[];
+      session.toolActivitiesByThread[threadStore.activeThread?.id] ?? const [];
 
   List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
 
@@ -584,47 +530,44 @@ mixin FolioThreadsMixin on FolioControllerBase {
   static Object? _decodeKv(String? raw) =>
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
-  Future<void> loadAgentWorkspaceConfig() async {
-    try {
-      final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
-        gateway.getKvMeta('agent.workspace_root'),
-        gateway.getKvMeta('agent.web_search'),
-        gateway.getKvMeta('agent.tool_permissions'),
-        gateway.getKvMeta('agent.mcp_servers'),
-      ).wait;
-      if (session.disposed) return;
-      threadStore.workspaceRootPath = rawRoot ?? '';
-      catalog.webSearchEndpoint = rawSearch ?? '';
-      prefs.profileAvatarPath = prefs.settings.userAvatarPath;
-      if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
-        threadStore.toolPermissions = <String, String>{
-          for (final e in perms.entries)
-            if (e.value is String) e.key: e.value! as String,
-        };
-      }
-      if (_decodeKv(rawMcp) case final List<Object?> servers) {
-        catalog.mcpServers = servers
-            .whereType<Map<String, Object?>>()
-            .map(EngineMcpServerConfig.fromJson)
-            .toList(growable: false);
-      }
-    } catch (e) {
-      noteNonFatal('agent_workspace_config_load', e);
-    }
-  }
+  Future<void> loadAgentWorkspaceConfig() =>
+      nonFatalVoid('agent_workspace_config_load', () async {
+        final (rawRoot, rawSearch, rawPerms, rawMcp) = await (
+          gateway.getKvMeta('agent.workspace_root'),
+          gateway.getKvMeta('agent.web_search'),
+          gateway.getKvMeta('agent.tool_permissions'),
+          gateway.getKvMeta('agent.mcp_servers'),
+        ).wait;
+        if (session.disposed) return;
+        threadStore.workspaceRootPath = rawRoot ?? '';
+        catalog.webSearchEndpoint = rawSearch ?? '';
+        prefs.profileAvatarPath = prefs.settings.userAvatarPath;
+        if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
+          threadStore.toolPermissions = <String, String>{
+            for (final e in perms.entries)
+              if (e.value is String) e.key: e.value! as String,
+          };
+        }
+        if (_decodeKv(rawMcp) case final List<Object?> servers) {
+          catalog.mcpServers = servers
+              .whereType<Map<String, Object?>>()
+              .map(EngineMcpServerConfig.fromJson)
+              .toList(growable: false);
+        }
+      });
 
   @override
   Future<int> loadThreadKvExtras(
     String threadId,
     int generation, {
     bool notifyOnComplete = true,
-  }) async {
+  }) {
     final startVersion = ++threadStore.threadExtrasVersion;
     bool isStale() =>
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    try {
+    return nonFatalOr('thread_kv_extras_load', 0, () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),
@@ -647,10 +590,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         ..activeChatSpendLimitMicros = int.tryParse((rawLimit ?? '').trim());
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal('thread_kv_extras_load', e);
-      return 0;
-    }
+    });
   }
 
   void setReplyPrefill(String text) {
@@ -689,15 +629,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
     }
     notify(StoreMask.thread);
-    try {
+    await nonFatalVoid('toggle_pin_node', () async {
       await gateway.setKvMeta(
         'thread_pinned_nodes:$tid',
         jsonEncode(next.toList(growable: false)),
       );
       showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-    } catch (e) {
-      noteNonFatal('toggle_pin_node', e);
-    }
+    });
   }
 
   void togglePinnedPanel() {

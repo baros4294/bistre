@@ -40,13 +40,12 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   final FocusNode _mobilePageHeaderFocus = FocusNode(
     debugLabel: 'settings_mobile_page_header',
   );
-  late final Map<SettingsTab, FocusNode> _mobileCardFocusNodes =
-      <SettingsTab, FocusNode>{
-        for (final t in kSettingsTabs)
-          t.$1: FocusNode(debugLabel: 'settings_mobile_card_${t.$1.name}'),
-      };
+  late final Map<SettingsTab, FocusNode> _mobileCardFocusNodes = {
+    for (final t in kSettingsTabs)
+      t.$1: FocusNode(debugLabel: 'settings_mobile_card_${t.$1.name}'),
+  };
   SettingsTab? _lastOpenedMobileTab;
-  final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
+  final Set<SettingsTab> _expandedMobileSearchTabs = {};
 
   /// The open page, or null at the root list. A general "open Settings" lands on the list;
   /// an explicit link to a specific page (including Providers & Keys) opens that page directly.
@@ -134,18 +133,14 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       SettingsTab.providers => l10n.joinMeta(<String>[
         if (ctrl.activeProvider?.name.isNotEmpty ?? false)
           ctrl.activeProvider!.name,
-        l10n.t(L10nKey.settingsSubProviders, <String, Object?>{
-          'count': ctrl.providers.length,
-        }),
+        l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
       ]),
-      SettingsTab.assistants => l10n.t(
-        L10nKey.settingsSubAssistants,
-        <String, Object?>{'count': ctrl.assistants.length},
-      ),
-      SettingsTab.projects => l10n.t(
-        L10nKey.settingsSubProjects,
-        <String, Object?>{'count': ctrl.projects.length},
-      ),
+      SettingsTab.assistants => l10n.t(L10nKey.settingsSubAssistants, {
+        'count': ctrl.assistants.length,
+      }),
+      SettingsTab.projects => l10n.t(L10nKey.settingsSubProjects, {
+        'count': ctrl.projects.length,
+      }),
       SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
       SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
@@ -208,10 +203,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 10,
-          ),
+          padding: BistreSpacing.xy(BistreSpacing.s12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -272,7 +264,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           announcementForAnchor: (anchorKey) {
             final entry = settingsSearchEntryByAnchor(anchorKey);
             if (entry == null) return null;
-            return l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+            return l10n.t(L10nKey.settingsSearchRevealed, {
               'label': l10n.t(entry.labelKey),
             });
           },
@@ -285,7 +277,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         top: false,
         includeKeyboard: true,
       );
-      final listPad = EdgeInsetsDirectional.fromSTEB(
+      final listPad = BistreSpacing.steb(
         BistreSpacing.s12 + safeBody.start,
         BistreSpacing.s12,
         BistreSpacing.s12 + safeBody.end,

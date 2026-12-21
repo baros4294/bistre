@@ -222,7 +222,7 @@ final class LiveTextRope {
 
 /// O(count) FIFO text queue avoiding `O(pending^2)` `.toString()` + substring copies per frame.
 final class ChunkedPendingQueue {
-  final List<String> _chunks = <String>[];
+  final List<String> _chunks = [];
   int _headIdx = 0;
   int _headOffset = 0;
   int _length = 0;

@@ -70,9 +70,9 @@ class ComposerTriggerMenu extends StatelessWidget {
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: reduceMotionOverride,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+          radius: const BorderRadius.vertical(top: Radius.circular(15)),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
@@ -82,11 +82,7 @@ class ComposerTriggerMenu extends StatelessWidget {
             children: [
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 6),
-                child: InkText(
-                  title,
-                  role: InkTextRole.captionMeta,
-                  color: theme.accentBrass,
-                ),
+                child: InkText.caption(title, color: theme.accentBrass),
               ),
               const FolioDivider(),
               // A row cut at the bottom fades out: the list scrolls.
@@ -95,10 +91,7 @@ class ComposerTriggerMenu extends StatelessWidget {
                   fadeColor: theme.bgElevated,
                   child: items.length <= 6
                       ? SingleChildScrollView(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
+                          padding: BistreSpacing.xy(6, 4),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -109,10 +102,7 @@ class ComposerTriggerMenu extends StatelessWidget {
                           ),
                         )
                       : ListView.builder(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
+                          padding: BistreSpacing.xy(6, 4),
                           itemCount: items.length,
                           itemBuilder: (_, index) => buildRow(index),
                         ),
@@ -153,15 +143,9 @@ class _TriggerRow extends StatelessWidget {
         if (inside) onHover();
       },
       builder: (_, _, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
+        decoration: bistreBox(color: selected ? theme.hoverTint : null),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
+          padding: BistreSpacing.xy(10, 7),
           child: Row(
             children: [
               BistreIcon(
@@ -179,35 +163,25 @@ class _TriggerRow extends StatelessWidget {
                       item.label,
                       role: InkTextRole.labelStrong,
                       color: selected ? theme.accentBrass : theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                     if (item.description.isNotEmpty)
-                      InkText(
-                        item.description,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      InkText.caption(item.description, singleLine: true),
                   ],
                 ),
               ),
               if (item.badge != null && item.badge!.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: theme.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: theme.borderHairline),
+                    borderColor: theme.borderHairline,
+                    radius: BistreRadius.chip,
                   ),
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText(
+                    padding: BistreSpacing.xy(6, 2),
+                    child: InkText.caption(
                       item.badge!,
-                      role: InkTextRole.captionMeta,
                       color: theme.inkSecondary,
                     ),
                   ),

@@ -1,8 +1,8 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -50,10 +50,8 @@ class FencedCodeCard extends StatefulWidget {
 }
 
 class _FencedCodeCardState extends State<FencedCodeCard> {
-  bool _copied = false;
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
-  Timer? _copiedTimer;
 
   final CodeChunkController _chunks = CodeChunkController();
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
@@ -69,12 +67,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     }
   }
 
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
   String get _resolvedCode => widget.sourceRope != null
       ? widget.sourceRope!.sliceRange(widget.codeStart, widget.codeEnd)
       : (widget.sourceBuffer != null
@@ -87,11 +79,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
     } else {
       widget.onCopy?.call();
     }
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
   }
 
   @override
@@ -153,7 +140,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       l10n.currentCatalog,
       wrap,
       _folded,
-      _copied,
       isSvg,
       _previewSvg,
       overrides,
@@ -172,7 +158,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
       // line-count label and tail chunk without rebuilding menus, buttons, disclosures, or scrollables.
       _cachedShell = ContextMenuRegion(
-        entries: <ContextMenuEntry>[
+        entries: [
           ContextMenuEntry(
             label: l10n.t(L10nKey.chatCodeCopy),
             icon: BistreUiIcon.copy,
@@ -201,10 +187,10 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
             ),
         ],
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: codeSurface,
-            borderRadius: BistreRadius.card,
-            border: Border.all(color: theme.borderHairline),
+            borderColor: theme.borderHairline,
+            radius: BistreRadius.card,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -285,19 +271,15 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                     widget.language,
                                   ),
                                 ),
-                              BistreIconButton(
-                                icon: _copied
-                                    ? BistreUiIcon.check
-                                    : BistreUiIcon.copy,
-                                size: 13,
+                              BistreCopyIconButton(
                                 dimension: 26,
-                                color: _copied
-                                    ? theme.statusOk
-                                    : theme.inkSecondary,
-                                semanticsLabel: _copied
-                                    ? l10n.t(L10nKey.chatActionCopied)
-                                    : l10n.t(L10nKey.chatCodeCopy),
-                                onPressed: _handleCopy,
+                                color: theme.inkSecondary,
+                                copiedColor: theme.statusOk,
+                                semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+                                copiedSemanticsLabel: l10n.t(
+                                  L10nKey.chatActionCopied,
+                                ),
+                                onCopy: _handleCopy,
                               ),
                             ],
                           ),

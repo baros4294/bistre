@@ -112,7 +112,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    disposeNotifiers([..._ctrls, ..._focus]);
     super.dispose();
   }
 
@@ -154,7 +154,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         ? null
         : globalProvider == null
         ? l10n.isolate(globalModel)
-        : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+        : l10n.t(L10nKey.shellModelOnProvider, {
             'model': l10n.isolate(globalModel),
             'provider': l10n.isolate(globalProvider.name),
           });
@@ -233,8 +233,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               label: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
               trailing: providers.isEmpty
                   ? null
-                  : BistreDropdown<String>(
-                      key: const ValueKey<String>(
+                  : BistreDropdown(
+                      key: const ValueKey(
                         'default_models_global_provider_dropdown',
                       ),
                       semanticsLabel: l10n.t(
@@ -247,9 +247,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                         unawaited(_warmProviderModels(id));
                         _patch(dm.copyWith(globalProviderId: id));
                       },
-                      options: <BistreDropdownOption<String>>[
+                      options: [
                         for (final p in providers)
-                          BistreDropdownOption<String>(
+                          BistreDropdownOption(
                             value: p.id,
                             label: p.name,
                             leading: LabIcon(iconSlug: p.iconSlug, size: 14),
@@ -391,7 +391,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         optionalSlotSection(
           anchorKey: 'providers.speech',
           titleKey: L10nKey.settingsDefaultModelsSpeechHeading,
-          dropdownKey: const ValueKey<String>(
+          dropdownKey: const ValueKey(
             'default_models_speech_provider_dropdown',
           ),
           providerId: dm.speechProviderId,
@@ -408,9 +408,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           anchorKey: 'providers.stt',
           titleKey: L10nKey.settingsDefaultModelsSttHeading,
           subtitleKey: L10nKey.settingsDefaultModelsSttHint,
-          dropdownKey: const ValueKey<String>(
-            'default_models_stt_provider_dropdown',
-          ),
+          dropdownKey: const ValueKey('default_models_stt_provider_dropdown'),
           providerId: dm.sttProviderId,
           slot: _DmSlot.sttModel,
           noneKey: L10nKey.settingsDefaultModelsSttAuto,

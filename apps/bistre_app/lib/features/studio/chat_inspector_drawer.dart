@@ -40,7 +40,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
-  final Map<String, String> _unsavedPrompt = <String, String>{};
+  final Map<String, String> _unsavedPrompt = {};
   static const Duration _kPromptSaveDebounce = Duration(milliseconds: 300);
   Timer? _promptDebounce;
   String? _pendingPromptTid, _pendingPromptText;
@@ -184,12 +184,12 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   ) {
     final selectedId = ctrl.projectOf(thread)?.id ?? '';
     final options = <BistreDropdownOption<String>>[
-      BistreDropdownOption<String>(
+      BistreDropdownOption(
         value: '',
         label: l10n.t(L10nKey.chatInspectorNoProject),
       ),
       for (final p in ctrl.projects)
-        BistreDropdownOption<String>(
+        BistreDropdownOption(
           value: p.id,
           label: p.name,
           leading: BistreIcon(
@@ -202,12 +202,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.chatInspectorProject),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatInspectorProject)),
         const SizedBox(height: 6),
-        BistreDropdown<String>(
+        BistreDropdown(
           options: options,
           selected: selectedId,
           semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
@@ -384,10 +381,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           runSpacing: BistreSpacing.s8,
                           children: [
                             EngravedButton(
-                              label: l10n.t(
-                                L10nKey.chatPinnedTitle,
-                                <String, Object?>{'count': pinnedCount},
-                              ),
+                              label: l10n.t(L10nKey.chatPinnedTitle, {
+                                'count': pinnedCount,
+                              }),
                               compact: true,
                               leading: BistreIcon(
                                 BistreUiIcon.pin,
@@ -406,9 +402,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         _buildProjectDropdown(theme, l10n, ctrl, thread),
                         const SizedBox(height: 16),
                       ],
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
                       ),
                       const SizedBox(height: 6),
                       QuillInput(
@@ -465,7 +460,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         badge: numericOverrides > 0
                             ? l10n.t(
                                 L10nKey.chatInspectorGenerationCustomCount,
-                                <String, Object?>{'count': numericOverrides},
+                                {'count': numericOverrides},
                               )
                             : null,
                         open: _generationOpen,

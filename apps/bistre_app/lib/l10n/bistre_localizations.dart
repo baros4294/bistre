@@ -258,7 +258,7 @@ class BistreLocalizationController extends ChangeNotifier {
   final Map<String, BistreLocaleCatalog> _catalogs;
   List<String> _bundledLocales;
   final AssetBundle? _assetBundle;
-  final Set<String> _loadingLocales = <String>{};
+  final Set<String> _loadingLocales = {};
   String _activeLocale;
   String _desiredLocale;
   bool _disposed = false;
@@ -331,9 +331,8 @@ class BistreLocalizationController extends ChangeNotifier {
       (_catalogs['en']?.messages.containsKey(dotKey) ?? false);
 
   /// Resolves a compile-time checked `L10nKey` with optional ICU arguments.
-  String t(L10nKey key, [Map<String, Object?> args = const {}]) {
-    return tRawKey(key.key, args);
-  }
+  String t(L10nKey key, [Map<String, Object?> args = const {}]) =>
+      tRawKey(key.key, args);
 
   /// Resolves a Rust-emitted `DiagnosticKey` dot-key (e.g. `diag.storage.disk_full`) safely.
   String tRawKey(String dotKey, [Map<String, Object?> args = const {}]) {

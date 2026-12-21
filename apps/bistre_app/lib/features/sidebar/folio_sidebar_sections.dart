@@ -33,10 +33,7 @@ class SidebarEmptyListState extends StatelessWidget {
     return SingleChildScrollView(
       padding: kSidebarListPadding,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 14,
-          vertical: 36,
-        ),
+        padding: BistreSpacing.xy(14, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -103,9 +100,8 @@ class SidebarPinnedList extends StatelessWidget {
       itemBuilder: (context, index) => switch (items[index]) {
         PinnedSidebarHeader(isReplies: false) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-          child: InkText(
+          child: InkText.caption(
             l10n.t(L10nKey.sidebarTabChat),
-            role: InkTextRole.captionMeta,
             color: theme.inkMuted,
           ),
         ),
@@ -114,9 +110,8 @@ class SidebarPinnedList extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkMuted,
                 ),
               ),
@@ -144,13 +139,10 @@ class SidebarPinnedList extends StatelessWidget {
             () => unawaited(ctrl.revealNode(node.threadId, node.id)),
           ),
           builder: (_, hovered, focused) => DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: bistreBox(
               color: hovered ? theme.hoverTint : theme.bgCanvas,
-              borderRadius: BistreRadius.control,
-              border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
-                width: focused ? 1.5 : 1,
-              ),
+              borderColor: focused ? theme.accentBrass : theme.borderHairline,
+              borderWidth: focused ? 1.5 : 1,
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
@@ -163,9 +155,8 @@ class SidebarPinnedList extends StatelessWidget {
                   ),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       node.content.replaceAll('\n', ' ').trim(),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -103,7 +106,7 @@ class EngineProject {
     createdAtMs: createdAtMs,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'folder_path': folderPath,
@@ -129,7 +132,7 @@ class EngineNode {
     required this.content,
     this.providerMetaJson,
     required this.createdAtMs,
-    this.attachments = const <EngineNodeAttachment>[],
+    this.attachments = const [],
     this.interrupted = false,
     this.truncated = false,
   });
@@ -167,7 +170,7 @@ class EngineNode {
               for (final a in rawAtt.whereType<Map<String, Object?>>())
                 EngineNodeAttachment.fromJson(a),
             ]
-          : const <EngineNodeAttachment>[],
+          : const [],
       interrupted: jsonBool(m, 'interrupted'),
       truncated: jsonBool(m, 'truncated'),
     );
@@ -339,4 +342,43 @@ class EnginePowerGuardStatus {
         androidBatteryUnrestricted: jsonBool(m, 'android_battery_unrestricted'),
         activeRunCount: jsonInt(m, 'active_run_count'),
       );
+}
+
+/// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
+mixin FrbSearchRpcMixin {
+  Future<List<EngineSearchHit>> searchNodes(
+    String query, {
+    String? threadId,
+    int limit = 20,
+    String? workspaceId,
+    String? role,
+    int? createdAfterMs,
+    int? createdBeforeMs,
+  }) async {
+    final filtered =
+        workspaceId != null ||
+        role != null ||
+        createdAfterMs != null ||
+        createdBeforeMs != null;
+    final params = <Object?>[
+      query,
+      threadId,
+      limit,
+      if (filtered)
+        <String, Object?>{
+          'workspace_id': workspaceId,
+          'role': role,
+          'created_after_ms': createdAfterMs,
+          'created_before_ms': createdBeforeMs,
+        },
+    ];
+    final raw = await frb.rpcCall(
+      method: filtered ? 'search_nodes_filtered' : 'search_nodes',
+      paramsJson: jsonEncode(params),
+    );
+    return [
+      for (final e in jsonDecode(raw)! as List<Object?>)
+        EngineSearchHit.fromJson(e! as Map<String, Object?>),
+    ];
+  }
 }

@@ -53,7 +53,7 @@ class EngravedVectorPicture extends StatefulWidget {
 }
 
 class _EngravedVectorPictureState extends State<EngravedVectorPicture> {
-  static final Map<String, PictureInfo> _pictureCache = <String, PictureInfo>{};
+  static final Map<String, PictureInfo> _pictureCache = {};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
 

@@ -84,16 +84,16 @@ List<WidgetBuilder> _displayRowBuilders(
   UiDisplayPrefs p,
 ) {
   final toggle = _makeToggle(l10n, ctrl);
-  return <WidgetBuilder>[
-    (_) => SettingsDropdownRow<String>(
+  return [
+    (_) => SettingsDropdownRow(
       anchorKey: 'appearance.prefs.message_nav',
-      dropdownKey: const ValueKey<String>('prefs_message_nav_dropdown'),
+      dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
       label: l10n.t(L10nKey.settingsPrefsMessageNav),
       selected: p.messageNavVisibility,
       onSelected: (v) => unawaited(
         ctrl.saveUiPrefs(p.copyWith(messageNavVisibility: v), quiet: true),
       ),
-      options: settingsDropdownOptions<String>(l10n, const <(String, L10nKey)>[
+      options: settingsDropdownOptions(l10n, const [
         ('always', L10nKey.settingsPrefsNavAlways),
         ('while_scrolling', L10nKey.settingsPrefsNavScrolling),
         ('hidden', L10nKey.settingsPrefsNavHidden),
@@ -163,7 +163,7 @@ List<WidgetBuilder> _renderingRowBuilders(
   UiDisplayPrefs p,
 ) {
   final toggle = _makeToggle(l10n, ctrl);
-  return <WidgetBuilder>[
+  return [
     toggle(
       'appearance.prefs.render_user_md',
       L10nKey.settingsPrefsRenderUserMd,
@@ -198,8 +198,8 @@ Widget _buildSyntaxThemeRow(
   return BistreSettingRow(
     anchorKey: 'appearance.prefs.syntax_theme',
     label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-    trailing: BistreDropdown<String>(
-      key: const ValueKey<String>('prefs_syntax_theme_dropdown'),
+    trailing: BistreDropdown(
+      key: const ValueKey('prefs_syntax_theme_dropdown'),
       semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
       selected: activeSyntaxId,
       preferAbove: true,
@@ -211,7 +211,7 @@ Widget _buildSyntaxThemeRow(
           quiet: true,
         ),
       ),
-      options: settingsDropdownOptions<String>(l10n, const <(String, L10nKey)>[
+      options: settingsDropdownOptions(l10n, const [
         ('', L10nKey.settingsPrefsSyntaxThemeAuto),
         ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
         ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
@@ -220,10 +220,9 @@ Widget _buildSyntaxThemeRow(
       ]),
     ),
     bottom: DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.codeCardSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
+        borderColor: theme.borderHairline,
       ),
       child: Padding(
         padding: const EdgeInsetsDirectional.all(10),
@@ -248,7 +247,7 @@ List<WidgetBuilder> _behaviorRowBuilders(
   UiDisplayPrefs p,
 ) {
   final toggle = _makeToggle(l10n, ctrl);
-  return <WidgetBuilder>[
+  return [
     toggle(
       'appearance.prefs.collapse_thinking',
       L10nKey.settingsPrefsCollapseThinking,
@@ -306,7 +305,7 @@ List<WidgetBuilder> _desktopRowBuilders(
   UiDisplayPrefs p,
 ) {
   final toggle = _makeToggle(l10n, ctrl);
-  return <WidgetBuilder>[
+  return [
     toggle(
       'appearance.desktop.notify',
       L10nKey.settingsDesktopNotify,

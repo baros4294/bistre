@@ -59,7 +59,7 @@ class SettingsSearchEntry {
   final SettingsSearchPlatform platform;
 }
 
-const Map<String, L10nKey> _kDescriptions = <String, L10nKey>{
+const Map<String, L10nKey> _kDescriptions = {
   'providers.default_provider': L10nKey.settingsDefaultModelsGlobalHint,
   'providers.thinking_levels': L10nKey.settingsDefaultModelsThinkingLevelsHint,
   'providers.history_limit': L10nKey.settingsHistoryLimitHint,
@@ -209,7 +209,7 @@ List<SettingsSearchMatch> settingsMatchingEntries(
   String query,
 ) {
   final q = query.trim().toLowerCase();
-  if (q.isEmpty) return const <SettingsSearchMatch>[];
+  if (q.isEmpty) return const [];
   final scored = <(int, int, SettingsSearchMatch)>[];
   for (var i = 0; i < kSettingsSearchRegistry.length; i++) {
     final entry = kSettingsSearchRegistry[i];
@@ -230,7 +230,7 @@ List<SettingsSearchMatch> settingsMatchingEntries(
     final byRank = a.$1.compareTo(b.$1);
     return byRank != 0 ? byRank : a.$2.compareTo(b.$2);
   });
-  return <SettingsSearchMatch>[for (final item in scored) item.$3];
+  return [for (final item in scored) item.$3];
 }
 
 /// Whether [tab] matches [query] by its own name or any visible registered setting on it.

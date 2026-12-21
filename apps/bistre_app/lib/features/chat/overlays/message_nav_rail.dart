@@ -137,10 +137,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 link: _mapLink,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
-                  ),
+                  padding: BistreSpacing.xy(3, 4),
                   borderRadius: 12,
                   boxShadow: theme.cardShadow,
                   child: Column(
@@ -312,8 +309,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                 child: InkText(
                                   mapTitle,
                                   role: InkTextRole.labelStrong,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                               InkChip(
@@ -431,9 +427,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
           child: Row(
             children: [
-              InkText(
+              InkText.caption(
                 turnNum,
-                role: InkTextRole.captionMeta,
                 color: isUser ? theme.accentBrass : theme.inkMuted,
               ),
               const SizedBox(width: 6),
@@ -446,12 +441,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: InkText(
+                child: InkText.caption(
                   preview,
-                  role: InkTextRole.captionMeta,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],

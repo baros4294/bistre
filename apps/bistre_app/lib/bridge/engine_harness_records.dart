@@ -33,11 +33,11 @@ class EngineMcpServerConfig {
     required this.name,
     required this.transport,
     this.command = '',
-    this.args = const <String>[],
+    this.args = const [],
     this.url = '',
     this.enabled = true,
-    this.env = const <String, String>{},
-    this.envSecretKeys = const <String>[],
+    this.env = const {},
+    this.envSecretKeys = const [],
     this.authMode = 'bearer',
   });
 
@@ -86,7 +86,7 @@ class EngineMcpServerConfig {
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'transport': transport,
@@ -130,7 +130,7 @@ class EngineMcpRegistryPage {
 
   static EngineMcpRegistryPage fromJson(Map<String, Object?> m) =>
       EngineMcpRegistryPage(
-        entries: <EngineMcpRegistryEntry>[
+        entries: [
           for (final e in m['entries']! as List<Object?>)
             EngineMcpRegistryEntry.fromJson(e! as Map<String, Object?>),
         ],
@@ -163,7 +163,7 @@ class EngineMcpRegistryEntry {
 class EngineMcpDiscoveryReport {
   const EngineMcpDiscoveryReport({
     required this.negotiatedProtocol,
-    this.toolNames = const <String>[],
+    this.toolNames = const [],
   });
 
   final String negotiatedProtocol;
@@ -249,7 +249,7 @@ class EngineCronJob {
   final int nextRunMs;
   final String? lastRunId;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'workspace_id': workspaceId,
@@ -292,14 +292,14 @@ class EngineModelCatalogInfo {
     this.cacheWritePerMtokMicros,
     this.cacheWrite1hPerMtokMicros,
     this.reasoning,
-    this.effortLevels = const <String>[],
+    this.effortLevels = const [],
     this.writesText = true,
     this.writesImages = false,
     this.writesVideo = false,
     this.writesAudio = false,
     this.defaultVoice,
-    this.aspectRatios = const <String>[],
-    this.resolutions = const <String>[],
+    this.aspectRatios = const [],
+    this.resolutions = const [],
     this.durationsS = const <int>[],
     this.readsImages,
     this.readsAudio,
@@ -369,7 +369,7 @@ class EngineAttachmentInput {
 
   final String name, mimeType, localPath;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'name': name,
     'mime_type': mimeType,
     'local_path': localPath,

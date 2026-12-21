@@ -157,7 +157,7 @@ class UiDisplayPrefs {
     customTheme: customTheme ?? this.customTheme,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'messageNavVisibility': messageNavVisibility,
     'showUserAvatar': showUserAvatar,
     'showUserName': showUserName,

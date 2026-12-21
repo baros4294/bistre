@@ -76,7 +76,7 @@ class ProviderModelConfigRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              ValueListenableBuilder<TextEditingValue>(
+              ValueListenableBuilder(
                 valueListenable: modelCtrl,
                 builder: (context, value, _) {
                   final activeModel = value.text.trim();

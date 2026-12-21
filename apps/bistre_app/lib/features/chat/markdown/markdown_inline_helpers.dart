@@ -399,7 +399,7 @@ int scanBareUrlEnd(String text, int start, {MdInlineWorkCounter? work}) {
   return (named, semi + 1);
 }
 
-final Map<String, String> _kHtmlEntities = <String, String>{
+final Map<String, String> _kHtmlEntities = {
   for (final e
       in 'amp:& lt:< gt:> quot:" apos:\' nbsp:\u00A0 mdash:\u2014 ndash:\u2013 '
               'hellip:\u2026 copy:\u00A9 reg:\u00AE trade:\u2122 times:\u00D7 '

@@ -64,8 +64,7 @@ class BistreModalDialog extends StatelessWidget {
                           child: InkText(
                             title,
                             role: InkTextRole.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            singleLine: true,
                           ),
                         ),
                       ),

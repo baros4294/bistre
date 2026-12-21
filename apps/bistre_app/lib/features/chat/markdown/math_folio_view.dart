@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -47,18 +47,6 @@ class MathFolioView extends StatefulWidget {
 }
 
 class _MathFolioViewState extends State<MathFolioView> {
-  bool _copied = false;
-  Timer? _copiedTimer;
-
-  void _copy() {
-    widget.onCopyLatex(widget.latex);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
   @override
   void initState() {
     super.initState();
@@ -68,7 +56,6 @@ class _MathFolioViewState extends State<MathFolioView> {
 
   @override
   void dispose() {
-    _copiedTimer?.cancel();
     MathFontGate.ready.removeListener(_onFontReady);
     super.dispose();
   }
@@ -123,13 +110,11 @@ class _MathFolioViewState extends State<MathFolioView> {
               ),
             ),
             const SizedBox(width: 8),
-            BistreIconButton(
-              icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
-              size: 13,
-              dimension: 28,
-              color: _copied ? theme.statusOk : theme.inkMuted,
+            BistreCopyIconButton(
+              color: theme.inkMuted,
+              copiedColor: theme.statusOk,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-              onPressed: _copy,
+              onCopy: () => widget.onCopyLatex(widget.latex),
             ),
           ],
         ),
@@ -293,10 +278,10 @@ List<MathNode> _parseMathNodes(
   MathParseBudget? budget,
 }) {
   final cap = budget ?? MathParseBudget();
-  if (cap.remainingNodes <= 0) return const <MathNode>[];
+  if (cap.remainingNodes <= 0) return const [];
   if (depth >= _kMaxMathDepth) {
-    if (!cap.takeNode()) return const <MathNode>[];
-    return <MathNode>[MathTextNode(_substituteSymbols(input))];
+    if (!cap.takeNode()) return const [];
+    return [MathTextNode(_substituteSymbols(input))];
   }
   final nodes = <MathNode>[];
   var i = 0;

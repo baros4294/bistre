@@ -220,7 +220,7 @@ class FolioToastOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder<ToastMessage?>(
+    return ValueListenableBuilder(
       valueListenable: controller.toast,
       builder: (context, toast, _) => toast == null
           ? const SizedBox.shrink()

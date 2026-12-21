@@ -40,7 +40,8 @@ class AgentToolsSettingsView extends StatefulWidget {
   State<AgentToolsSettingsView> createState() => _AgentToolsSettingsViewState();
 }
 
-class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
+class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
+    with SettingsControllerListenerMixin<AgentToolsSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final _mcpCtrls = List.generate(2, (_) => TextEditingController());
   final _mcpFocus = List.generate(2, (_) => FocusNode());
@@ -48,20 +49,21 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   String _mcpTransport = 'http';
   bool _registryOpen = false;
   bool _discoveringIdBusy = false;
-  final List<L10nKey?> _mcpErrors = <L10nKey?>[null, null];
+  final List<L10nKey?> _mcpErrors = [null, null];
 
   void _setMcpErrors([L10nKey? name, L10nKey? target]) => setState(() {
     _mcpErrors[0] = name;
     _mcpErrors[1] = target;
   });
 
-  final Map<String, EngineMcpDiscoveryReport> _mcpReports =
-      <String, EngineMcpDiscoveryReport>{};
+  final Map<String, EngineMcpDiscoveryReport> _mcpReports = {};
+
+  @override
+  Listenable get listenedController => widget.controller;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _maybeExpandDisclosure(fromInit: true);
     // After the first frame: a refresh can notify the controller, which must never happen
     // while this view is still being built.
@@ -77,14 +79,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   @override
   void didUpdateWidget(covariant AgentToolsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
     _maybeExpandDisclosure();
   }
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (mounted) _maybeExpandDisclosure();
   }
 
@@ -103,8 +102,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[_scrollCtrl, ..._mcpCtrls, ..._mcpFocus]);
+    disposeNotifiers([_scrollCtrl, ..._mcpCtrls, ..._mcpFocus]);
     super.dispose();
   }
 
@@ -164,7 +162,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
       );
       return;
     }
-    List<String> tokens = const <String>[];
+    List<String> tokens = const [];
     if (_mcpTransport == 'http') {
       if (!isValidSettingsHttpUrl(endpoint)) {
         _setMcpErrors(null, L10nKey.settingsAgentInvalidUrl);
@@ -188,7 +186,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
       name: name,
       transport: _mcpTransport,
       command: tokens.isNotEmpty ? tokens.first : '',
-      args: tokens.length > 1 ? tokens.sublist(1) : const <String>[],
+      args: tokens.length > 1 ? tokens.sublist(1) : const [],
       url: _mcpTransport == 'http' ? endpoint : '',
     );
     await widget.controller.addMcpServer(cfg);
@@ -269,9 +267,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       const SizedBox(height: 8),
                     ],
                     if (ctrl.workspaceFolders.isEmpty)
-                      InkText(
+                      InkText.compact(
                         l10n.t(L10nKey.settingsAgentNoFolders),
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkMuted,
                       )
                     else
@@ -290,8 +287,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                 child: InkText(
                                   folder,
                                   role: InkTextRole.codeBlock,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                             ),
@@ -411,26 +407,23 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 children: [
                   for (final (tool, name) in _kPermissionTools)
                     BistreSettingRow(
-                      key: ValueKey<String>('tool_perm_row_$tool'),
+                      key: ValueKey('tool_perm_row_$tool'),
                       label: l10n.t(name),
                       forceStacked: useCompactDropdown ? null : false,
                       trailing: useCompactDropdown
-                          ? BistreDropdown<String>(
-                              key: ValueKey<String>('tool_perm_dropdown_$tool'),
+                          ? BistreDropdown(
+                              key: ValueKey('tool_perm_dropdown_$tool'),
                               semanticsLabel: l10n.t(name),
                               selected: ctrl.toolPermissionFor(tool),
                               onSelected: (v) =>
                                   unawaited(ctrl.setToolPermission(tool, v)),
-                              options: settingsDropdownOptions<String>(
-                                l10n,
-                                permPairs,
-                              ),
+                              options: settingsDropdownOptions(l10n, permPairs),
                             )
-                          : BistreSegmentedControl<String>(
+                          : BistreSegmentedControl(
                               selected: ctrl.toolPermissionFor(tool),
                               onSelected: (v) =>
                                   unawaited(ctrl.setToolPermission(tool, v)),
-                              options: settingsSegmentedOptions<String>(
+                              options: settingsSegmentedOptions(
                                 l10n,
                                 permPairs,
                               ),
@@ -532,13 +525,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       ],
                       Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: BistreSegmentedControl<String>(
+                        child: BistreSegmentedControl(
                           selected: _mcpTransport,
                           onSelected: (v) => setState(() {
                             _mcpTransport = v;
                             _mcpErrors[0] = _mcpErrors[1] = null;
                           }),
-                          options: settingsSegmentedOptions<String>(
+                          options: settingsSegmentedOptions(
                             l10n,
                             const <(String, L10nKey)>[
                               ('http', L10nKey.settingsAgentTransportHttp),
@@ -690,11 +683,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                   onChanged: (v) => unawaited(ctrl.updateSettings(patch(v))),
                 ),
-              SettingsDropdownRow<String>(
+              SettingsDropdownRow(
                 anchorKey: 'agent.unattended_policy',
-                dropdownKey: const ValueKey<String>(
-                  'agent_unattended_policy_dropdown',
-                ),
+                dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
                 label: l10n.t(L10nKey.settingsSleepUnattendedPolicy),
                 selected: ctrl.settings.unattendedPolicy,
                 onSelected: (v) => unawaited(
@@ -702,7 +693,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     ctrl.settings.copyWith(unattendedPolicy: v),
                   ),
                 ),
-                options: settingsDropdownOptions<String>(l10n, const <
+                options: settingsDropdownOptions(l10n, const <
                   (String, L10nKey)
                 >[
                   ('pause_and_notify', L10nKey.settingsSleepPolicyPause),
@@ -713,7 +704,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
               if (!(Platform.isLinux &&
                   (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
                 SettingsToggleRow(
-                  key: const ValueKey<String>('agent_phone_use_row'),
+                  key: const ValueKey('agent_phone_use_row'),
                   anchorKey: BistrePowerGuardHost.isAndroid
                       ? 'agent.phone_use'
                       : 'agent.computer_use',

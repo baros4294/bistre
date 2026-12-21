@@ -16,23 +16,16 @@ import '../../l10n/l10n_keys.g.dart';
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(title, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(title, color: theme.inkMuted),
         const SizedBox(width: 6),
         DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.bgCanvas,
-            borderRadius: BistreRadius.full,
+            radius: BistreRadius.full,
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 6,
-              vertical: 1,
-            ),
-            child: InkText(
-              '$count',
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
+            padding: BistreSpacing.xy(6, 1),
+            child: InkText.caption('$count', color: theme.inkSecondary),
           ),
         ),
       ],
@@ -136,9 +129,8 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.studioGoalMaxChecks),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
                         const SizedBox(width: 6),
@@ -210,18 +202,16 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                                 pressScale: 1.0,
                                 onTap: () =>
                                     setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => InkText(
+                                builder: (_, _, _) => InkText.compact(
                                   g.objective,
-                                  role: InkTextRole.bodyCompact,
                                   color: theme.inkPrimary,
                                   maxLines: _expanded ? 6 : 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             )
-                          : InkText(
+                          : InkText.compact(
                               g.objective,
-                              role: InkTextRole.bodyCompact,
                               color: theme.inkPrimary,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -258,33 +248,27 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     status: badgeStatus,
                   ),
                   if (g.checkCount > 0)
-                    InkText(
-                      l10n.t(
-                        L10nKey.studioGoalChecksProgress,
-                        <String, Object?>{
-                          'used': g.checkCount,
-                          'max': g.maxChecks,
-                        },
-                      ),
-                      role: InkTextRole.captionMeta,
+                    InkText.caption(
+                      l10n.t(L10nKey.studioGoalChecksProgress, {
+                        'used': g.checkCount,
+                        'max': g.maxChecks,
+                      }),
                     ),
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
                 const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
-                  InkText(
+                  InkText.caption(
                     g.summary,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 if (g.verification.trim().isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  InkText(
+                  InkText.caption(
                     g.verification,
-                    role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -331,9 +315,8 @@ Widget _studioItemHeaderRow(
     ),
     const SizedBox(width: 8),
     Expanded(
-      child: InkText(
+      child: InkText.compact(
         title,
-        role: InkTextRole.bodyCompact,
         color: theme.inkPrimary,
         maxLines: expanded ? 3 : 1,
         overflow: TextOverflow.ellipsis,
@@ -348,7 +331,7 @@ class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
   static const int _collapsedVisibleLimit = 3;
   bool _showAll = false;
-  final Set<String> _expandedIds = <String>{};
+  final Set<String> _expandedIds = {};
 
   static L10nKey _statusKey(String status) => switch (status) {
     'running' => L10nKey.studioBgTasksStatusRunning,
@@ -464,9 +447,9 @@ class _StudioBackgroundTasksSectionState
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
               DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: theme.bgCanvas,
-                  borderRadius: BistreRadius.chip,
+                  radius: BistreRadius.chip,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.all(8),
@@ -498,7 +481,7 @@ class StudioSubagentsSection extends StatefulWidget {
 }
 
 class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
-  final Set<String> _expandedIds = <String>{};
+  final Set<String> _expandedIds = {};
 
   static L10nKey _statusKey(String status) => switch (status) {
     'running' => L10nKey.studioRunStatusRunning,
@@ -577,12 +560,11 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
           badgeStatus: badgeStatus,
         ),
         const SizedBox(height: 4),
-        InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(meta, color: theme.inkMuted),
         if (expanded && preview.isNotEmpty) ...[
           const SizedBox(height: 6),
-          InkText(
+          InkText.caption(
             preview,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
             maxLines: 6,
             overflow: TextOverflow.ellipsis,

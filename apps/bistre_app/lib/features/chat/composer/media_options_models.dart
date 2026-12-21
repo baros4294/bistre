@@ -117,7 +117,7 @@ class ImageMediaOptions {
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'quality': ?quality,
@@ -217,7 +217,7 @@ class VideoMediaOptions {
     watermark: clearWatermark ? null : (watermark ?? this.watermark),
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'duration_s': ?durationS,
@@ -292,7 +292,7 @@ class AudioMediaOptions {
         : (durationS ?? this.durationS)?.clamp(1, 300),
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'voice': ?voice,
     'speed_milli': ?speedMilli,
     'output_format': ?outputFormat,
@@ -402,16 +402,16 @@ class MediaOptions {
         ?video.aspectRatio,
         ?video.resolution,
         if (video.durationS case final d?)
-          l10n.t(L10nKey.chatMediaSeconds, <String, Object?>{'seconds': '$d'}),
+          l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$d'}),
         if (video.fps case final f?)
-          l10n.t(L10nKey.chatMediaFpsUnit, <String, Object?>{'fps': '$f'}),
+          l10n.t(L10nKey.chatMediaFpsUnit, {'fps': '$f'}),
       ],
       MediaControlKind.audio => <String>[
         ?audio.voice,
         if (audio.outputFormat case final f?) f.toUpperCase(),
         if (audio.speedMilli case final s?) formatSpeedMilli(s),
         if (audio.durationS case final d?)
-          l10n.t(L10nKey.chatMediaSeconds, <String, Object?>{'seconds': '$d'}),
+          l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$d'}),
       ],
     };
     return parts.isEmpty
@@ -419,7 +419,7 @@ class MediaOptions {
         : l10n.joinMeta(parts.take(3).toList(growable: false));
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     if (!image.isEmpty) 'image': image.toJson(),
     if (!video.isEmpty) 'video': video.toJson(),
     if (!audio.isEmpty) 'audio': audio.toJson(),

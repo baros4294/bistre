@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_helpers.dart';
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -52,10 +53,10 @@ class MobileSettingsCard extends StatelessWidget {
     final hiddenCount = matches.length - kSettingsSearchCollapsedLimit;
 
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.borderHairline),
+        borderColor: theme.borderHairline,
+        radius: BistreRadius.surface,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -73,10 +74,7 @@ class MobileSettingsCard extends StatelessWidget {
                 onPressed: onTap,
                 child: ExcludeSemantics(
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 14,
-                      vertical: 13,
-                    ),
+                    padding: BistreSpacing.xy(14, 13),
                     child: Row(
                       children: [
                         SizedBox.square(
@@ -107,9 +105,8 @@ class MobileSettingsCard extends StatelessWidget {
                             children: [
                               InkText(label, role: InkTextRole.labelStrong),
                               const SizedBox(height: 2),
-                              InkText(
+                              InkText.caption(
                                 summary,
-                                role: InkTextRole.captionMeta,
                                 color: theme.inkSecondary,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -149,10 +146,9 @@ class MobileSettingsCard extends StatelessWidget {
                       _MobileMatchChip(
                         label: expanded
                             ? l10n.t(L10nKey.settingsSearchShowLess)
-                            : l10n.t(
-                                L10nKey.settingsSearchShowMore,
-                                <String, Object?>{'count': hiddenCount},
-                              ),
+                            : l10n.t(L10nKey.settingsSearchShowMore, {
+                                'count': hiddenCount,
+                              }),
                         muted: true,
                         onPressed: onToggleExpanded!,
                       ),
@@ -202,16 +198,11 @@ class _MobileMatchChip extends StatelessWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 5,
-            ),
-            child: InkText(
+            padding: BistreSpacing.xy(9, 5),
+            child: InkText.caption(
               label,
-              role: InkTextRole.captionMeta,
               color: muted ? theme.inkSecondary : theme.accentBrass,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -231,38 +222,31 @@ class DiagnosticLogCard extends StatefulWidget {
   State<DiagnosticLogCard> createState() => _DiagnosticLogCardState();
 }
 
-class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
+class _DiagnosticLogCardState extends State<DiagnosticLogCard>
+    with SettingsControllerListenerMixin<DiagnosticLogCard> {
   final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false;
   bool _loading = false;
   String _logText = '';
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _maybeExpandForSearch(fromInit: true);
   }
 
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
     _maybeExpandForSearch();
   }
 
   @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    super.dispose();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) return;
-    _maybeExpandForSearch();
+  void onListenedControllerChanged() {
+    if (mounted) _maybeExpandForSearch();
   }
 
   void _maybeExpandForSearch({bool fromInit = false}) {
@@ -351,7 +335,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
         DisclosureReveal(
           open: _expanded,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
+            padding: BistreSpacing.steb(
               BistreSpacing.s16,
               0,
               BistreSpacing.s16,

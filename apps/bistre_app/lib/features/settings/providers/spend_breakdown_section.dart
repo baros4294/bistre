@@ -165,7 +165,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   }) {
     final label = l10n.t(labelKey);
     return InkChip(
-      key: ValueKey<String>(keyName),
+      key: ValueKey(keyName),
       label: label,
       tooltip: l10n.t(hintKey, {hintParam: label}),
       selected: selected,
@@ -204,7 +204,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ],
             ),
             WaxSealBadge(
-              key: const ValueKey<String>('spend_breakdown_total_badge'),
+              key: const ValueKey('spend_breakdown_total_badge'),
               label: totalCostLabel,
             ),
           ],
@@ -258,20 +258,16 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           for (final row in rows)
             BistreSettingRow(
               label: row.label,
-              description: l10n.t(
-                L10nKey.settingsBudgetBreakdownRowMeta,
-                <String, Object?>{
-                  'requests': row.requests,
-                  'tokens': l10n.compactCount(row.tokens),
-                },
-              ),
-              trailing: InkText(
+              description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+                'requests': row.requests,
+                'tokens': l10n.compactCount(row.tokens),
+              }),
+              trailing: InkText.compact(
                 formatMicrosUsd(
                   row.costMicros,
                   showSubCent: true,
                   isolateLtr: rtl,
                 ),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkPrimary,
               ),
             ),

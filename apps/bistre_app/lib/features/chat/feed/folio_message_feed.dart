@@ -571,7 +571,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
                   padding: const EdgeInsetsDirectional.only(end: 10),
-                  child: ValueListenableBuilder<bool>(
+                  child: ValueListenableBuilder(
                     valueListenable: _navRailScrollActive,
                     builder: (context, railScrollActive, _) => MessageNavRail(
                       nodes: visibleNodes,
@@ -603,7 +603,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   ),
                 ),
               ),
-            ValueListenableBuilder<bool>(
+            ValueListenableBuilder(
               valueListenable: _completionNotice,
               builder: (_, done, _) => BistreLiveStatus(
                 announcement: done
@@ -624,12 +624,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       ? AlignmentDirectional.bottomCenter
                       : AlignmentDirectional.bottomEnd,
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      16,
-                      0,
-                      16,
-                      BistreSpacing.s12,
-                    ),
+                    padding: BistreSpacing.steb(16, 0, 16, BistreSpacing.s12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: voiceActive
@@ -817,7 +812,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             return ReadingColumn(
               key: revealKey,
               child: KeyedSubtree(
-                key: ValueKey<String>(node.id),
+                key: ValueKey(node.id),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

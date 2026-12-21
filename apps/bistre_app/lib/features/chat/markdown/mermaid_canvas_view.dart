@@ -1,8 +1,8 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -97,9 +97,7 @@ class MermaidCanvasView extends StatefulWidget {
 }
 
 class _MermaidCanvasViewState extends State<MermaidCanvasView> {
-  bool _copied = false;
   bool _showSource = false;
-  Timer? _copiedTimer;
   late ParsedMermaidDiagram _diagram;
   MermaidLayoutMetrics? _layout;
   Object? _layoutKey;
@@ -118,21 +116,6 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       _layout = null;
       _layoutKey = null;
     }
-  }
-
-  void _copy() {
-    widget.onCopySource(widget.source);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
   }
 
   static String _formatDiagramHeader(
@@ -166,10 +149,10 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     return ClipRRect(
       borderRadius: BistreRadius.card,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
+          borderColor: theme.borderHairline,
+          radius: BistreRadius.card,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,9 +170,8 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                     ),
                     const SizedBox(width: 7),
                     Expanded(
-                      child: InkText(
+                      child: InkText.caption(
                         headerText,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkSecondary,
                       ),
                     ),
@@ -203,13 +185,12 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                           setState(() => _showSource = !_showSource),
                     ),
                     const SizedBox(width: 2),
-                    BistreIconButton(
-                      icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
-                      size: 13,
+                    BistreCopyIconButton(
                       dimension: 26,
-                      color: _copied ? theme.statusOk : theme.inkMuted,
+                      color: theme.inkMuted,
+                      copiedColor: theme.statusOk,
                       semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                      onPressed: _copy,
+                      onCopy: () => widget.onCopySource(widget.source),
                     ),
                   ],
                 ),
@@ -231,14 +212,11 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                       padding: const EdgeInsetsDirectional.all(14),
                       child: Semantics(
                         image: true,
-                        label: l10n.t(
-                          L10nKey.chatMermaidA11ySummary,
-                          <String, Object?>{
-                            'kind': l10n.t(diagram.kindLabelKey),
-                            'nodes': diagram.nodes.length,
-                            'edges': diagram.edges.length,
-                          },
-                        ),
+                        label: l10n.t(L10nKey.chatMermaidA11ySummary, {
+                          'kind': l10n.t(diagram.kindLabelKey),
+                          'nodes': diagram.nodes.length,
+                          'edges': diagram.edges.length,
+                        }),
                         child: SizedBox(
                           width: canvasSize.width,
                           height: canvasSize.height,

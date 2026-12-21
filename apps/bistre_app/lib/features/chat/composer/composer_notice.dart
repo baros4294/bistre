@@ -49,7 +49,7 @@ class ComposerNotice extends StatefulWidget {
 }
 
 class _ComposerNoticeState extends State<ComposerNotice> {
-  static const Set<String> _kSwitchModelDiags = <String>{
+  static const Set<String> _kSwitchModelDiags = {
     'diag.provider.rate_limited',
     'diag.provider.request_failed',
     'diag.provider.quota_exhausted',
@@ -213,12 +213,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           boxShadow: theme.cardShadow,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            8,
-            8,
-          ),
+          padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
           child: Row(
             children: [
               SizedBox.square(
@@ -243,12 +238,11 @@ class _ComposerNoticeState extends State<ComposerNotice> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(displayText, role: InkTextRole.bodyCompact),
+                        InkText.compact(displayText),
                         // The provider's own reason, localized when structured and isolated per UAX #9.
                         if (providerReason != null)
-                          InkText(
+                          InkText.caption(
                             _formatReason(providerReason, l10n),
-                            role: InkTextRole.captionMeta,
                             color: theme.inkSecondary,
                           ),
                       ],
@@ -354,7 +348,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     }
   }
 
-  static const Map<String, _NoticeFix> _diagnosticFixes = <String, _NoticeFix>{
+  static const Map<String, _NoticeFix> _diagnosticFixes = {
     'diag.daemon.disconnected': _NoticeFix.reconnect,
     'diag.daemon.unavailable': _NoticeFix.reconnect,
     'diag.provider.not_configured': _NoticeFix.providers,

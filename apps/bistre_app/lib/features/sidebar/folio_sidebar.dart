@@ -57,13 +57,13 @@ class _FolioSidebarState extends State<FolioSidebar> {
   String? _pendingDeleteThreadId;
   bool _selectionMode = false;
   bool _confirmingBulkDelete = false;
-  final Set<String> _selectedThreadIds = <String>{};
+  final Set<String> _selectedThreadIds = {};
   List<String>? _projectPickerThreadIds;
   String? _projectPickerCurrentId;
   final FolioOverlayController _projectPickerOverlay = FolioOverlayController();
 
   /// Projects whose chats are hidden; for this sidebar's life only.
-  final Set<String> _collapsedProjects = <String>{};
+  final Set<String> _collapsedProjects = {};
   final SidebarChatEntriesCache _entriesCache = SidebarChatEntriesCache();
   final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
 
@@ -264,12 +264,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               ),
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          10,
-                          6,
-                          10,
-                          6,
-                        ),
+                        padding: BistreSpacing.steb(10, 6, 10, 6),
                         child: Row(
                           children: [
                             BistreIcon(
@@ -534,26 +529,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
         final entry = entries[index];
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              isFirst ? 4 : 12,
-              10,
-              4,
-            ),
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
+            child: InkText.caption(l10n.t(labelKey), color: theme.inkMuted),
           ),
           ChatListProjectsHeader() => Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
             child: Row(
               children: [
                 Expanded(
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.settingsTabProjects),
-                    role: InkTextRole.captionMeta,
                     color: theme.inkMuted,
                   ),
                 ),

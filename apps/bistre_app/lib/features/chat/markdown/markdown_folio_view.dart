@@ -90,8 +90,8 @@ class MarkdownFolioView extends StatefulWidget {
 
 class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Object? _frozenCacheKey;
-  final List<MdBlock> _frozenBlocks = <MdBlock>[];
-  final List<Widget> _frozenWidgets = <Widget>[];
+  final List<MdBlock> _frozenBlocks = [];
+  final List<Widget> _frozenWidgets = [];
   Object? _staticBodyKey;
   Widget? _cachedStaticBody;
 
@@ -175,7 +175,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     if (!parsed.hasMath || !widget.renderMath) return blocks(context);
     // Inline math: load the math face on demand and repaint once it is registered.
     unawaited(MathFontGate.ensureLoaded());
-    return ValueListenableBuilder<bool>(
+    return ValueListenableBuilder(
       valueListenable: MathFontGate.ready,
       builder: (context, _, _) => blocks(context),
     );
@@ -479,12 +479,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          8,
-          BistreSpacing.s12,
-          8,
-        ),
+        padding: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

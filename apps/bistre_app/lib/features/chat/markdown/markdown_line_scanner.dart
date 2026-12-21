@@ -99,7 +99,7 @@ List<MdScannedLine> scanMarkdownLines(
   MdBlockWorkCounter? work,
 }) {
   final len = endOffset ?? text.length;
-  if (startOffset >= len) return const <MdScannedLine>[];
+  if (startOffset >= len) return const [];
   final lines = <MdScannedLine>[];
   var pos = startOffset;
   while (pos < len) {

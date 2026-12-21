@@ -185,12 +185,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                 anchorKey,
                               );
                               if (entry == null) return null;
-                              return l10n.t(
-                                L10nKey.settingsSearchRevealed,
-                                <String, Object?>{
-                                  'label': l10n.t(entry.labelKey),
-                                },
-                              );
+                              return l10n.t(L10nKey.settingsSearchRevealed, {
+                                'label': l10n.t(entry.labelKey),
+                              });
                             },
                             child: Focus(
                               focusNode: _activePaneFocus,
@@ -226,10 +223,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     child: BistreSafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s16,
-          vertical: 10,
-        ),
+        padding: BistreSpacing.xy(BistreSpacing.s16, 10),
         child: Row(
           children: [
             EngravedButton(
@@ -284,7 +278,7 @@ class _SearchableSettingsNav extends StatefulWidget {
 class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _focus = FocusNode();
-  final Set<SettingsTab> _expandedTabs = <SettingsTab>{};
+  final Set<SettingsTab> _expandedTabs = {};
 
   @override
   void dispose() {
@@ -315,18 +309,14 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             borderRadius: BistreRadius.control,
           ),
           child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: 8,
-              vertical: accent ? 4 : 5,
-            ),
+            padding: BistreSpacing.xy(8, accent ? 4 : 5),
             child: InkText(
               label,
               role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
               color: accent
                   ? theme.accentBrass
                   : (active ? theme.inkPrimary : theme.inkSecondary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -381,7 +371,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
               final shown = isExpanded || !hasOverflow
                   ? matches
                   : matches.take(kSettingsSearchCollapsedLimit);
-              return <Widget>[
+              return [
                 for (final match in shown)
                   _buildSubItem(
                     theme,
@@ -395,14 +385,10 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                     theme,
                     label: isExpanded
                         ? l10n.t(L10nKey.settingsSearchShowLess)
-                        : l10n.t(
-                            L10nKey.settingsSearchShowMore,
-                            <String, Object?>{
-                              'count':
-                                  matches.length -
-                                  kSettingsSearchCollapsedLimit,
-                            },
-                          ),
+                        : l10n.t(L10nKey.settingsSearchShowMore, {
+                            'count':
+                                matches.length - kSettingsSearchCollapsedLimit,
+                          }),
                     accent: true,
                     onPressed: () => setState(() {
                       if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
@@ -441,10 +427,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         boxShadow: selected ? theme.cardShadow : null,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 11,
-          vertical: 9,
-        ),
+        padding: BistreSpacing.xy(11, 9),
         child: Row(
           children: [
             if (selected)
@@ -454,9 +437,9 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                   width: kRubricMarkWidth,
                   height: 16,
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: bistreBox(
                       color: theme.accentWax,
-                      borderRadius: BistreRadius.tiny,
+                      radius: BistreRadius.tiny,
                     ),
                   ),
                 ),
@@ -474,8 +457,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                     ? InkTextRole.labelStrong
                     : InkTextRole.bodyCompact,
                 color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
           ],

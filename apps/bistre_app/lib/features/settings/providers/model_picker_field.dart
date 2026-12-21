@@ -349,7 +349,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                     maxHeight: v.maxHeight,
                   ),
                   child: FolioSurface(
-                    key: const ValueKey<String>('model_picker_popover'),
+                    key: const ValueKey('model_picker_popover'),
                     tone: FolioTone.elevated,
                     borderRadius: BistreRadius.r12,
                     padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
@@ -361,13 +361,12 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         Row(
                           children: [
                             Expanded(
-                              child: InkText(
+                              child: InkText.caption(
                                 loading
                                     ? l10n.t(
                                         L10nKey.providerActionLoadingModels,
                                       )
                                     : l10n.t(L10nKey.providerFieldModel),
-                                role: InkTextRole.captionMeta,
                                 color: theme.inkMuted,
                               ),
                             ),
@@ -446,7 +445,7 @@ List<EngineProviderModel> modelPickerMatches(
   String query,
 ) {
   final q = query.trim().toLowerCase();
-  return <EngineProviderModel>[
+  return [
     for (final m in models)
       if (!hidden.contains(m.id) &&
           (q.isEmpty ||

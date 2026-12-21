@@ -350,7 +350,7 @@ class BistreCustomThemeOverrides {
   });
 
   static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
-  static const List<String> keys = <String>[
+  static const List<String> keys = [
     'bgCanvas',
     'bgSurface',
     'bgElevated',
@@ -418,7 +418,7 @@ class BistreCustomThemeOverrides {
   BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
       _build(token, value);
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     for (final k in keys)
       if (token(k) case final v?) k: v,
     'autoContrast': autoContrast,

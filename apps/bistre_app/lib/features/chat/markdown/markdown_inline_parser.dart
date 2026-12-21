@@ -106,12 +106,12 @@ List<MdInline> parseMarkdownInlines(
   final counter = work ?? MdInlineWorkCounter();
   if (text.isEmpty) {
     if (depth == 0) recordInlineParseWorkSteps(counter.steps);
-    return const <MdInline>[];
+    return const [];
   }
   if (depth >= kMaxInlineDepth) {
     counter.steps += text.length;
     if (depth == 0) recordInlineParseWorkSteps(counter.steps);
-    return <MdInline>[MdText(text)];
+    return [MdText(text)];
   }
 
   final memo = MdInlineScanMemo();
@@ -344,9 +344,7 @@ List<MdInline> parseMarkdownInlines(
       if (urlEnd > i + 8) {
         flushText();
         final url = text.substring(i, urlEnd);
-        chain.addNode(
-          MdLink(children: <MdInline>[MdText(url)], url: url, raw: url),
-        );
+        chain.addNode(MdLink(children: [MdText(url)], url: url, raw: url));
         i = urlEnd;
         continue;
       }

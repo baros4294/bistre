@@ -196,30 +196,27 @@ class SessionStore extends ChangeNotifier {
   /// Monotonic IPC event watermark per daemon epoch (`A-039`).
   int? daemonEpoch;
   int lastAppliedEventSeq = -1;
-  final Set<String> resolvedApprovalKeys = <String>{};
+  final Set<String> resolvedApprovalKeys = {};
 
   /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated (`A-095`).
   String? activeThreadId;
 
   String? pendingCrashReport;
   ThreadDiagnosticState? globalDiagnostic;
-  final Map<String, ThreadDiagnosticState> diagnosticsByThread =
-      <String, ThreadDiagnosticState>{};
-  final Map<String, ThreadBackoffState> backoffByThread =
-      <String, ThreadBackoffState>{};
+  final Map<String, ThreadDiagnosticState> diagnosticsByThread = {};
+  final Map<String, ThreadBackoffState> backoffByThread = {};
   final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
       <String, List<EngineSteeringMessage>>{};
 
-  final Map<String, String> liveRuns = <String, String>{};
-  final Set<String> startingRuns = <String>{};
-  final Map<String, BackgroundTurnBuffer> backgroundTurns =
-      <String, BackgroundTurnBuffer>{};
-  final Set<String> unreadDone = <String>{};
+  final Map<String, String> liveRuns = {};
+  final Set<String> startingRuns = {};
+  final Map<String, BackgroundTurnBuffer> backgroundTurns = {};
+  final Set<String> unreadDone = {};
   final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
       <String, List<ToolActivityEntry>>{};
-  final Set<String> dismissedInterruptions = <String>{};
+  final Set<String> dismissedInterruptions = {};
 
-  List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
+  List<EngineAgentRun> agentRuns = const [];
   bool fullAgentRunsLoaded = false;
   EnginePowerGuardStatus powerStatus = const EnginePowerGuardStatus();
 
@@ -433,7 +430,7 @@ class SessionStore extends ChangeNotifier {
   List<EngineSteeringMessage> pendingSteeringFor(String? threadId) =>
       threadId == null
       ? const <EngineSteeringMessage>[]
-      : (pendingSteeringByThread[threadId] ?? const <EngineSteeringMessage>[]);
+      : (pendingSteeringByThread[threadId] ?? const []);
 
   void setPendingSteeringFor(
     String threadId,
@@ -489,7 +486,7 @@ class SessionStore extends ChangeNotifier {
 }
 
 /// Argument names that say what a tool acts on, in the order they are tried.
-const List<String> _approvalTargetKeys = <String>[
+const List<String> _approvalTargetKeys = [
   'path',
   'file',
   'file_path',

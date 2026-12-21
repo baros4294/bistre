@@ -72,13 +72,11 @@ class SidebarSelectionCheckbox extends StatelessWidget {
       child: SizedBox.square(
         dimension: 16,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: checked ? theme.accentBrass : theme.bgCanvas,
-            borderRadius: BistreRadius.tiny,
-            border: Border.all(
-              color: checked ? theme.accentBrass : theme.borderHairline,
-              width: 1.2,
-            ),
+            borderColor: checked ? theme.accentBrass : theme.borderHairline,
+            borderWidth: 1.2,
+            radius: BistreRadius.tiny,
           ),
           child: checked
               ? Center(
@@ -273,7 +271,7 @@ class _BulkChipButton extends StatelessWidget {
                 BistreIcon(icon!, size: 12, color: fg),
                 const SizedBox(width: 5),
               ],
-              InkText(label, role: InkTextRole.captionMeta, color: fg),
+              InkText.caption(label, color: fg),
             ],
           ),
         ),
@@ -336,9 +334,8 @@ class SidebarProjectPickerDialog extends StatelessWidget {
                 if (projects.isEmpty)
                   Padding(
                     padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatInspectorNoProject),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkMuted,
                     ),
                   ),
@@ -411,8 +408,7 @@ class _ProjectPickerRow extends StatelessWidget {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                   if (selected)
