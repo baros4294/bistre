@@ -315,10 +315,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (widget.subtitle != null &&
-                          widget.subtitle!.isNotEmpty)
+                      if (widget.subtitle case final sub? when sub.isNotEmpty)
                         InkText(
-                          widget.subtitle!,
+                          sub,
                           role: InkTextRole.captionMeta,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -338,15 +337,12 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 reduceMotionOverride: widget.reduceMotionOverride,
                 onDismiss: widget.onCancelDelete,
                 menuBuilder: (_, close) => contextMenuEntryList(entries, (e) {
-                  if (e.destructive) {
-                    BistreHaptics.destructive();
-                    if (widget.confirmBeforeDelete &&
-                        !widget.isConfirmingDelete) {
-                      e.onSelected!();
-                      return;
-                    }
+                  if (e.destructive) BistreHaptics.destructive();
+                  if (!e.destructive ||
+                      !widget.confirmBeforeDelete ||
+                      widget.isConfirmingDelete) {
+                    close(immediate: true);
                   }
-                  close(immediate: true);
                   e.onSelected!();
                 }, autofocusFirst: true),
               ),

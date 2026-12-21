@@ -101,28 +101,23 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
 
+  EngineProject _draftProject(EngineProject? existing) => EngineProject(
+    id: _selectedId,
+    name: _nameCtrl.text,
+    folderPath: _folderPath,
+    instructions: _instructionsCtrl.text,
+    createdAtMs: existing?.createdAtMs ?? 0,
+  );
+
   void _flushDirtyExisting() {
     if (_selectedId.isEmpty || !_isDirty) return;
     final name = _nameCtrl.text;
     if (name.trim().isEmpty) return;
     final ctrl = widget.controller;
-    final existing = _selectedProject(ctrl);
-    final instructions = _instructionsCtrl.text;
-    final folder = _folderPath;
     _syncedName = name;
-    _syncedInstructions = instructions;
-    _syncedFolder = folder;
-    unawaited(
-      ctrl.saveProject(
-        EngineProject(
-          id: _selectedId,
-          name: name,
-          folderPath: folder,
-          instructions: instructions,
-          createdAtMs: existing?.createdAtMs ?? 0,
-        ),
-      ),
-    );
+    _syncedInstructions = _instructionsCtrl.text;
+    _syncedFolder = _folderPath;
+    unawaited(ctrl.saveProject(_draftProject(_selectedProject(ctrl))));
   }
 
   void _discardDirty() {
@@ -134,13 +129,23 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     if (existing != null) setState(() => _load(existing));
   }
 
+  void _closeMobileDetail() {
+    _flushDirtyExisting();
+    setState(() => _mobileShowingDetail = false);
+  }
+
+  String _editorTitle(BistreLocalizationController l10n) => l10n.t(
+    _selectedId.isEmpty
+        ? L10nKey.settingsProjectsNew
+        : L10nKey.settingsProjectsEditTitle,
+  );
+
   bool _handleMobileBack() {
     if (!mounted) return false;
     if (!_lastWide &&
         _mobileShowingDetail &&
         widget.controller.projects.isNotEmpty) {
-      _flushDirtyExisting();
-      setState(() => _mobileShowingDetail = false);
+      _closeMobileDetail();
       return true;
     }
     return false;
@@ -262,16 +267,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return;
     }
     final ctrl = widget.controller;
-    final existing = _selectedProject(ctrl);
-    final saved = await ctrl.saveProject(
-      EngineProject(
-        id: _selectedId,
-        name: _nameCtrl.text,
-        folderPath: _folderPath,
-        instructions: _instructionsCtrl.text,
-        createdAtMs: existing?.createdAtMs ?? 0,
-      ),
-    );
+    final saved = await ctrl.saveProject(_draftProject(_selectedProject(ctrl)));
     if (saved == null || !mounted) return;
     if (widget.inlineModal) {
       ctrl.closeInlineEditor(project: true);
@@ -321,9 +317,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return buildInlineEditorDialog(
         context,
         controller: ctrl,
-        title: _selectedId.isEmpty
-            ? l10n.t(L10nKey.settingsProjectsNew)
-            : l10n.t(L10nKey.settingsProjectsEditTitle),
+        title: _editorTitle(l10n),
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
@@ -338,10 +332,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       mobileBackLabel: ctrl.projects.isNotEmpty
           ? l10n.t(L10nKey.settingsTabProjects)
           : null,
-      onMobileBack: () {
-        _flushDirtyExisting();
-        setState(() => _mobileShowingDetail = false);
-      },
+      onMobileBack: _closeMobileDetail,
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],
@@ -381,7 +372,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             leading: BistreIcon(
               BistreUiIcon.folder,
               size: 15,
-              color: (!cardRow && p.id == _selectedId) || cardRow
+              color: cardRow || p.id == _selectedId
                   ? theme.accentBrass
                   : theme.inkSecondary,
             ),
@@ -410,11 +401,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.inlineModal) ...[
-          SettingsPageHeader(
-            title: creating
-                ? l10n.t(L10nKey.settingsProjectsNew)
-                : l10n.t(L10nKey.settingsProjectsEditTitle),
-          ),
+          SettingsPageHeader(title: _editorTitle(l10n)),
           const SizedBox(height: BistreSpacing.s16),
         ],
         if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))
