@@ -25,7 +25,7 @@ enum ChatFileFilter { all, sent, made, edited }
 /// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
 /// tools made, and the workspace files the agent edited), newest first, filtered by kind.
 /// A sent or made file opens its preview and can be found in the chat; an edited file
-/// keeps its hashes, Comment in chat, and Rewind. Web pages stay in Sources.
+/// keeps its status, timestamp, Comment in chat, and Rewind. Web pages stay in Sources.
 class ChatFilesTab extends StatefulWidget {
   const ChatFilesTab({
     super.key,
@@ -50,20 +50,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     unawaited(widget.controller.refreshCheckpoints());
   }
 
-  /// The first 8 characters of the file's hash before and after the edit.
-  static String _hashPair(EngineCheckpoint cp) {
-    String short(String hash) => hash.length <= 8 ? hash : hash.substring(0, 8);
-    return '${short(cp.preHashBlake3)} -> ${short(cp.postHashBlake3)}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final files = ctrl.chatFiles;
     final shown = <EngineChatFile>[
-      for (final f in files)
+      for (final f in ctrl.chatFiles)
         if (switch (_filter) {
           ChatFileFilter.all => true,
           ChatFileFilter.sent => f.fromUser,
@@ -72,21 +65,18 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         })
           f,
     ];
-    final createdCheckpoints = <EngineCheckpoint>[
-      for (final cp in ctrl.checkpoints)
-        if (cp.preHashBlake3 == kAbsentFileDigest) cp,
-    ];
-    final editedCheckpoints = <EngineCheckpoint>[
-      for (final cp in ctrl.checkpoints)
-        if (cp.preHashBlake3 != kAbsentFileDigest) cp,
-    ];
     final checkpoints = switch (_filter) {
       ChatFileFilter.all => ctrl.checkpoints,
       ChatFileFilter.sent => const <EngineCheckpoint>[],
-      ChatFileFilter.made => createdCheckpoints,
-      ChatFileFilter.edited => editedCheckpoints,
+      ChatFileFilter.made =>
+        ctrl.checkpoints
+            .where((cp) => cp.preHashBlake3 == kAbsentFileDigest)
+            .toList(),
+      ChatFileFilter.edited =>
+        ctrl.checkpoints
+            .where((cp) => cp.preHashBlake3 != kAbsentFileDigest)
+            .toList(),
     };
-    final empty = shown.isEmpty && checkpoints.isEmpty;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -99,27 +89,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             selected: _filter,
             onSelected: (v) => setState(() => _filter = v),
             options: <BistreDropdownOption<ChatFileFilter>>[
-              BistreDropdownOption<ChatFileFilter>(
-                value: ChatFileFilter.all,
-                label: l10n.t(L10nKey.studioFilesAll),
-              ),
-              BistreDropdownOption<ChatFileFilter>(
-                value: ChatFileFilter.sent,
-                label: l10n.t(L10nKey.studioFilesSent),
-              ),
-              BistreDropdownOption<ChatFileFilter>(
-                value: ChatFileFilter.made,
-                label: l10n.t(L10nKey.studioFilesMade),
-              ),
-              BistreDropdownOption<ChatFileFilter>(
-                value: ChatFileFilter.edited,
-                label: l10n.t(L10nKey.studioFilesEdited),
-              ),
+              for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
+                (ChatFileFilter.all, L10nKey.studioFilesAll),
+                (ChatFileFilter.sent, L10nKey.studioFilesSent),
+                (ChatFileFilter.made, L10nKey.studioFilesMade),
+                (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+              ])
+                BistreDropdownOption<ChatFileFilter>(
+                  value: v,
+                  label: l10n.t(k),
+                ),
             ],
           ),
         ),
         const SizedBox(height: BistreSpacing.s12),
-        if (empty)
+        if (shown.isEmpty && checkpoints.isEmpty)
           FolioSurface(
             tone: FolioTone.elevated,
             padding: const EdgeInsetsDirectional.all(14),
@@ -147,86 +131,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           const SizedBox(height: BistreSpacing.s8),
         ],
         for (final cp in checkpoints) ...[
-          FolioSurface(
-            tone: FolioTone.elevated,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    BistreIcon(
-                      cp.preHashBlake3 == kAbsentFileDigest
-                          ? BistreUiIcon.document
-                          : BistreUiIcon.edit,
-                      size: 13,
-                      color: cp.preHashBlake3 == kAbsentFileDigest
-                          ? theme.statusOk
-                          : theme.accentBrass,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: InkText(
-                        cp.filePath,
-                        role: InkTextRole.labelStrong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                if (cp.preHashBlake3 == kAbsentFileDigest)
-                  Row(
-                    children: [
-                      InkText(
-                        l10n.t(L10nKey.studioFilesMade),
-                        role: InkTextRole.captionMeta,
-                        color: theme.statusOk,
-                      ),
-                      const SizedBox(width: 8),
-                      InkText(
-                        cp.postHashBlake3.length <= 8
-                            ? cp.postHashBlake3
-                            : cp.postHashBlake3.substring(0, 8),
-                        role: InkTextRole.captionMeta,
-                      ),
-                    ],
-                  )
-                else
-                  InkText(_hashPair(cp), role: InkTextRole.captionMeta),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.studioCommentAdd),
-                      compact: true,
-                      onPressed: () {
-                        final range = resolveCheckpointLineRange(
-                          cp,
-                          ctrl.toolActivities,
-                          ctrl.visibleBranchNodes,
-                        );
-                        ctrl.attachInlineFileComment(cp.filePath, range);
-                      },
-                    ),
-                    EngravedButton(
-                      key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                      label: l10n.t(L10nKey.toolRewind),
-                      compact: true,
-                      leading: BistreIcon(
-                        BistreUiIcon.rewind,
-                        size: 12,
-                        color: theme.inkSecondary,
-                      ),
-                      onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+          _buildCheckpointCard(context, cp),
           const SizedBox(height: BistreSpacing.s8),
         ],
       ],
@@ -236,6 +141,97 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       fadeColor: theme.bgSurface,
       padding: const EdgeInsetsDirectional.all(14),
       child: content,
+    );
+  }
+
+  Widget _buildCheckpointCard(BuildContext context, EngineCheckpoint cp) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final isCreated = cp.preHashBlake3 == kAbsentFileDigest;
+    final accent = isCreated ? theme.statusOk : theme.accentBrass;
+    final range = resolveCheckpointLineRange(
+      cp,
+      widget.controller.toolActivities,
+      widget.controller.visibleBranchNodes,
+    );
+    final meta = l10n.joinMeta(<String>[
+      if (cp.createdAtMs > 0)
+        l10n.formatClockTime(
+          DateTime.fromMillisecondsSinceEpoch(cp.createdAtMs),
+          use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false,
+        ),
+      if (range.isNotEmpty) range,
+    ]);
+    return FolioSurface(
+      tone: FolioTone.elevated,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              BistreIcon(
+                isCreated ? BistreUiIcon.document : BistreUiIcon.edit,
+                size: 13,
+                color: accent,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: InkText(
+                  cp.filePath,
+                  role: InkTextRole.labelStrong,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              InkText(
+                l10n.t(
+                  isCreated
+                      ? L10nKey.studioFilesMade
+                      : L10nKey.studioFilesEdited,
+                ),
+                role: InkTextRole.captionMeta,
+                color: accent,
+              ),
+              if (meta.isNotEmpty) InkText(meta, role: InkTextRole.captionMeta),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              EngravedButton(
+                label: l10n.t(L10nKey.studioCommentAdd),
+                compact: true,
+                onPressed: () => widget.controller.attachInlineFileComment(
+                  cp.filePath,
+                  range,
+                ),
+              ),
+              EngravedButton(
+                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+                label: l10n.t(L10nKey.toolRewind),
+                compact: true,
+                leading: BistreIcon(
+                  BistreUiIcon.rewind,
+                  size: 12,
+                  color: theme.inkSecondary,
+                ),
+                onPressed: () =>
+                    widget.controller.openRewindMenu(checkpointId: cp.id),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -316,20 +312,18 @@ class _ChatFileRow extends StatelessWidget {
 final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 
 String _formatLineSpan(int start, int end) {
-  final safeStart = start < 1 ? 1 : start;
-  final safeEnd = end < safeStart ? safeStart : end;
-  return safeStart == safeEnd ? 'L$safeStart' : 'L$safeStart-L$safeEnd';
+  final s = start < 1 ? 1 : start, e = end < s ? s : end;
+  return s == e ? 'L$s' : 'L$s-L$e';
 }
 
 String? _rangeFromDiffText(String? diff) {
-  if (diff == null || diff.isEmpty) return null;
-  final match = _reUnifiedHunk.firstMatch(diff);
-  if (match == null) return null;
-  final start = int.tryParse(match.group(1) ?? '');
+  final match = diff == null || diff.isEmpty
+      ? null
+      : _reUnifiedHunk.firstMatch(diff);
+  final start = match == null ? null : int.tryParse(match.group(1) ?? '');
   if (start == null || start < 1) return null;
-  final count = int.tryParse(match.group(2) ?? '') ?? 1;
-  final end = count <= 1 ? start : start + count - 1;
-  return _formatLineSpan(start, end);
+  final count = int.tryParse(match!.group(2) ?? '') ?? 1;
+  return _formatLineSpan(start, count <= 1 ? start : start + count - 1);
 }
 
 String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
@@ -355,11 +349,8 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
   int? numField(List<String> keys) {
     for (final k in keys) {
       final v = map[k];
-      if (v is num) return v.toInt();
-      if (v is String) {
-        final parsed = int.tryParse(v);
-        if (parsed != null) return parsed;
-      }
+      final n = v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
+      if (n != null) return n;
     }
     return null;
   }
@@ -389,35 +380,31 @@ String resolveCheckpointLineRange(
   List<EngineNode> nodes,
 ) {
   for (final entry in activities.reversed) {
-    final exactCp = entry.checkpointId == cp.id;
-    if (exactCp) {
-      final fromDiff = _rangeFromDiffText(entry.diffText);
-      if (fromDiff != null) return fromDiff;
-      final fromArgs = _rangeFromArgsJson(entry.argumentsJson);
-      if (fromArgs != null) return fromArgs;
+    if (entry.checkpointId == cp.id) {
+      final r =
+          _rangeFromDiffText(entry.diffText) ??
+          _rangeFromArgsJson(entry.argumentsJson);
+      if (r != null) return r;
     }
   }
   final normPath = cp.filePath.replaceAll(r'\', '/');
   for (final entry in activities.reversed) {
-    final fromArgs = _rangeFromArgsJson(
-      entry.argumentsJson,
-      requiredPath: normPath,
-    );
-    if (fromArgs != null) return fromArgs;
-    if (entry.argumentsJson.replaceAll(r'\', '/').contains(normPath)) {
-      final fromDiff = _rangeFromDiffText(entry.diffText);
-      if (fromDiff != null) return fromDiff;
-    }
+    final r =
+        _rangeFromArgsJson(entry.argumentsJson, requiredPath: normPath) ??
+        (entry.argumentsJson.replaceAll(r'\', '/').contains(normPath)
+            ? _rangeFromDiffText(entry.diffText)
+            : null);
+    if (r != null) return r;
   }
   for (final node in nodes.reversed) {
     final content = node.content;
     if (content.isEmpty || !content.replaceAll(r'\', '/').contains(normPath)) {
       continue;
     }
-    final fromDiff = _rangeFromDiffText(content);
-    if (fromDiff != null) return fromDiff;
-    final fromArgs = _rangeFromArgsJson(content, requiredPath: normPath);
-    if (fromArgs != null) return fromArgs;
+    final r =
+        _rangeFromDiffText(content) ??
+        _rangeFromArgsJson(content, requiredPath: normPath);
+    if (r != null) return r;
   }
   return '';
 }

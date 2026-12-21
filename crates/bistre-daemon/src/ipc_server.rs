@@ -10,7 +10,7 @@ use bistre_core::daemon_launch::WriterLock;
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use tokio::sync::{Notify, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 
 /// Concurrent IPC connections; further clients wait for a slot. A run's reply holds its
 /// connection for the whole run, and each app holds one for its event stream.
@@ -72,7 +72,7 @@ fn spawn_connection<S>(
     engine: &Arc<InProcessEngine>,
     stream: S,
     apps: &Arc<AttachedApps>,
-    shutdown_notify: &Arc<Notify>,
+    shutdown_notify: &Arc<watch::Sender<bool>>,
     stop_rx: &watch::Receiver<bool>,
     slot: tokio::sync::OwnedSemaphorePermit,
 ) where
@@ -110,7 +110,7 @@ pub(crate) fn spawn_ipc_server_task(
     engine: Arc<InProcessEngine>,
     endpoint: String,
     apps: Arc<AttachedApps>,
-    shutdown_notify: Arc<Notify>,
+    shutdown_notify: Arc<watch::Sender<bool>>,
 ) -> (
     watch::Sender<bool>,
     oneshot::Receiver<()>,
@@ -141,7 +141,9 @@ pub(crate) fn spawn_ipc_server_task(
         .await;
         if let Err(err) = outcome {
             tracing::error!(diagnostic = %err, "local IPC server terminated");
-            shutdown_notify.notify_waiters();
+            if shutdown_notify.send(true).is_err() {
+                tracing::debug!("shutdown receiver already dropped");
+            }
         }
     });
     (ipc_stop_tx, ready_rx, task)
@@ -152,7 +154,7 @@ async fn serve_windows_named_pipe(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
-    shutdown_notify: Arc<Notify>,
+    shutdown_notify: Arc<watch::Sender<bool>>,
     mut stop_rx: watch::Receiver<bool>,
     ready_tx: oneshot::Sender<()>,
 ) -> BistreResult<()> {
@@ -211,7 +213,7 @@ async fn serve_unix_domain_socket(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
-    shutdown_notify: Arc<Notify>,
+    shutdown_notify: Arc<watch::Sender<bool>>,
     mut stop_rx: watch::Receiver<bool>,
     ready_tx: oneshot::Sender<()>,
 ) -> BistreResult<()> {

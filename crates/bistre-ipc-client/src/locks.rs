@@ -141,27 +141,26 @@ pub fn bundled_daemon_exe() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let profiles: [&str; 2] = if cfg!(debug_assertions) {
-        ["debug", "release"]
-    } else {
-        ["release", "debug"]
-    };
-    let mut seeds = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        seeds.push(exe);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        seeds.push(cwd);
-    }
-    for seed in seeds {
-        for ancestor in seed.ancestors().take(10) {
-            if !is_regular_file(&ancestor.join("Cargo.toml")) {
-                continue;
-            }
-            for profile in profiles {
-                let candidate = ancestor.join("target").join(profile).join(name);
-                if is_regular_file(&candidate) {
-                    return Some(candidate);
+    #[cfg(debug_assertions)]
+    {
+        let profiles: [&str; 2] = ["debug", "release"];
+        let mut seeds = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            seeds.push(exe);
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            seeds.push(cwd);
+        }
+        for seed in seeds {
+            for ancestor in seed.ancestors().take(10) {
+                if !is_regular_file(&ancestor.join("Cargo.toml")) {
+                    continue;
+                }
+                for profile in profiles {
+                    let candidate = ancestor.join("target").join(profile).join(name);
+                    if is_regular_file(&candidate) {
+                        return Some(candidate);
+                    }
                 }
             }
         }
