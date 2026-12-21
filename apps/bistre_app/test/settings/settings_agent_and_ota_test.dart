@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
@@ -417,6 +420,112 @@ void main() {
       await _tapAndSettle(tester, _k('wallet_bump_open_settings'));
       expect(ctrl.settingsOpen, isTrue);
       expect(ctrl.settingsTab, SettingsTab.trust);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection shows neutral -- badge and skeletons during delayed load, refreshes on range switch, and ignores stale responses',
+    (tester) async {
+      final initial = Completer<EngineWalletSpendBreakdown>();
+      final todayReq = Completer<EngineWalletSpendBreakdown>();
+      final weekReq = Completer<EngineWalletSpendBreakdown>();
+      var callCount = 0;
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          callCount++;
+          if (callCount == 1) return initial.future;
+          if (callCount == 2) return todayReq.future;
+          return weekReq.future;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_async');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+      );
+      await tester.pump();
+
+      final badge = tester.widget<WaxSealBadge>(
+        _k('spend_breakdown_total_badge'),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      initial.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioSkeletonRows), findsNothing);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(_k('spend_range_today'));
+      await tester.pump();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(_k('spend_range_7d'));
+      await tester.pump();
+      weekReq.complete(EngineWalletSpendBreakdown.empty);
+      await tester.pumpAndSettle();
+      todayReq.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection surfaces errors with inline Retry and recovers',
+    (tester) async {
+      var fail = true;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          if (fail) throw StateError('storage unavailable');
+          return _kSampleBreakdown;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_retry');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+        settle: true,
+      );
+
+      final badge = tester.widget<WaxSealBadge>(
+        _k('spend_breakdown_total_badge'),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      fail = false;
+      await _tapAndSettle(tester, find.text(l10n.t(L10nKey.commonRetry)));
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+      expect(find.text(r'$1.25'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -523,18 +523,22 @@ mixin FolioThreadsMixin on FolioControllerBase {
       search.clear();
       return;
     }
-    search.update(query: trimmed);
+    search.update(query: trimmed, loading: true, clearError: true);
     // Debounce keystrokes; only the newest query may publish results.
     await Future<void>.delayed(ThreadStore.searchDebounce);
     if (seq != threadStore.searchSeq || session.disposed) return;
-    await guardVoid(() async {
+    try {
       final hits = await gateway.searchNodes(
         trimmed,
         threadId: search.allThreads ? null : tid,
       );
       if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: hits);
-    });
+      search.update(hits: hits, loading: false, clearError: true);
+    } catch (e) {
+      noteNonFatal('search_nodes', e);
+      if (seq != threadStore.searchSeq || session.disposed) return;
+      search.update(hits: const <EngineSearchHit>[], loading: false, error: e);
+    }
   }
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---

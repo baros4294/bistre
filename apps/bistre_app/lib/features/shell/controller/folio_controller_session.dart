@@ -454,17 +454,21 @@ mixin FolioSessionMixin on FolioControllerBase {
       generation,
       steering: steering,
       deferExtras: deferExtras,
-      commitStore: () => threadStore.commitActiveThread(
-        thread: thread,
-        nodes: page.nodes,
-        hasEarlierNodes: page.earlier,
-        partialSpendMicros: spend,
-        pinnedContextNodeId: pin,
-        checkpoints: checkpoints,
-        draft: draft,
-      ),
+      commitStore: () {
+        threadStore.commitActiveThread(
+          thread: thread,
+          nodes: page.nodes,
+          hasEarlierNodes: page.earlier,
+          partialSpendMicros: spend,
+          pinnedContextNodeId: pin,
+          checkpoints: checkpoints,
+          draft: draft,
+        );
+        catalog.library.checkpointsSlot.succeed(thread.id);
+      },
     );
-    if (hits != null && search.query == query) search.update(hits: hits);
+    if (hits != null && search.query == query)
+      search.update(hits: hits, loading: false, clearError: true);
   }
 
   Future<void> selectThread(String threadId) async {

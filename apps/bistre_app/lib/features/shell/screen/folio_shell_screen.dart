@@ -846,6 +846,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       BistreLiveStatus.text(
                         ctrl.searchQuery.isEmpty
                             ? ''
+                            : ctrl.searchLoading
+                            ? l10n.t(L10nKey.asyncPanelLoading)
+                            : ctrl.searchError != null
+                            ? l10n.t(L10nKey.asyncPanelLoadFailed)
                             : l10n.t(
                                 L10nKey.shellSearchResults,
                                 <String, Object?>{

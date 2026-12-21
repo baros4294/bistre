@@ -7,6 +7,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/folio_async_panel.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -46,6 +47,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   @override
   void initState() {
     super.initState();
+    _refresh();
+  }
+
+  void _refresh() {
     unawaited(widget.controller.refreshChatFiles());
     unawaited(widget.controller.refreshCheckpoints());
   }
@@ -55,6 +60,113 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     String short(String hash) => hash.length <= 8 ? hash : hash.substring(0, 8);
     return '${short(cp.preHashBlake3)} -> ${short(cp.postHashBlake3)}';
   }
+
+  Widget _buildItems(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final f in data.files) ...[
+        _ChatFileRow(
+          file: f,
+          onOpen: () => ctrl.openSentAttachment(f.attachment),
+          onShowInChat: () {
+            final threadId = ctrl.activeThread?.id;
+            if (threadId != null) {
+              unawaited(ctrl.revealNode(threadId, f.nodeId));
+            }
+          },
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
+      for (final cp in data.checkpoints) ...[
+        FolioSurface(
+          tone: FolioTone.elevated,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  BistreIcon(
+                    cp.preHashBlake3 == kAbsentFileDigest
+                        ? BistreUiIcon.document
+                        : BistreUiIcon.edit,
+                    size: 13,
+                    color: cp.preHashBlake3 == kAbsentFileDigest
+                        ? theme.statusOk
+                        : theme.accentBrass,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: InkText(
+                      cp.filePath,
+                      role: InkTextRole.labelStrong,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (cp.preHashBlake3 == kAbsentFileDigest)
+                Row(
+                  children: [
+                    InkText(
+                      l10n.t(L10nKey.studioFilesMade),
+                      role: InkTextRole.captionMeta,
+                      color: theme.statusOk,
+                    ),
+                    const SizedBox(width: 8),
+                    InkText(
+                      cp.postHashBlake3.length <= 8
+                          ? cp.postHashBlake3
+                          : cp.postHashBlake3.substring(0, 8),
+                      role: InkTextRole.captionMeta,
+                    ),
+                  ],
+                )
+              else
+                InkText(_hashPair(cp), role: InkTextRole.captionMeta),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  EngravedButton(
+                    label: l10n.t(L10nKey.studioCommentAdd),
+                    compact: true,
+                    onPressed: () {
+                      final range = resolveCheckpointLineRange(
+                        cp,
+                        ctrl.toolActivities,
+                        ctrl.visibleBranchNodes,
+                      );
+                      ctrl.attachInlineFileComment(cp.filePath, range);
+                    },
+                  ),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.toolRewind),
+                    compact: true,
+                    leading: BistreIcon(
+                      BistreUiIcon.rewind,
+                      size: 12,
+                      color: theme.inkSecondary,
+                    ),
+                    onPressed: () => unawaited(ctrl.rewindCheckpoint(cp.id)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +198,31 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ChatFileFilter.made => createdCheckpoints,
       ChatFileFilter.edited => editedCheckpoints,
     };
-    final empty = shown.isEmpty && checkpoints.isEmpty;
+    final isLoading = ctrl.chatFilesLoading || ctrl.checkpointsLoading;
+    final error = ctrl.chatFilesError ?? ctrl.checkpointsError;
+    final hasAnyRaw = files.isNotEmpty || ctrl.checkpoints.isNotEmpty;
+    final payload = (files: shown, checkpoints: checkpoints);
+    final emptyLabel = l10n.t(
+      _filter == ChatFileFilter.all
+          ? L10nKey.studioFilesEmpty
+          : L10nKey.studioFilesNoneOfKind,
+    );
+    final AsyncPanelState<
+      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+    >
+    panelState;
+    if (isLoading && !hasAnyRaw) {
+      panelState = const AsyncPanelState.loading();
+    } else if (isLoading && hasAnyRaw) {
+      panelState = AsyncPanelState.refreshing(payload);
+    } else if (error != null && !hasAnyRaw) {
+      panelState = AsyncPanelState.error(error);
+    } else if (shown.isEmpty && checkpoints.isEmpty) {
+      panelState = const AsyncPanelState.empty();
+    } else {
+      panelState = AsyncPanelState.ready(payload);
+    }
+
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -119,115 +255,36 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ),
         ),
         const SizedBox(height: BistreSpacing.s12),
-        if (empty)
-          FolioSurface(
+        FolioAsyncPanel<
+          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+        >(
+          state: panelState,
+          skeletonStyle: FolioSkeletonStyle.cards,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          wrapErrorInSurface: true,
+          emptyAnnouncement: emptyLabel,
+          onRetry: _refresh,
+          emptyBuilder: (_) => FolioSurface(
             tone: FolioTone.elevated,
             padding: const EdgeInsetsDirectional.all(14),
             child: InkText(
-              l10n.t(
-                _filter == ChatFileFilter.all
-                    ? L10nKey.studioFilesEmpty
-                    : L10nKey.studioFilesNoneOfKind,
-              ),
+              emptyLabel,
               role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
           ),
-        for (final f in shown) ...[
-          _ChatFileRow(
-            file: f,
-            onOpen: () => ctrl.openSentAttachment(f.attachment),
-            onShowInChat: () {
-              final threadId = ctrl.activeThread?.id;
-              if (threadId != null) {
-                unawaited(ctrl.revealNode(threadId, f.nodeId));
-              }
-            },
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
-        for (final cp in checkpoints) ...[
-          FolioSurface(
-            tone: FolioTone.elevated,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    BistreIcon(
-                      cp.preHashBlake3 == kAbsentFileDigest
-                          ? BistreUiIcon.document
-                          : BistreUiIcon.edit,
-                      size: 13,
-                      color: cp.preHashBlake3 == kAbsentFileDigest
-                          ? theme.statusOk
-                          : theme.accentBrass,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: InkText(
-                        cp.filePath,
-                        role: InkTextRole.labelStrong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                if (cp.preHashBlake3 == kAbsentFileDigest)
-                  Row(
-                    children: [
-                      InkText(
-                        l10n.t(L10nKey.studioFilesMade),
-                        role: InkTextRole.captionMeta,
-                        color: theme.statusOk,
-                      ),
-                      const SizedBox(width: 8),
-                      InkText(
-                        cp.postHashBlake3.length <= 8
-                            ? cp.postHashBlake3
-                            : cp.postHashBlake3.substring(0, 8),
-                        role: InkTextRole.captionMeta,
-                      ),
-                    ],
-                  )
-                else
-                  InkText(_hashPair(cp), role: InkTextRole.captionMeta),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    EngravedButton(
-                      label: l10n.t(L10nKey.studioCommentAdd),
-                      compact: true,
-                      onPressed: () {
-                        final range = resolveCheckpointLineRange(
-                          cp,
-                          ctrl.toolActivities,
-                          ctrl.visibleBranchNodes,
-                        );
-                        ctrl.attachInlineFileComment(cp.filePath, range);
-                      },
-                    ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.toolRewind),
-                      compact: true,
-                      leading: BistreIcon(
-                        BistreUiIcon.rewind,
-                        size: 12,
-                        color: theme.inkSecondary,
-                      ),
-                      onPressed: () => unawaited(ctrl.rewindCheckpoint(cp.id)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
+          builder: (_, data) => data.files.isEmpty && data.checkpoints.isEmpty
+              ? FolioSurface(
+                  tone: FolioTone.elevated,
+                  padding: const EdgeInsetsDirectional.all(14),
+                  child: InkText(
+                    emptyLabel,
+                    role: InkTextRole.bodyCompact,
+                    color: theme.inkSecondary,
+                  ),
+                )
+              : _buildItems(theme, l10n, ctrl, data),
+        ),
       ],
     );
     if (widget.embedded) return content;

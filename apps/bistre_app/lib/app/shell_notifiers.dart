@@ -209,24 +209,45 @@ class SearchNotifier extends ChangeNotifier {
   String _query = '';
   List<EngineSearchHit> _hits = const <EngineSearchHit>[];
   bool _allThreads = false;
+  bool _loading = false;
+  Object? _error;
 
   String get query => _query;
   List<EngineSearchHit> get hits => _hits;
   bool get allThreads => _allThreads;
+  bool get loading => _loading;
+  Object? get error => _error;
 
   /// Sets any of the fields and notifies once when something changed.
-  void update({String? query, List<EngineSearchHit>? hits, bool? allThreads}) {
+  void update({
+    String? query,
+    List<EngineSearchHit>? hits,
+    bool? allThreads,
+    bool? loading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    final nextError = clearError ? null : (error ?? _error);
     final changed =
         (query != null && query != _query) ||
         (hits != null && !identical(hits, _hits)) ||
-        (allThreads != null && allThreads != _allThreads);
+        (allThreads != null && allThreads != _allThreads) ||
+        (loading != null && loading != _loading) ||
+        nextError != _error;
     if (!changed) return;
     _query = query ?? _query;
     _hits = hits ?? _hits;
     _allThreads = allThreads ?? _allThreads;
+    _loading = loading ?? _loading;
+    _error = nextError;
     notifyListeners();
   }
 
-  /// Clears the query and results; the chosen scope stays.
-  void clear() => update(query: '', hits: const <EngineSearchHit>[]);
+  /// Clears the query, results, loading, and error; the chosen scope stays.
+  void clear() => update(
+    query: '',
+    hits: const <EngineSearchHit>[],
+    loading: false,
+    clearError: true,
+  );
 }
