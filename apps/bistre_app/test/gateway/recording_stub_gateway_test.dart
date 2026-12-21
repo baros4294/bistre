@@ -443,7 +443,7 @@ void main() {
       expect(writes.last, contains('[REDACTED]'));
       expect(shell.controller.pendingCrashReport, isNull);
 
-      shell.controller.openSettings(SettingsTab.agent);
+      shell.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
       await tester.pumpAndSettle();
       final cu = find.text(shell.t(L10nKey.settingsAgentComputerUse));
       await scrollSettingsTo(tester, cu);

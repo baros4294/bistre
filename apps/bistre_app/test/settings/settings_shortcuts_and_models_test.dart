@@ -209,7 +209,12 @@ void main() {
 
       s.controller.closeSettings();
       await t.pumpAndSettle(const Duration(milliseconds: 250));
-      await openSettingsTab(t, s.controller, SettingsTab.appearance);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.appearance,
+        sectionKey: 'shortcuts',
+      );
       await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
       final edges = <double>[];
       for (final id in const ['palette', 'theme', 'layout', 'escape']) {
@@ -224,6 +229,12 @@ void main() {
       for (final e in edges) {
         expect((e - edges.first).abs(), lessThan(2.0));
       }
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.appearance,
+        sectionKey: 'appearance',
+      );
       await tapScrolled(
         t,
         find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
@@ -324,6 +335,12 @@ void main() {
         await tapSettled(t, resetBtn);
         expect(c.uiPrefs.customTheme.token('bgCanvas'), isNull);
 
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        );
         final row = _k('shortcut_row_sidebar');
         await tapScrolled(t, row);
         expect(find.text(s.t(L10nKey.shortcutsRecordHint)), findsOneWidget);

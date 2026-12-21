@@ -4,6 +4,8 @@ import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -575,6 +577,49 @@ void main() {
           ctrl.notify();
           await t.pump();
         }
+      });
+    },
+  );
+
+  testWidgets(
+    'starter API key verification rolls back on failure and allows Save without verifying',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.on<List<EngineProviderModel>>(
+        'fetchProviderModels',
+        (_) => throw StateError('diag.provider.auth_failed'),
+      );
+      gw.gate('fetchProviderModels');
+
+      await withShell(t, gw: gw, (s) async {
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(const Key('quick_setup_api_key_input')),
+            matching: find.byType(EditableText),
+          ),
+          'sk-bad-1',
+        );
+        await t.pump();
+        await t.tap(find.byKey(const Key('quick_setup_submit')));
+        await t.pump();
+        expect(find.text('Verifying...'), findsOneWidget);
+
+        gw.release('fetchProviderModels');
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('clearProviderApiKey'), isNotEmpty);
+        expect(s.controller.hasConfiguredProvider, isFalse);
+        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        expect(
+          find.byKey(const Key('quick_setup_save_anyway')),
+          findsOneWidget,
+        );
+
+        await tapVisible(t, find.byKey(const Key('quick_setup_save_anyway')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(FolioComposer), findsOneWidget);
       });
     },
   );

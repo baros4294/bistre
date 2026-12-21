@@ -1,0 +1,212 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/label_control_layout.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import 'settings_rows.dart'
+    show settingsDropdownOptions, settingsSegmentedOptions;
+
+enum AgentSubTab { workspace, mcp, memory }
+
+enum AppearanceSubTab { typography, profile, shortcuts }
+
+enum UpdatesSubTab { updates, storage, sync }
+
+const kAgentSubTabs = [
+  (AgentSubTab.workspace, L10nKey.settingsSubtabAgentWorkspaceTools),
+  (AgentSubTab.mcp, L10nKey.settingsSubtabAgentMcpRuntime),
+  (AgentSubTab.memory, L10nKey.settingsSubtabAgentMemorySchedules),
+];
+
+const kAppearanceSubTabs = [
+  (
+    AppearanceSubTab.typography,
+    L10nKey.settingsSubtabAppearanceTypographyTheme,
+  ),
+  (AppearanceSubTab.profile, L10nKey.settingsSubtabAppearanceProfileLanguage),
+  (AppearanceSubTab.shortcuts, L10nKey.settingsTabShortcuts),
+];
+
+const kUpdatesSubTabs = [
+  (UpdatesSubTab.updates, L10nKey.settingsSubtabUpdatesUpdates),
+  (UpdatesSubTab.storage, L10nKey.settingsSubtabUpdatesStorageBackup),
+  (UpdatesSubTab.sync, L10nKey.settingsSubtabUpdatesSync),
+];
+
+bool _matchesAnchor(String anchors, String anc) => anchors
+    .split(' ')
+    .any((p) => p.isNotEmpty && (p == anc || anc.startsWith('$p.')));
+
+T? _resolve<T>(
+  String? sec,
+  String? anc,
+  String pfx,
+  T fallback,
+  List<(T, String, String)> rules,
+) {
+  if (anc != null && anc.isNotEmpty) {
+    for (final (tab, anchors, _) in rules) {
+      if (_matchesAnchor(anchors, anc)) return tab;
+    }
+    if (anc.startsWith(pfx)) return fallback;
+  }
+  if (sec != null && sec.isNotEmpty) {
+    for (final (tab, _, secs) in rules) {
+      if (secs.contains(' $sec ')) return tab;
+    }
+  }
+  return null;
+}
+
+AgentSubTab? resolveAgentSubTab(String? sec, String? anc) =>
+    _resolve(sec, anc, 'agent.', AgentSubTab.workspace, const [
+      (
+        AgentSubTab.mcp,
+        ' agent.mcp agent.keep_awake agent.windows_battery agent.unattended_policy agent.computer_use agent.phone_use agent.android_keep_ready agent.android_battery agent.termux ',
+        ' mcp sleep runtime ',
+      ),
+      (
+        AgentSubTab.memory,
+        ' agent.memory agent.automations agent.skills agent.app_skills ',
+        ' memory skills automations schedules ',
+      ),
+      (AgentSubTab.workspace, '', ' agent workspace tools '),
+    ]);
+
+AppearanceSubTab? resolveAppearanceSubTab(String? sec, String? anc) => _resolve(
+  sec,
+  anc,
+  'appearance.',
+  AppearanceSubTab.typography,
+  const [
+    (AppearanceSubTab.shortcuts, ' appearance.shortcuts ', ' shortcuts '),
+    (
+      AppearanceSubTab.profile,
+      ' appearance.profile_name appearance.profile_avatar appearance.language ',
+      ' profile language ',
+    ),
+    (AppearanceSubTab.typography, '', ' appearance more_display '),
+  ],
+);
+
+UpdatesSubTab? resolveUpdatesSubTab(String? sec, String? anc) =>
+    _resolve(sec, anc, 'updates.', UpdatesSubTab.storage, const [
+      (UpdatesSubTab.sync, ' updates.sync ', ' sync '),
+      (
+        UpdatesSubTab.updates,
+        ' updates.current_version updates.auto_check updates.channel updates.feed_url ',
+        ' updates ',
+      ),
+      (UpdatesSubTab.storage, '', ' storage '),
+    ]);
+
+mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
+  final ScrollController subTabScroll = ScrollController();
+  late T subTab = initialSubTab;
+  int _lastNavSeq = -1;
+
+  FolioController get subTabController;
+  T get initialSubTab;
+  T? resolveSubTab(String? sectionKey, String? anchorKey);
+
+  @override
+  void dispose() {
+    subTabScroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollTop() {
+    if (subTabScroll.hasClients && subTabScroll.position.pixels > 0) {
+      subTabScroll.jumpTo(0.0);
+    }
+  }
+
+  void syncSubTabTarget({bool fromInit = false}) {
+    final c = subTabController, p = c.prefs;
+    final seq = p.settingsNavigationSeq;
+    final sec = c.pendingSettingsSectionKey, anc = p.pendingSettingsAnchorKey;
+    if (seq == _lastNavSeq && sec == null && anc == null) return;
+    _lastNavSeq = seq;
+    final next = resolveSubTab(sec, anc);
+    if (next == null) return;
+    if (sec != null) c.clearPendingSettingsSectionKey();
+    if (next == subTab) return;
+    if (fromInit) {
+      subTab = next;
+    } else if (mounted) {
+      setState(() => subTab = next);
+      if (anc == null) _scrollTop();
+    }
+  }
+
+  void selectSubTab(T next) {
+    if (subTab == next) return;
+    setState(() => subTab = next);
+    _scrollTop();
+  }
+}
+
+class SettingsSubTabBar<T> extends StatelessWidget {
+  const SettingsSubTabBar({
+    super.key,
+    required this.keyPrefix,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    required this.semanticsLabel,
+  });
+
+  final String keyPrefix, semanticsLabel;
+  final List<(T, L10nKey)> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final th = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+    final st = BistreTypography.captionMeta(
+      th.inkPrimary,
+      config: th.typography,
+    );
+    final need = options.fold<double>(
+      8.0 + (options.length - 1) * 2.0,
+      (sum, o) =>
+          sum +
+          measureSingleLineWidth(
+            l10n.t(o.$2),
+            st,
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          ) +
+          20.0,
+    );
+    return Semantics(
+      container: true,
+      label: semanticsLabel,
+      child: LayoutBuilder(
+        builder: (_, c) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
+              ? BistreDropdown<T>(
+                  key: ValueKey('${keyPrefix}_subtab_dropdown'),
+                  alignStart: true,
+                  semanticsLabel: semanticsLabel,
+                  selected: selected,
+                  onSelected: onSelected,
+                  options: settingsDropdownOptions(l10n, options),
+                )
+              : BistreSegmentedControl<T>(
+                  key: ValueKey('${keyPrefix}_subtab_segmented'),
+                  selected: selected,
+                  onSelected: onSelected,
+                  options: settingsSegmentedOptions(l10n, options),
+                ),
+        ),
+      ),
+    );
+  }
+}
