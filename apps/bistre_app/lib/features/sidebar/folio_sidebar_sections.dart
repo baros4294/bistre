@@ -16,6 +16,14 @@ import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
 
+/// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
+Widget sidebarSectionHeader(BistreThemeData theme, String label) => InkText(
+  label,
+  role: InkTextRole.captionMeta,
+  color: theme.inkMuted,
+  isHeader: true,
+);
+
 /// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
 class SidebarEmptyListState extends StatelessWidget {
   const SidebarEmptyListState({
@@ -60,70 +68,75 @@ class SidebarEmptyListState extends StatelessWidget {
 }
 
 /// Combined list of pinned chats and pinned replies for the sidebar Pinned tab.
-Widget sidebarPinnedList(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required FolioController ctrl,
-  required Widget Function(EngineThread thread) buildThreadRow,
-  required void Function(VoidCallback action) onCloseThen,
-}) {
-  final pinnedThreads = ctrl.pinnedThreads;
-  final pinnedNodes = ctrl.pinnedNodes;
-  if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
-    return SidebarEmptyListState(
-      icon: BistreUiIcon.pin,
-      emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
+class SidebarPinnedList extends StatelessWidget {
+  const SidebarPinnedList({
+    super.key,
+    required this.ctrl,
+    required this.buildThreadRow,
+    required this.onCloseThen,
+  });
+
+  final FolioController ctrl;
+  final Widget Function(EngineThread thread) buildThreadRow;
+  final void Function(VoidCallback action) onCloseThen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final pinnedThreads = ctrl.pinnedThreads;
+    final pinnedNodes = ctrl.pinnedNodes;
+    if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
+      return SidebarEmptyListState(
+        icon: BistreUiIcon.pin,
+        emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
+      );
+    }
+    final items = <Widget>[
+      if (pinnedThreads.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+          child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
+        ),
+        for (final t in pinnedThreads) buildThreadRow(t),
+      ],
+      if (pinnedNodes.isNotEmpty) ...[
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            10,
+            pinnedThreads.isEmpty ? 4 : 12,
+            10,
+            4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: sidebarSectionHeader(
+                  theme,
+                  l10n.t(L10nKey.chatPinnedRepliesTitle),
+                ),
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+                compact: true,
+                onPressed: ctrl.togglePinnedPanel,
+              ),
+            ],
+          ),
+        ),
+        for (final n in pinnedNodes)
+          _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
+      ],
+    ];
+    return ListView.builder(
+      padding: kSidebarListPadding,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: false,
+      itemCount: items.length,
+      itemBuilder: (_, index) => items[index],
     );
   }
-  final items = <Widget>[
-    if (pinnedThreads.isNotEmpty) ...[
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-        child: InkText(
-          l10n.t(L10nKey.sidebarTabChat),
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-        ),
-      ),
-      for (final t in pinnedThreads) buildThreadRow(t),
-    ],
-    if (pinnedNodes.isNotEmpty) ...[
-      Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(
-          10,
-          pinnedThreads.isEmpty ? 4 : 12,
-          10,
-          4,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: InkText(
-                l10n.t(L10nKey.chatPinnedRepliesTitle),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-              compact: true,
-              onPressed: ctrl.togglePinnedPanel,
-            ),
-          ],
-        ),
-      ),
-      for (final n in pinnedNodes)
-        _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
-    ],
-  ];
-  return ListView.builder(
-    padding: kSidebarListPadding,
-    scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-    addAutomaticKeepAlives: false,
-    addRepaintBoundaries: false,
-    itemCount: items.length,
-    itemBuilder: (_, index) => items[index],
-  );
 }
 
 Widget _buildPinnedNodeTile(

@@ -21,7 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
-import '../support/settings_fixtures.dart' show seedProjectGateway;
+import '../support/settings_fixtures.dart';
 import '../support/shell_fixtures.dart' show pumpAct;
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled;
@@ -705,4 +705,50 @@ void main() {
       });
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
 }

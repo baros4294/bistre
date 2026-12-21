@@ -225,6 +225,27 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "async.panel.error_label": {
+      "message": "Lỗi",
+      "context": "Accessible label for the geometric status mark on an inline async panel error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "async.panel.load_failed": {
+      "message": "Không thể tải mục này.",
+      "context": "Inline error text shown inside a panel when an async load fails",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "async.panel.loading": {
+      "message": "Đang tải...",
+      "context": "Live status announcement while an async panel is loading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "Thêm lịch chạy",
       "context": "Button to create a scheduled task",
@@ -3001,6 +3022,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "common.retry": {
+      "message": "Thử lại",
+      "context": "Button label to retry a failed async load inside an inline error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "composer.attach_file": {
       "message": "Đính kèm tệp",
       "context": "Composer button to attach an image, PDF, or text file",
@@ -4616,6 +4644,62 @@
       "context": "Security assurance note in Providers & Keys tab",
       "tone": "calm_editorial",
       "max_chars": 112,
+      "placeholders": {}
+    },
+    "quick_ask.attach_clipboard": {
+      "message": "Đính kèm từ khay nhớ tạm",
+      "context": "Floating Quick Ask mini-window button that reads clipboard text, image, or files on click",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "quick_ask.clipboard_empty": {
+      "message": "Khay nhớ tạm không có nội dung để đính kèm.",
+      "context": "Floating Quick Ask mini-window notice when the user clicks attach from clipboard and it is empty",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "quick_ask.empty_hint": {
+      "message": "Hỏi nhanh điều gì đó. Nhấn Esc để ẩn.",
+      "context": "Floating Quick Ask mini-window empty state hint",
+      "tone": "calm_editorial",
+      "max_chars": 52,
+      "placeholders": {}
+    },
+    "quick_ask.open_in_main": {
+      "message": "Mở trong cửa sổ chính",
+      "context": "Floating Quick Ask mini-window header button to promote the current thread into the full main window",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.pin": {
+      "message": "Ghim cửa sổ",
+      "context": "Floating Quick Ask mini-window toggle button to keep the window open when it loses focus",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.placeholder": {
+      "message": "Đặt câu hỏi nhanh...",
+      "context": "Floating Quick Ask mini-window composer input placeholder",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "quick_ask.title": {
+      "message": "Hỏi nhanh",
+      "context": "Title of the floating Quick Ask mini-window",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.unpin": {
+      "message": "Bỏ ghim cửa sổ",
+      "context": "Floating Quick Ask mini-window toggle button to allow auto-hiding when focus leaves",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.agent.add_folder": {
@@ -9429,6 +9513,13 @@
       "max_chars": 19,
       "placeholders": {}
     },
+    "shortcuts.quick_entry_unsupported": {
+      "message": "Phiên làm việc này chặn phím tắt toàn cục. Hãy mở Hỏi nhanh từ khay hệ thống.",
+      "context": "Settings > Shortcuts (Linux): shown when the Wayland/X11 session cannot register a global shortcut",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
     "shortcuts.record_hint": {
       "message": "Nhấn tổ hợp phím mới hoặc Esc để hủy",
       "context": "Prompt while recording a custom keyboard shortcut",
@@ -10917,6 +11008,13 @@
     "tray.open": {
       "message": "Mở Bistre",
       "context": "Windows system tray icon menu: shows the Bistre window again",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tray.quick_ask": {
+      "message": "Hỏi nhanh",
+      "context": "Desktop system tray icon menu: opens the floating Quick Ask mini-window",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
