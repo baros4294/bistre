@@ -535,7 +535,7 @@ void main() {
   );
 
   testWidgets(
-    'ProviderShareImportCard and ProviderModelConfigSubpage bind inline errorText and clear on edit',
+    'ProviderShareImportCard and ProviderModelConfigSubpage bind inline errorText, focus first invalid, and fit 320dp 200% RTL',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -566,6 +566,7 @@ void main() {
       await t.pump();
       expect(t.widget<QuillInput>(shareInput).errorText, isNull);
 
+      ModelConfigOverride? saved;
       final provider = c.providers.firstWhere((p) => p.id == 'openai');
       final l2 = await pumpFresh(
         t,
@@ -576,31 +577,41 @@ void main() {
             modelId: kTestChatModel,
             config: const ModelConfigOverride(),
             onBack: () {},
-            onSaveOverride: (_) async {},
+            onSaveOverride: (cfg) => saved = cfg,
           ),
         ),
         size: const Size(720, 1400),
         settle: true,
       );
-      final ctxInput = _quillWithLabel(l2.t(L10nKey.settingsModelContextLimit));
-      final priceInput = _quillWithLabel(l2.t(L10nKey.settingsModelPriceInput));
-      await t.enterText(_in(ctxInput, find.byType(EditableText)), '0');
-      await t.enterText(_in(priceInput, find.byType(EditableText)), '-1');
-      final saveBtn = find.widgetWithText(
+      String? err(Finder f) => t.widget<QuillInput>(f).errorText;
+      bool foc(Finder f) => t.widget<QuillInput>(f).focusNode.hasFocus;
+      Future<void> type(Finder f, String v) =>
+          t.enterText(_in(f, find.byType(EditableText)), v);
+      final ctxIn = _quillWithLabel(l2.t(L10nKey.settingsModelContextLimit));
+      final repIn = _quillWithLabel(l2.t(L10nKey.settingsModelReplyLimit));
+      final prcIn = _quillWithLabel(l2.t(L10nKey.settingsModelPriceInput));
+      await type(ctxIn, '0');
+      await type(prcIn, '-1');
+      final save = find.widgetWithText(
         EngravedButton,
         l2.t(L10nKey.threadSave),
       );
-      await t.ensureVisible(saveBtn);
-      await tapSettled(t, saveBtn);
-      expect(t.widget<QuillInput>(ctxInput).errorText, isNotNull);
-      await t.enterText(_in(ctxInput, find.byType(EditableText)), '8192');
+      await tapVisible(t, save);
+      expect(
+        (saved == null, err(ctxIn) != null, err(repIn) == null),
+        (true, true, true),
+      );
+      expect((err(prcIn) != null, foc(ctxIn)), (true, true));
+      await type(ctxIn, '128000');
       await t.pump();
-      expect(t.widget<QuillInput>(ctxInput).errorText, isNull);
-      await tapSettled(t, saveBtn);
-      expect(t.widget<QuillInput>(priceInput).errorText, isNotNull);
-      await t.enterText(_in(priceInput, find.byType(EditableText)), '1.5');
+      expect((err(ctxIn) == null, err(prcIn) != null), (true, true));
+      await tapVisible(t, save);
+      expect(foc(prcIn), isTrue);
+      await type(prcIn, '2.50');
       await t.pump();
-      expect(t.widget<QuillInput>(priceInput).errorText, isNull);
+      expect(err(prcIn), isNull);
+      await tapVisible(t, save);
+      expect((saved?.contextLimit, saved?.inputPerMillion), (128000, '2.50'));
     },
   );
 
