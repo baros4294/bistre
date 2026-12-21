@@ -23,11 +23,27 @@ BoxDecoration _sidebarRowDecoration(
   required bool isSelected,
   required bool hovered,
   required bool focused,
+  BorderRadius borderRadius = BistreRadius.card,
+  bool withShadow = true,
 }) => BoxDecoration(
   color: isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-  borderRadius: BistreRadius.card,
+  borderRadius: borderRadius,
   border: focused ? Border.all(color: theme.accentBrass, width: 1.4) : null,
-  boxShadow: isSelected ? theme.cardShadow : null,
+  boxShadow: withShadow && isSelected ? theme.cardShadow : null,
+);
+
+Widget _rowActionButton(
+  BistreUiIcon icon,
+  String semanticsLabel,
+  VoidCallback? onPressed, {
+  Color? color,
+}) => BistreIconButton(
+  icon: icon,
+  size: 13,
+  dimension: 24,
+  color: color,
+  semanticsLabel: semanticsLabel,
+  onPressed: onPressed,
 );
 
 class AssistantListTile extends StatelessWidget {
@@ -123,25 +139,17 @@ class AssistantListTile extends StatelessWidget {
                     ),
                   ),
                   if (showActions) ...[
-                    BistreIconButton(
-                      icon: BistreUiIcon.edit,
-                      size: 13,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsAssistantsEditTitle,
-                      ),
-                      onPressed: onEdit,
+                    _rowActionButton(
+                      BistreUiIcon.edit,
+                      l10n.t(L10nKey.settingsAssistantsEditTitle),
+                      onEdit,
                     ),
                     if (canDelete && onDelete != null)
-                      BistreIconButton(
-                        icon: BistreUiIcon.trash,
-                        size: 13,
-                        dimension: 24,
+                      _rowActionButton(
+                        BistreUiIcon.trash,
+                        l10n.t(L10nKey.settingsAssistantsDeleteAction),
+                        onDelete,
                         color: theme.inkMuted,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsAssistantsDeleteAction,
-                        ),
-                        onPressed: onDelete,
                       ),
                   ] else if (isSelected)
                     BistreIcon(
@@ -299,48 +307,44 @@ class ThreadListTile extends StatelessWidget {
                     if (runState != ThreadRunState.idle)
                       _RunStateMark(state: runState),
                     if (showActions) ...[
-                      BistreIconButton(
-                        icon: thread.isPinned
+                      _rowActionButton(
+                        thread.isPinned
                             ? BistreUiIcon.pinFilled
                             : BistreUiIcon.pin,
-                        size: 13,
-                        dimension: 24,
+                        l10n.t(
+                          thread.isPinned
+                              ? L10nKey.threadUnpin
+                              : L10nKey.threadPin,
+                        ),
+                        onTogglePin,
                         color: thread.isPinned
                             ? theme.accentBrass
                             : theme.inkMuted,
-                        semanticsLabel: thread.isPinned
-                            ? l10n.t(L10nKey.threadUnpin)
-                            : l10n.t(L10nKey.threadPin),
-                        onPressed: onTogglePin,
                       ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.edit,
-                        size: 13,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.threadRename),
-                        onPressed: onRename,
+                      _rowActionButton(
+                        BistreUiIcon.edit,
+                        l10n.t(L10nKey.threadRename),
+                        onRename,
                       ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.refresh,
-                        size: 13,
-                        dimension: 24,
+                      _rowActionButton(
+                        BistreUiIcon.refresh,
+                        l10n.t(L10nKey.threadRegenerateTitle),
+                        isGeneratingTitle ? null : onRegenerateTitle,
                         color: isGeneratingTitle
                             ? theme.accentBrass
                             : theme.inkMuted,
-                        semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
-                        onPressed: isGeneratingTitle ? null : onRegenerateTitle,
                       ),
-                      BistreIconButton(
-                        icon: BistreUiIcon.trash,
-                        size: 13,
-                        dimension: 24,
+                      _rowActionButton(
+                        BistreUiIcon.trash,
+                        l10n.t(
+                          isConfirmingDelete
+                              ? L10nKey.threadConfirmDelete
+                              : L10nKey.threadDelete,
+                        ),
+                        onRequestDelete,
                         color: isConfirmingDelete
                             ? theme.statusErr
                             : theme.inkMuted,
-                        semanticsLabel: isConfirmingDelete
-                            ? l10n.t(L10nKey.threadConfirmDelete)
-                            : l10n.t(L10nKey.threadDelete),
-                        onPressed: onRequestDelete,
                       ),
                     ] else if (thread.isPinned)
                       Padding(
@@ -385,14 +389,13 @@ class QuietSidebarAction extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
+        decoration: _sidebarRowDecoration(
+          theme,
+          isSelected: selected,
+          hovered: hovered,
+          focused: focused,
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.4)
-              : null,
+          withShadow: false,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
