@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -54,6 +55,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
   final GlobalKey _railKey = GlobalKey();
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
+  final ScrollController _mapScroll = ScrollController();
   bool _promptsOnly = false;
   int _selectedRow = 0;
 
@@ -63,6 +65,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
   void dispose() {
     _filterCtrl.dispose();
     _filterFocus.dispose();
+    _mapScroll.dispose();
     super.dispose();
   }
 
@@ -226,27 +229,44 @@ class _MessageNavRailState extends State<MessageNavRail> {
   KeyEventResult _handleMapKey(
     List<(int, int, EngineNode)> entries,
     KeyEvent event,
+    double rowExtent,
   ) {
-    if (event is! KeyDownEvent ||
-        isImeComposing(_filterCtrl.value) ||
-        entries.isEmpty) {
+    if (entries.isEmpty || isImeComposing(_filterCtrl.value)) {
       return KeyEventResult.ignored;
     }
-    final k = event.logicalKey;
-    if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
-      final d = k == LogicalKeyboardKey.arrowDown ? 1 : -1;
-      setState(
-        () =>
-            _selectedRow = (_selectedRow + d + entries.length) % entries.length,
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _selectedRow,
+      itemCount: entries.length,
+    );
+    if (next != null) {
+      setState(() => _selectedRow = next);
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _mapScroll,
+        index: next,
+        itemCount: entries.length,
+        itemExtent: rowExtent,
+        reduceMotionOverride: widget.reduceMotionOverride,
       );
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.enter) {
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
       _jumpAndHide(entries[_selectedRow].$1);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
+
+  String _turnPreview(BistreLocalizationController l10n, EngineNode node) {
+    final raw = node.content.replaceAll('\n', ' ').trim();
+    return raw.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : raw;
+  }
+
+  String _turnLabel(
+    BistreLocalizationController l10n,
+    (int, int, EngineNode) entry,
+  ) => '#${entry.$2} ${_turnPreview(l10n, entry.$3)}';
 
   Widget _buildMapPopover(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -288,7 +308,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
-                onKeyEvent: (_, e) => _handleMapKey(entries, e),
+                onKeyEvent: (_, e) => _handleMapKey(entries, e, rowExtent),
                 child: FolioFadeSlide(
                   beginOffset: const Offset(0.04, 0),
                   fade: false,
@@ -357,6 +377,11 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           const SizedBox(height: 8),
                           const FolioDivider(),
                           const SizedBox(height: 4),
+                          BistreListboxLiveAnnouncement(
+                            announcement: entries.isEmpty
+                                ? ''
+                                : _turnLabel(l10n, entries[_selectedRow]),
+                          ),
                           Flexible(
                             child: entries.isEmpty
                                 ? BistreLiveStatus.text(
@@ -374,6 +399,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                     child: ScrollEdgeFade(
                                       fadeColor: theme.bgElevated,
                                       child: ListView.builder(
+                                        controller: _mapScroll,
                                         itemExtent: rowExtent,
                                         itemCount: entries.length,
                                         itemBuilder: (context, rowIdx) =>
@@ -409,8 +435,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final (nodeIdx, visibleNum, node) = entry;
     final isUser = node.role == 'user';
     final turnNum = '#$visibleNum';
-    final raw = node.content.replaceAll('\n', ' ').trim();
-    final preview = raw.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : raw;
+    final preview = _turnPreview(l10n, node);
     return BistreInteractive(
       semanticsLabel: '$turnNum $preview',
       selected: rowIdx == _selectedRow,

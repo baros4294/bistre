@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -29,7 +30,7 @@ class ComposerTriggerItem {
 
 /// Vertical, keyboard-navigable (`↑`/`↓`/`Enter`/`Tab`/`Esc`) menu shown directly above
 /// the composer when typing `@` mentions or `/` slash commands.
-class ComposerTriggerMenu extends StatelessWidget {
+class ComposerTriggerMenu extends StatefulWidget {
   const ComposerTriggerMenu({
     super.key,
     required this.title,
@@ -48,29 +49,80 @@ class ComposerTriggerMenu extends StatelessWidget {
   final bool reduceMotionOverride;
 
   @override
+  State<ComposerTriggerMenu> createState() => _ComposerTriggerMenuState();
+}
+
+class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
+  final ScrollController _scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(covariant ComposerTriggerMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.items.length != widget.items.length) {
+      _revealSelected();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _revealSelected() {
+    final count = widget.items.length;
+    if (count <= 0) return;
+    final safeIdx = widget.selectedIndex.clamp(0, count - 1);
+    if (count <= 6) {
+      BistreListboxScroll.revealKeyedItem(
+        context,
+        _itemKeys[safeIdx],
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
+    } else {
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _scrollCtrl,
+        index: safeIdx,
+        itemCount: count,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final items = widget.items;
     if (items.isEmpty) return const SizedBox.shrink();
 
+    final safeIdx = widget.selectedIndex.clamp(0, items.length - 1);
+    final activeItem = items[safeIdx];
+    final activeAnnouncement = activeItem.description.isEmpty
+        ? activeItem.label
+        : '${activeItem.label} ${activeItem.description}';
     final mq = MediaQuery.of(context);
     final avail = math.max(
       0.0,
       mq.size.height - mq.viewInsets.bottom - mq.padding.vertical,
     );
     final maxH = math.min(272.0, avail * 0.38);
-    Widget buildRow(int index) {
+    Widget buildRow(int index, {Key? key}) {
       final item = items[index];
       return _TriggerRow(
+        key: key,
         item: item,
-        selected: index == selectedIndex,
-        onHover: () => onHoverIndex(index),
-        onTap: () => onSelect(item),
+        selected: index == safeIdx,
+        onHover: () => widget.onHoverIndex(index),
+        onTap: () => widget.onSelect(item),
       );
     }
 
     return FolioFadeSlide(
       beginOffset: const Offset(0, 0.05),
-      reduceMotionOverride: reduceMotionOverride,
+      reduceMotionOverride: widget.reduceMotionOverride,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: theme.bgElevated,
@@ -85,12 +137,13 @@ class ComposerTriggerMenu extends StatelessWidget {
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 6),
                 child: InkText(
-                  title,
+                  widget.title,
                   role: InkTextRole.captionMeta,
                   color: theme.accentBrass,
                 ),
               ),
               const FolioDivider(),
+              BistreListboxLiveAnnouncement(announcement: activeAnnouncement),
               // A row cut at the bottom fades out: the list scrolls.
               Flexible(
                 child: ScrollEdgeFade(
@@ -106,11 +159,15 @@ class ComposerTriggerMenu extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               for (var i = 0; i < items.length; i++)
-                                buildRow(i),
+                                buildRow(
+                                  i,
+                                  key: _itemKeys.putIfAbsent(i, GlobalKey.new),
+                                ),
                             ],
                           ),
                         )
                       : ListView.builder(
+                          controller: _scrollCtrl,
                           padding: const EdgeInsetsDirectional.symmetric(
                             horizontal: 6,
                             vertical: 4,
@@ -130,6 +187,7 @@ class ComposerTriggerMenu extends StatelessWidget {
 
 class _TriggerRow extends StatelessWidget {
   const _TriggerRow({
+    super.key,
     required this.item,
     required this.selected,
     required this.onHover,
