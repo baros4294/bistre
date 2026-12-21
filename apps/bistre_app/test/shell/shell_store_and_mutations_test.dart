@@ -3,23 +3,15 @@ import 'dart:convert';
 
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
-import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/settings_fixtures.dart';
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -531,69 +523,91 @@ void main() {
     await gw.shutdown();
   });
 
-  testWidgets('Standalone Provider and Budget cards expose header semantics', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = wireShareCodeGateway();
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
     addTearDown(() async {
       ctrl.dispose();
       await gw.shutdown();
     });
-    await ctrl.bootstrap('/tmp/bistre_provider_budget_headers');
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
-    try {
-      await pumpFresh(
-        tester,
-        const BudgetTodaySpendCard(
-          spendBadgeLabel: r'$0.00 / $5.00',
-          isUnlimited: false,
-          ratio: 0.25,
-          reduceMotionOverride: true,
-        ),
-        size: const Size(800, 300),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.settingsBudgetTodaySpend))), isTrue);
 
-      await pumpFresh(
-        tester,
-        ProvidersSettingsView(controller: ctrl),
-        size: const Size(1280, 900),
-        settle: true,
+    ctrl.openSettings(SettingsTab.providers);
+    final pid = ctrl.providers.first.id;
+    gw
+      ..on<EngineProvider>(
+        'createProvider',
+        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
+      )
+      ..on<EngineProvider>(
+        'importProviderShareCode',
+        (_) => throw StateError('diag.provider.body_invalid'),
+      )
+      ..on<EngineProvider>(
+        'setProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
+      )
+      ..on<EngineProvider>(
+        'clearProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<EngineProvider>(
+        'updateProvider',
+        (_) => throw StateError('diag.storage.disk_full'),
       );
-      final name = ctrl.providers.first.name;
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.createProvider(
+          name: 'Custom',
+          dialect: 'openai',
+          baseUrl: 'https://example.test/v1',
+          defaultModel: kTestChatModel,
+          iconSlug: 'server',
+        ),
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        'diag.provider.body_invalid',
+      ),
+      (
+        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
+        'diag.storage.io_error',
+      ),
+      (
+        () async {
+          await ctrl.clearProviderApiKey(pid);
+          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
+        },
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        'diag.storage.disk_full',
+      ),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
       expect(
-        isHdr(
-          find.byWidgetPredicate(
-            (w) => w is SettingsPageHeader && w.title == name,
-          ),
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
         ),
-        isTrue,
+        (key, null, false),
       );
-
-      await pumpFresh(
-        tester,
-        Builder(
-          builder: (context) => buildProviderEmptyState(
-            BistreTheme.of(context),
-            BistreLocalizations.of(context),
-            onOpenCreate: (_) {},
-            onOpenImport: () {},
-          ),
-        ),
-        size: const Size(800, 400),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.providerEmptyTitle))), isTrue);
-    } finally {
-      handle.dispose();
     }
+
+    ctrl.closeSettings();
+    expect(
+      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
+      (null, false),
+    );
   });
 }
 

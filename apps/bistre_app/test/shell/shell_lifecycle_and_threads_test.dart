@@ -2,15 +2,22 @@ import 'dart:async';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart';
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
@@ -578,6 +585,71 @@ void main() {
       });
     },
   );
+
+  testWidgets('Standalone Provider and Budget cards expose header semantics', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_provider_budget_headers');
+    final l10n = loadShellCatalogs();
+    Finder ink(String s) =>
+        find.byWidgetPredicate((w) => w is InkText && w.data == s);
+    bool isHdr(Finder f) =>
+        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    try {
+      await pumpFresh(
+        tester,
+        const BudgetTodaySpendCard(
+          spendBadgeLabel: r'$0.00 / $5.00',
+          isUnlimited: false,
+          ratio: 0.25,
+          reduceMotionOverride: true,
+        ),
+        size: const Size(800, 300),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsBudgetTodaySpend))), isTrue);
+
+      await pumpFresh(
+        tester,
+        ProvidersSettingsView(controller: ctrl),
+        size: const Size(1280, 900),
+        settle: true,
+      );
+      final name = ctrl.providers.first.name;
+      expect(
+        isHdr(
+          find.byWidgetPredicate(
+            (w) => w is SettingsPageHeader && w.title == name,
+          ),
+        ),
+        isTrue,
+      );
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => buildProviderEmptyState(
+            BistreTheme.of(context),
+            BistreLocalizations.of(context),
+            onOpenCreate: (_) {},
+            onOpenImport: () {},
+          ),
+        ),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.providerEmptyTitle))), isTrue);
+    } finally {
+      handle.dispose();
+    }
+  });
 }
 
 class _SteppableStopwatch implements Stopwatch {
