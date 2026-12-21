@@ -17,7 +17,6 @@ import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
-import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
 
 export 'disclosure_activity_rows.dart' show ToolResultImages;
@@ -185,10 +184,14 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   @override
   void didUpdateWidget(covariant UnifiedThinkingToolDrawer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isStreaming || _userToggled) return;
-    if (oldWidget.isStreaming && widget.autoCollapse) {
+    if (oldWidget.isStreaming &&
+        !widget.isStreaming &&
+        widget.autoCollapse &&
+        !_userToggled) {
       _expanded = false;
-    } else if (oldWidget.autoCollapse != widget.autoCollapse) {
+    } else if (!widget.isStreaming &&
+        oldWidget.autoCollapse != widget.autoCollapse &&
+        !_userToggled) {
       _expanded = !widget.autoCollapse;
     }
   }
@@ -624,11 +627,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       final toolStep = step as ToolTimelineStep;
 
       // Group 2+ consecutive completed Reads or skill loads into one expandable row.
-      final readGroup = _takeCompletedGroup(visible, i, isReadTool);
+      final readGroup = takeCompletedToolGroup(visible, i, isReadTool);
       final isReads = readGroup.length >= 2;
       final groupEntries = isReads
           ? readGroup
-          : _takeCompletedGroup(
+          : takeCompletedToolGroup(
               visible,
               i,
               (name) => name.toLowerCase() == 'skill_load',
@@ -680,32 +683,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             if (k > 0) const SizedBox(height: 6),
             rows[k],
           ],
-          if (rows.length > 4 && !_hasPendingApproval)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 6),
-              child: Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: _collapseBtn(l10n),
-              ),
+          if (rows.length > 4 && !_hasPendingApproval) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: _collapseBtn(l10n),
             ),
+          ],
         ],
       ),
     );
-  }
-
-  List<ToolActivityEntry> _takeCompletedGroup(
-    List<TurnTimelineStep> steps,
-    int start,
-    bool Function(String toolName) match,
-  ) {
-    final group = <ToolActivityEntry>[];
-    for (var j = start; j < steps.length; j++) {
-      final candidate = steps[j];
-      if (candidate is! ToolTimelineStep) break;
-      final entry = candidate.entry;
-      if (entry.status != 'completed' || !match(entry.toolName)) break;
-      group.add(entry);
-    }
-    return group;
   }
 }

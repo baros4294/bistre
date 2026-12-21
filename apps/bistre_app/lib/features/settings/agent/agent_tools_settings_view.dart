@@ -126,12 +126,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     await widget.controller.refreshAndroidHostStates();
     if (!mounted) return;
     final status = widget.controller.androidTermuxStatus;
+    if (status.installed &&
+        status.permissionDeclared &&
+        !status.permissionGranted) {
+      await _requestTermuxGrant();
+      return;
+    }
     if (!status.installed || !status.permissionDeclared) {
       unawaited(
         showAndroidTermuxSetupModal(context, controller: widget.controller),
       );
-    } else if (!status.permissionGranted) {
-      await _requestTermuxGrant();
     }
   }
 
@@ -197,14 +201,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
     final report = await widget.controller.discoverMcpServer(server);
-    if (mounted) {
-      setState(() {
-        _discoveringIdBusy = false;
-        if (report != null) {
-          _mcpReports[server.id] = report;
-        }
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _discoveringIdBusy = false;
+      if (report != null) _mcpReports[server.id] = report;
+    });
   }
 
   /// Cached width measurement for the per-tool permission section (`TextPainter` memoization).
@@ -224,17 +225,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     ('mcp', L10nKey.settingsAgentToolMcp),
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
-
-  static String _formatTermuxBadge(
-    BistreLocalizationController l10n,
-    AndroidTermuxStatus status,
-  ) {
-    if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
-    if (!status.permissionGranted) {
-      return l10n.t(L10nKey.settingsAgentTermuxPermission);
-    }
-    return l10n.t(L10nKey.settingsAgentTermuxReady);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -830,7 +820,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,
-              statusLabel: _formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
               onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
               onRequestGrant: () => unawaited(_requestTermuxGrant()),
             ),

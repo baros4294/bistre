@@ -510,4 +510,94 @@ void main() {
       expect(seen.every((b) => b.debugDisposed), isTrue);
     },
   );
+
+  testWidgets(
+    'stopDictation preserves dictationSeq while pauseDictation and thread switch invalidate it',
+    (tester) async {
+      mockHostChannel(tester, (_) => true);
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final first = gw.seedThread(title: 'First chat');
+      final other = gw.seedThread(title: 'Other chat');
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        final targetId = ctrl.activeThread?.id == first.id
+            ? other.id
+            : first.id;
+        final seq0 = ctrl.session.chatState.dictationSeq;
+
+        await ctrl.stopDictation();
+        expect(ctrl.session.chatState.dictationSeq, seq0);
+        expect(BistreDesktopHost.canCaptureMic, isTrue);
+
+        await ctrl.pauseDictation();
+        expect(ctrl.session.chatState.dictationSeq, seq0 + 1);
+
+        await ctrl.selectThread(targetId);
+        expect(ctrl.session.chatState.dictationSeq, seq0 + 2);
+      });
+    },
+  );
+
+  testWidgets(
+    'PassageItem toggles Listen to Stop via voiceState and falls back when playWavBytes returns false',
+    (tester) async {
+      final synthGate = Completer<Uint8List>();
+      final spoken = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method == 'playWavBytes') return false;
+        if (call.method == 'speakTextAloud') {
+          spoken.add((call.arguments as Map)['text'] as String);
+          return true;
+        }
+        return true;
+      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Read aloud');
+      gw.seedNode(threadId: thread.id, role: 'user', content: 'Hi');
+      final reply = gw.seedNode(
+        threadId: thread.id,
+        role: 'assistant',
+        content: 'Hello from Bistre',
+      );
+      gw.on<Uint8List>('synthesizeSpeech', (_) => synthGate.future);
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.selectThread(thread.id);
+        await tester.pumpAndSettle();
+        await ctrl.saveDefaultModels(
+          ctrl.defaultModels.copyWith(
+            speechProviderId: ctrl.providers.first.id,
+            speechModelId: kTestTtsModel,
+          ),
+        );
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.chatActionListen)),
+          findsOneWidget,
+        );
+
+        final speakFuture = ctrl.speakAssistantMessage(
+          reply.id,
+          'Hello from Bistre',
+        );
+        await tester.pump();
+        expect(ctrl.speakingNodeId, reply.id);
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.chatActionStop)),
+          findsOneWidget,
+        );
+
+        synthGate.complete(Uint8List.fromList(const <int>[82, 73, 70, 70]));
+        await tester.runAsync(() => speakFuture);
+        await tester.pump();
+        expect(ctrl.speakingNodeId, isNull);
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.chatActionListen)),
+          findsOneWidget,
+        );
+        if (Platform.isWindows || Platform.isAndroid) {
+          expect(spoken, ['Hello from Bistre']);
+        }
+      });
+    },
+  );
 }

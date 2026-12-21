@@ -40,6 +40,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.minMenuWidth = 136,
     this.alignStart = false,
     this.preferAbove = false,
+    this.expand = false,
   });
 
   final List<BistreDropdownOption<T>> options;
@@ -55,6 +56,9 @@ class BistreDropdown<T> extends StatefulWidget {
   /// Opens upward above the trigger whenever there is room, so live previews placed directly
   /// below the control remain visible while picking.
   final bool preferAbove;
+
+  /// Expands the trigger row to fill its parent width with the chevron pinned to the trailing edge.
+  final bool expand;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();
@@ -239,22 +243,36 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                   vertical: 7,
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: widget.expand
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   children: [
                     if (current?.leading != null) ...[
                       current!.leading!,
                       const SizedBox(width: 6),
                     ],
-                    Flexible(
-                      child: InkText(
-                        currentLabel,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkPrimary,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
+                    if (widget.expand)
+                      Expanded(
+                        child: InkText(
+                          currentLabel,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: InkText(
+                          currentLabel,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkPrimary,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
                     const SizedBox(width: 6),
                     BistreIcon(
                       _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,

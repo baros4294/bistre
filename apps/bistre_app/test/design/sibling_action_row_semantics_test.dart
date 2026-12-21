@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
@@ -17,6 +18,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -194,6 +196,58 @@ void main() {
         );
       });
     },
+  );
+
+  testWidgets(
+    'ProjectHeaderRow has zero nested buttons, exposes actions in semantics at rest, and reveals on focus-within',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        const project = EngineProject(id: 'p1', name: 'Novel');
+        final l10n = await pumpFresh(
+          tester,
+          SizedBox(
+            width: 280,
+            child: ProjectHeaderRow(
+              project: project,
+              isCollapsed: false,
+              onToggle: () {},
+              onNewChat: () {},
+              onEdit: () {},
+            ),
+          ),
+        );
+
+        final projectNode = tester.getSemantics(find.byType(ProjectHeaderRow));
+        _assertNoNestedButtons(projectNode);
+
+        final newChatLabel = l10n.t(L10nKey.sidebarProjectNewChatIn, {
+          'name': 'Novel',
+        });
+        final settingsLabel = l10n.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        final labels = _collectSemanticsLabels(projectNode);
+        expect(labels, contains(newChatLabel));
+        expect(labels, contains(settingsLabel));
+
+        final actions = find.descendant(
+          of: find.byType(ProjectHeaderRow),
+          matching: find.byType(RestAccessibleActions),
+        );
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isFalse);
+
+        _focusButton(
+          tester,
+          find.descendant(
+            of: find.byType(ProjectHeaderRow),
+            matching: iconButtonByLabel(newChatLabel),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isTrue);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets('ChatTabStrip and TabSwitcherModal have zero nested buttons', (
@@ -559,6 +613,72 @@ void main() {
         expect((beta.border! as Border).top.color, theme.accentBrass);
         expect((beta.border! as Border).top.width, 2.0);
         expect(beta.color, theme.hoverTint);
+      },
+    );
+
+    testWidgets(
+      'PopoverPlacement helpers return safe defaults for unmounted anchor contexts',
+      (tester) async {
+        BuildContext? anchorCtx;
+        BuildContext? hostCtx;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return Builder(
+                    builder: (inner) {
+                      anchorCtx = inner;
+                      return const SizedBox.square(dimension: 40);
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        final unmounted = anchorCtx!;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(400, 800)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (ctx) {
+                  hostCtx = ctx;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(unmounted.mounted, isFalse);
+
+        final shift = PopoverPlacement.popoverShiftFor(
+          unmounted,
+          width: 200,
+          alignStart: true,
+        );
+        final vert = PopoverPlacement.verticalPlacementFor(
+          unmounted,
+          preferredMaxHeight: 120,
+        );
+        final side = PopoverPlacement.sidePlacementFor(
+          hostCtx!,
+          anchorContext: unmounted,
+          dir: TextDirection.ltr,
+          preferredWidth: 200,
+          minBesideWidth: 160,
+          preferredMaxHeight: 200,
+          gap: 8,
+        );
+        expect(shift, 0);
+        expect(vert.openBelow, isFalse);
+        expect(vert.maxHeight, 120);
+        expect(side.width, lessThanOrEqualTo(200));
       },
     );
   });
