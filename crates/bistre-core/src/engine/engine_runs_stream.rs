@@ -176,7 +176,7 @@ impl DurableRun<'_> {
             self.provider,
             &step.prov_adv,
             self.model,
-            &step.effective_system_prompt,
+            crate::turn_context::PromptBudget::Prompt(&step.effective_system_prompt),
             &step.history,
             SpendPurpose::Chat,
         )

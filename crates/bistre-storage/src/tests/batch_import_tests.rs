@@ -120,7 +120,9 @@ fn import_settings_bundle_normalizes_assistant_badges_and_icons_like_upsert() ->
 
     let mut direct_results = Vec::new();
     for item in inputs {
-        direct_results.push(storage_direct.upsert_assistant_record(item)?);
+        direct_results.push(storage_direct.write(move |conn| {
+            crate::catalog_repo::upsert_assistant_on(conn, &item, crate::now_unix_ms())
+        })?);
     }
 
     let imported_list = storage_import.list_assistants()?;

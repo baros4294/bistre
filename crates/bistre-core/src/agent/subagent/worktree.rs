@@ -333,6 +333,19 @@ pub(crate) async fn apply_worktree_diff(
     Ok(WorktreeApplyOutcome::Clean { unified_diff })
 }
 
+fn remove_dir_if_present_sync(target: &Path) -> bool {
+    if std::fs::symlink_metadata(target).is_err() {
+        return true;
+    }
+    match std::fs::remove_dir_all(target) {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
+            false
+        }
+    }
+}
+
 /// Removes one subagent worktree cleanly (`--force --force` + `git worktree prune` + retry).
 pub(crate) async fn cleanup_subagent_worktree(
     source_root: &Path,
@@ -350,19 +363,8 @@ pub(crate) async fn cleanup_subagent_worktree(
     }
     for attempt in 0..3_u8 {
         let target = worktree_path.to_path_buf();
-        let removed = crate::off_worker::blocking(move || {
-            if std::fs::symlink_metadata(&target).is_err() {
-                return Ok(true);
-            }
-            match std::fs::remove_dir_all(&target) {
-                Ok(()) => Ok(true),
-                Err(err) => {
-                    tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
-                    Ok(false)
-                }
-            }
-        })
-        .await?;
+        let removed =
+            crate::off_worker::blocking(move || Ok(remove_dir_if_present_sync(&target))).await?;
         if removed || attempt >= 2 {
             break;
         }

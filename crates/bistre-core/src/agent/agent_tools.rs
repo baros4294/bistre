@@ -107,6 +107,8 @@ impl ActiveToolCatalog {
     /// Tokens the sent tool schemas add to a request, counted schema by schema (the context
     /// breakdown's tool rows add up to exactly this).
     pub fn schema_tokens(&self, model: Option<&str>) -> u64 {
+        #[cfg(test)]
+        crate::engine::engine_runs_step_tests::note_schema_tokens_scan();
         self.canonical_schemas.iter().fold(0_u64, |acc, s| {
             acc.saturating_add(crate::context_breakdown::tool_schema_tokens(s, model))
         })

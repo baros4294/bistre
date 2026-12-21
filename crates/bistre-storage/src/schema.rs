@@ -150,6 +150,10 @@ fn apply_migrations_v9_to_current(tx: &rusqlite::Transaction<'_>, v: u32) -> Bis
         crate::schema_v19::apply_v18_to_v19_tx(tx)
             .map_err(|e| map_migration_err(e, "v18_to_v19"))?;
     }
+    if v < 20 {
+        crate::schema_v20::apply_v19_to_v20_tx(tx)
+            .map_err(|e| map_migration_err(e, "v19_to_v20"))?;
+    }
     Ok(())
 }
 

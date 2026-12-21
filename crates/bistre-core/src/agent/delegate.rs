@@ -192,7 +192,10 @@ pub(crate) async fn run_helpers(
         && let Some(repo_root) = tools.workspace_root.as_deref()
         && services.workspace_env.lookup(run_id, "git").is_none()
     {
-        let status = if std::fs::symlink_metadata(repo_root.join(".git")).is_ok() {
+        let status = if tokio::fs::symlink_metadata(repo_root.join(".git"))
+            .await
+            .is_ok()
+        {
             crate::agent::subagent::scheduler::EnvProbeStatus::Available
         } else {
             crate::agent::subagent::scheduler::EnvProbeStatus::Unavailable(
@@ -717,7 +720,7 @@ impl Helper<'_> {
                     provider,
                     &adv,
                     model,
-                    HELPER_PROMPT,
+                    crate::turn_context::PromptBudget::Prompt(HELPER_PROMPT),
                     &history,
                     bistre_protocol::SpendPurpose::Helper,
                 )

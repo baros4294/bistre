@@ -59,6 +59,58 @@ class SettingsSearchEntry {
   final SettingsSearchPlatform platform;
 }
 
+const Map<String, L10nKey> _kDescriptions = <String, L10nKey>{
+  'providers.default_provider': L10nKey.settingsDefaultModelsGlobalHint,
+  'providers.thinking_levels': L10nKey.settingsDefaultModelsThinkingLevelsHint,
+  'providers.history_limit': L10nKey.settingsHistoryLimitHint,
+  'providers.stt': L10nKey.settingsDefaultModelsSttHint,
+  'assistants.greeting': L10nKey.settingsAssistantsGreetingHint,
+  'assistants.custom_tools': L10nKey.settingsAssistantToolsCustomHint,
+  'projects.folder': L10nKey.settingsProjectsFolderHint,
+  'projects.instructions': L10nKey.settingsProjectsInstructionsHint,
+  'appearance.profile_name': L10nKey.settingsProfileNameHint,
+  'appearance.code_wrap': L10nKey.settingsAppearanceCodeWrapHint,
+  'appearance.enter_sends': L10nKey.settingsAppearanceEnterSendsOff,
+  'appearance.shortcuts.quick_entry': L10nKey.shortcutsQuickEntryHint,
+  'trust.prices_auto_refresh': L10nKey.settingsPricesAutoRefreshHint,
+  'trust.stateless': L10nKey.settingsTrustStatelessHint,
+  'trust.mask_titles': L10nKey.settingsTrustMaskTitlesHint,
+  'agent.persistent_mode': L10nKey.settingsAgentPersistentModeHint,
+  'agent.keep_awake': L10nKey.settingsSleepSectionSubtitle,
+  'agent.windows_battery': L10nKey.settingsSleepWindowsBatteryDesc,
+  'agent.computer_use': L10nKey.settingsAgentComputerUseHint,
+  'agent.phone_use': L10nKey.settingsAgentPhoneUseHint,
+  'agent.android_keep_ready': L10nKey.settingsSleepAndroidKeepReadyDesc,
+  'agent.app_skills': L10nKey.skillsAppHint,
+  'updates.current_version': L10nKey.settingsOtaSectionSubtitle,
+  'updates.feed_url': L10nKey.settingsOtaRepoHint,
+  'updates.export_chats': L10nKey.settingsStorageExportImportHint,
+  'updates.reset_settings': L10nKey.settingsStorageResetSettingsHint,
+  'updates.erase_all': L10nKey.settingsStorageEraseHint,
+  'updates.diagnostic_log': L10nKey.settingsStorageAppLogHint,
+  'updates.sync': L10nKey.settingsSyncSubtitle,
+};
+
+/// Compact builder for a group of [SettingsSearchEntry] rows sharing a tab/section.
+List<SettingsSearchEntry> buildSearchEntries(
+  SettingsTab tab,
+  String sectionKey,
+  List<(String, L10nKey)> rows, {
+  String? disclosureId,
+  SettingsSearchPlatform platform = SettingsSearchPlatform.all,
+}) => <SettingsSearchEntry>[
+  for (final (a, l) in rows)
+    SettingsSearchEntry(
+      tab,
+      sectionKey,
+      a,
+      l,
+      descriptionKey: _kDescriptions[a],
+      disclosureId: disclosureId,
+      platform: platform,
+    ),
+];
+
 /// A ranked search match pairing its [entry] with its localized display [label].
 class SettingsSearchMatch {
   const SettingsSearchMatch({
@@ -79,179 +131,54 @@ const _a = SettingsTab.assistants;
 const _j = SettingsTab.projects;
 
 /// Complete declarative registry of searchable controls across all 7 settings tabs.
-const List<SettingsSearchEntry> kSettingsSearchRegistry = <SettingsSearchEntry>[
-  // 1. Providers & Keys
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.enabled',
-    L10nKey.providerEnabledToggle,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.name',
-    L10nKey.providerFieldName,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.base_url',
-    L10nKey.providerFieldBaseUrl,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'provider',
-    'providers.model',
-    L10nKey.providerFieldModel,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.default_provider',
-    L10nKey.settingsAssistantsDefaultProvider,
-    descriptionKey: L10nKey.settingsDefaultModelsGlobalHint,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.default_model',
-    L10nKey.settingsAssistantsDefaultModel,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.thinking_levels',
-    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsThinkingLevelsHint,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.title_prompt',
-    L10nKey.settingsDefaultModelsTitlePrompt,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.auto_compact',
-    L10nKey.settingsDefaultModelsAutoCompact,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.history_limit',
-    L10nKey.settingsHistoryLimit,
-    descriptionKey: L10nKey.settingsHistoryLimitHint,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.target_lang',
-    L10nKey.settingsDefaultModelsTargetLang,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.speech',
-    L10nKey.settingsDefaultModelsSpeechHeading,
-  ),
-  SettingsSearchEntry(
-    _p,
-    'default_models',
-    'providers.stt',
-    L10nKey.settingsDefaultModelsSttHeading,
-    descriptionKey: L10nKey.settingsDefaultModelsSttHint,
-  ),
-  // 2. Assistants
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.name',
-    L10nKey.settingsAssistantsNameLabel,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.subtitle',
-    L10nKey.settingsAssistantsSubtitleLabel,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.icon',
-    L10nKey.settingsAssistantsIconLabel,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.instructions',
-    L10nKey.settingsAssistantsInstructionsLabel,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.presets',
-    L10nKey.settingsPresetsLabel,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.greeting',
-    L10nKey.settingsAssistantsGreeting,
-    descriptionKey: L10nKey.settingsAssistantsGreetingHint,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.temperature',
-    L10nKey.settingsAssistantsTemperature,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.max_tokens',
-    L10nKey.settingsAssistantsMaxTokens,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.top_p',
-    L10nKey.settingsAssistantsTopP,
-  ),
-  SettingsSearchEntry(
-    _a,
-    'assistants',
-    'assistants.custom_tools',
-    L10nKey.settingsAssistantToolsCustomToggle,
-    descriptionKey: L10nKey.settingsAssistantToolsCustomHint,
-  ),
-  // 3. Projects
-  SettingsSearchEntry(
-    _j,
-    'projects',
-    'projects.name',
-    L10nKey.settingsAssistantsNameLabel,
-  ),
-  SettingsSearchEntry(
-    _j,
-    'projects',
-    'projects.folder',
-    L10nKey.settingsProjectsFolder,
-    descriptionKey: L10nKey.settingsProjectsFolderHint,
-  ),
-  SettingsSearchEntry(
-    _j,
-    'projects',
-    'projects.instructions',
-    L10nKey.settingsProjectsInstructions,
-    descriptionKey: L10nKey.settingsProjectsInstructionsHint,
-  ),
-  // 4. Appearance & Shortcuts
-  ...kAppearanceSearchEntries,
-  // 5-7. Safety & Budget, Agent/Tools/Memory, Updates & Storage
-  ...kSystemSearchEntries,
-];
+final List<SettingsSearchEntry> kSettingsSearchRegistry =
+    List<SettingsSearchEntry>.unmodifiable(<SettingsSearchEntry>[
+      ...buildSearchEntries(_p, 'provider', const [
+        ('providers.enabled', L10nKey.providerEnabledToggle),
+        ('providers.name', L10nKey.providerFieldName),
+        ('providers.base_url', L10nKey.providerFieldBaseUrl),
+        ('providers.model', L10nKey.providerFieldModel),
+      ]),
+      ...buildSearchEntries(_p, 'default_models', const [
+        (
+          'providers.default_provider',
+          L10nKey.settingsAssistantsDefaultProvider,
+        ),
+        ('providers.default_model', L10nKey.settingsAssistantsDefaultModel),
+        (
+          'providers.thinking_levels',
+          L10nKey.settingsDefaultModelsThinkingLevelsHeading,
+        ),
+        ('providers.title_prompt', L10nKey.settingsDefaultModelsTitlePrompt),
+        ('providers.auto_compact', L10nKey.settingsDefaultModelsAutoCompact),
+        ('providers.history_limit', L10nKey.settingsHistoryLimit),
+        ('providers.target_lang', L10nKey.settingsDefaultModelsTargetLang),
+        ('providers.speech', L10nKey.settingsDefaultModelsSpeechHeading),
+        ('providers.stt', L10nKey.settingsDefaultModelsSttHeading),
+      ]),
+      ...buildSearchEntries(_a, 'assistants', const [
+        ('assistants.name', L10nKey.settingsAssistantsNameLabel),
+        ('assistants.subtitle', L10nKey.settingsAssistantsSubtitleLabel),
+        ('assistants.icon', L10nKey.settingsAssistantsIconLabel),
+        (
+          'assistants.instructions',
+          L10nKey.settingsAssistantsInstructionsLabel,
+        ),
+        ('assistants.presets', L10nKey.settingsPresetsLabel),
+        ('assistants.greeting', L10nKey.settingsAssistantsGreeting),
+        ('assistants.temperature', L10nKey.settingsAssistantsTemperature),
+        ('assistants.max_tokens', L10nKey.settingsAssistantsMaxTokens),
+        ('assistants.top_p', L10nKey.settingsAssistantsTopP),
+        ('assistants.custom_tools', L10nKey.settingsAssistantToolsCustomToggle),
+      ]),
+      ...buildSearchEntries(_j, 'projects', const [
+        ('projects.name', L10nKey.settingsAssistantsNameLabel),
+        ('projects.folder', L10nKey.settingsProjectsFolder),
+        ('projects.instructions', L10nKey.settingsProjectsInstructions),
+      ]),
+      ...kAppearanceSearchEntries,
+      ...kSystemSearchEntries,
+    ]);
 
 /// Looks up a registered control by its [anchorKey], or null if unregistered.
 SettingsSearchEntry? settingsSearchEntryByAnchor(String anchorKey) {
@@ -286,8 +213,9 @@ List<SettingsSearchMatch> settingsMatchingEntries(
   final scored = <(int, int, SettingsSearchMatch)>[];
   for (var i = 0; i < kSettingsSearchRegistry.length; i++) {
     final entry = kSettingsSearchRegistry[i];
-    if (entry.tab != tab || !entry.platform.isVisibleOnCurrentPlatform)
+    if (entry.tab != tab || !entry.platform.isVisibleOnCurrentPlatform) {
       continue;
+    }
     final label = l10n.t(entry.labelKey);
     final rank = _settingsMatchRank(l10n, entry, label.toLowerCase(), q);
     if (rank != null) {
