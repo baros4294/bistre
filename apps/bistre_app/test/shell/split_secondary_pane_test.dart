@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
@@ -8,11 +10,14 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -540,6 +545,113 @@ void main() {
     expect(gw.callsTo('deleteCronJob'), hasLength(1));
     expect(c.toast.value, isNull);
   });
+
+  testWidgets(
+    'FolioShellScreen and ChatHeaderActions expose sidebar, model picker, panel toggle, and overflow semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          final l10n = shell.l10n;
+          final sidebarBtn = iconButtonByLabel(l10n.t(L10nKey.sidebarToggle));
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isTrue);
+          await tester.tap(sidebarBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isFalse);
+
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarNewFolio)),
+            ).isToggled,
+            Tristate.none,
+          );
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.sidebarSettings)),
+            ).isToggled,
+            Tristate.none,
+          );
+
+          final inspectorBtn = iconButtonByLabel(
+            l10n.t(L10nKey.chatInspectorTitle),
+          );
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, inspectorBtn).isToggled, Tristate.isTrue);
+          await tester.tap(inspectorBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, inspectorBtn).isToggled,
+            Tristate.isFalse,
+          );
+
+          expect(
+            _buttonFlags(
+              tester,
+              iconButtonByLabel(l10n.t(L10nKey.studioTitle)),
+            ).isToggled,
+            Tristate.isFalse,
+          );
+
+          final overflowBtn = find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is BistreInteractive &&
+                  w.semanticsLabel == l10n.t(L10nKey.shellHeaderChatActions),
+            ),
+          );
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(overflowBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, overflowBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, overflowBtn).isExpanded,
+            Tristate.isFalse,
+          );
+
+          final modelPicker = find.byType(HeaderPressable).last;
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(modelPicker);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, modelPicker).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _buttonFlags(tester, modelPicker).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+}
+
+SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }
 
 EngineAssistant _makeAssistant(String id, String name) => EngineAssistant(

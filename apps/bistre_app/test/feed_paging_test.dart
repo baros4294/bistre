@@ -1,20 +1,14 @@
-import 'dart:ui' show Tristate;
+import 'dart:async';
+import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
-import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
+import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -178,305 +172,374 @@ void main() {
   );
 
   testWidgets(
-    'BistreIconButton and HeaderPressable forward toggled and expanded flags without polluting action buttons',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await pumpFresh(
-          tester,
-          Column(
-            children: [
-              BistreIconButton(
-                key: const Key('plain_action'),
-                icon: BistreUiIcon.copy,
-                semanticsLabel: 'Copy',
-                active: true,
-                onPressed: () {},
-              ),
-              BistreIconButton(
-                key: const Key('toggle_off'),
-                icon: BistreUiIcon.search,
-                semanticsLabel: 'Search',
-                toggled: false,
-                onPressed: () {},
-              ),
-              BistreIconButton(
-                key: const Key('toggle_on'),
-                icon: BistreUiIcon.sliders,
-                semanticsLabel: 'Inspector',
-                active: true,
-                toggled: true,
-                onPressed: () {},
-              ),
-              HeaderPressable(
-                key: const Key('header_plain'),
-                semanticsLabel: 'Rename',
-                onPressed: () {},
-                child: const Text('Rename'),
-              ),
-              HeaderPressable(
-                key: const Key('header_expanded'),
-                semanticsLabel: 'Model picker',
-                expanded: true,
-                onPressed: () {},
-                child: const Text('Model picker'),
-              ),
+    'ModelPickerPopover loads 10 uncached providers with cap 6 and 1 catalog notify',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.providers
+        ..clear()
+        ..addAll(List<EngineProvider>.generate(10, _stubProvider));
+      for (var i = 0; i < 10; i++) {
+        gw.kvMeta['provider.cached_models:prov-$i'] = jsonEncode(
+          <String, Object?>{
+            'v': 1,
+            'models': <Map<String, String>>[
+              <String, String>{
+                'id': 'test-chat-model-$i',
+                'displayName': 'm-$i',
+              },
             ],
-          ),
+          },
         );
-
-        final plainFlags = _buttonFlags(
-          tester,
-          find.byKey(const Key('plain_action')),
-        );
-        expect(plainFlags.isToggled, Tristate.none);
-        expect(plainFlags.isExpanded, Tristate.none);
-        expect(plainFlags.isSelected, Tristate.none);
-
-        final offFlags = _buttonFlags(
-          tester,
-          find.byKey(const Key('toggle_off')),
-        );
-        expect(offFlags.isToggled, Tristate.isFalse);
-        expect(offFlags.isExpanded, Tristate.none);
-
-        expect(
-          _buttonFlags(tester, find.byKey(const Key('toggle_on'))).isToggled,
-          Tristate.isTrue,
-        );
-        expect(
-          _buttonFlags(
-            tester,
-            find.byKey(const Key('header_plain')),
-          ).isExpanded,
-          Tristate.none,
-        );
-        expect(
-          _buttonFlags(
-            tester,
-            find.byKey(const Key('header_expanded')),
-          ).isExpanded,
-          Tristate.isTrue,
-        );
-      } finally {
-        handle.dispose();
       }
+      final tracker = _DelayedRpcTracker();
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        return key.startsWith('provider.cached_models:')
+            ? tracker.run(() => gw.kvMeta[key])
+            : gw.kvMeta[key];
+      });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/test');
+      await t.pumpAndSettle();
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      var catalogNotifies = 0;
+      void onCatalog() => catalogNotifies++;
+      c.catalog.addListener(onCatalog);
+      addTearDown(() => c.catalog.removeListener(onCatalog));
+
+      await pumpThemed(
+        t,
+        ModelPickerPopover(controller: c, link: LayerLink(), onDismiss: () {}),
+      );
+      expect(tracker.inFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      await t.pump();
+      expect(tracker.totalCalls, 10);
+      expect(catalogNotifies, 1);
+      expect(c.modelsForProvider('prov-9').single.id, 'test-chat-model-9');
+
+      await c.loadCachedModelsForProviders();
+      expect(tracker.totalCalls, 10);
+      c.catalog.modelsByProvider.remove('prov-0');
+      final single = c.ensureCachedModelsLoaded('prov-0');
+      await t.pump(const Duration(milliseconds: 25));
+      await single;
+      expect(catalogNotifies, 2);
     },
   );
 
   testWidgets(
-    'FolioShellScreen and ChatHeaderActions expose sidebar, model picker, panel toggle, and overflow semantics',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(tester, (shell) async {
-          final l10n = shell.l10n;
-          final sidebarBtn = iconButtonByLabel(l10n.t(L10nKey.sidebarToggle));
-          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isTrue);
-          await tester.tap(sidebarBtn);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, sidebarBtn).isExpanded, Tristate.isFalse);
+    'loadAllAssistantTools runs 12 getKvMeta calls with cap 6 and isolates failures',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.assistants
+        ..clear()
+        ..addAll(List<EngineAssistant>.generate(12, _stubAssistant));
+      for (var i = 0; i < 12; i++) {
+        gw.kvMeta['${AssistantToolConfig.kvPrefix}asst-$i'] =
+            const AssistantToolConfig(trustPreset: 'strict').toJsonString();
+      }
+      final tracker = _DelayedRpcTracker();
+      var trackActive = false;
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        if (!trackActive || !key.startsWith(AssistantToolConfig.kvPrefix)) {
+          return gw.kvMeta[key];
+        }
+        return tracker.run(() {
+          if (key == '${AssistantToolConfig.kvPrefix}asst-3') {
+            throw StateError('diag.storage.unavailable');
+          }
+          return gw.kvMeta[key];
+        });
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.catalog.assistantTools.clear();
+        trackActive = true;
+        final loadFuture = c.loadAllAssistantTools();
+        await t.pump(const Duration(milliseconds: 25));
+        expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+        await t.pump(const Duration(milliseconds: 25));
+        await loadFuture;
+        expect(tracker.totalCalls, 12);
+        expect(c.catalog.assistantTools.length, 11);
+        expect(c.catalog.assistantTools.containsKey('asst-3'), isFalse);
+        expect(c.assistantToolsFor('asst-11').trustPreset, 'strict');
+      });
+    },
+  );
 
-          expect(
-            _buttonFlags(
-              tester,
-              iconButtonByLabel(l10n.t(L10nKey.sidebarNewFolio)),
-            ).isToggled,
-            Tristate.none,
-          );
-          expect(
-            _buttonFlags(
-              tester,
-              iconButtonByLabel(l10n.t(L10nKey.sidebarSettings)),
-            ).isToggled,
-            Tristate.none,
-          );
-
-          final inspectorBtn = iconButtonByLabel(
-            l10n.t(L10nKey.chatInspectorTitle),
-          );
-          expect(
-            _buttonFlags(tester, inspectorBtn).isToggled,
-            Tristate.isFalse,
-          );
-          await tester.tap(inspectorBtn);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, inspectorBtn).isToggled, Tristate.isTrue);
-          await tester.tap(inspectorBtn);
-          await tester.pumpAndSettle();
-          expect(
-            _buttonFlags(tester, inspectorBtn).isToggled,
-            Tristate.isFalse,
-          );
-
-          expect(
-            _buttonFlags(
-              tester,
-              iconButtonByLabel(l10n.t(L10nKey.studioTitle)),
-            ).isToggled,
-            Tristate.isFalse,
-          );
-
-          final overflowBtn = find.descendant(
-            of: find.byType(ChatHeaderActions),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is BistreInteractive &&
-                  w.semanticsLabel == l10n.t(L10nKey.shellHeaderChatActions),
+  testWidgets(
+    'refreshMemorySkillsAndCron starts all 3 RPCs concurrently and finishes in 1 roundtrip',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final tracker = _DelayedRpcTracker();
+      gw.on<List<EngineMemoryEntry>>(
+        'listMemoryEntries',
+        (_) => tracker.run(
+          () => const <EngineMemoryEntry>[
+            EngineMemoryEntry(
+              id: 'm1',
+              scope: 'global',
+              scopeId: 'default',
+              key: 'k1',
+              content: 'Remember tests',
+              updatedAtMs: 100,
             ),
-          );
-          expect(
-            _buttonFlags(tester, overflowBtn).isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(overflowBtn);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, overflowBtn).isExpanded, Tristate.isTrue);
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          await tester.pumpAndSettle();
-          expect(
-            _buttonFlags(tester, overflowBtn).isExpanded,
-            Tristate.isFalse,
-          );
-
-          final modelPicker = find.byType(HeaderPressable).last;
-          expect(
-            _buttonFlags(tester, modelPicker).isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(modelPicker);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, modelPicker).isExpanded, Tristate.isTrue);
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          await tester.pumpAndSettle();
-          expect(
-            _buttonFlags(tester, modelPicker).isExpanded,
-            Tristate.isFalse,
-          );
-        });
-      } finally {
-        handle.dispose();
-      }
-    },
-  );
-
-  testWidgets(
-    'Settings font picker and provider icon row expose expanded semantics',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(tester, (shell) async {
-          var fontOpen = false;
-          var iconOpen = false;
-          final filterCtrl = TextEditingController();
-          final filterFocus = FocusNode();
-          addTearDown(() {
-            filterCtrl.dispose();
-            filterFocus.dispose();
-          });
-
-          final l10n = await pumpFresh(
-            tester,
-            StatefulBuilder(
-              builder: (_, setState) => SingleChildScrollView(
-                child: Column(
-                  children: [
-                    AppearanceFontPickerRow(
-                      controller: shell.controller,
-                      isMono: false,
-                      open: fontOpen,
-                      filterCtrl: filterCtrl,
-                      filterFocus: filterFocus,
-                      filter: '',
-                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
-                      onFilterChanged: (_) {},
-                      onBrowse: () {},
-                    ),
-                    ProviderIconRow(
-                      searchFieldKey: const Key('provider_icon_search'),
-                      iconSlug: '',
-                      open: iconOpen,
-                      onToggle: () => setState(() => iconOpen = !iconOpen),
-                      onSelected: (_) {},
-                    ),
-                  ],
-                ),
-              ),
+          ],
+        ),
+      );
+      gw.on<List<EngineCronJob>>(
+        'listCronJobs',
+        (_) => tracker.run(
+          () => const <EngineCronJob>[
+            EngineCronJob(
+              id: 'c1',
+              name: 'Daily',
+              scheduleExpr: '0 9 * * *',
+              prompt: 'Check status',
             ),
-            size: const Size(900, 760),
-          );
+          ],
+        ),
+      );
+      gw.on<List<EngineSkillIndex>>(
+        'discoverWorkspaceSkills',
+        (_) => tracker.run(
+          () => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'lint',
+              description: 'Run linter',
+              path: 'skills/lint.md',
+            ),
+          ],
+        ),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.threadStore.workspaceRootPath = '/tmp/workspace';
+        var catalogNotifies = 0;
+        void onCatalog() => catalogNotifies++;
+        c.catalog.addListener(onCatalog);
+        addTearDown(() => c.catalog.removeListener(onCatalog));
 
-          final fontBtn = find.descendant(
-            of: find.byType(AppearanceFontPickerRow),
-            matching: find.byType(EngravedButton),
-          );
-          expect(_buttonFlags(tester, fontBtn).isExpanded, Tristate.isFalse);
-          await tester.tap(fontBtn);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, fontBtn).isExpanded, Tristate.isTrue);
+        final refreshFuture = c.refreshMemorySkillsAndCron();
+        await t.pump();
+        expect(tracker.inFlight, 3);
+        await t.pump(const Duration(milliseconds: 25));
+        await refreshFuture;
+        expect(catalogNotifies, 1);
+        expect(c.memoryEntries.single.id, 'm1');
+        expect(c.cronJobs.single.id, 'c1');
+        expect(c.discoveredSkills.single.name, 'lint');
 
-          final iconBtn = find.byWidgetPredicate(
-            (w) =>
-                w is EngravedButton &&
-                w.label == l10n.t(L10nKey.providerIconChange),
-          );
-          expect(_buttonFlags(tester, iconBtn).isExpanded, Tristate.isFalse);
-          await tester.tap(iconBtn);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, iconBtn).isExpanded, Tristate.isTrue);
-        });
-      } finally {
-        handle.dispose();
-      }
+        c.threadStore.workspaceRootPath = '';
+        final emptyFuture = c.refreshMemorySkillsAndCron();
+        await t.pump(const Duration(milliseconds: 25));
+        await emptyFuture;
+        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
+        expect(c.discoveredSkills, isEmpty);
+      });
     },
   );
 
-  testWidgets(
-    'SettingsWorkspace searchable sub-items expose selected semantics',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(tester, (shell) async {
-          shell.controller.openSettings();
-          await tester.pumpAndSettle();
-          final l10n = shell.l10n;
-          final searchField = find
-              .descendant(
-                of: find.byType(SettingsWorkspace),
-                matching: find.byType(EditableText),
-              )
-              .first;
-          await tester.enterText(
-            searchField,
-            l10n.t(L10nKey.settingsLanguageHeading),
-          );
-          await tester.pumpAndSettle();
-
-          final subItem = find.byWidgetPredicate(
-            (w) =>
-                w is PressableArea &&
-                w.label == l10n.t(L10nKey.settingsLanguageHeading),
-          );
-          expect(subItem, findsOneWidget);
-          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isFalse);
-          await tester.tap(subItem);
-          await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isTrue);
-        });
-      } finally {
-        handle.dispose();
+  test('clearAllThreads sends 0 cancels for 100 idle threads, filters active runs, and parallelizes stats', () async {
+    final gw = RecordingStubGateway();
+    for (var i = 0; i < 100; i++) {
+      gw.seedThread(title: 'Idle $i');
+    }
+    var statsHookActive = false;
+    var statsInFlight = 0;
+    final bothStarted = Completer<void>();
+    final healthGate = Completer<EngineHealth>();
+    final storageGate = Completer<EngineStorageStats>();
+    const health = EngineHealth(
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+      statusKey: 'ok',
+    );
+    const stats = EngineStorageStats(
+      dataDir: '/tmp/test',
+      dbSizeBytes: 1024,
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+    );
+    gw.on<EngineHealth>('getHealth', (_) {
+      if (!statsHookActive) return health;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
       }
+      return healthGate.future;
+    });
+    gw.on<EngineStorageStats>('getStorageStats', (_) {
+      if (!statsHookActive) return stats;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
+      }
+      return storageGate.future;
+    });
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+
+    statsHookActive = true;
+    final clearFuture = c.clearAllThreads();
+    await bothStarted.future.timeout(const Duration(seconds: 2));
+    healthGate.complete(health);
+    storageGate.complete(stats);
+    await clearFuture;
+    statsHookActive = false;
+    expect(gw.callsTo('cancelActiveRun'), isEmpty);
+    expect(
+      (gw.callsTo('deleteThreadsBatch').single.arg(0) as List).length,
+      100,
+    );
+
+    final seeded = List<EngineThread>.generate(
+      5,
+      (i) => gw.seedThread(title: 'Run $i'),
+    );
+    c.threadStore.threads = seeded;
+    c.session.liveRuns[seeded[0].id] = 'n-live';
+    c.session.startingRuns.add(seeded[1].id);
+    c.session.agentRuns = <EngineAgentRun>[
+      _stubAgentRun('r-done', seeded[2].id, 'completed'),
+      _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
+    ];
+    c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+      _stubBgTask('bg-run', seeded[4].id, 'running'),
+    ];
+    await c.clearAllThreads();
+    expect(
+      gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+      <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},
+    );
+  });
+
+  testWidgets(
+    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active with Undo',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final threads = List<EngineThread>.generate(
+        50,
+        (i) => gw.seedThread(title: 'Bulk $i'),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final allIds = threads.map((th) => th.id).toList();
+        await c.deleteThreadsBatch(allIds);
+        await t.pump();
+        expect(gw.callsTo('cancelActiveRun'), isEmpty);
+        await c.undoDeleteThreadsBatch(allIds);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(allIds));
+
+        c.session.liveRuns[threads[0].id] = 'n0';
+        c.session.startingRuns.add(threads[1].id);
+        c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+          _stubBgTask('bg-active', threads[2].id, 'running'),
+        ];
+        final batch = threads.take(10).map((th) => th.id).toList();
+        await c.deleteThreadsBatch(batch);
+        await t.pump();
+        expect(
+          gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+          <String>{threads[0].id, threads[1].id, threads[2].id},
+        );
+        await c.undoDeleteThreadsBatch(batch);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(batch));
+        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+      });
     },
   );
 }
 
-SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
-  final matches = find.descendant(
-    of: finder,
-    matching: find.byWidgetPredicate(
-      (w) => w is Semantics && (w.properties.button ?? false),
-    ),
-    matchRoot: true,
-  );
-  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
+class _DelayedRpcTracker {
+  static const Duration _kLatency = Duration(milliseconds: 25);
+  int inFlight = 0, peakInFlight = 0, totalCalls = 0;
+
+  Future<T> run<T>(T Function() compute) {
+    totalCalls++;
+    if (++inFlight > peakInFlight) peakInFlight = inFlight;
+    final completer = Completer<T>();
+    Timer(_kLatency, () {
+      inFlight--;
+      try {
+        completer.complete(compute());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 }
+
+EngineProvider _stubProvider(int i) => EngineProvider(
+  id: 'prov-$i',
+  name: 'Provider $i',
+  dialect: 'openai',
+  baseUrl: 'https://example.invalid/v1',
+  defaultModel: 'test-chat-model',
+  keyHint: 'sk-***',
+  hasApiKey: true,
+  isEnabled: true,
+  isBuiltin: false,
+  useServerStateCache: false,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+);
+
+EngineAssistant _stubAssistant(int i) => EngineAssistant(
+  id: 'asst-$i',
+  name: 'Assistant $i',
+  roleSubtitle: 'Helper',
+  systemPrompt: 'Helpful assistant $i',
+  defaultMode: 'chat',
+  badgeCode: 'A$i',
+  isBuiltin: false,
+  createdAtMs: 1000,
+);
+
+EngineAgentRun _stubAgentRun(String id, String threadId, String status) =>
+    EngineAgentRun(
+      id: id,
+      threadId: threadId,
+      mode: 'act',
+      status: status,
+      stepIndex: 0,
+      maxSteps: 10,
+      unattendedPolicy: 'pause_and_notify',
+      lastHeartbeatMs: 1000,
+      costMicros: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+    );
+
+EngineBackgroundTask _stubBgTask(String id, String threadId, String status) =>
+    EngineBackgroundTask(
+      id: id,
+      threadId: threadId,
+      label: 'task-$id',
+      command: 'echo ok',
+      status: status,
+      startedAtMs: 1000,
+    );

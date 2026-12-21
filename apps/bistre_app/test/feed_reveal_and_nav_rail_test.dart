@@ -18,6 +18,8 @@ import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -460,6 +462,83 @@ void main() {
       handle.dispose();
     }
   });
+
+  testWidgets(
+    'Settings font picker and provider icon row expose expanded semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          var fontOpen = false;
+          var iconOpen = false;
+          final filterCtrl = TextEditingController();
+          final filterFocus = FocusNode();
+          addTearDown(() {
+            filterCtrl.dispose();
+            filterFocus.dispose();
+          });
+
+          final l10n = await pumpFresh(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) => SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppearanceFontPickerRow(
+                      controller: shell.controller,
+                      isMono: false,
+                      open: fontOpen,
+                      filterCtrl: filterCtrl,
+                      filterFocus: filterFocus,
+                      filter: '',
+                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
+                      onFilterChanged: (_) {},
+                      onBrowse: () {},
+                    ),
+                    ProviderIconRow(
+                      searchFieldKey: const Key('provider_icon_search'),
+                      iconSlug: '',
+                      open: iconOpen,
+                      onToggle: () => setState(() => iconOpen = !iconOpen),
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(900, 760),
+          );
+
+          final fontBtn = find.descendant(
+            of: find.byType(AppearanceFontPickerRow),
+            matching: find.byType(EngravedButton),
+          );
+          expect(
+            _chatButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(fontBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, fontBtn).isExpanded, Tristate.isTrue);
+
+          final iconBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.providerIconChange),
+          );
+          expect(
+            _chatButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(iconBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, iconBtn).isExpanded, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {
