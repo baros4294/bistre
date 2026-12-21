@@ -576,22 +576,6 @@ pub struct WorkspaceCheckpointRecord {
     pub created_at_ms: i64,
 }
 
-/// Multimodal attachment metadata linked to a thread/node (`attachments` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachmentRecord {
-    pub id: String,
-    pub thread_id: String,
-    pub node_id: Option<String>,
-    pub kind: String,
-    pub filename: String,
-    pub mime_type: String,
-    pub byte_len: u64,
-    pub sha256: String,
-    pub storage_rel_path: String,
-    pub extracted_text: String,
-    pub created_at_ms: i64,
-}
-
 /// Persistent cross-chat / workspace / assistant memory item (`memory_entries` table).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryEntryRecord {

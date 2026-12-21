@@ -498,16 +498,13 @@ fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult 
         "other thread".to_owned(),
         Some(att_meta_2.to_owned()),
     )?;
-    storage.save_attachment(
-        t1.id.clone(),
+    super::seed_attachment_row(
+        &storage,
+        &t1.id,
         None,
-        "document".to_owned(),
-        "big.pdf".to_owned(),
-        "application/pdf".to_owned(),
-        1024,
-        "sha-t1".to_owned(),
-        "attachments/aaaa1111.pdf".to_owned(),
-        "X".repeat(64 * 1024),
+        "sha-t1",
+        "attachments/aaaa1111.pdf",
+        &"X".repeat(64 * 1024),
     )?;
     storage.enqueue_steering_message(
         t2.id.clone(),
