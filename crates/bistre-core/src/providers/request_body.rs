@@ -511,10 +511,9 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
         history,
         data_dir,
         gemini_uris,
-        options.replay_ctx,
         chain_skip(store, options),
-        options.reads,
         keep_wire_tools,
+        options,
     );
     crate::wire_history::append_transient_images(
         ProviderDialect::GoogleGemini,

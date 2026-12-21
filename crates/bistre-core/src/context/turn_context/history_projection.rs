@@ -264,20 +264,15 @@ fn project_turn_history_with_mode(
         is_continuing: opts.is_continuing,
         history_open_available,
     };
-    let compacted = compaction::compact_tool_outputs_for_turn(&effective, &tool_policy);
+    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(effective);
+    let compacted = compaction::compact_tool_outputs_for_turn_parsed(parsed, &tool_policy);
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
-    let sendable: Vec<NodeRecord> = crate::replay_policy::answer_dangling_tool_calls(compacted)
-        .into_iter()
-        .filter(|n| {
-            n.role != NodeRole::Assistant
-                || !n.content.trim().is_empty()
-                || !crate::replay_policy::parse_turn_wire_meta(n.provider_meta_json.as_deref())
-                    .tool_calls
-                    .is_empty()
-        })
-        .collect();
-    Ok(compaction::enforce_role_alternation_with(
+    let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(compacted);
+    sendable.retain_with_meta(|n, meta| {
+        n.role != NodeRole::Assistant || !n.content.trim().is_empty() || !meta.tool_calls.is_empty()
+    });
+    Ok(compaction::enforce_role_alternation_parsed(
         sendable,
         opts.keep_assistant_tail,
     ))
