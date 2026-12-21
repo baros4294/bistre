@@ -5,7 +5,7 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord};
+use bistre_protocol::{BistreResult, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -192,14 +192,9 @@ pub(crate) fn branch_context_breakdown(
     draft: &str,
     limit_for: &dyn Fn(&str) -> Option<u64>,
 ) -> BistreResult<ContextBreakdown> {
-    let thread = storage
-        .get_thread(thread_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let (thread, assistant) =
+        crate::engine::engine_queries::get_thread_and_assistant(storage, thread_id)?;
     let settings = storage.load_settings()?;
-    let assistant = storage
-        .list_assistants()?
-        .into_iter()
-        .find(|a| a.id == thread.assistant_id);
     let base_prompt = match thread.system_prompt_override.clone() {
         Some(prompt) => prompt,
         None => assistant
@@ -481,15 +476,8 @@ impl crate::InProcessEngine {
         draft: &str,
     ) -> BistreResult<InspectedRequest> {
         let settings = self.storage.load_settings()?;
-        let thread = self
-            .storage
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let assistant = self
-            .storage
-            .list_assistants()?
-            .into_iter()
-            .find(|a| a.id == thread.assistant_id);
+        let (thread, assistant) =
+            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);

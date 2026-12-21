@@ -69,16 +69,13 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             compact: true,
           ),
           if (widget.onQuote != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: BistreIconButton(
-                icon: BistreUiIcon.reply,
-                size: 12,
-                dimension: 24,
-                semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                onPressed: () => widget.onQuote!(widget.text),
-              ),
-            ),
+            BistreIconButton(
+              icon: BistreUiIcon.reply,
+              size: 12,
+              dimension: 24,
+              semanticsLabel: l10n.t(L10nKey.chatActionReply),
+              onPressed: () => widget.onQuote!(widget.text),
+            ).align(AlignmentDirectional.centerEnd),
         ],
       ),
     );
@@ -155,11 +152,8 @@ class _DisclosureActivityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final chevron = BistreIcon(
-      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-      size: 11,
-      color: theme.inkMuted,
-    );
+    final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+        .glyph(11, theme.inkMuted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -168,18 +162,15 @@ class _DisclosureActivityRow extends StatelessWidget {
           semanticsLabel: label,
           expanded: open,
           onPressed: onToggle,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-            child: Row(
+          child: BistreSpacing.symV(2).pad(
+            Row(
               children: [
                 if (leadingIcon case final icon?)
                   BistreIcon(icon, size: 12, color: theme.inkMuted)
                 else
                   chevron,
                 const SizedBox(width: 6),
-                Expanded(
-                  child: InkText.caption(label, color: color, singleLine: true),
-                ),
+                InkText.caption(label, color: color, singleLine: true).exp,
                 if (leadingIcon != null) chevron,
               ],
             ),
@@ -187,10 +178,7 @@ class _DisclosureActivityRow extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: child,
-          ),
+          child: const EdgeInsetsDirectional.only(start: 16, top: 4).pad(child),
         ),
       ],
     );

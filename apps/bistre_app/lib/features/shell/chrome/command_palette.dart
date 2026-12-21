@@ -209,30 +209,29 @@ class _CommandPaletteState extends State<CommandPalette>
         BistreListboxLiveAnnouncement(
           announcement: entries.isEmpty ? '' : entries[clampedIndex].label,
         ),
-        Flexible(
-          child: entries.isEmpty
-              ? BistreLiveStatus.text(
-                  l10n.t(L10nKey.paletteEmpty),
-                  role: InkTextRole.bodyCompact,
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.center,
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-                  debounce: BistreLiveStatus.defaultDebounce,
-                )
-              : ScrollEdgeFade.singleChild(
-                  fadeColor: theme.bgElevated,
-                  controller: scrollCtrl,
-                  padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 10),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var index = 0; index < entries.length; index++)
-                        _buildPaletteRow(theme, entries, index, clampedIndex),
-                    ],
-                  ),
-                ),
-        ),
+        (entries.isEmpty
+                ? BistreLiveStatus.text(
+                    l10n.t(L10nKey.paletteEmpty),
+                    role: InkTextRole.bodyCompact,
+                    color: theme.inkMuted,
+                    textAlign: TextAlign.center,
+                    padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
+                    debounce: BistreLiveStatus.defaultDebounce,
+                  )
+                : ScrollEdgeFade.singleChild(
+                    fadeColor: theme.bgElevated,
+                    controller: scrollCtrl,
+                    padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var index = 0; index < entries.length; index++)
+                          _buildPaletteRow(theme, entries, index, clampedIndex),
+                      ],
+                    ),
+                  ))
+            .flexible,
       ],
     );
   }
@@ -250,14 +249,12 @@ class _CommandPaletteState extends State<CommandPalette>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (index == 0 || entries[index - 1].section != entry.section)
-          Padding(
-            padding: BistreSpacing.steb(10, index == 0 ? 4 : 10, 10, 4),
-            child: InkText(
-              entry.section,
-              role: InkTextRole.captionMeta,
-              isHeader: true,
-            ),
-          ),
+          BistreSpacing.steb(
+            10,
+            index == 0 ? 4 : 10,
+            10,
+            4,
+          ).pad(InkText.caption(entry.section, isHeader: true)),
         buildPaletteTile(
           theme: theme,
           semanticsLabel: entry.label,
@@ -275,16 +272,14 @@ class _CommandPaletteState extends State<CommandPalette>
                 color: isSelected ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: InkText(
-                  entry.label,
-                  role: isSelected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ),
-              ),
+              InkText(
+                entry.label,
+                role: isSelected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
               if (entry.shortcut.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 if (entry.isKeyCombo && isTouchPlatform)

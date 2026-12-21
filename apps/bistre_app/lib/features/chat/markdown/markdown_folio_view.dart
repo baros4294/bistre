@@ -330,17 +330,21 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         block.text,
         Semantics(
           header: true,
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: widget.compact
-                  ? BistreSpacing.s4
-                  : (block.level <= 2 ? BistreSpacing.s4 : 2),
-            ),
-            child: InlineRichText(
-              text: block.text,
-              baseStyle: _headingStyle(theme, block.level, inQuote: inQuote),
-            ),
-          ),
+          child:
+              BistreSpacing.only(
+                t: widget.compact
+                    ? BistreSpacing.s4
+                    : (block.level <= 2 ? BistreSpacing.s4 : 2),
+              ).pad(
+                InlineRichText(
+                  text: block.text,
+                  baseStyle: _headingStyle(
+                    theme,
+                    block.level,
+                    inQuote: inQuote,
+                  ),
+                ),
+              ),
         ),
       ),
       MdRule() => const Padding(
@@ -478,9 +482,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ),
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
-      child: Padding(
-        padding: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8),
-        child: Column(
+      child: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8).pad(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (calloutLabel != null && calloutIcon != null) ...[
@@ -489,13 +492,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                 children: [
                   BistreIcon(calloutIcon, size: 14, color: accent),
                   const SizedBox(width: 6),
-                  Flexible(
-                    child: InkText(
-                      calloutLabel,
-                      role: InkTextRole.labelStrong,
-                      color: accent,
-                    ),
-                  ),
+                  InkText.label(calloutLabel, color: accent).flexible,
                 ],
               ),
               if (quote.blocks.isNotEmpty) const SizedBox(height: 6),
@@ -535,9 +532,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       config: theme.typography,
     ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
 
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: listDepth == 0 ? 4 : 16),
-      child: Column(
+    return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < list.items.length; i++) ...[
@@ -572,32 +568,28 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   }) {
     final markerWidget = item.checked != null
         ? TaskCheckbox(checked: item.checked!)
-        : ConstrainedBox(
-            constraints: BoxConstraints(minWidth: widget.compact ? 16 : 20),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 6),
-              child: Text(
-                ordered ? item.marker : bulletGlyph,
-                style: markerStyle,
-                textAlign: ordered ? TextAlign.end : TextAlign.start,
-              ),
-            ),
-          );
+        : (const EdgeInsetsDirectional.only(end: 6))
+              .pad(
+                Text(
+                  ordered ? item.marker : bulletGlyph,
+                  style: markerStyle,
+                  textAlign: ordered ? TextAlign.end : TextAlign.start,
+                ),
+              )
+              .constrain(minWidth: widget.compact ? 16 : 20);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         markerWidget,
-        Expanded(
-          child: _buildBlockColumn(
-            context,
-            theme,
-            item.blocks,
-            inQuote: inQuote,
-            listDepth: listDepth + 1,
-            tight: tight,
-          ),
-        ),
+        _buildBlockColumn(
+          context,
+          theme,
+          item.blocks,
+          inQuote: inQuote,
+          listDepth: listDepth + 1,
+          tight: tight,
+        ).exp,
       ],
     );
   }

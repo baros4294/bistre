@@ -71,9 +71,8 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 8),
-      child: Column(
+    return const EdgeInsetsDirectional.only(top: 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -90,9 +89,8 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
           DisclosureReveal(
             open: _open,
             reduceMotionOverride: widget.reduceMotionOverride,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8),
-              child: Column(
+            child: const EdgeInsetsDirectional.only(top: 8).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [

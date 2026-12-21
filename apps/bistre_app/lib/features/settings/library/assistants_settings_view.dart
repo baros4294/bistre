@@ -688,12 +688,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
           const SizedBox(height: BistreSpacing.s8),
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              vertical: BistreSpacing.s8,
-            ),
-            child: _buildActionBar(theme, l10n, ctrl),
-          ),
+          BistreSpacing.symV(BistreSpacing.s8)
+              .pad(_buildActionBar(theme, l10n, ctrl)),
         ],
       ],
     );

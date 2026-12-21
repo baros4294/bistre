@@ -58,7 +58,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     final keyArgs = <String, Object?>{'label': keyLabel};
     return FolioSurface(
       borderRadius: BistreRadius.r8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 6, 6),
+      padding: BistreSpacing.steb(10, 6, 6, 6),
       child: Row(
         children: [
           WaxSealBadge(
@@ -66,13 +66,11 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: InkText(
-              revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
-              role: InkTextRole.codeBlock,
-              singleLine: true,
-            ),
-          ),
+          InkText(
+            revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
+            role: InkTextRole.codeBlock,
+            singleLine: true,
+          ).exp,
           const SizedBox(width: 4),
           BistreIconButton(
             icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
@@ -166,9 +164,8 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
           : l10n.t(L10nKey.providerFieldApiKey),
       subtitle: l10n.t(L10nKey.providerMultiKeyHint),
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: Column(
+        const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (storedKeys.isNotEmpty) ...[

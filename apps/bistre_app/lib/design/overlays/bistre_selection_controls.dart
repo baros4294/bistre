@@ -33,23 +33,21 @@ class BistreSelectionControls extends TextSelectionControls
       child: SizedBox(
         width: _handleHitSize,
         height: _handleHitSize,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: SizedBox(
-              width: _handleDotSize,
-              height: _handleDotSize,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.accentWax,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: theme.bgElevated, width: 1.5),
+        child: (const EdgeInsets.only(top: 4))
+            .pad(
+              SizedBox(
+                width: _handleDotSize,
+                height: _handleDotSize,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.accentWax,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: theme.bgElevated, width: 1.5),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
+            )
+            .align(Alignment.topCenter),
       ),
     );
   }
@@ -161,28 +159,21 @@ Widget _bistreContextMenu(
       topInset: mediaPadding.top,
       bottomInset: bottomInset,
     ),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
-      child: FolioSurface(
-        tone: FolioTone.elevated,
-        borderRadius: 10,
-        padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
-        child: ScrollEdgeFade.singleChild(
-          child: Wrap(
-            spacing: BistreSpacing.s4,
-            runSpacing: BistreSpacing.s4,
-            children: [
-              for (final (label, onPressed) in visible)
-                EngravedButton(
-                  label: label,
-                  compact: true,
-                  onPressed: onPressed,
-                ),
-            ],
-          ),
+    child: FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: 10,
+      padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
+      child: ScrollEdgeFade.singleChild(
+        child: Wrap(
+          spacing: BistreSpacing.s4,
+          runSpacing: BistreSpacing.s4,
+          children: [
+            for (final (label, onPressed) in visible)
+              EngravedButton(label: label, compact: true, onPressed: onPressed),
+          ],
         ),
       ),
-    ),
+    ).constrain(maxWidth: maxW, maxHeight: maxH),
   );
 }
 

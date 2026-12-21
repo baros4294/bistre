@@ -150,16 +150,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return SingleChildScrollView(
       child: _col([
         if (hasActive)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.chatMediaReset),
-                compact: true,
-                onPressed: _resetActive,
-              ),
-            ),
+          (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8)).pad(
+            EngravedButton(
+              label: l10n.t(L10nKey.chatMediaReset),
+              compact: true,
+              onPressed: _resetActive,
+            ).align(AlignmentDirectional.centerEnd),
           ),
         switch (_kind) {
           MediaControlKind.image => _buildImageControls(theme, l10n),
@@ -296,9 +292,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           (c) => emit(img.copyWith(background: c, clearBackground: c == null)),
         ),
         if (img.background == 'transparent')
-          Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8),
-            child: InkText.caption(
+          (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8)).pad(
+            InkText.caption(
               l10n.t(L10nKey.chatMediaTransparentPngNote),
               color: theme.accentBrass,
             ),
@@ -506,10 +501,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
     DisclosureReveal(
       open: _moreOpen,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
-        child: _col(children),
-      ),
+      child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s12))
+          .pad(_col(children)),
     ),
   ]);
 
@@ -564,7 +557,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final optionLabel = l10n.t(title);
     return _col([
-      InkText(optionLabel, role: InkTextRole.labelStrong),
+      InkText.label(optionLabel),
       const SizedBox(height: BistreSpacing.s4),
       Wrap(
         spacing: 6,
@@ -609,18 +602,16 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     final (ctrl, focus) = _fields[field]!;
     return Row(
       children: [
-        Expanded(
-          child: QuillInput(
-            controller: ctrl,
-            focusNode: focus,
-            placeholder: l10n.t(placeholderKey),
-            semanticsLabel: l10n.t(placeholderKey),
-            maxLines: maxLines,
-            compact: true,
-            submitOnEnter: maxLines == 1,
-            onSubmitted: () => onApply(ctrl.text.trim()),
-          ),
-        ),
+        QuillInput(
+          controller: ctrl,
+          focusNode: focus,
+          placeholder: l10n.t(placeholderKey),
+          semanticsLabel: l10n.t(placeholderKey),
+          maxLines: maxLines,
+          compact: true,
+          submitOnEnter: maxLines == 1,
+          onSubmitted: () => onApply(ctrl.text.trim()),
+        ).exp,
         const SizedBox(width: BistreSpacing.s8),
         EngravedButton(
           label: l10n.t(L10nKey.chatThinkingCustomApply),
@@ -639,7 +630,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ValueChanged<String> onApply, {
     int maxLines = 1,
   }) => _col([
-    InkText(l10n.t(title), role: InkTextRole.labelStrong),
+    InkText.label(l10n.t(title)),
     const SizedBox(height: BistreSpacing.s4),
     _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
     const SizedBox(height: BistreSpacing.s12),

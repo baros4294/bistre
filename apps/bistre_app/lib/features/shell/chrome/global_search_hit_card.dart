@@ -44,25 +44,22 @@ class PaletteModalFrame extends StatelessWidget {
   final Widget? trailing;
   final List<Widget> children;
 
-  Widget _buildSearchHeader() => Padding(
-    padding: BistreSpacing.steb(16, 12, 10, 12),
-    child: Row(
+  Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
+    Row(
       children: [
         const BistreIcon.accent(BistreUiIcon.search),
         const SizedBox(width: BistreSpacing.s12),
-        Expanded(
-          child: QuillInput(
-            controller: queryController,
-            focusNode: queryFocus,
-            placeholder: placeholder,
-            semanticsLabel: semanticsLabel,
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            onSubmitted: onSubmitted,
-            onChanged: onChanged,
-          ),
-        ),
+        QuillInput(
+          controller: queryController,
+          focusNode: queryFocus,
+          placeholder: placeholder,
+          semanticsLabel: semanticsLabel,
+          maxLines: 1,
+          submitOnEnter: false,
+          frameless: true,
+          onSubmitted: onSubmitted,
+          onChanged: onChanged,
+        ).exp,
         ?trailing,
       ],
     ),
@@ -75,64 +72,57 @@ class PaletteModalFrame extends StatelessWidget {
       onDismiss: onDismiss,
       reduceMotionOverride: reduceMotionOverride,
       alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: BistreSpacing.steb(
-          BistreSpacing.s16,
-          topPadding,
-          BistreSpacing.s16,
-          BistreSpacing.s16,
-        ),
-        child: Focus(
-          onKeyEvent: onKeyEvent,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxWidth,
-              maxHeight: maxHeight,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BistreRadius.surface,
-                boxShadow: theme.floatingShadow,
-              ),
-              child: ClipRRect(
-                borderRadius: BistreRadius.surface,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: EdgeInsetsDirectional.zero,
-                  borderRadius: 14,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildSearchHeader(),
-                      const FolioDivider(),
-                      ...children,
-                      if (!isTouchPlatform) ...[
+      child:
+          BistreSpacing.steb(
+            BistreSpacing.s16,
+            topPadding,
+            BistreSpacing.s16,
+            BistreSpacing.s16,
+          ).pad(
+            Focus(
+              onKeyEvent: onKeyEvent,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BistreRadius.surface,
+                  boxShadow: theme.floatingShadow,
+                ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.surface,
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    padding: EdgeInsetsDirectional.zero,
+                    borderRadius: 14,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSearchHeader(),
                         const FolioDivider(),
-                        ColoredBox(
-                          color: theme.bgSurface,
-                          child: Padding(
-                            padding: BistreSpacing.xy(14, 7),
-                            child: Row(
-                              children: [
-                                buildPaletteKeycaps(theme, '↑+↓'),
-                                const SizedBox(width: 10),
-                                buildPaletteKeycaps(theme, 'Enter'),
-                                const Spacer(),
-                                buildPaletteKeycaps(theme, 'Esc'),
-                              ],
+                        ...children,
+                        if (!isTouchPlatform) ...[
+                          const FolioDivider(),
+                          ColoredBox(
+                            color: theme.bgSurface,
+                            child: BistreSpacing.xy(14, 7).pad(
+                              Row(
+                                children: [
+                                  buildPaletteKeycaps(theme, '↑+↓'),
+                                  const SizedBox(width: 10),
+                                  buildPaletteKeycaps(theme, 'Enter'),
+                                  const Spacer(),
+                                  buildPaletteKeycaps(theme, 'Esc'),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
+              ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
             ),
           ),
-        ),
-      ),
     );
   }
 }
@@ -147,15 +137,12 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
       children: [
         for (var i = 0; i < keys.length; i++) ...[
           if (i > 0) const SizedBox(width: 3),
-          DecoratedBox(
-            decoration: bistreBox(
-              color: theme.bgSurface,
-              borderColor: theme.borderHairline,
-              radius: BistreRadius.chip,
-            ),
-            child: Padding(
-              padding: BistreSpacing.xy(6, 2),
-              child: Text(
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.chip,
+            border: theme.borderHairline,
+            child: BistreSpacing.xy(6, 2).pad(
+              Text(
                 keys[i],
                 style: BistreTypography.codeBlock(
                   theme.inkMuted,
@@ -186,13 +173,11 @@ Widget buildPaletteTile({
     if (inside) onHoverEnter();
   },
   onTap: onTap,
-  builder: (_, _, _) => DecoratedBox(
-    decoration: bistreBox(
-      color: isSelected ? theme.bgSurface : null,
-      borderColor: isSelected ? theme.borderControl : null,
-      radius: BistreRadius.control,
-    ),
-    child: Padding(padding: padding, child: child),
+  builder: (_, _, _) => bistrePanel(
+    isSelected ? theme.bgSurface : null,
+    radius: BistreRadius.control,
+    border: isSelected ? theme.borderControl : null,
+    child: padding.pad(child),
   ),
 );
 
@@ -238,9 +223,8 @@ class GlobalSearchHitCard extends StatelessWidget {
       timestamp =
           '${dt.year}-$m-$d · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
     }
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 4),
-      child: buildPaletteTile(
+    return (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+      buildPaletteTile(
         theme: theme,
         semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',
         isSelected: isSelected,
@@ -252,22 +236,19 @@ class GlobalSearchHitCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.chat,
-                  size: 13,
-                  color: isSelected ? theme.accentBrass : theme.inkSecondary,
+                BistreUiIcon.chat.glyph(
+                  13,
+                  isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
                 const SizedBox(width: 6),
-                Expanded(
-                  child: InkText(
-                    title,
-                    role: isSelected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                ),
+                InkText(
+                  title,
+                  role: isSelected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
                 const SizedBox(width: 8),
                 InkText.caption(roleLabel, color: theme.accentBrass),
                 if (timestamp.isNotEmpty) ...[

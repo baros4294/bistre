@@ -29,9 +29,8 @@ class PinnedContextBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 4, bottom: 6),
-      child: Row(
+    return const EdgeInsetsDirectional.only(top: 4, bottom: 6).pad(
+      Row(
         children: [
           const Expanded(child: FolioDivider()),
           const SizedBox(width: 10),
@@ -157,10 +156,9 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 () => unawaited(ctrl.undoCompaction(widget.node.id)),
               ),
           ];
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
-      child: FolioSurface(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
+    return BistreSpacing.symV(10).pad(
+      FolioSurface(
+        padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -168,13 +166,10 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               children: [
                 const BistreIcon.accent(BistreUiIcon.document, size: 14),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatCompactedTitle),
-                    role: InkTextRole.labelStrong,
-                    color: theme.accentBrass,
-                  ),
-                ),
+                InkText.label(
+                  l10n.t(L10nKey.chatCompactedTitle),
+                  color: theme.accentBrass,
+                ).exp,
               ],
             ),
             const SizedBox(height: 8),
@@ -263,14 +258,11 @@ class StreamingPassageCard extends StatelessWidget {
       children: [
         providerLabIcon(provider, modelId: modelId, size: 15),
         const SizedBox(width: BistreSpacing.s8),
-        Flexible(
-          child: InkText(
-            assistantName,
-            role: InkTextRole.labelStrong,
-            color: theme.inkPrimary,
-            singleLine: true,
-          ),
-        ),
+        InkText.label(
+          assistantName,
+          color: theme.inkPrimary,
+          singleLine: true,
+        ).flexible,
         const SizedBox(width: BistreSpacing.s8),
         FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
       ],
@@ -279,7 +271,7 @@ class StreamingPassageCard extends StatelessWidget {
       children: [
         Flexible(flex: 0, child: staticHeaderPrefix),
         const SizedBox(width: BistreSpacing.s12),
-        Expanded(child: InlineLiveRunStatus(controller: controller)),
+        InlineLiveRunStatus(controller: controller).exp,
       ],
     );
     final liveStatusWidget = InlineLiveRunStatus(
@@ -299,7 +291,7 @@ class StreamingPassageCard extends StatelessWidget {
             : '';
         final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
         final headerRow = hasActivity
-            ? Row(children: [Flexible(child: staticHeaderPrefix)])
+            ? Row(children: [staticHeaderPrefix.flexible])
             : cachedHeaderRow!;
         final contentChildren = <Widget>[
           if (hasActivity)
@@ -368,11 +360,10 @@ class StreamingPassageCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: contentChildren,
               );
-        return Padding(
-          padding: EdgeInsetsDirectional.symmetric(
-            vertical: isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
-          ),
-          child: Column(
+        return BistreSpacing.symV(
+          isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+        ).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               headerRow,
@@ -400,15 +391,10 @@ class ReadingColumn extends StatelessWidget {
     final horizontalPad = isPhoneWidth(context)
         ? BistreSpacing.s12
         : BistreSpacing.s24;
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: readingWidth),
-        child: Padding(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: horizontalPad),
-          child: child,
-        ),
-      ),
-    );
+    return BistreSpacing.sym(horizontalPad)
+        .pad(child)
+        .constrain(maxWidth: readingWidth)
+        .centered;
   }
 }
 
@@ -475,15 +461,12 @@ class _FeedSystemNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s8,
-      ),
-      child: Row(
+    return BistreSpacing.symV(BistreSpacing.s8).pad(
+      Row(
         children: [
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
-          Expanded(child: InkText.caption(l10n.t(labelKey))),
+          InkText.caption(l10n.t(labelKey)).exp,
         ],
       ),
     );

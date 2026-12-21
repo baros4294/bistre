@@ -180,10 +180,9 @@ class _BistreTwoPressConfirmButtonState
             destructive: _armed,
             leading: widget.icon == null
                 ? null
-                : BistreIcon(
-                    widget.icon!,
-                    size: widget.iconSize,
-                    color: _armed ? theme.statusErr : theme.inkSecondary,
+                : widget.icon!.glyph(
+                    widget.iconSize,
+                    _armed ? theme.statusErr : theme.inkSecondary,
                   ),
             onPressed: onPressed,
           );

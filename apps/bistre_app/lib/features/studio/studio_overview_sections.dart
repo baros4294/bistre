@@ -127,10 +127,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               : null,
                         ),
                         const SizedBox(width: 6),
-                        InkText(
-                          '$_editMaxChecks',
-                          role: InkTextRole.labelStrong,
-                        ),
+                        InkText.label('$_editMaxChecks'),
                         const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
@@ -169,21 +166,20 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                       color: g.completed ? theme.statusOk : theme.accentBrass,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: hasDetails
-                          ? TapTargetExpander(
-                              minSize: minTapTarget,
-                              child: BistreInteractive(
-                                semanticsLabel: g.objective,
-                                expanded: _expanded,
-                                pressScale: 1.0,
-                                onTap: () =>
-                                    setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => objectiveText,
-                              ),
-                            )
-                          : objectiveText,
-                    ),
+                    (hasDetails
+                            ? TapTargetExpander(
+                                minSize: minTapTarget,
+                                child: BistreInteractive(
+                                  semanticsLabel: g.objective,
+                                  expanded: _expanded,
+                                  pressScale: 1.0,
+                                  onTap: () =>
+                                      setState(() => _expanded = !_expanded),
+                                  builder: (_, _, _) => objectiveText,
+                                ),
+                              )
+                            : objectiveText)
+                        .exp,
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
                       smallBtn(
@@ -274,14 +270,12 @@ Widget _studioItemHeaderRow(
       color: active ? theme.accentBrass : theme.inkMuted,
     ),
     const SizedBox(width: 8),
-    Expanded(
-      child: InkText.compact(
-        title,
-        color: theme.inkPrimary,
-        maxLines: expanded ? 3 : 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    ),
+    InkText.compact(
+      title,
+      color: theme.inkPrimary,
+      maxLines: expanded ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+    ).exp,
     const SizedBox(width: 6),
     WaxSealBadge(label: badgeLabel, status: badgeStatus),
   ],
@@ -333,14 +327,11 @@ class _StudioBackgroundTasksSectionState
         ],
         if (tasks.length > _limit) ...[
           const SizedBox(height: 6),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: EngravedButton(
-              label: l10n.t(toggleKey),
-              compact: true,
-              onPressed: () => setState(() => _showAll = !_showAll),
-            ),
-          ),
+          EngravedButton(
+            label: l10n.t(toggleKey),
+            compact: true,
+            onPressed: () => setState(() => _showAll = !_showAll),
+          ).align(AlignmentDirectional.centerStart),
         ],
       ],
     );

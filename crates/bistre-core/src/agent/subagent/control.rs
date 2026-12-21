@@ -70,28 +70,7 @@ impl SubagentRuntimeRegistry {
 
 /// JSON schema for the parent orchestrator's `subagent_control` tool (`4B-2`).
 pub(crate) fn subagent_control_schema() -> Value {
-    json!({
-        "name": "subagent_control",
-        "description": "Control or inspect a child subagent (stop, continue, steer, inspect). Use mode='index' first for compact step rows, then mode='slice' for targeted step payloads.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "sub_run_id": { "type": "string", "description": "Target child subagent run ID." },
-                "action": { "type": "string", "enum": ["stop", "continue", "steer", "inspect"] },
-                "message": { "type": "string", "description": "Optional steering or continuation message." },
-                "interrupt": { "type": "boolean", "description": "When steering a running child, stop at clean boundary and continue immediately." },
-                "mode": { "type": "string", "enum": ["index", "slice"], "description": "Two-stage forensics mode for inspect (default: index)." },
-                "step_range": {
-                    "type": "array",
-                    "items": { "type": "integer", "minimum": 0 },
-                    "minItems": 2,
-                    "maxItems": 2
-                },
-                "max_chars": { "type": "integer", "minimum": 100, "maximum": 16000 }
-            },
-            "required": ["sub_run_id", "action"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"subagent_control","description":"Control or inspect a child subagent (stop, continue, steer, inspect). Use mode='index' first for compact step rows, then mode='slice' for targeted step payloads.","parameters":{"type":"object","properties":{"sub_run_id":{"type":"string","description":"Target child subagent run ID."},"action":{"type":"string","enum":["stop","continue","steer","inspect"]},"message":{"type":"string","description":"Optional steering or continuation message."},"interrupt":{"type":"boolean","description":"When steering a running child, stop at clean boundary and continue immediately."},"mode":{"type":"string","enum":["index","slice"],"description":"Two-stage forensics mode for inspect (default: index)."},"step_range":{"type":"array","items":{"type":"integer","minimum":0},"minItems":2,"maxItems":2},"max_chars":{"type":"integer","minimum":100,"maximum":16000}},"required":["sub_run_id","action"]}}"#).unwrap_or(Value::Null)
 }
 
 /// Reconciles an in-memory child history at a clean stop boundary so continuation never triggers

@@ -133,11 +133,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
       expanded: open,
       compact: true,
-      trailing: BistreIcon(
-        BistreUiIcon.chevronDown,
-        size: 11,
-        color: theme.inkMuted,
-      ),
+      trailing: BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
       onPressed: _modelPickerCtrl.toggle,
     ),
   );

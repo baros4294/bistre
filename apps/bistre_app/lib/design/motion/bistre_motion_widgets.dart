@@ -171,12 +171,9 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
             ),
             BistreSafeArea(
               includeKeyboard: true,
-              child: Align(
-                alignment: widget.alignment,
-                child: RepaintBoundary(
-                  child: ScaleTransition(scale: _scale, child: widget.child),
-                ),
-              ),
+              child: RepaintBoundary(
+                child: ScaleTransition(scale: _scale, child: widget.child),
+              ).align(widget.alignment),
             ),
           ],
         ),
