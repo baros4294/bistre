@@ -158,6 +158,7 @@ fn html_export_escapes_scripts_event_attributes_and_raw_html() -> TestResult {
     assert!(!html.contains("<script>") && !html.contains("<img src=x"));
     assert!(!html.contains(r#"onmouseover="alert(1)""#));
     assert!(html.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"));
+    assert!(html.contains("&lt;/script&gt; &amp; &lt;img"));
     assert!(html.contains("&lt;img src=x onerror=&quot;alert(2)&quot;&gt;"));
     Ok(())
 }
@@ -195,5 +196,32 @@ fn export_falls_back_cleanly_when_active_head_is_absent() -> TestResult {
             .export_thread(&f.tid, "html")?
             .contains("Still exported")
     );
+    Ok(())
+}
+
+#[test]
+fn export_formats_utc_calendar_boundary_dates() -> TestResult {
+    let f = Fixture::open("calendar_dates.sqlite", "Calendar boundaries")?;
+    let conn = rusqlite::Connection::open(&f.db_path)?;
+    let cases = [
+        (920_246_400_000_i64, "1999-03-01T00:00:00Z"),
+        (951_782_400_000_i64, "2000-02-29T00:00:00Z"),
+        (1_714_521_600_000_i64, "2024-05-01T00:00:00Z"),
+        (1_736_899_200_000_i64, "2025-01-15T00:00:00Z"),
+    ];
+    let mut parent: Option<String> = None;
+    for (ms, expected) in cases {
+        let node = f.add(parent.as_deref(), NodeRole::User, expected, None)?;
+        conn.execute(
+            "UPDATE nodes SET created_at_ms = ?1 WHERE id = ?2",
+            rusqlite::params![ms, node.id],
+        )?;
+        parent = Some(node.id);
+    }
+
+    let md = f.storage.export_thread(&f.tid, "markdown")?;
+    for (_, expected) in cases {
+        assert!(md.contains(&format!("## You · {expected}\n")));
+    }
     Ok(())
 }
