@@ -124,20 +124,12 @@ fn apply_migrations_v9_to_current(
     db_path: &Path,
     v: u32,
 ) -> BistreResult<()> {
-    if v < 9 {
-        apply_batch_step(conn, db_path, 9, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL)?;
-    }
-    if v < 10 {
-        apply_batch_step(
-            conn,
-            db_path,
-            10,
-            "v9_to_v10",
-            SCHEMA_V10_PRIVACY_AND_PARENT_SQL,
-        )?;
-    }
-    if v < 11 {
-        apply_batch_step(conn, db_path, 11, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL)?;
+    for (target, code, sql) in [
+        (9, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL),
+        (10, "v9_to_v10", SCHEMA_V10_PRIVACY_AND_PARENT_SQL),
+        (11, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL),
+    ] {
+        apply_batch_step(conn, db_path, target, code, sql)?;
     }
     if v < 12 {
         run_tx_migration(conn, db_path, 12, "v11_to_v12", apply_v12_project_tx)?;
@@ -145,29 +137,22 @@ fn apply_migrations_v9_to_current(
     if v < 13 {
         run_tx_migration(conn, db_path, 13, "v12_to_v13", apply_v13_wallet_repair_tx)?;
     }
-    if v < 14 {
-        apply_batch_step(
-            conn,
-            db_path,
-            14,
-            "v13_to_v14",
-            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
-        )?;
-    }
-    if v < 15 {
-        apply_batch_step(
-            conn,
-            db_path,
+    for (target, code, sql) in [
+        (14, "v13_to_v14", crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL),
+        (
             15,
             "v14_to_v15",
             crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
-        )?;
+        ),
+    ] {
+        apply_batch_step(conn, db_path, target, code, sql)?;
     }
     crate::schema_v16::apply_if_needed(conn, db_path, v)?;
     crate::schema_v17::apply_if_needed(conn, db_path, v)?;
     crate::schema_v18::apply_if_needed(conn, db_path, v)?;
     crate::schema_v19::apply_if_needed(conn, db_path)?;
-    crate::schema_v20::apply_if_needed(conn, db_path)
+    crate::schema_v20::apply_if_needed(conn, db_path)?;
+    crate::schema_v21::apply_if_needed(conn, db_path)
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

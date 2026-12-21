@@ -11,10 +11,6 @@ use rusqlite::{Connection, Transaction};
 
 use crate::durability::map_sqlite_err;
 
-/// Schema version immediately preceding the v19 Contract migration.
-#[cfg(test)]
-pub(crate) const SCHEMA_VERSION_BEFORE_V19: u32 = 18;
-
 /// Dormant Story Studio indexes retired by Schema v19.
 pub(crate) const RETIRED_STORY_INDEXES: [&str; 5] = [
     "idx_story_entries_book",

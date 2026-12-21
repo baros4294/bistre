@@ -9,6 +9,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 bistre-protocol.workspace = true
 rusqlite.workspace = true

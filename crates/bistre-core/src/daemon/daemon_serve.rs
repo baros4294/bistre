@@ -24,15 +24,9 @@ use crate::ipc_pool::PersistentFrameReader;
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
 const MAX_INFLIGHT_PER_CONN: usize = 16;
 
-fn now_epoch_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 /// How many apps hold an event subscription plus recent unary RPC activity (`A-147`).
-/// An app is attached while its stream is open, and unary RPCs refresh `last_activity_ms`
-/// while waking all waiters via `notify_waiters()`.
+/// An app is attached while its stream is open; unary RPCs always refresh `last_activity_ms`
+/// and wake state-transition waiters via `notify_waiters()` when no app is attached.
 #[derive(Debug, Default)]
 pub struct AttachedApps {
     count: AtomicUsize,
@@ -51,14 +45,16 @@ impl AttachedApps {
         self.last_activity_ms.load(Ordering::Acquire)
     }
 
-    /// Records unary RPC activity and wakes all state-transition waiters (`A-147`).
+    /// Records unary RPC activity and wakes state-transition waiters when no app is attached (`A-147`).
     pub fn touch_activity(&self) {
         self.last_activity_ms
-            .store(now_epoch_ms(), Ordering::Release);
-        self.changed.notify_waiters();
+            .store(crate::turn_context::utc_now_unix_ms(), Ordering::Release);
+        if self.count.load(Ordering::SeqCst) == 0 {
+            self.changed.notify_waiters();
+        }
     }
 
-    /// Wakes when an app attaches, detaches, or sends RPC activity.
+    /// Wakes when an app attaches, detaches, or sends unattached unary RPC activity.
     pub fn changed(&self) -> &Notify {
         &self.changed
     }
@@ -66,7 +62,7 @@ impl AttachedApps {
     fn attach(&self) -> AttachGuard<'_> {
         self.count.fetch_add(1, Ordering::SeqCst);
         self.last_activity_ms
-            .store(now_epoch_ms(), Ordering::Release);
+            .store(crate::turn_context::utc_now_unix_ms(), Ordering::Release);
         self.changed.notify_waiters();
         AttachGuard(self)
     }
@@ -79,7 +75,7 @@ impl Drop for AttachGuard<'_> {
         self.0.count.fetch_sub(1, Ordering::SeqCst);
         self.0
             .last_activity_ms
-            .store(now_epoch_ms(), Ordering::Release);
+            .store(crate::turn_context::utc_now_unix_ms(), Ordering::Release);
         self.0.changed.notify_waiters();
     }
 }

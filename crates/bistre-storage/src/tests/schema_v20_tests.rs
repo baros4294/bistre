@@ -1,227 +1,159 @@
-//! Tests for Schema v20 (`prompt_templates` table, `prompt_presets_json` migration,
-//! one-time built-in starter seeding, integrity checks, and prompt repository CRUD).
+//! Tests for the `v19 -> v20` Expand migration adding partial index
+//! `idx_nodes_attachments_thread_rowid` on `nodes`.
 
-use bistre_protocol::{AppSettings, DiagnosticKey, PromptScope, PromptTemplateRecord};
+use std::path::Path;
+
+use bistre_protocol::{NodeRole, ThreadMode};
+use rusqlite::Connection;
 use tempfile::tempdir;
 
-use crate::durability::{open_writer_connection, verify_db_integrity};
+use crate::durability::open_writer_connection;
+use crate::schema_v20::NODES_ATTACHMENTS_INDEX_NAME;
 use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn index_exists(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+        [name],
+        |r| r.get(0),
+    )
+}
+
+fn assert_integrity_ok(conn: &Connection) -> TestResult {
+    let fk_violations: usize = conn
+        .prepare("PRAGMA foreign_key_check")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .count();
+    let quick_check: String = conn.pragma_query_value(None, "quick_check", |r| r.get(0))?;
+    assert_eq!(fk_violations, 0);
+    assert_eq!(quick_check, "ok");
+    Ok(())
+}
+
 #[test]
-fn v19_to_v20_migrates_prompt_presets_and_seeds_builtins_once() -> TestResult {
+fn fresh_db_reaches_v20_with_nodes_attachments_partial_index() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("fresh_v20.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+
+    let reader = storage.open_reader()?;
+    assert!(index_exists(&reader, NODES_ATTACHMENTS_INDEX_NAME)?);
+    assert_integrity_ok(&reader)?;
+    drop(reader);
+
+    storage.shutdown()?;
+    Ok(())
+}
+
+fn seed_v19_attachment_fixture(
+    db_path: &Path,
+) -> Result<(String, String, String), Box<dyn std::error::Error>> {
+    let storage = StorageHandle::open(db_path)?;
+    let thread = storage.create_thread(None, "Files Chat", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "plain text".to_owned(),
+        None,
+    )?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "wrong case key".to_owned(),
+        Some(r#"{"Attachments":[{"id":"ignored"}]}"#.to_owned()),
+    )?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "first attachment".to_owned(),
+        Some(r#"{"attachments":[{"id":"a1","blob_rel_path":"attachments/a1.png"}]}"#.to_owned()),
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::User,
+        "second attachment".to_owned(),
+        Some(r#"{"attachments":[{"id":"a2","blob_rel_path":"attachments/a2.png"}]}"#.to_owned()),
+    )?;
+    storage.shutdown()?;
+
+    // Simulate a v19 database: drop the v20 index and stamp user_version = 19.
+    let conn = open_writer_connection(db_path, false)?;
+    conn.execute_batch(&format!(
+        "DROP INDEX IF EXISTS {NODES_ATTACHMENTS_INDEX_NAME};"
+    ))?;
+    conn.pragma_update(None, "user_version", 19_u32)?;
+    Ok((thread.id, n1.id, n2.id))
+}
+
+#[test]
+fn v19_db_upgrades_to_v20_creating_partial_index_and_preserving_attachment_queries() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v19.sqlite");
-
-    // Create a DB, store legacy prompt_presets_json in AppSettings, then rewind to v19
-    // and drop prompt_templates + seed marker to simulate an authentic v19 database.
-    {
-        let storage = StorageHandle::open(&db_path)?;
-        let settings = AppSettings {
-            prompt_presets_json: r#"[{"name":"Code Reviewer","text":"You are a strict Rust reviewer."},{"name":"Concise Tutor","text":"Explain with short examples."},{"name":"   ","text":"Orphan body"},{"name":"Orphan title","text":"   "}]"#.to_owned(),
-            ..AppSettings::default()
-        };
-        storage.save_settings(settings)?;
-        storage.shutdown()?;
-    }
-    {
-        let conn = open_writer_connection(&db_path, false)?;
-        conn.execute_batch(
-            "DROP TABLE IF EXISTS prompt_templates;
-             DELETE FROM kv_meta WHERE key = 'prompts_builtin_seeded_v1';",
-        )?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
-    }
+    let (thread_id, first_att_id, second_att_id) = seed_v19_attachment_fixture(&db_path)?;
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v19.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
-        .is_ok()
-    );
+    assert!(std::fs::metadata(dir.path().join("upgrade_v19.sqlite.pre-v20.bak")).is_ok());
 
     let reader = upgraded.open_reader()?;
-    verify_db_integrity(&reader, &db_path)?;
+    assert!(index_exists(&reader, NODES_ATTACHMENTS_INDEX_NAME)?);
+    assert_integrity_ok(&reader)?;
     drop(reader);
 
-    let system_prompts = upgraded.list_prompt_templates(Some(PromptScope::System), false)?;
-    assert_eq!(system_prompts.len(), 2);
-    assert!(system_prompts.iter().any(|p| p.title == "Code Reviewer"
-        && p.body == "You are a strict Rust reviewer."
-        && !p.is_builtin));
-    assert!(system_prompts.iter().any(|p| p.title == "Concise Tutor"
-        && p.body == "Explain with short examples."
-        && !p.is_builtin));
+    let with_files = upgraded.list_nodes_with_files(&thread_id, 10)?;
+    let file_ids: Vec<&str> = with_files.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(
+        file_ids,
+        vec![second_att_id.as_str(), first_att_id.as_str()]
+    );
+    assert_eq!(
+        upgraded
+            .list_thread_attachment_meta_jsons(&thread_id)?
+            .len(),
+        2
+    );
+    assert_eq!(
+        upgraded
+            .collect_live_attachment_refs()?
+            .node_meta_jsons
+            .len(),
+        2
+    );
+    assert_eq!(
+        upgraded.collect_live_storage_refs()?.node_meta_jsons.len(),
+        2
+    );
 
-    let user_prompts = upgraded.list_prompt_templates(Some(PromptScope::User), false)?;
-    assert!(user_prompts.len() >= 6);
-    assert!(user_prompts.iter().all(|p| p.is_builtin && !p.is_hidden));
     upgraded.shutdown()?;
     Ok(())
 }
 
 #[test]
-fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
+fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult {
     let dir = tempdir()?;
-    let db_path = dir.path().join("prompts_crud.sqlite");
-    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+    let db_path = dir.path().join("idempotent_v20.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.pragma_update(None, "user_version", 19_u32)?;
+    }
 
-    let created = storage.save_prompt_template(PromptTemplateRecord {
-        id: String::new(),
-        title: "Release notes".to_owned(),
-        body: "Summarize {{changes}} for {{audience|users}}.".to_owned(),
-        tags: vec!["writing".to_owned(), "release".to_owned()],
-        scope: PromptScope::User,
-        is_builtin: false,
-        is_hidden: false,
-        usage_count: 0,
-        created_at_ms: 0,
-        updated_at_ms: 0,
-    })?;
-    assert_ne!(created.id, "");
-    assert!(created.created_at_ms > 0);
-    assert_eq!(created.tags, vec!["writing", "release"]);
-
-    // Verify negative and explicit positive created_at_ms handling in save_prompt_template.
-    let neg_saved = storage.save_prompt_template(PromptTemplateRecord {
-        id: String::new(),
-        title: "Negative ts".to_owned(),
-        body: "Body".to_owned(),
-        tags: vec![],
-        scope: PromptScope::User,
-        is_builtin: false,
-        is_hidden: false,
-        usage_count: 0,
-        created_at_ms: -5,
-        updated_at_ms: 0,
-    })?;
-    assert!(neg_saved.created_at_ms > 0);
-    storage.delete_prompt_template(neg_saved.id)?;
-
-    let explicit_saved = storage.save_prompt_template(PromptTemplateRecord {
-        id: String::new(),
-        title: "Explicit ts".to_owned(),
-        body: "Body".to_owned(),
-        tags: vec![],
-        scope: PromptScope::User,
-        is_builtin: false,
-        is_hidden: false,
-        usage_count: 0,
-        created_at_ms: 123_456,
-        updated_at_ms: 0,
-    })?;
-    assert_eq!(explicit_saved.created_at_ms, 123_456);
-    storage.delete_prompt_template(explicit_saved.id)?;
-
-    storage.increment_prompt_template_usage(created.id.clone())?;
-    let listed = storage.list_prompt_templates(Some(PromptScope::User), false)?;
-    let found = listed
-        .iter()
-        .find(|p| p.id == created.id)
-        .ok_or("saved prompt missing")?;
-    assert_eq!(found.usage_count, 1);
-
-    // Built-in prompts cannot be deleted directly, but can be hidden and unhidden.
-    let builtin_id = listed
-        .iter()
-        .find(|p| p.is_builtin)
-        .map(|p| p.id.clone())
-        .ok_or("missing builtin starter")?;
-    let Err(del_err) = storage.delete_prompt_template(builtin_id.clone()) else {
-        return Err("builtin delete must fail".into());
-    };
-    assert_eq!(del_err.key, DiagnosticKey::InvalidInput);
-
-    let hidden = storage.set_prompt_template_hidden(builtin_id.clone(), true)?;
-    assert!(hidden.is_hidden);
-    let visible = storage.list_prompt_templates(Some(PromptScope::User), false)?;
-    assert!(!visible.iter().any(|p| p.id == builtin_id));
-    let with_hidden = storage.list_prompt_templates(Some(PromptScope::User), true)?;
-    assert!(
-        with_hidden
-            .iter()
-            .any(|p| p.id == builtin_id && p.is_hidden)
-    );
-
-    // Custom prompts can be deleted cleanly.
-    storage.delete_prompt_template(created.id.clone())?;
-    let after_delete = storage.list_prompt_templates(Some(PromptScope::User), true)?;
-    assert!(!after_delete.iter().any(|p| p.id == created.id));
-    storage.shutdown()?;
-    Ok(())
-}
-
-#[test]
-fn prompt_templates_import_batch_handles_builtins_and_timestamps() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("prompts_import.sqlite");
-    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
-    let builtin_id = storage
-        .list_prompt_templates(Some(PromptScope::User), false)?
-        .into_iter()
-        .find(|p| p.is_builtin)
-        .map(|p| p.id)
-        .ok_or("missing builtin starter")?;
-
-    let imported = storage.import_prompt_templates_batch(vec![
-        PromptTemplateRecord {
-            id: builtin_id.clone(),
-            title: "Imported copy".to_owned(),
-            body: "Hello {{name}}".to_owned(),
-            tags: vec!["imported".to_owned()],
-            scope: PromptScope::User,
-            is_builtin: false,
-            is_hidden: false,
-            usage_count: 0,
-            created_at_ms: 0,
-            updated_at_ms: 0,
-        },
-        PromptTemplateRecord {
-            id: String::new(),
-            title: "Imported negative ts".to_owned(),
-            body: "Neg body".to_owned(),
-            tags: vec![],
-            scope: PromptScope::User,
-            is_builtin: false,
-            is_hidden: false,
-            usage_count: 0,
-            created_at_ms: -10,
-            updated_at_ms: -20,
-        },
-        PromptTemplateRecord {
-            id: String::new(),
-            title: "Imported explicit ts".to_owned(),
-            body: "Explicit body".to_owned(),
-            tags: vec![],
-            scope: PromptScope::User,
-            is_builtin: false,
-            is_hidden: false,
-            usage_count: 0,
-            created_at_ms: 111_222,
-            updated_at_ms: 333_444,
-        },
-    ])?;
-    assert_eq!(imported, 3);
-    let after_import = storage.list_prompt_templates(Some(PromptScope::User), true)?;
-    let zero_rec = after_import
-        .iter()
-        .find(|p| p.title == "Imported copy" && p.id != builtin_id)
-        .ok_or("missing imported zero-ts prompt")?;
-    assert!(zero_rec.created_at_ms > 0 && zero_rec.updated_at_ms > 0);
-    let neg_rec = after_import
-        .iter()
-        .find(|p| p.title == "Imported negative ts")
-        .ok_or("missing imported negative-ts prompt")?;
-    assert!(neg_rec.created_at_ms > 0 && neg_rec.updated_at_ms > 0);
-    let explicit_rec = after_import
-        .iter()
-        .find(|p| p.title == "Imported explicit ts")
-        .ok_or("missing imported explicit-ts prompt")?;
-    assert_eq!(explicit_rec.created_at_ms, 111_222);
-    assert_eq!(explicit_rec.updated_at_ms, 333_444);
-    storage.shutdown()?;
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(reopened.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let reader = reopened.open_reader()?;
+    assert!(index_exists(&reader, NODES_ATTACHMENTS_INDEX_NAME)?);
+    assert_integrity_ok(&reader)?;
+    drop(reader);
+    reopened.shutdown()?;
     Ok(())
 }
