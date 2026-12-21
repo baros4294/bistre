@@ -242,6 +242,9 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                   label: _previewSvg
                                       ? l10n.t(L10nKey.chatSvgSource)
                                       : l10n.t(L10nKey.chatSvgPreview),
+                                  tooltip: _previewSvg
+                                      ? l10n.t(L10nKey.chatSvgSourceHint)
+                                      : l10n.t(L10nKey.chatSvgPreviewHint),
                                   selected: _previewSvg,
                                   onSelected: () => setState(
                                     () => _previewSvg = !_previewSvg,

@@ -752,6 +752,7 @@ class InkChip extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.semanticsLabel,
+    this.tooltip,
     this.leading,
   });
 
@@ -759,6 +760,7 @@ class InkChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onSelected;
   final String? semanticsLabel;
+  final String? tooltip;
 
   /// Drawn before the label (a format chip's shape).
   final Widget? leading;
@@ -769,46 +771,51 @@ class InkChip extends StatelessWidget {
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: minTapTarget,
-      child: BistreInteractive(
-        onTap: onSelected,
-        selected: selected,
-        semanticsLabel: semanticsLabel ?? label,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        focusBorderRadius: 6,
-        builder: (context, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-          child: EaseDecoration(
-            decoration: BoxDecoration(
-              color: selected ? theme.bgElevated : theme.bgSurface,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: selected ? theme.accentBrass : theme.borderControl,
+      child: HoverHint(
+        message: tooltip ?? semanticsLabel ?? label,
+        child: BistreInteractive(
+          onTap: onSelected,
+          selected: selected,
+          semanticsLabel: semanticsLabel ?? label,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          focusBorderRadius: 6,
+          builder: (context, _, _) => ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: selected ? theme.bgElevated : theme.bgSurface,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: selected ? theme.accentBrass : theme.borderControl,
+                ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s12,
-                vertical: 6,
-              ),
-              child: Center(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (leading case final lead?) ...[
-                      lead,
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: selected ? theme.inkPrimary : theme.inkSecondary,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: BistreSpacing.s12,
+                  vertical: 6,
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (leading case final lead?) ...[
+                        lead,
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: InkText(
+                          label,
+                          role: InkTextRole.captionMeta,
+                          color: selected
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -843,6 +850,7 @@ class FolioOverlay extends StatelessWidget {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
               !isPrimaryFocusImeComposing()) {
+            if (HoverHint.dismissActive()) return KeyEventResult.handled;
             controller.hide();
             return KeyEventResult.handled;
           }

@@ -826,11 +826,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchThreadScope),
+                            tooltip: l10n.t(L10nKey.chatSearchThreadScopeHint),
                             selected: !ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(false),
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchAllScope),
+                            tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
                             selected: ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(true),
                           ),
