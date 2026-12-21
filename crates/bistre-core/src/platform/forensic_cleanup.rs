@@ -365,11 +365,12 @@ impl crate::InProcessEngine {
             return Ok(0);
         }
         let (plans, deleted) = crate::off_worker::off_worker(&self.storage, move |storage| {
-            let mut seen = HashSet::with_capacity(thread_ids.len());
             let plans: Vec<_> = thread_ids
                 .iter()
                 .map(|raw| raw.trim())
-                .filter(|id| !id.is_empty() && seen.insert((*id).to_owned()))
+                .filter(|id| !id.is_empty())
+                .collect::<HashSet<_>>()
+                .into_iter()
                 .map(|id| collect_thread_artifacts(storage, id))
                 .collect();
             let deleted = storage.delete_threads_batch(thread_ids)?;

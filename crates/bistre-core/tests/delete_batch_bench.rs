@@ -5,8 +5,7 @@
 //! `cargo test --release -p bistre-core --test delete_batch_bench -- --nocapture`
 
 use std::io::Write as _;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use bistre_core::{InProcessEngine, VaultKey};
@@ -96,17 +95,21 @@ async fn bench_engine_delete_and_concurrent_reader_latency() -> TestResult {
     }
     report_ms("engine_delete_thread_40", &mut single_us);
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let reader_stop = Arc::clone(&stop);
+    let (stop_tx, stop_rx) = mpsc::channel::<()>();
     let reader_storage = engine.storage();
     let reader_thread = std::thread::spawn(move || -> Vec<u128> {
         let mut read_us = Vec::new();
-        while !reader_stop.load(Ordering::Relaxed) {
+        loop {
             let t0 = Instant::now();
             if reader_storage.list_threads(None).is_ok() {
                 read_us.push(t0.elapsed().as_micros());
             }
-            std::thread::sleep(Duration::from_millis(1));
+            if !matches!(
+                stop_rx.recv_timeout(Duration::from_millis(1)),
+                Err(RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
         }
         read_us
     });
@@ -124,12 +127,12 @@ async fn bench_engine_delete_and_concurrent_reader_latency() -> TestResult {
         assert_eq!(deleted, 5);
     }
 
-    stop.store(true, Ordering::Relaxed);
+    drop(stop_tx);
     let mut read_us = reader_thread.join().map_err(|_| "reader thread panicked")?;
     report_ms("engine_delete_threads_batch_5x40", &mut batch_us);
     report_ms("concurrent_reader_list_threads", &mut read_us);
     assert_eq!(single_us.len(), n_single);
     assert_eq!(batch_us.len(), n_batch);
-    assert!(!read_us.is_empty());
+    assert_ne!(read_us.len(), 0);
     Ok(())
 }

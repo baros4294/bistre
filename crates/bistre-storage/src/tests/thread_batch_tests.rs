@@ -220,11 +220,26 @@ fn delete_threads_batch_scrubs_fts5_shadow_tables_and_skips_forensic_when_missin
     // Deleting only nonexistent thread IDs must return 0 and skip forensic backup pruning.
     let missing_deleted = storage.delete_threads_batch(vec!["missing-thread-id".to_owned()])?;
     assert_eq!(missing_deleted, 0);
+    assert!(
+        bistre_protocol::lock_or_recover(&storage.forensic_scrub_deadline, "test_scrub_deadline")
+            .is_none(),
+        "deleting zero threads must not arm the background forensic scrub timer"
+    );
     storage.flush_forensic_scrub()?;
     assert!(std::fs::symlink_metadata(&bak).is_ok());
 
     let deleted = storage.delete_threads_batch(vec![thread.id])?;
     assert_eq!(deleted, 1);
+    let deadline_armed =
+        bistre_protocol::lock_or_recover(&storage.forensic_scrub_deadline, "test_scrub_deadline")
+            .is_some();
+    let scrub_already_ran = storage
+        .get_kv_meta(crate::forensic_scrub::KV_FORENSIC_SCRUB_PENDING_KEY)?
+        .is_none();
+    assert!(
+        deadline_armed || scrub_already_ran,
+        "deleting threads must schedule the background forensic scrub"
+    );
     storage.flush_forensic_scrub()?;
     assert!(std::fs::symlink_metadata(&bak).is_err());
 
