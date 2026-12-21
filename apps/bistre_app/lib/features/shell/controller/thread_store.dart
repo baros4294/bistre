@@ -70,9 +70,8 @@ class ThreadStore extends ChangeNotifier {
   }
 
   EngineThread? activeThread;
-  List<EngineNode> nodes = const [];
-  bool hasEarlierNodes = false;
-  bool loadingEarlierNodes = false;
+  List<EngineNode> nodes = const <EngineNode>[];
+  bool hasEarlierNodes = false, loadingEarlierNodes = false;
   int? partialThreadSpendMicros;
 
   final Map<String, int> selectedChildIndex = {};
@@ -94,10 +93,8 @@ class ThreadStore extends ChangeNotifier {
       PendingDeleteQueue<(String, String)>();
   final Set<String> manuallyRenamedThreads = {};
 
-  int threadGeneration = 0;
-  int branchGeneration = 0;
+  int threadGeneration = 0, branchGeneration = 0, threadExtrasVersion = 0;
   String? switchingToThreadId;
-  int threadExtrasVersion = 0;
 
   /// Bumped whenever a thread's committed nodes or branch changes (`A-094` split pane sync).
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
@@ -252,9 +249,8 @@ class ThreadStore extends ChangeNotifier {
   final SearchNotifier search = SearchNotifier();
   int searchSeq = 0;
 
-  String? quotedExcerpt;
+  String? quotedExcerpt, pinnedContextNodeId;
   String replyPrefill = '';
-  String? pinnedContextNodeId;
   Set<String> pinnedNodeIds = <String>{};
   List<EngineNode> pinnedNodesCache = const [];
   EngineThreadSummary? activeThreadSummary;
@@ -272,9 +268,8 @@ class ThreadStore extends ChangeNotifier {
   Future<void>? workspaceEntriesLoading;
   int workspaceEntryLoads = 0;
   EngineWorkspaceHooksStatus? workspaceHooks;
-  List<String> workspaceFolders = const [];
-  String activeGitBranch = '';
-  String branchRoot = '';
+  List<String> workspaceFolders = const <String>[];
+  String activeGitBranch = '', branchRoot = '';
 
   EngineInspectedRequest? inspectedRequest;
   String? inspectedRequestError;

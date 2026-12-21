@@ -63,9 +63,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final GlobalKey _providerPillKey = GlobalKey();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
-  bool _isWideViewport = true,
-      _wasInspectorDocked = false,
-      _hadConfiguredProvider = false;
+  bool _isWideViewport = true, _wasInspectorDocked = false;
+  bool _hadConfiguredProvider = false;
   String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
@@ -199,6 +198,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
       (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
+      (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
       (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
       (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
       (ctrl.inspectorOpen, ctrl.toggleInspector),
@@ -354,13 +354,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
       ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
-          ctrl.commandPaletteOpen ||
-          ctrl.globalSearchOpen ||
-          ctrl.tabSwitcherOpen ||
-          ctrl.sessionTreeOpen ||
-          ctrl.pinnedPanelOpen ||
-          ctrl.inspectingTurnNode != null ||
-          ctrl.previewingAttachment != null);
+          hasFolioModalOverlayOpen(ctrl));
 
   @override
   Widget build(BuildContext context) {

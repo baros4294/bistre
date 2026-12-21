@@ -32,8 +32,7 @@ class MobileSettingsCard extends StatelessWidget {
   });
 
   final BistreUiIcon icon;
-  final String label;
-  final String summary;
+  final String label, summary;
   final List<SettingsSearchMatch> matches;
   final VoidCallback onTap;
   final ValueChanged<SettingsSearchMatch> onMatchTap;
@@ -218,8 +217,7 @@ class DiagnosticLogCard extends StatefulWidget {
 
 class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   final BistreSelectionControls _selection = BistreSelectionControls();
-  bool _expanded = false;
-  bool _loading = false;
+  bool _expanded = false, _loading = false;
   String _logText = '';
 
   @override

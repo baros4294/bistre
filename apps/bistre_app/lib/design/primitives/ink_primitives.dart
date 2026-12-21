@@ -728,8 +728,7 @@ class InkChip extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onSelected;
-  final String? semanticsLabel;
-  final String? tooltip;
+  final String? semanticsLabel, tooltip;
 
   /// Drawn before the label (a format chip's shape).
   final Widget? leading;
@@ -845,8 +844,7 @@ class EngravedIcon extends StatelessWidget {
     this.color,
   });
 
-  final String assetPath;
-  final String semanticsLabel;
+  final String assetPath, semanticsLabel;
   final double size;
   final Color? color;
 

@@ -129,12 +129,8 @@ class _ChatTab extends StatelessWidget {
 
   final EngineThread thread;
   final FocusNode focusNode;
-  final bool selected;
-  final bool streaming;
-  final bool reduceMotionOverride;
-  final VoidCallback onSelect;
-  final VoidCallback onClose;
-  final VoidCallback onCloseOthers;
+  final bool selected, streaming, reduceMotionOverride;
+  final VoidCallback onSelect, onClose, onCloseOthers;
 
   @override
   Widget build(BuildContext context) {

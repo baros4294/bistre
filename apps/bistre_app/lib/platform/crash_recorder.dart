@@ -8,8 +8,7 @@ import 'private_file_permissions.dart';
 class CrashRecorder {
   CrashRecorder._();
 
-  static const int maxReportBytes = 16 * 1024;
-  static const int safeModeCrashThreshold = 3;
+  static const int maxReportBytes = 16 * 1024, safeModeCrashThreshold = 3;
   static const Duration safeModeWindow = Duration(seconds: 60);
   static const int _kMaxStartupCrashEntries = 16;
   static const String _kFileName = 'last_crash_report.txt';

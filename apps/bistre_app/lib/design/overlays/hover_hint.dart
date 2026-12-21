@@ -128,16 +128,12 @@ class _HoverHintState extends State<HoverHint> {
   final LayerLink _link = LayerLink();
   final GlobalKey _surfaceKey = GlobalKey();
   late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard(_onEscape);
-  Timer? _timer;
-  Timer? _exitTimer;
+  Timer? _timer, _exitTimer;
   Alignment _target = Alignment.bottomCenter;
   Alignment _follower = Alignment.topCenter;
   Offset _gap = const Offset(0, 6);
-  bool _triggerHovered = false;
-  bool _surfaceHovered = false;
-  bool _focused = false;
-  bool _touchOpened = false;
-  bool _suppressFocusFromPointer = false;
+  bool _triggerHovered = false, _surfaceHovered = false, _focused = false;
+  bool _touchOpened = false, _suppressFocusFromPointer = false;
   bool _pointerRouteRegistered = false;
   KeyEvent? _consumedEscapeEvent;
 

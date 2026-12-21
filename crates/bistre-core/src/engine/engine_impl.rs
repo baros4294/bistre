@@ -30,7 +30,98 @@ use bistre_protocol::{
 /// Longest direction a guided Regenerate sends, in characters.
 pub(crate) const MAX_REPLY_GUIDANCE_CHARS: usize = 2_000;
 
+macro_rules! async_methods {
+    ($($this:ident . $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
+        $(pub fn $name(&$this $(, $arg: $ty)*) -> BoxFuture<'_, BistreResult<$ret>> {
+            Box::pin(async move { $body })
+        })*
+    };
+}
+pub(super) use async_methods;
+
 impl InProcessEngine {
+    async_methods! {
+        self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(&provider_id);
+        self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
+        self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
+        self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
+        self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
+        self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
+        self.delete_thread(thread_id: String) -> () => {
+            let res = self.delete_thread_inner(thread_id.clone()).await;
+            if res.is_ok() {
+                let removed = crate::tool_spill::gc_thread_blobs(&self.data_dir, &thread_id);
+                tracing::debug!(%thread_id, removed, "thread blob gc completed");
+            }
+            res
+        };
+        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => self.storage.list_threads(workspace_id.as_deref());
+        self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
+        self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
+        self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
+        self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice.send_pcm_chunk(&session_id, pcm_base64);
+        self.stop_live_voice_session(session_id: String) -> () => { self.live_voice.stop_session(&session_id); Ok(()) };
+        self.delete_node(thread_id: String, node_id: String) -> () => self.storage.delete_node(thread_id, node_id);
+        self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.delete_from_node(thread_id, node_id) };
+        self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.clear_thread_messages(thread_id) };
+        self.wallet_daily_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms());
+        self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await;
+        self.thread_spend_micros(thread_id: String) -> MoneyMicros => self.storage.thread_spend_micros(&thread_id);
+        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => self.storage.wallet_usage_by_purpose(since_unix_ms);
+        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => self.storage.wallet_spend_breakdown(since_unix_ms);
+        self.load_draft(thread_id: String) -> Option<DraftRecord> => self.storage.load_draft(&thread_id);
+        self.load_settings() -> AppSettings => self.storage.load_settings();
+        self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
+        self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
+        self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
+        self.export_thread(thread_id: String, format: String) -> String => off_worker(&self.storage, move |s| s.export_thread(&thread_id, &format)).await;
+        self.backup_database(dest_path: String) -> () => off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await;
+        self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
+        self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
+        self.list_providers() -> Vec<ProviderProfile> => Ok(self.storage.list_providers()?.into_iter().map(|p| self.hydrate_provider(p)).collect());
+        self.clear_provider_api_key(provider_id: String) -> ProviderProfile => {
+            self.vault.delete(&Self::vault_key(&provider_id))?;
+            let patch = ProviderPatch { key_hint: Some(String::new()), ..ProviderPatch::default() };
+            Ok(self.hydrate_provider(self.storage.update_provider(provider_id, patch)?))
+        };
+        self.delete_assistant(assistant_id: String) -> () => {
+            self.storage.delete_assistant(assistant_id.clone())?;
+            self.storage.delete_kv_meta(format!("{}{assistant_id}", crate::chat_extras::GREETING_KEY_PREFIX))
+        };
+        self.create_thread(workspace_id: Option<String>, title: String, mode: ThreadMode, topic: Option<String>, assistant_id: Option<String>) -> ThreadSummary => crate::chat_extras::open_with_greeting(&self.storage, self.storage.create_thread(workspace_id, &title, mode, topic.as_deref(), assistant_id.as_deref())?);
+        self.append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord => {
+            let node = self.storage.append_node(thread_id, parent_id, role, content, provider_meta_json)?;
+            emit(&self.events_tx, EngineEvent::NodeCommitted { node: node.clone() });
+            Ok(node)
+        };
+        self.send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord => self.send_and_stream_reply_with_attachments(thread_id, parent_id, user_content, Vec::new()).await;
+        self.send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord => {
+            self.refresh_stale_mcp_tools();
+            self.stop_previous_run(&thread_id).await;
+            self.send_with_attachments_inner(thread_id, parent_id, &user_content, &attachments)
+        };
+        self.import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings => {
+            let imported = off_worker(&self.storage, move |s| storage_files::import_settings_json(s, &raw_json, allow_loosening)).await?;
+            self.revoke_approvals();
+            Ok(imported)
+        };
+        self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new()).await;
+        self.pending_update_version() -> Option<String> => {
+            let dir = self.data_dir.clone();
+            crate::off_worker::blocking(move || Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))).await
+        };
+        self.stage_update(expected_version: String) -> String => self.stage_verified_update(expected_version, false).await;
+        self.reinstall_update(expected_version: String) -> String => self.stage_verified_update(expected_version, true).await;
+        self.retry_run_now(thread_id: String) -> bool => {
+            let active = self.storage.list_agent_runs(Some(&thread_id), true, 10)?;
+            Ok(!active.iter().any(|r| r.status == bistre_protocol::RunStatus::WaitingForTasks) && self.wake_run(&thread_id))
+        };
+        self.save_draft(thread_id: String, text: String) -> DraftRecord => {
+            let draft = self.storage.save_draft(thread_id.clone(), text)?;
+            emit(&self.events_tx, EngineEvent::DraftSaved { thread_id, updated_at_ms: draft.updated_at_ms });
+            Ok(draft)
+        };
+    }
     pub fn health(&self) -> BoxFuture<'_, BistreResult<AppHealthSnapshot>> {
         Box::pin(async move {
             let h = self.storage.health()?;
@@ -43,13 +134,6 @@ impl InProcessEngine {
                 active_runs: self.active_runs.load(Ordering::Relaxed),
                 status_key: DiagnosticKey::Ok,
             })
-        })
-    }
-
-    pub fn list_providers(&self) -> BoxFuture<'_, BistreResult<Vec<ProviderProfile>>> {
-        Box::pin(async move {
-            let list = self.storage.list_providers()?;
-            Ok(list.into_iter().map(|p| self.hydrate_provider(p)).collect())
         })
     }
 
@@ -127,39 +211,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn clear_provider_api_key(
-        &self,
-        provider_id: String,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
-            self.vault.delete(&Self::vault_key(&provider_id))?;
-            let patch = ProviderPatch {
-                key_hint: Some(String::new()),
-                ..ProviderPatch::default()
-            };
-            let updated = self.storage.update_provider(provider_id, patch)?;
-            Ok(self.hydrate_provider(updated))
-        })
-    }
-
-    pub fn get_provider_api_keys(
-        &self,
-        provider_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        Box::pin(async move { self.get_provider_api_keys_inner(&provider_id) })
-    }
-
-    pub fn lookup_model_catalog_info(
-        &self,
-        provider_id: String,
-        model_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<ModelCatalogInfo>>> {
-        Box::pin(async move {
-            self.lookup_model_catalog_info_inner(&provider_id, &model_id)
-                .await
-        })
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Explicit provider creation fields map directly across EngineClient implementations."
@@ -218,10 +269,6 @@ impl InProcessEngine {
         Ok(())
     }
 
-    pub fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.delete_provider_inner(provider_id).await })
-    }
-
     pub fn fetch_provider_models(
         &self,
         provider_id: String,
@@ -244,219 +291,6 @@ impl InProcessEngine {
             )
             .await
         })
-    }
-
-    pub fn list_assistants(&self) -> BoxFuture<'_, BistreResult<Vec<AssistantRecord>>> {
-        Box::pin(async move { self.storage.list_assistants() })
-    }
-
-    pub fn create_assistant(
-        &self,
-        name: String,
-        role_subtitle: String,
-        system_prompt: String,
-        default_mode: ThreadMode,
-        badge_code: String,
-    ) -> BoxFuture<'_, BistreResult<AssistantRecord>> {
-        Box::pin(async move {
-            self.storage.create_assistant(
-                &name,
-                &role_subtitle,
-                &system_prompt,
-                default_mode,
-                &badge_code,
-            )
-        })
-    }
-
-    pub fn update_assistant(
-        &self,
-        assistant_id: String,
-        patch: AssistantPatch,
-    ) -> BoxFuture<'_, BistreResult<AssistantRecord>> {
-        Box::pin(async move { self.storage.update_assistant(assistant_id, patch) })
-    }
-
-    pub fn delete_assistant(&self, assistant_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.storage.delete_assistant(assistant_id.clone())?;
-            self.storage.delete_kv_meta(format!(
-                "{}{assistant_id}",
-                crate::chat_extras::GREETING_KEY_PREFIX
-            ))
-        })
-    }
-
-    pub fn create_thread(
-        &self,
-        workspace_id: Option<String>,
-        title: String,
-        mode: ThreadMode,
-        topic: Option<String>,
-        assistant_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        Box::pin(async move {
-            let thread = self.storage.create_thread(
-                workspace_id,
-                &title,
-                mode,
-                topic.as_deref(),
-                assistant_id.as_deref(),
-            )?;
-            crate::chat_extras::open_with_greeting(&self.storage, thread)
-        })
-    }
-
-    pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(async move {
-            let res = self.delete_thread_inner(thread_id.clone()).await;
-            if res.is_ok() {
-                let removed = crate::tool_spill::gc_thread_blobs(&data_dir, &thread_id);
-                tracing::debug!(%thread_id, removed, "thread blob gc completed");
-            }
-            res
-        })
-    }
-
-    pub fn list_threads(
-        &self,
-        workspace_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<ThreadSummary>>> {
-        Box::pin(async move { self.storage.list_threads(workspace_id.as_deref()) })
-    }
-
-    pub fn append_node(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        role: NodeRole,
-        content: String,
-        provider_meta_json: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            let node = self.storage.append_node(
-                thread_id,
-                parent_id,
-                role,
-                content,
-                provider_meta_json,
-            )?;
-            emit(
-                &self.events_tx,
-                EngineEvent::NodeCommitted { node: node.clone() },
-            );
-            Ok(node)
-        })
-    }
-
-    pub fn send_and_stream_reply(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        user_content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        self.send_and_stream_reply_with_attachments(thread_id, parent_id, user_content, Vec::new())
-    }
-
-    pub fn send_and_stream_reply_with_attachments(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        user_content: String,
-        attachments: Vec<AttachmentInput>,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            self.refresh_stale_mcp_tools();
-            self.stop_previous_run(&thread_id).await;
-            self.send_with_attachments_inner(thread_id, parent_id, &user_content, &attachments)
-        })
-    }
-
-    pub fn steer_active_run_now(
-        &self,
-        thread_id: String,
-        content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move { self.steer_active_run_now_inner(thread_id, &content).await })
-    }
-
-    pub fn import_threads_json(&self, raw_json: String) -> BoxFuture<'_, BistreResult<u32>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            storage_files::import_threads_json(s, &raw_json)
-        }))
-    }
-
-    pub fn export_settings_json(&self) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(
-            &self.storage,
-            storage_files::export_settings_json,
-        ))
-    }
-
-    pub fn import_settings_json(
-        &self,
-        raw_json: String,
-        allow_loosening: bool,
-    ) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move {
-            let imported = off_worker(&self.storage, move |s| {
-                storage_files::import_settings_json(s, &raw_json, allow_loosening)
-            })
-            .await?;
-            // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
-            self.revoke_approvals();
-            Ok(imported)
-        })
-    }
-
-    pub fn synthesize_speech(
-        &self,
-        provider_id: String,
-        model_id: String,
-        text: String,
-        voice: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
-        Box::pin(async move {
-            self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref())
-                .await
-        })
-    }
-
-    pub fn start_live_voice_session(
-        &self,
-        provider_id: String,
-        model_id: String,
-        voice: String,
-        system_prompt: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt)
-                .await
-        })
-    }
-
-    pub fn send_live_voice_pcm_chunk(
-        &self,
-        session_id: String,
-        pcm_base64: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.live_voice.send_pcm_chunk(&session_id, pcm_base64) })
-    }
-
-    pub fn stop_live_voice_session(&self, session_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.live_voice.stop_session(&session_id);
-            Ok(())
-        })
-    }
-
-    pub fn regenerate_reply(
-        &self,
-        thread_id: String,
-        user_node_id: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        self.regenerate_reply_guided(thread_id, user_node_id, String::new())
     }
 
     /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), sent
@@ -543,14 +377,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn delete_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_node(thread_id, node_id) })
-    }
-
     /// Copies the branch ending at `node_id` into a new chat (`StorageHandle::fork_thread`).
     pub fn fork_thread(
         &self,
@@ -575,42 +401,6 @@ impl InProcessEngine {
         }))
     }
 
-    /// Removes `node_id` and every message after it, stopping the chat's reply first.
-    pub fn delete_from_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.stop_previous_run(&thread_id).await;
-            self.storage.delete_from_node(thread_id, node_id)
-        })
-    }
-
-    /// Removes every message of a chat and keeps the chat, stopping its reply first.
-    pub fn clear_thread_messages(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.stop_previous_run(&thread_id).await;
-            self.storage.clear_thread_messages(thread_id)
-        })
-    }
-
-    pub fn export_thread(
-        &self,
-        thread_id: String,
-        format: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.export_thread(&thread_id, &format)
-        }))
-    }
-
-    pub fn backup_database(&self, dest_path: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.backup_database(Path::new(&dest_path))
-        }))
-    }
-
     pub fn storage_stats(&self) -> BoxFuture<'_, BistreResult<StorageStats>> {
         Box::pin(async move {
             let h = self.storage.health()?;
@@ -625,44 +415,6 @@ impl InProcessEngine {
                 active_runs: self.active_runs.load(Ordering::Relaxed),
             })
         })
-    }
-
-    pub fn wallet_daily_spend_micros(&self) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move {
-            self.storage
-                .sum_wallet_spend_since_micros(utc_day_start_unix_ms())
-        })
-    }
-
-    pub fn search_mcp_registry(
-        &self,
-        query: String,
-        cursor: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<McpRegistryPage>> {
-        Box::pin(async move {
-            crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await
-        })
-    }
-
-    pub fn thread_spend_micros(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move { self.storage.thread_spend_micros(&thread_id) })
-    }
-
-    pub fn wallet_usage_by_purpose(
-        &self,
-        since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>> {
-        Box::pin(async move { self.storage.wallet_usage_by_purpose(since_unix_ms) })
-    }
-
-    pub fn wallet_spend_breakdown(
-        &self,
-        since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<WalletSpendBreakdown>> {
-        Box::pin(async move { self.storage.wallet_spend_breakdown(since_unix_ms) })
     }
 
     pub fn check_for_updates(
@@ -693,16 +445,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn pending_update_version(&self) -> BoxFuture<'_, BistreResult<Option<String>>> {
-        Box::pin(async move {
-            let dir = self.data_dir.clone();
-            crate::off_worker::blocking(move || {
-                Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))
-            })
-            .await
-        })
-    }
-
     pub fn install_staged_update(&self) -> BoxFuture<'_, BistreResult<ota_install::StagedInstall>> {
         Box::pin(async move {
             let dir = self.data_dir.clone();
@@ -722,17 +464,6 @@ impl InProcessEngine {
         self.update_handed_over.load(Ordering::SeqCst)
     }
 
-    pub fn stage_update(&self, expected_version: String) -> BoxFuture<'_, BistreResult<String>> {
-        self.stage_verified_update(expected_version, false)
-    }
-
-    pub fn reinstall_update(
-        &self,
-        expected_version: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        self.stage_verified_update(expected_version, true)
-    }
-
     pub fn cancel_active_run(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
         Box::pin(async move {
             self.bg_tasks.kill_thread_tasks(&thread_id);
@@ -744,52 +475,6 @@ impl InProcessEngine {
             }
             Ok(false)
         })
-    }
-
-    pub fn retry_run_now(&self, thread_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move {
-            let active = self.storage.list_agent_runs(Some(&thread_id), true, 10)?;
-            if active
-                .iter()
-                .any(|r| r.status == bistre_protocol::RunStatus::WaitingForTasks)
-            {
-                return Ok(false);
-            }
-            Ok(self.wake_run(&thread_id))
-        })
-    }
-
-    pub fn list_nodes(&self, thread_id: String) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {
-        Box::pin(off_worker(&self.storage, move |s| s.list_nodes(&thread_id)))
-    }
-
-    pub fn save_draft(
-        &self,
-        thread_id: String,
-        text: String,
-    ) -> BoxFuture<'_, BistreResult<DraftRecord>> {
-        Box::pin(async move {
-            let draft = self.storage.save_draft(thread_id.clone(), text)?;
-            emit(
-                &self.events_tx,
-                EngineEvent::DraftSaved {
-                    thread_id,
-                    updated_at_ms: draft.updated_at_ms,
-                },
-            );
-            Ok(draft)
-        })
-    }
-
-    pub fn load_draft(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<DraftRecord>>> {
-        Box::pin(async move { self.storage.load_draft(&thread_id) })
-    }
-
-    pub fn load_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.storage.load_settings() })
     }
 
     pub fn save_settings(&self, settings: AppSettings) -> BoxFuture<'_, BistreResult<AppSettings>> {
@@ -804,21 +489,6 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
             Ok(saved)
         })
-    }
-
-    pub fn wallet_spend_micros(&self) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move { self.storage.sum_wallet_spend_micros() })
-    }
-
-    pub fn search_nodes(
-        &self,
-        query: String,
-        thread_id: Option<String>,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<SearchHit>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.search_nodes(&query, thread_id.as_deref(), limit)
-        }))
     }
 }
 

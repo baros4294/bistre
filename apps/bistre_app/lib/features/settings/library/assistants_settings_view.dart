@@ -51,13 +51,9 @@ enum _AssistantField {
 class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     with SettingsControllerListenerMixin<AssistantsSettingsView> {
   String? _selectedId;
-  bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  bool _iconPickerOpen = false;
-  bool _nameRequiredError = false;
-  bool _maxTokensError = false;
-  bool _confirmDiscard = false;
+  bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
+  bool _iconPickerOpen = false, _nameRequiredError = false;
+  bool _maxTokensError = false, _confirmDiscard = false;
 
   final SettingsTextFields _fields = SettingsTextFields(
     _AssistantField.values.length,
@@ -65,16 +61,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   TextEditingController _ctrl(_AssistantField f) => _fields.ctrl(f);
   FocusNode _node(_AssistantField f) => _fields.node(f);
 
-  String _iconSlug = '';
-  String _defaultProviderId = '';
-  int? _temperatureMilli;
-  int? _topPMilli;
+  String _iconSlug = '', _defaultProviderId = '';
+  int? _temperatureMilli, _topPMilli;
   AssistantToolConfig _toolConfig = AssistantToolConfig.empty;
-  String _syncedName = '';
-  String _syncedSubtitle = '';
-  String _syncedPrompt = '';
-  String _syncedModel = '';
-  String _syncedMaxTokens = '';
+  String _syncedName = '', _syncedSubtitle = '', _syncedPrompt = '';
+  String _syncedModel = '', _syncedMaxTokens = '';
 
   bool get _isDirty {
     if (_creating) {

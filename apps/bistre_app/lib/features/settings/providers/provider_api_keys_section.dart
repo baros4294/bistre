@@ -37,8 +37,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
   final Set<int> revealedIndices;
   final TextEditingController apiKeyCtrl;
   final FocusNode apiKeyFocus;
-  final bool showKey;
-  final bool autoFetchModels;
+  final bool showKey, autoFetchModels;
   final VoidCallback onToggleShowKey;
   final ValueChanged<int> onToggleRevealIndex;
   final Future<void> Function() onFlushUnsavedConfig;

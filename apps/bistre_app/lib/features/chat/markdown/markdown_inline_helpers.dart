@@ -112,8 +112,7 @@ final class ParsedLink {
     this.title,
   });
 
-  final String rawLabel;
-  final String url;
+  final String rawLabel, url;
   final int nextIndex;
   final String? title;
 }

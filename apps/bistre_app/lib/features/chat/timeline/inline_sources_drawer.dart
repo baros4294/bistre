@@ -53,8 +53,7 @@ class InlineSourcesDrawer extends StatefulWidget {
   });
 
   final List<EngineGroundingSource> sources;
-  final ValueChanged<String> onOpenLink;
-  final ValueChanged<String> onCopyLink;
+  final ValueChanged<String> onOpenLink, onCopyLink;
   final bool reduceMotionOverride;
 
   @override

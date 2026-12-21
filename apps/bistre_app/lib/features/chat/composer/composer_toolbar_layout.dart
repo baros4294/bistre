@@ -20,8 +20,7 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
   /// Reports the width one row needs and the width it had, after each layout (never during
   /// a dry layout).
   final void Function(double need, double width)? onMeasured;
-  final double gap;
-  final double rowGap;
+  final double gap, rowGap;
 
   @override
   RenderComposerToolbarLayout createRenderObject(BuildContext context) =>

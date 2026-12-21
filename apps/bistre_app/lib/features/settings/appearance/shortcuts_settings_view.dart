@@ -46,8 +46,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
 
   /// Cached widest keycap strip width so the shortcuts section decides inline vs stacked once.
   Object? _keycapMeasureKey;
-  double _cachedWidestKeycap = 0;
-  double _cachedQuickKeycap = 0;
+  double _cachedWidestKeycap = 0, _cachedQuickKeycap = 0;
 
   double _measureKeycapStripWidth(
     String combo,
@@ -410,11 +409,8 @@ class _ShortcutRow extends StatelessWidget {
   final String label;
 
   /// The keys in saved form; when empty the row shows [emptyLabel].
-  final String combo;
-  final String emptyLabel;
-  final bool recording;
-  final String recordHint;
-  final bool stacked;
+  final String combo, emptyLabel, recordHint;
+  final bool recording, stacked;
   final VoidCallback onTap;
 
   Widget _buildStatus(BistreThemeData theme) {

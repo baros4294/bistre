@@ -275,8 +275,7 @@ class JumpToLatestPill extends StatelessWidget {
     required this.onPressed,
   });
 
-  final bool visible;
-  final bool reduceMotionOverride;
+  final bool visible, reduceMotionOverride;
   final VoidCallback onPressed;
 
   @override

@@ -2,12 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 
@@ -53,7 +54,13 @@ class MathFolioView extends StatefulWidget {
   State<MathFolioView> createState() => _MathFolioViewState();
 }
 
-class _MathFolioViewState extends State<MathFolioView> {
+class _MathFolioViewState extends State<MathFolioView>
+    with CopiedFeedbackMixin {
+  void _copy() {
+    widget.onCopyLatex(widget.latex);
+    flashCopied();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -98,7 +105,9 @@ class _MathFolioViewState extends State<MathFolioView> {
       ),
     );
 
-    if (!widget.displayMode) return rendered;
+    if (!widget.displayMode) {
+      return rendered;
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -121,11 +130,13 @@ class _MathFolioViewState extends State<MathFolioView> {
               ),
             ),
             const SizedBox(width: 8),
-            BistreCopyIconButton(
-              color: theme.inkMuted,
-              copiedColor: theme.statusOk,
+            BistreIconButton(
+              icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+              size: 13,
+              dimension: 28,
+              color: copiedFeedback ? theme.statusOk : theme.inkMuted,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-              onCopy: () => widget.onCopyLatex(widget.latex),
+              onPressed: _copy,
             ),
           ],
         ),
@@ -153,9 +164,8 @@ class _MathExprWidget extends StatelessWidget {
     );
   }
 
-  static const String _radicalGlyph = '√',
-      _openBracketGlyph = '[',
-      _closeBracketGlyph = ']';
+  static const String _radicalGlyph = '√', _openBracketGlyph = '[';
+  static const String _closeBracketGlyph = ']';
 
   Widget _buildNode(MathNode node) {
     final rawFontSize = style.fontSize ?? 16.0;
@@ -261,7 +271,7 @@ List<MathNode> _parseMathNodes(
   MathParseBudget? budget,
 }) {
   final cap = budget ?? MathParseBudget();
-  if (cap.remainingNodes <= 0) return const [];
+  if (cap.remainingNodes <= 0) return const <MathNode>[];
   if (depth >= _kMaxMathDepth) {
     if (!cap.takeNode()) return const <MathNode>[];
     return <MathNode>[MathTextNode(substituteMathSymbols(input))];
@@ -281,7 +291,9 @@ List<MathNode> _parseMathNodes(
 
   (String, int) readGroup(int start) {
     var pos = start;
-    while (pos < input.length && input[pos] == ' ') pos++;
+    while (pos < input.length && input[pos] == ' ') {
+      pos++;
+    }
     if (pos >= input.length) return ('', pos);
     if (input[pos] != '{') {
       if (input[pos] == r'\') {
@@ -395,7 +407,8 @@ List<MathNode> _parseMathNodes(
         break;
       }
 
-      List<MathNode>? sup, sub;
+      List<MathNode>? sup;
+      List<MathNode>? sub;
       while (i < input.length && (input[i] == '^' || input[i] == '_')) {
         final isSup = input[i] == '^';
         final (grp, nextPos) = readGroup(i + 1);
@@ -452,9 +465,12 @@ String _renderInlineMath(String tex) {
   // Convert `\frac{num}{den}` iteratively (innermost first) into readable inline fractions.
   for (var pass = 0; pass < 4 && out.contains(r'\frac'); pass++) {
     out = out.replaceAllMapped(_kTexFracPattern, (m) {
-      final num = m.group(1)!.trim(), den = m.group(2)!.trim();
-      final left = !num.contains(' ') && num.length <= 3 ? num : '($num)';
-      final right = !den.contains(' ') && den.length <= 3 ? den : '($den)';
+      final num = m.group(1)!.trim();
+      final den = m.group(2)!.trim();
+      final numSimple = !num.contains(' ') && num.length <= 3;
+      final denSimple = !den.contains(' ') && den.length <= 3;
+      final left = numSimple ? num : '($num)';
+      final right = denSimple ? den : '($den)';
       return '$left/$right';
     });
   }

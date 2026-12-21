@@ -79,13 +79,13 @@ const String kHistoryLimitKvKey = 'settings.history_message_limit';
 const String kUiPrefsKvKey = 'settings.ui_prefs';
 
 /// The history limits Settings offers, in messages; 0 sends every message.
-const List<int> kHistoryLimits = [0, 10, 20, 50, 100];
+const List<int> kHistoryLimits = <int>[0, 10, 20, 50, 100];
 
 /// Pasted text longer than this many characters joins the message as a text file.
 const int kPasteAsFileChars = 8000;
 
 /// Image MIME types accepted from Android soft keyboards (`InputConnection.commitContent`).
-const List<String> kComposerInsertedImageMimeTypes = [
+const List<String> kComposerInsertedImageMimeTypes = <String>[
   'image/png',
   'image/jpeg',
   'image/jpg',
@@ -93,7 +93,7 @@ const List<String> kComposerInsertedImageMimeTypes = [
   'image/gif',
 ];
 
-const Map<String, String> kImageMimeExt = {
+const Map<String, String> kImageMimeExt = <String, String>{
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
@@ -116,7 +116,10 @@ class PromptPreset {
 
   final String name, text;
 
-  Map<String, Object?> toJson() => {'name': name, 'text': text};
+  Map<String, Object?> toJson() => <String, Object?>{
+    'name': name,
+    'text': text,
+  };
 }
 
 /// The open chat's left-out messages and goal, and the side question shown beside it.
@@ -127,16 +130,16 @@ class FolioChatActionState {
   EngineThreadGoal? goal;
   bool? threadPersistentOverride;
   String sideQuestion = '';
-  String? sideAnswer, lastDiagnosticDetail;
-  final Set<String> generatingTitleThreads = {};
-  final List<String> uiLogEntries = [];
-  List<EngineBackgroundTask> backgroundTasks = const [];
+  String? sideAnswer;
+  bool sideBusy = false;
+  final Set<String> generatingTitleThreads = <String>{};
+  final List<String> uiLogEntries = <String>[];
+  String? lastDiagnosticDetail;
+  List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
+  bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool sideBusy = false,
-      dictationPaused = false,
-      liveVoiceHandsFree = false,
-      androidKeepReadyInBackground = false;
+  bool liveVoiceHandsFree = false, androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
   AndroidAccessibilityStatus androidAccessibilityStatus =
@@ -164,8 +167,8 @@ class AndroidServicePlan {
     this.keepReady = false,
   });
 
-  final int activeCount;
   final bool run, holdLocks, keepReady;
+  final int activeCount;
 
   @override
   bool operator ==(Object other) =>
@@ -203,39 +206,41 @@ AndroidServicePlan androidServicePlan({
 
 /// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
-const Set<String> kVolatilePortableMetaKeys = {
-  'server_state',
-  'reasoning_blocks',
-  'signature',
-  'encrypted_content',
-  'thought_signature',
-  'redacted_thinking',
-  'response_id',
-  'interaction_id',
-};
+final Set<String> kVolatilePortableMetaKeys =
+    'server_state reasoning_blocks signature encrypted_content '
+            'thought_signature redacted_thinking response_id interaction_id'
+        .split(' ')
+        .toSet();
 
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
+  final Object? decoded;
   try {
-    final scrubbed = _scrubPortableMetaValue(jsonDecode(raw));
-    return scrubbed == null ? null : jsonEncode(scrubbed);
+    decoded = jsonDecode(raw);
   } on FormatException {
     return null;
   }
+  final scrubbed = _scrubPortableMetaValue(decoded);
+  if (scrubbed == null) return null;
+  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
   final copy = Map<String, Object?>.of(value);
-  kVolatilePortableMetaKeys.forEach(copy.remove);
-  if (copy['tool_calls'] case final List<dynamic> calls) {
+  for (final key in kVolatilePortableMetaKeys) {
+    copy.remove(key);
+  }
+  final calls = copy['tool_calls'];
+  if (calls is List<dynamic>) {
     copy['tool_calls'] = <Object?>[
       for (final item in calls)
-        item is Map<String, dynamic>
-            ? (Map<String, Object?>.of(item)..remove('thought_signature'))
-            : item,
+        if (item is Map<String, dynamic>)
+          (Map<String, Object?>.of(item)..remove('thought_signature'))
+        else
+          item,
     ];
   }
   return copy.isEmpty ? null : copy;
@@ -245,42 +250,47 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
+  final Object? decoded;
   try {
-    final decoded = jsonDecode(content);
-    if (decoded is! Map<String, dynamic>) return content;
-    final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
-    if (copy['threads'] case final List<dynamic> threads) {
-      copy['threads'] = <Object?>[
-        for (final t in threads)
-          t is Map<String, dynamic>
-              ? _scrubNodeListInMap(Map<String, Object?>.of(t))
-              : t,
-      ];
-    }
-    return const JsonEncoder.withIndent('  ').convert(copy);
+    decoded = jsonDecode(content);
   } on FormatException {
     return content;
   }
+  if (decoded is! Map<String, dynamic>) return content;
+  final copy = Map<String, Object?>.of(decoded);
+  _scrubNodeListInMap(copy);
+  final threads = copy['threads'];
+  if (threads is List<dynamic>) {
+    copy['threads'] = <Object?>[
+      for (final t in threads)
+        if (t is Map<String, dynamic>)
+          _scrubNodeListInMap(Map<String, Object?>.of(t))
+        else
+          t,
+    ];
+  }
+  return const JsonEncoder.withIndent('  ').convert(copy);
 }
 
 Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
-  if (container['nodes'] case final List<dynamic> nodes) {
-    container['nodes'] = <Object?>[
-      for (final node in nodes)
-        if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
-    ];
-  }
+  final nodes = container['nodes'];
+  if (nodes is! List<dynamic>) return container;
+  container['nodes'] = <Object?>[
+    for (final node in nodes)
+      if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
+  ];
   return container;
 }
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
   if (!copy.containsKey('provider_meta_json')) return copy;
-  copy['provider_meta_json'] = switch (copy['provider_meta_json']) {
-    final String raw => sanitizePortableMetaJson(raw),
-    final Map<String, dynamic> map => _scrubPortableMetaValue(map),
-    final other => other,
-  };
+  final rawMeta = copy['provider_meta_json'];
+  if (rawMeta is String) {
+    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
+  } else if (rawMeta is Map<String, dynamic>) {
+    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
+  }
   return copy;
 }
 

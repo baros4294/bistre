@@ -9,8 +9,7 @@ final class StreamingFrameScheduler {
   StreamingFrameScheduler({this.targetFrameMs = 1000.0 / 120.0});
 
   final double targetFrameMs;
-  int _committed = 0;
-  int _received = 0;
+  int _committed = 0, _received = 0;
   double _lastCommitMs = -1e9;
   double _lastStep = 24.0;
   bool _isFinal = false;
@@ -111,9 +110,8 @@ final class LiveTextRope {
   );
 
   final List<String> _chunks;
-  final int _chunkCount;
+  final int _chunkCount, _committedLength;
   final List<int> _chunkEnds;
-  final int _committedLength;
   final String _tail;
   String? _joinedCache;
 
@@ -222,10 +220,8 @@ final class LiveTextRope {
 
 /// O(count) FIFO text queue avoiding `O(pending^2)` `.toString()` + substring copies per frame.
 final class ChunkedPendingQueue {
-  final List<String> _chunks = [];
-  int _headIdx = 0;
-  int _headOffset = 0;
-  int _length = 0;
+  final List<String> _chunks = <String>[];
+  int _headIdx = 0, _headOffset = 0, _length = 0;
 
   int get length => _length;
   bool get isEmpty => _length == 0;

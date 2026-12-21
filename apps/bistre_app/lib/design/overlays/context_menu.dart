@@ -49,8 +49,7 @@ class ContextMenuRegion extends StatefulWidget {
 }
 
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
-  static const double _menuMinWidth = 220;
-  static const double _menuMaxWidth = 320;
+  static const double _menuMinWidth = 220, _menuMaxWidth = 320;
 
   final FolioOverlayController _menu = FolioOverlayController();
   final FocusScopeNode _menuScope = FocusScopeNode();
@@ -286,12 +285,9 @@ class ContextMenuRow extends StatelessWidget {
   });
 
   final BistreUiIcon icon;
-  final String label;
+  final String label, shortcut;
   final VoidCallback? onSelected;
-  final String shortcut;
-  final bool active;
-  final bool destructive;
-  final bool autofocus;
+  final bool active, destructive, autofocus;
 
   static const Map<ShortcutActivator, Intent> _shortcuts = {
     SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),

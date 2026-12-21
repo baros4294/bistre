@@ -15,13 +15,12 @@ export 'markdown_table_parser.dart'
 
 /// Per-document unclosed-HTML memoization preventing O(L^2) rescans to EOF.
 final class MdHtmlScanState {
-  bool noHtmlCommentClose = false;
-  bool noDetailsClose = false;
-  final Set<String> unclosedGenericTags = {};
+  bool noHtmlCommentClose = false, noDetailsClose = false;
+  final Set<String> unclosedGenericTags = <String>{};
 }
 
 final RegExp _kHtmlOpenTag = RegExp(r'<([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)');
-const Set<String> _kVoidHtmlTags = {
+const Set<String> _kVoidHtmlTags = <String>{
   'area',
   'base',
   'br',

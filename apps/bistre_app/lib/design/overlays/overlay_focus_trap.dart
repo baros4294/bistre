@@ -62,9 +62,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
   final VoidCallback? onDismiss;
   final FocusScopeNode? focusScopeNode;
   final String? debugLabel;
-  final bool autofocus;
-  final bool restoreFocus;
-  final bool registerInPopoverRegistry;
+  final bool autofocus, restoreFocus, registerInPopoverRegistry;
 
   @override
   State<BistreOverlayFocusTrap> createState() => _BistreOverlayFocusTrapState();

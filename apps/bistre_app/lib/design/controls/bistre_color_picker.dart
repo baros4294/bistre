@@ -34,8 +34,7 @@ class BistreColorPickerButton extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final ValueChanged<String>? onChangeEnd;
   final Color? contrastAgainst;
-  final bool alignStart;
-  final bool reduceMotionOverride;
+  final bool alignStart, reduceMotionOverride;
 
   /// Optional custom trigger widget (such as a surface-token row). Receives `(isOpen, toggle)`.
   final Widget Function(BuildContext context, bool open, VoidCallback toggle)?
@@ -149,11 +148,9 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
   late BistreHsv _hsv;
   final TextEditingController _hexCtrl = TextEditingController();
   final FocusNode _hexFocus = FocusNode();
-  bool _svFocused = false;
-  bool _hueFocused = false;
-  bool _hexInvalid = false;
-  String? _pendingFrameHex;
+  bool _svFocused = false, _hueFocused = false, _hexInvalid = false;
   bool _frameEmitScheduled = false;
+  String? _pendingFrameHex;
 
   @override
   void initState() {
@@ -631,6 +628,5 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
 
 class _PickerStepIntent extends Intent {
   const _PickerStepIntent(this.dx, this.dy);
-  final double dx;
-  final double dy;
+  final double dx, dy;
 }

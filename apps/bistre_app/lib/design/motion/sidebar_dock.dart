@@ -50,8 +50,7 @@ class _SidebarDockState extends State<SidebarDock>
     metrics: _metrics,
   );
   late bool _sidebarDismissed = !widget.open;
-  bool _inFlight = false;
-  bool _overlayMode = false;
+  bool _inFlight = false, _overlayMode = false;
   int _runToken = 0;
   final DrawerOverlayTrap _overlayTrap = DrawerOverlayTrap(
     'sidebar_dock_overlay',

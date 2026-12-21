@@ -28,6 +28,7 @@ pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
 mod queries;
 mod records;
+mod rewind;
 mod rpc_meta;
 mod search_filter;
 mod settings;
@@ -45,6 +46,10 @@ pub use records::{
     ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SteeringMessage,
     StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
     ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+};
+pub use rewind::{
+    RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
+    RewindTarget,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};

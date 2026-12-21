@@ -9,16 +9,10 @@ import 'ui_prefs_store.dart';
 
 /// Bitmask flags selecting which domain stores and side-effects a controller mutation notifies.
 abstract final class StoreMask {
-  static const int session = 1 << 0;
-  static const int feed = 1 << 1;
-  static const int sidebarRun = 1 << 2;
-  static const int composerSession = 1 << 3;
-  static const int thread = 1 << 4;
-  static const int catalog = 1 << 5;
-  static const int composerCatalog = 1 << 6;
-  static const int media = 1 << 7;
-  static const int prefs = 1 << 8;
-  static const int appearance = 1 << 9;
+  static const int session = 1 << 0, feed = 1 << 1, sidebarRun = 1 << 2;
+  static const int composerSession = 1 << 3, thread = 1 << 4;
+  static const int catalog = 1 << 5, composerCatalog = 1 << 6, media = 1 << 7;
+  static const int prefs = 1 << 8, appearance = 1 << 9;
   static const int contextUsage = 1 << 10;
 
   static const int run = session | feed | sidebarRun | composerSession;
@@ -88,16 +82,9 @@ final class ShellStoreBindings {
   final List<ChangeNotifier> _stores;
   final List<(int, VoidCallback)> _routes;
 
-  final Listenable feed;
-  final Listenable feedUpdates;
-  final Listenable composer;
-  final Listenable header;
-  final Listenable sidebar;
-  final Listenable sidebarFilter;
-  final Listenable sidebarAssistants;
-  final Listenable workspace;
-  final Listenable modal;
-  final Listenable windowTitle;
+  final Listenable feed, feedUpdates, composer, header, sidebar;
+  final Listenable sidebarFilter, sidebarAssistants, workspace;
+  final Listenable modal, windowTitle;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;

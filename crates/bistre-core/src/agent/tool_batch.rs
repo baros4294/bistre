@@ -540,28 +540,19 @@ pub(crate) async fn execute_tool_batch(
                     cancelled = true;
                     Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
                 }
-                r = async {
-                    if call.name == "computer_use" {
-                        services
-                            .host_actions
-                            .execute(events_tx, cancel_flag, thread_id, run_id, &parsed_args)
-                            .await
-                    } else {
-                        dispatch_with_progress(
-                            storage,
-                            services,
-                            catalog,
-                            helper,
-                            events_tx,
-                            thread_id,
-                            run_id,
-                            call,
-                            risk,
-                            &parsed_args,
-                        )
-                        .await
-                    }
-                } => r,
+                r = dispatch_with_progress(
+                    storage,
+                    services,
+                    catalog,
+                    helper,
+                    events_tx,
+                    thread_id,
+                    run_id,
+                    Some(assistant_node_id),
+                    call,
+                    risk,
+                    &parsed_args,
+                ) => r,
             };
             (
                 res,

@@ -53,8 +53,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   final LayerLink _modelPillLink = LayerLink();
   final GlobalKey _modelPillKey = GlobalKey();
   VoidCallback? _detachShown;
-  bool _pinned = false;
-  bool _attachingClipboard = false;
+  bool _pinned = false, _attachingClipboard = false;
 
   @override
   void initState() {

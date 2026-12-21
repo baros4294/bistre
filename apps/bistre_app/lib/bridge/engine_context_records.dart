@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'engine_settings_record.dart';
 
 class EngineStorageFileEntry {
@@ -171,10 +173,8 @@ class EngineContextCategory {
   @override
   bool operator ==(Object other) =>
       other is EngineContextCategory &&
-      other.kind == kind &&
-      other.tokens == tokens &&
-      other.count == count &&
-      other.sent == sent;
+      (other.kind, other.tokens, other.count, other.sent) ==
+          (kind, tokens, count, sent);
 
   @override
   int get hashCode => Object.hash(kind, tokens, count, sent);
@@ -201,9 +201,7 @@ class EngineMcpToolUsage {
   @override
   bool operator ==(Object other) =>
       other is EngineMcpToolUsage &&
-      other.name == name &&
-      other.tokens == tokens &&
-      other.deferred == deferred;
+      (other.name, other.tokens, other.deferred) == (name, tokens, deferred);
 
   @override
   int get hashCode => Object.hash(name, tokens, deferred);
@@ -233,7 +231,7 @@ class EngineMcpServerUsage {
       other is EngineMcpServerUsage &&
       other.serverId == serverId &&
       other.label == label &&
-      EngineContextBreakdown._listEquals(other.tools, tools);
+      listEquals(other.tools, tools);
 
   @override
   int get hashCode => Object.hash(serverId, label, Object.hashAll(tools));
@@ -283,13 +281,22 @@ class EngineContextBreakdown {
   @override
   bool operator ==(Object other) =>
       other is EngineContextBreakdown &&
-      other.totalSent == totalSent &&
-      other.limitTokens == limitTokens &&
-      other.reserveTokens == reserveTokens &&
-      other.mcpTruncated == mcpTruncated &&
-      other.promptCacheHitPct == promptCacheHitPct &&
-      _listEquals(other.mcp, mcp) &&
-      _listEquals(other.categories, categories);
+      (
+            other.totalSent,
+            other.limitTokens,
+            other.reserveTokens,
+            other.mcpTruncated,
+            other.promptCacheHitPct,
+          ) ==
+          (
+            totalSent,
+            limitTokens,
+            reserveTokens,
+            mcpTruncated,
+            promptCacheHitPct,
+          ) &&
+      listEquals(other.mcp, mcp) &&
+      listEquals(other.categories, categories);
 
   @override
   int get hashCode => Object.hash(
@@ -301,14 +308,6 @@ class EngineContextBreakdown {
     Object.hashAll(mcp),
     Object.hashAll(categories),
   );
-
-  static bool _listEquals(List<Object?> a, List<Object?> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }
 
 class EngineInspectedRequest {
@@ -324,25 +323,20 @@ class EngineInspectedRequest {
   final String method, url, dialect, model, bodyJson;
   final List<(String, String)> headers;
 
-  static EngineInspectedRequest fromJson(Map<String, Object?> m) {
-    final rawH = m['headers'];
-    final headers = <(String, String)>[];
-    if (rawH is List<Object?>) {
-      for (final pair in rawH) {
-        if (pair is List<Object?> && pair.length >= 2) {
-          headers.add((pair[0] as String? ?? '', pair[1] as String? ?? ''));
-        }
-      }
-    }
-    return EngineInspectedRequest(
-      method: jsonStr(m, 'method'),
-      url: jsonStr(m, 'url'),
-      dialect: jsonStr(m, 'dialect'),
-      model: jsonStr(m, 'model'),
-      headers: headers,
-      bodyJson: jsonStr(m, 'body_json'),
-    );
-  }
+  static EngineInspectedRequest fromJson(Map<String, Object?> m) =>
+      EngineInspectedRequest(
+        method: jsonStr(m, 'method'),
+        url: jsonStr(m, 'url'),
+        dialect: jsonStr(m, 'dialect'),
+        model: jsonStr(m, 'model'),
+        headers: [
+          if (m['headers'] case final List<Object?> rawH)
+            for (final p in rawH)
+              if (p is List<Object?> && p.length >= 2)
+                (p[0] as String? ?? '', p[1] as String? ?? ''),
+        ],
+        bodyJson: jsonStr(m, 'body_json'),
+      );
 }
 
 class UpdateDownloadProgress {

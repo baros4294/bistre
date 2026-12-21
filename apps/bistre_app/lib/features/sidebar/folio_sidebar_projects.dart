@@ -48,8 +48,7 @@ sealed class PinnedSidebarEntry {
 
 final class PinnedSidebarHeader extends PinnedSidebarEntry {
   const PinnedSidebarHeader({required this.isReplies, required this.isFirst});
-  final bool isReplies;
-  final bool isFirst;
+  final bool isReplies, isFirst;
 }
 
 final class PinnedSidebarThread extends PinnedSidebarEntry {
@@ -222,9 +221,7 @@ class ProjectHeaderRow extends StatelessWidget {
 
   final EngineProject project;
   final bool isCollapsed;
-  final VoidCallback onToggle;
-  final VoidCallback onNewChat;
-  final VoidCallback onEdit;
+  final VoidCallback onToggle, onNewChat, onEdit;
 
   @override
   Widget build(BuildContext context) {

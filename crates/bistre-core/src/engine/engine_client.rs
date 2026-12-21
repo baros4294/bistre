@@ -31,7 +31,12 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
-pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
+pub trait EngineClient:
+    crate::sync::engine_ops::EngineSyncClient
+    + crate::tools::engine_ops::EngineRewindClient
+    + Send
+    + Sync
+{
     fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
     fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;
     fn list_projects(&self) -> EngineFuture<'_, Vec<ProjectRecord>>;
@@ -396,11 +401,6 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         output_text: String,
         image_base64: Option<String>,
     ) -> EngineFuture<'_, bool>;
-    fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> EngineFuture<'_, String>;
     fn list_checkpoints(
         &self,
         thread_id: String,

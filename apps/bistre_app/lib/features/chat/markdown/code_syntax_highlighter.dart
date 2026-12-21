@@ -59,11 +59,7 @@ final class _CodeHighlightStyles {
         config: typo,
       );
 
-  final TextStyle base;
-  final TextStyle comment;
-  final TextStyle string;
-  final TextStyle keyword;
-  final TextStyle typeOrNumber;
+  final TextStyle base, comment, string, keyword, typeOrNumber;
 }
 
 ({String cacheKey, _CodeHighlightStyles styles}) _resolveCodeHighlightStyles(

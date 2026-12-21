@@ -18,11 +18,16 @@ import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 
-typedef _ModelOption = ({
-  EngineProvider provider,
-  String modelId,
-  String vendorGroup,
-});
+class _ModelOption {
+  const _ModelOption({
+    required this.provider,
+    required this.modelId,
+    required this.vendorGroup,
+  });
+
+  final EngineProvider provider;
+  final String modelId, vendorGroup;
+}
 
 /// Cross-provider searchable model picker popover:
 /// - Search input at top (`Enter` selects top match, clear button resets query & filters).
@@ -58,12 +63,11 @@ class ModelPickerPopover extends StatefulWidget {
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  String _providerFilter = '',
-      _vendorFilter = '',
-      _openFilterMenu = '',
-      _cachedOptionsKey = '';
+  String _providerFilter = '', _vendorFilter = '';
+  String _openFilterMenu = ''; // '' | 'provider' | 'family'
   List<_ModelOption> _cachedOptions = const <_ModelOption>[];
   FuzzySearchIndex<_ModelOption>? _cachedIndex;
+  String _cachedOptionsKey = '';
 
   @override
   void initState() {
@@ -98,7 +102,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           : <String>[p.name];
       for (final id in ids) {
         final vendor = id.contains('/') ? id.split('/').first.trim() : '';
-        out.add((provider: p, modelId: id, vendorGroup: vendor));
+        out.add(_ModelOption(provider: p, modelId: id, vendorGroup: vendor));
       }
     }
     _cachedOptions = out;
@@ -140,7 +144,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     String label,
     BistreThemeData theme,
   ) => EngravedButton(
-    key: ValueKey(keyName),
+    key: ValueKey<String>(keyName),
     label: label,
     compact: true,
     trailing: BistreIcon(
@@ -167,7 +171,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     child: Padding(
       padding: const EdgeInsetsDirectional.only(top: 6),
       child: VerticalFuzzyPicker<(String, String)>(
-        searchFieldKey: ValueKey(searchKey),
+        searchFieldKey: ValueKey<String>(searchKey),
         items: items,
         maxHeight: 180,
         searchPlaceholder: placeholder,
@@ -299,7 +303,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   _filterButton(
                     'model_picker_provider_filter',
                     'provider',
-                    l10n.t(L10nKey.modelsFilterProviderLabel, {
+                    l10n.t(L10nKey.modelsFilterProviderLabel, <String, Object?>{
                       'name': _providerFilter.isEmpty
                           ? l10n.t(L10nKey.chatModelAllProviders)
                           : (providerNames[_providerFilter] ??
@@ -311,7 +315,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   _filterButton(
                     'model_picker_family_filter',
                     'family',
-                    l10n.t(L10nKey.modelsFilterFamilyLabel, {
+                    l10n.t(L10nKey.modelsFilterFamilyLabel, <String, Object?>{
                       'name': _vendorFilter.isEmpty
                           ? l10n.t(L10nKey.chatModelAllFamilies)
                           : _vendorFilter,
@@ -407,8 +411,7 @@ class _ModelOptionRow extends StatelessWidget {
   });
 
   final _ModelOption option;
-  final bool selected;
-  final bool showProviderBadge;
+  final bool selected, showProviderBadge;
   final VoidCallback onSelect;
 
   @override
@@ -432,7 +435,7 @@ class _ModelOptionRow extends StatelessWidget {
     return BistreInteractive(
       selected: selected,
       semanticsLabel: showProviderBadge
-          ? l10n.t(L10nKey.shellModelOnProvider, {
+          ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
               'model': l10n.isolate(option.modelId),
               'provider': l10n.isolate(p.name),
             })
@@ -448,7 +451,10 @@ class _ModelOptionRow extends StatelessWidget {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: BistreSpacing.xy(10, 7),
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 7,
+          ),
           child: Row(
             crossAxisAlignment: hasBadges
                 ? CrossAxisAlignment.start
@@ -464,8 +470,9 @@ class _ModelOptionRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    InkText.compact(
+                    InkText(
                       option.modelId,
+                      role: InkTextRole.bodyCompact,
                       color: selected ? theme.accentBrass : theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -522,15 +529,19 @@ class _ModelBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: bistreBox(
+      decoration: BoxDecoration(
         color: color.withValues(alpha: 0.11),
-        borderColor: color,
-        radius: BistreRadius.chip,
+        borderRadius: BistreRadius.chip,
+        border: Border.all(color: color),
       ),
       child: Padding(
-        padding: BistreSpacing.xy(5, 1),
-        child: InkText.caption(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 5,
+          vertical: 1,
+        ),
+        child: InkText(
           label,
+          role: InkTextRole.captionMeta,
           color: color,
           maxLines: 1,
           softWrap: false,

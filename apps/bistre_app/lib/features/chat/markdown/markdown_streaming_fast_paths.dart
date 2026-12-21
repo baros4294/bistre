@@ -13,9 +13,8 @@ export 'markdown_parser_caches.dart';
 final class _JoinedSpanList extends ListBase<MdSpanBlock> {
   _JoinedSpanList(this._prefix, this._prefixLen, this._tail);
 
-  final List<MdSpanBlock> _prefix;
+  final List<MdSpanBlock> _prefix, _tail;
   final int _prefixLen;
-  final List<MdSpanBlock> _tail;
 
   @override
   int get length => _prefixLen + _tail.length;
@@ -46,9 +45,7 @@ class IncrementalMarkdownParser {
   final StringBuffer _tailBuf = StringBuffer();
   Object? _streamId;
   int _streamVersion = -1;
-  int _streamLength = 0;
-  int _lastWorkSteps = 0;
-  int _totalWorkSteps = 0;
+  int _streamLength = 0, _lastWorkSteps = 0, _totalWorkSteps = 0;
 
   List<MdSpanBlock> get frozenBlocks => _frozenBlocks;
   int get frozenOffset => _frozenOffset;

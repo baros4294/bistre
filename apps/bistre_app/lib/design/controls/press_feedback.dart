@@ -24,8 +24,7 @@ class PressFeedback extends StatefulWidget {
 
   final Widget child;
   final bool enabled;
-  final double pressScale;
-  final double hoverScale;
+  final double pressScale, hoverScale;
 
   @override
   State<PressFeedback> createState() => _PressFeedbackState();
@@ -41,8 +40,7 @@ class _PressFeedbackState extends State<PressFeedback>
     vsync: this,
   );
   late final Listenable _motion = Listenable.merge(<Listenable>[_scale, _lift]);
-  bool _hovered = false;
-  bool _pressed = false;
+  bool _hovered = false, _pressed = false;
 
   @override
   void didChangeDependencies() {

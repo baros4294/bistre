@@ -159,11 +159,9 @@ final class CodeChunkController {
 
   Object? _chunkStyleKey;
   int _completeOffset = 0;
-  String _completeHead = '';
-  String _completeTail = '';
+  String _completeHead = '', _completeTail = '';
   int lineCount = 1;
-  int completedVersion = 0;
-  int tailVersion = 0;
+  int completedVersion = 0, tailVersion = 0;
   String _tailText = '';
   bool _tailWasOpen = false;
   Widget? tailWidget;

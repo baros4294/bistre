@@ -50,9 +50,8 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
   final Map<String, GlobalKey> _anchors = {};
   ScrollController? Function()? _scrollProvider;
 
-  String? _highlightedAnchorKey;
+  String? _highlightedAnchorKey, _liveAnnouncement;
   int _highlightEpoch = 0;
-  String? _liveAnnouncement;
   Timer? _clearTimer;
   int _lastHandledSeq = -1;
 

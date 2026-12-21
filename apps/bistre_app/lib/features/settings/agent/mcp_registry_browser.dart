@@ -27,8 +27,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
   final FocusNode _queryFocus = FocusNode();
   final List<EngineMcpRegistryEntry> _entries = [];
   String? _cursor;
-  bool _loading = false;
-  bool _failed = false;
+  bool _loading = false, _failed = false;
 
   /// Bumped by each new search, so a slower earlier answer is dropped.
   int _search = 0;

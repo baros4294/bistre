@@ -18,9 +18,8 @@ class ShortcutActionSpec {
 
   const ShortcutActionSpec._(this.id, this.labelKey, this.defaultCombo);
 
-  final String id;
+  final String id, defaultCombo;
   final L10nKey labelKey;
-  final String defaultCombo;
 
   static const List<ShortcutActionSpec> defaults = <ShortcutActionSpec>[
     ShortcutActionSpec._('palette', L10nKey.shortcutPalette, 'Ctrl+K'),

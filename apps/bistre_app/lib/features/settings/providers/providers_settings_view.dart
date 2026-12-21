@@ -49,27 +49,20 @@ enum _ProviderField {
   body,
 }
 
-class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
-    with SettingsControllerListenerMixin<ProvidersSettingsView> {
+class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   String? _selectedId;
-  bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  bool _showKey = false;
-  bool _iconPickerOpen = false;
-  bool _shareWithKey = false;
+  bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
+  bool _showKey = false, _iconPickerOpen = false, _shareWithKey = false;
   EngineProviderPreset? _createPreset;
   String _subpage = 'main'; // main | advanced | model
   String? _editingModelId;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
   int _advLoadEpoch = 0;
   bool _advLoaded = false;
-  List<String> _storedKeys = const [];
+  List<String> _storedKeys = const <String>[];
   int _lastKeysRevision = -1;
-  final Set<int> _revealedKeyIndices = {};
-  String _syncedName = '';
-  String _syncedBaseUrl = '';
-  String _syncedModel = '';
+  final Set<int> _revealedKeyIndices = <int>{};
+  String _syncedName = '', _syncedBaseUrl = '', _syncedModel = '';
 
   final ScrollController _masterScrollCtrl = ScrollController();
   final ScrollController _detailScrollCtrl = ScrollController();
@@ -83,18 +76,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   String _modelFilter = '';
 
   @override
-  Listenable get listenedController => widget.controller;
-
-  @override
-  void Function(bool Function()? handler)? get backHandlerRegistrar =>
-      widget.onRegisterBackHandler;
-
-  @override
-  bool Function()? get registeredBackHandler => _handleSubpageBack;
-
-  @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    widget.onRegisterBackHandler?.call(_handleSubpageBack);
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -102,6 +87,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   @override
   void didUpdateWidget(covariant ProvidersSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    rebindListenable(
+      oldWidget.controller,
+      widget.controller,
+      _onControllerChanged,
+    );
+    rebindBackHandler(
+      oldWidget.onRegisterBackHandler,
+      widget.onRegisterBackHandler,
+      _handleSubpageBack,
+    );
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -187,8 +182,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     return false;
   }
 
-  @override
-  void onListenedControllerChanged() {
+  void _onControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
     final changed = _syncSelection();
@@ -204,6 +198,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
+    widget.controller.removeListener(_onControllerChanged);
     disposeNotifiers(<ChangeNotifier>[_masterScrollCtrl, _detailScrollCtrl]);
     _fields.dispose();
     super.dispose();
@@ -597,8 +593,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                           ],
                         ),
                         const SizedBox(height: 2),
-                        InkText.caption(
+                        InkText(
                           p.baseUrl,
+                          role: InkTextRole.captionMeta,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -699,7 +696,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               ),
             ),
             ProviderIconRow(
-              searchFieldKey: const ValueKey('provider_icon_search'),
+              searchFieldKey: const ValueKey<String>('provider_icon_search'),
               iconSlug: p.iconSlug,
               customIconPath: p.customIconPath,
               dialect: p.dialect,

@@ -9,10 +9,8 @@ class MediaVoiceStore extends ChangeNotifier {
   /// Leaf notifier for voice/dictation/read-aloud state so live transcripts never rebuild the shell.
   final ValueNotifier<int> voiceState = ValueNotifier<int>(0);
 
-  String? speakingNodeId;
-  bool dictatingActive = false;
-  bool liveVoiceConnecting = false;
-  String? liveVoiceSessionId;
+  String? speakingNodeId, liveVoiceSessionId;
+  bool dictatingActive = false, liveVoiceConnecting = false;
   String liveVoiceState = 'idle';
   String? liveVoiceError;
   String liveVoiceTranscript = '';

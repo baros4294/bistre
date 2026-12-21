@@ -113,14 +113,10 @@ class PassageItem extends StatefulWidget {
 
 class _PassageItemState extends State<PassageItem>
     with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _actionFocusWithin = false;
+  bool _hovered = false, _focused = false, _actionFocusWithin = false;
 
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
-  bool _revealed = false;
-  bool _editing = false;
-  bool _saving = false;
+  bool _revealed = false, _editing = false, _saving = false;
   bool _moreActionsOpen = false;
 
   /// A long message you sent shows its start until opened (`kLongMessageChars`).

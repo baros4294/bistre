@@ -42,8 +42,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   Duration? _lastWordFrameStamp;
   int _shownWords = -1;
   bool _shownHasAnswer = false;
-  String _shownElapsed = '';
-  String _cachedMessage = '';
+  String _shownElapsed = '', _cachedMessage = '';
   Color? _cachedDotColor;
   Widget? _cachedBody;
   Object? _cachedBodyKey;

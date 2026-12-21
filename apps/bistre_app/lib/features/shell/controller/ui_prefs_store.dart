@@ -29,20 +29,16 @@ class UiPrefsStore extends ChangeNotifier {
 
   String loadedProseFontFamily = BistreTypography.fontProse;
   String loadedMonoFontFamily = BistreTypography.fontMono;
-  List<LocalFontEntry> systemFonts = const [];
-  bool systemFontsLoaded = false;
-  bool loadingSystemFonts = false;
+  List<LocalFontEntry> systemFonts = const <LocalFontEntry>[];
+  bool systemFontsLoaded = false, loadingSystemFonts = false;
 
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
-  bool inspectorOpen = false;
-  bool studioPaneOpen = false;
+  bool inspectorOpen = false, studioPaneOpen = false;
   SidebarTab sidebarTab = SidebarTab.chat;
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
 
-  bool searchPanelOpen = false;
-  bool globalSearchOpen = false;
-  bool settingsOpen = false;
+  bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
   bool projectEditorOpen = false, assistantEditorOpen = false;
@@ -61,19 +57,15 @@ class UiPrefsStore extends ChangeNotifier {
     return true;
   }
 
-  bool commandPaletteOpen = false;
-  bool tabSwitcherOpen = false;
-  bool pinnedPanelOpen = false;
-  bool sessionTreeOpen = false;
-  bool sessionTreePromptsOnly = false;
+  bool commandPaletteOpen = false, tabSwitcherOpen = false;
+  bool pinnedPanelOpen = false, sessionTreeOpen = false;
+  bool sessionTreePromptsOnly = false, rewindMenuOpen = false;
   bool splitViewOpen = false;
-  String? splitSecondaryThreadId;
+  String? rewindCheckpointId, splitSecondaryThreadId;
 
   String profileAvatarPath = '';
-  String? highlightedSettingKey;
-  String? pendingSettingsSectionKey;
-  String? pendingSettingsAnchorKey;
-  String? pendingSettingsDisclosureId;
+  String? highlightedSettingKey, pendingSettingsSectionKey;
+  String? pendingSettingsAnchorKey, pendingSettingsDisclosureId;
   int settingsNavigationSeq = 0;
 
   void openSettingsState({
@@ -135,8 +127,7 @@ class UiPrefsStore extends ChangeNotifier {
       ValueNotifier<AppAppearance>(_computeAppearance());
   final ToastNotifier toast = ToastNotifier();
 
-  bool _disposed = false;
-  bool _appearanceCreated = false;
+  bool _disposed = false, _appearanceCreated = false;
 
   ValueNotifier<AppAppearance> get appearanceNotifier {
     _appearanceCreated = true;

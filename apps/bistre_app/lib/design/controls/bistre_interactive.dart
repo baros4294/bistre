@@ -55,8 +55,7 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false;
-  bool _focused = false;
+  bool _hovered = false, _focused = false;
 
   void _activate() {
     if (widget.enabled) widget.onTap?.call();
