@@ -94,20 +94,28 @@ void failControllerWithToast(
   );
 }
 
+Future<T> guardControllerToastOr<T>(
+  FolioControllerBase ctrl,
+  Future<T> Function() run,
+  T fallback,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    failControllerWithToast(ctrl, e);
+    return fallback;
+  }
+}
+
 Future<bool> guardControllerBoolToast(
   FolioControllerBase ctrl,
   Future<void> Function() run, [
   L10nKey? toast,
-]) async {
-  try {
-    await run();
-    if (!ctrl.session.disposed && toast != null) ctrl.showToast(toast);
-    return true;
-  } catch (e) {
-    failControllerWithToast(ctrl, e);
-    return false;
-  }
-}
+]) => guardControllerToastOr<bool>(ctrl, () async {
+  await run();
+  if (!ctrl.session.disposed && toast != null) ctrl.showToast(toast);
+  return true;
+}, false);
 
 void showExtendableUndoToast(
   FolioControllerBase ctrl,

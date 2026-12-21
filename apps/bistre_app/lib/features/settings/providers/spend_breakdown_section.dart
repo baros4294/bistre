@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
@@ -14,7 +13,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/file_transfer_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'daily_spend_strip.dart';
 import 'usage_by_purpose_section.dart';
@@ -99,36 +97,25 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
 
   Future<void> _exportLedger(String format) async {
     final l10n = BistreLocalizations.of(context);
-    final isCsv = format == 'csv';
-    final outcome = await BistreFileTransferHost.saveFileWith(
+    await widget.controller.saveFileWithOutcome(
       title: l10n.t(L10nKey.settingsBudgetExportDialogTitle),
       defaultName: 'bistre-wallet-ledger.$format',
       filterLabel: l10n.t(
-        isCsv
+        format == 'csv'
             ? L10nKey.settingsBudgetExportFilterCsv
             : L10nKey.settingsBudgetExportFilterJson,
       ),
       filterSpec: '*.$format',
-      writeToPath: (destPath) =>
-          widget.controller.tryNonFatal('export_wallet_ledger', () async {
-            final payload = await widget.controller.gateway.exportWalletLedger(
-              _sinceFor(_range),
-              format,
-            );
-            await File(destPath).writeAsString(payload, flush: true);
-            return true;
-          }, false),
+      op: 'export_wallet_ledger',
+      write: (destPath) async {
+        final payload = await widget.controller.gateway.exportWalletLedger(
+          _sinceFor(_range),
+          format,
+        );
+        await File(destPath).writeAsString(payload, flush: true);
+      },
+      okKey: L10nKey.toastExported,
     );
-    if (!mounted) return;
-    if (outcome == SaveFileResult.saved) {
-      widget.controller.showToast(L10nKey.toastExported);
-    } else if (outcome == SaveFileResult.writeFailed ||
-        outcome == SaveFileResult.commitFailed) {
-      widget.controller.showToast(
-        L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
-    }
   }
 
   String _providerName(String id) =>

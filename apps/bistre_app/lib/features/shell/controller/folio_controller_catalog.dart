@@ -247,7 +247,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       catalog.loadingModelsProviderId = null;
       fail(e);
       if (showErrorToast) {
-        final p = providers.where((x) => x.id == providerId).firstOrNull;
+        final p = _providerById(providerId);
         final url = p == null
             ? ''
             : gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
@@ -466,23 +466,20 @@ mixin FolioCatalogMixin on FolioControllerBase {
       attachment.mimeType != 'image/svg+xml';
 
   Future<void> copyPictureOf(ComposerAttachment attachment) async {
-    var copied = false;
-    try {
-      copied = await BistreDesktopHost.copyPicture(attachment.path);
-    } on Exception catch (e) {
-      // A file that is unreadable or not a picture Flutter decodes.
-      noteNonFatal('copy_picture', e);
-    }
-    if (copied) {
-      showToast(L10nKey.toastCopied, tone: ToastTone.ok);
-    } else {
-      showToast(L10nKey.viewerCopyFailed, tone: ToastTone.error);
-    }
+    final copied = await tryNonFatal(
+      'copy_picture',
+      () => BistreDesktopHost.copyPicture(attachment.path),
+      false,
+    );
+    showToast(
+      copied ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
+      tone: copied ? ToastTone.ok : ToastTone.error,
+    );
   }
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
     final ext = _extensionOf(attachment.name);
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: title,
       defaultName: attachment.name,
       filterLabel: ext.isEmpty ? attachment.name : ext.toUpperCase(),
@@ -525,9 +522,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<void> openDataFolder() async {
     final dir = catalog.storageStats?.dataDir ?? '';
-    if (dir.isNotEmpty) {
-      await BistreDesktopHost.openFolder(dir);
-    }
+    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
   }
 
   Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
@@ -537,13 +532,13 @@ mixin FolioCatalogMixin on FolioControllerBase {
         notifySuccess ? L10nKey.toastBackupSaved : null,
       );
 
-  Future<void> _saveFileWithOutcome({
+  Future<void> saveFileWithOutcome({
     required String title,
     required String defaultName,
     required String filterLabel,
     required String filterSpec,
     required String op,
-    required Future<Object?> Function(String path) write,
+    required Future<void> Function(String path) write,
     required L10nKey okKey,
     ToastTone okTone = ToastTone.info,
     String? failDiag,
@@ -553,15 +548,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
       defaultName: defaultName,
       filterLabel: filterLabel,
       filterSpec: filterSpec,
-      writeToPath: (path) async {
-        try {
-          await write(path);
-          return true;
-        } on FileSystemException catch (e) {
-          noteNonFatal(op, e);
-          return false;
-        }
-      },
+      writeToPath: (path) => tryNonFatal(op, () async {
+        await write(path);
+        return true;
+      }, false),
     );
     switch (outcome) {
       case SaveFileResult.saved:
@@ -588,7 +578,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       await copyText(code);
       return;
     }
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: saveTitle,
       defaultName: 'snippet.$ext',
       filterLabel: saveTitle,
@@ -637,7 +627,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       await copyExportedThreadToClipboard(content, format);
       return;
     }
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: saveTitle,
       defaultName: defaultName,
       filterLabel: format == 'json' ? 'JSON' : 'Markdown',

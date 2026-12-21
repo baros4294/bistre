@@ -497,29 +497,28 @@ class FolioController extends FolioControllerBase
     if (threadStore.loadingEarlierNodes) return false;
     threadStore.loadingEarlierNodes = true;
     try {
-      final page = await gateway.listNodesWindow(
-        threadId: thread,
-        beforeNodeId: anchor,
-        limit: kFeedPage + 1,
-      );
-      if (threadStore.activeThread?.id != thread ||
-          threadStore.nodes.firstOrNull?.id != anchor) {
-        return false;
-      }
-      final more = page.length > kFeedPage;
-      threadStore.nodes = <EngineNode>[
-        ...(more ? page.sublist(1) : page),
-        ...threadStore.nodes,
-      ];
-      threadStore.hasEarlierNodes = more;
-      threadStore.selectedChildIndex.remove('__root__');
-      threadStore.branchSelectionVersion++;
-      if (!more) threadStore.partialThreadSpendMicros = null;
-      notify(StoreMask.thread);
-      return page.isNotEmpty;
-    } catch (e) {
-      fail(e);
-      return false;
+      return await guardOr(() async {
+        final page = await gateway.listNodesWindow(
+          threadId: thread,
+          beforeNodeId: anchor,
+          limit: kFeedPage + 1,
+        );
+        if (threadStore.activeThread?.id != thread ||
+            threadStore.nodes.firstOrNull?.id != anchor) {
+          return false;
+        }
+        final more = page.length > kFeedPage;
+        threadStore.nodes = <EngineNode>[
+          ...(more ? page.sublist(1) : page),
+          ...threadStore.nodes,
+        ];
+        threadStore.hasEarlierNodes = more;
+        threadStore.selectedChildIndex.remove('__root__');
+        threadStore.branchSelectionVersion++;
+        if (!more) threadStore.partialThreadSpendMicros = null;
+        notify(StoreMask.thread);
+        return page.isNotEmpty;
+      }, false);
     } finally {
       threadStore.loadingEarlierNodes = false;
     }
@@ -543,15 +542,11 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    try {
-      final changed = await loader(tid, () => isStillOn(tid, gen));
-      if (!changed) return 0;
+    return tryNonFatal(tag, () async {
+      if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return 0;
-    }
+    }, 0);
   }
 
   @override

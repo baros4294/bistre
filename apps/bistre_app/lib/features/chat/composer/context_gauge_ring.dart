@@ -163,51 +163,43 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             showSubCent: true,
             isolateLtr: l10n.textDirection == TextDirection.rtl,
           );
-    final displayLabel = switch ((shortLabel, costLabel)) {
-      (final String s, final String c) => l10n.joinMeta(<String>[s, c]),
-      (final String s, null) => s,
-      (null, final String c) => c,
-      (null, null) => null,
-    };
-    return FolioOverlay(
+    final displayLabel = shortLabel != null && costLabel != null
+        ? l10n.joinMeta(<String>[shortLabel, costLabel])
+        : (shortLabel ?? costLabel);
+    return anchoredPopoverTrigger(
       controller: _popover,
+      link: _link,
       overlayBuilder: _buildPopover,
-      child: CompositedTransformTarget(
-        link: _link,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: HoverHint(
-            message: l10n.t(L10nKey.chatContextOpen),
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _popover.openListenable,
-              builder: (_, isOpen, _) => BistreInteractive(
-                onTap: _toggle,
-                semanticsLabel: label,
-                semanticsHint: l10n.t(L10nKey.chatContextOpen),
-                expanded: isOpen,
-                excludeSemantics: true,
-                pressScale: 0.96,
-                hoverScale: 1.012,
-                builder: (_, hovered, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: hovered ? theme.hoverTint : null,
-                    borderRadius: BistreRadius.control,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ring,
-                      if (widget.showLabel && displayLabel != null) ...[
-                        const SizedBox(width: 6),
-                        InkText(
-                          displayLabel,
-                          role: InkTextRole.captionMeta,
-                          color: hovered ? theme.inkSecondary : theme.inkMuted,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+      builder: (_, isOpen) => TapTargetExpander(
+        minSize: minTapTarget,
+        child: HoverHint(
+          message: l10n.t(L10nKey.chatContextOpen),
+          child: BistreInteractive(
+            onTap: _toggle,
+            semanticsLabel: label,
+            semanticsHint: l10n.t(L10nKey.chatContextOpen),
+            expanded: isOpen,
+            excludeSemantics: true,
+            pressScale: 0.96,
+            hoverScale: 1.012,
+            builder: (_, hovered, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: hovered ? theme.hoverTint : null,
+                borderRadius: BistreRadius.control,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ring,
+                  if (widget.showLabel && displayLabel != null) ...[
+                    const SizedBox(width: 6),
+                    InkText(
+                      displayLabel,
+                      role: InkTextRole.captionMeta,
+                      color: hovered ? theme.inkSecondary : theme.inkMuted,
+                    ),
+                  ],
+                ],
               ),
             ),
           ),

@@ -311,13 +311,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }
   }
 
-  Future<void> setMcpServerEnabled(String serverId, bool enabled) {
-    catalog.mcpServers = catalog.mcpServers
-        .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
-        .toList(growable: false);
-    return persistMcpServers();
-  }
-
   Future<void> removeMcpServer(String serverId) async =>
       catalog.pendingDeletes.removeMcpServer(this, serverId);
 

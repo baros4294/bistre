@@ -198,23 +198,17 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, notifySuccess ? L10nKey.toastExported : null);
   }
 
-  Future<int> importThreadsFromFile(String filePath) async {
-    try {
-      final raw = await readFileStringCapped(
-        File(filePath),
-        kMaxImportJsonBytes,
-      );
-      final count = await gateway.importThreadsJson(raw);
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await refreshHealthAndStorageStats(this);
-      showToast(L10nKey.toastImported);
-      notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
-      return count;
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return 0;
-    }
-  }
+  Future<int> importThreadsFromFile(
+    String filePath,
+  ) => guardControllerToastOr<int>(this, () async {
+    final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
+    final count = await gateway.importThreadsJson(raw);
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await refreshHealthAndStorageStats(this);
+    showToast(L10nKey.toastImported);
+    notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+    return count;
+  }, 0);
 
   Future<bool> exportSettingsToFile(
     String filePath, {
@@ -223,16 +217,14 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) async {
-    try {
-      return await importSettingsJson(
-        await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+  Future<bool> importSettingsFromFile(String filePath) =>
+      guardControllerToastOr<bool>(
+        this,
+        () async => importSettingsJson(
+          await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+        ),
+        false,
       );
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return false;
-    }
-  }
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -245,19 +237,9 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
-      prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
-    }
+    prefs
+      ..uiPrefs = const UiDisplayPrefs()
+      ..applyUiPrefsJson(rawUiPrefs, (e) => noteNonFatal('ui_prefs_reload', e));
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();

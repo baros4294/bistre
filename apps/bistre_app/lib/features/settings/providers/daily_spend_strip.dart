@@ -26,10 +26,6 @@ class DailySpendStrip extends StatelessWidget {
     );
     String iso(String s) => rtl ? l10n.isolateLtr(s) : s;
     final firstDay = days.first.dayUtc, lastDay = days.last.dayUtc;
-    final rangeCaption = firstDay == lastDay
-        ? iso(firstDay)
-        : l10n.joinMeta([iso(firstDay), iso(lastDay)]);
-
     return Padding(
       key: const ValueKey<String>('spend_daily_strip'),
       padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 12),
@@ -48,7 +44,9 @@ class DailySpendStrip extends StatelessWidget {
                 color: theme.inkSecondary,
               ),
               InkText(
-                rangeCaption,
+                firstDay == lastDay
+                    ? iso(firstDay)
+                    : l10n.joinMeta([iso(firstDay), iso(lastDay)]),
                 role: InkTextRole.captionMeta,
                 color: theme.inkMuted,
               ),
@@ -81,16 +79,15 @@ class DailySpendStrip extends StatelessWidget {
     final ratio = maxCost <= 0
         ? 0.0
         : (row.costMicros / maxCost).clamp(0.0, 1.0);
-    final costText = formatMicrosUsd(
-      row.costMicros,
-      showSubCent: true,
-      isolateLtr: rtl,
-    );
     final hint = l10n.t(
       L10nKey.settingsBudgetBreakdownDailyBarSemantics,
       <String, Object?>{
         'day': rtl ? l10n.isolateLtr(row.dayUtc) : row.dayUtc,
-        'cost': costText,
+        'cost': formatMicrosUsd(
+          row.costMicros,
+          showSubCent: true,
+          isolateLtr: rtl,
+        ),
         'requests': row.requests,
       },
     );

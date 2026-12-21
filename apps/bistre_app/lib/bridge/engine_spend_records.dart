@@ -54,25 +54,17 @@ class EngineDailySpendRow extends EngineSpendBreakdownRow {
 /// Unified settled spend breakdown across models, providers, purposes, and UTC days.
 class EngineWalletSpendBreakdown {
   const EngineWalletSpendBreakdown({
-    required this.totalRequests,
-    required this.totalInputTokens,
-    required this.totalOutputTokens,
-    required this.totalCostMicros,
-    required this.byModel,
-    required this.byProvider,
-    required this.byPurpose,
+    this.totalRequests = 0,
+    this.totalInputTokens = 0,
+    this.totalOutputTokens = 0,
+    this.totalCostMicros = 0,
+    this.byModel = const <EngineSpendBreakdownRow>[],
+    this.byProvider = const <EngineSpendBreakdownRow>[],
+    this.byPurpose = const <EnginePurposeUsage>[],
     this.byDay = const <EngineDailySpendRow>[],
   });
 
-  static const EngineWalletSpendBreakdown empty = EngineWalletSpendBreakdown(
-    totalRequests: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalCostMicros: 0,
-    byModel: <EngineSpendBreakdownRow>[],
-    byProvider: <EngineSpendBreakdownRow>[],
-    byPurpose: <EnginePurposeUsage>[],
-  );
+  static const EngineWalletSpendBreakdown empty = EngineWalletSpendBreakdown();
 
   final int totalRequests, totalInputTokens, totalOutputTokens, totalCostMicros;
   final List<EngineSpendBreakdownRow> byModel;
