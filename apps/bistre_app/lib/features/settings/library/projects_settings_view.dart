@@ -128,6 +128,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     }
   }
 
+  void _closeMobileDetail() {
+    _flushDirtyExisting();
+    setState(() => _mobileShowingDetail = false);
+  }
+
   bool _handleMobileBack() {
     if (!mounted ||
         _lastWide ||
@@ -135,8 +140,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         widget.controller.projects.isEmpty) {
       return false;
     }
-    _flushDirtyExisting();
-    setState(() => _mobileShowingDetail = false);
+    _closeMobileDetail();
     return true;
   }
 
@@ -316,10 +320,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       mobileBackLabel: ctrl.projects.isNotEmpty
           ? l10n.t(L10nKey.settingsTabProjects)
           : null,
-      onMobileBack: () {
-        _flushDirtyExisting();
-        setState(() => _mobileShowingDetail = false);
-      },
+      onMobileBack: _closeMobileDetail,
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],

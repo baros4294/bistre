@@ -10566,18 +10566,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "thread.confirm_delete_named": {
-      "message": "Xác nhận xóa {title}",
-      "context": "Accessible label for confirming deletion of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.delete": {
       "message": "Xóa chat",
       "context": "Delete chat action",
@@ -10585,36 +10573,12 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.delete_named": {
-      "message": "Xóa {title}",
-      "context": "Accessible label for deleting a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.move_to_project": {
       "message": "Chuyển vào dự án",
       "context": "Menu and row action to move a chat into or out of a project",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
-    },
-    "thread.move_to_project_named": {
-      "message": "Chuyển {title} vào dự án",
-      "context": "Accessible label for moving a specific chat row to a project",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.open_in_split_view": {
       "message": "Mở ở chế độ chia đôi",
@@ -10630,18 +10594,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.pin_named": {
-      "message": "Ghim {title}",
-      "context": "Accessible label for pinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.regenerate_title": {
       "message": "Tạo lại tiêu đề",
       "context": "Menu action on a chat row to ask the title model for a new short chat title.",
@@ -10649,36 +10601,12 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "thread.regenerate_title_named": {
-      "message": "Tạo lại tiêu đề cho {title}",
-      "context": "Accessible label for regenerating the title of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.rename": {
       "message": "Đổi tên",
       "context": "Rename chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.rename_named": {
-      "message": "Đổi tên {title}",
-      "context": "Accessible label for renaming a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.rename_placeholder": {
       "message": "Tên đoạn chat...",
@@ -10707,18 +10635,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.unpin_named": {
-      "message": "Bỏ ghim {title}",
-      "context": "Accessible label for unpinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "toast.assistant_created": {
       "message": "Đã thêm trợ lý",
