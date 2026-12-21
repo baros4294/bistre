@@ -105,13 +105,27 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
     'listPromptTemplates' => g(() => _listPromptTemplates(gw, c)),
-    'savePromptTemplate' => g(() => _savePromptTemplate(gw, c)),
+    'savePromptTemplate' => g(
+      () => _savePromptTemplate(gw, c.arg(0)! as EnginePromptTemplate),
+    ),
     'deletePromptTemplate' => g<void>(
       () => gw.promptTemplates.removeWhere((p) => p.id == s(0)),
     ),
-    'setPromptTemplateHidden' => g(() => _setPromptHidden(gw, c)),
-    'incrementPromptTemplateUsage' => g<void>(() => _bumpPromptUsage(gw, s(0))),
-    'exportPromptTemplatesJson' => g(() => _exportPromptsJson(gw)),
+    'setPromptTemplateHidden' => g(
+      () => _patchPrompt(gw, s(0), hidden: c.named['isHidden']! as bool),
+    ),
+    'incrementPromptTemplateUsage' => g<void>(
+      () => _patchPrompt(gw, s(0), bump: true),
+    ),
+    'exportPromptTemplatesJson' => g(
+      () => jsonEncode({
+        'format_version': 1,
+        'prompts': [
+          for (final p in gw.promptTemplates)
+            if (!p.isBuiltin) p.toJson(),
+        ],
+      }),
+    ),
     'importPromptTemplatesJson' => g(() => _importPromptsJson(gw, s(0))),
     'listThreads' => g(() => _sortedThreads(gw)),
     'createThread' => g(() => _createThread(gw, c)),
@@ -405,16 +419,17 @@ List<EnginePromptTemplate> _listPromptTemplates(
   StubCall c,
 ) {
   final scope = c.named['scope'] as String?;
-  final includeHidden = c.named['includeHidden'] as bool? ?? false;
-  return List<EnginePromptTemplate>.unmodifiable(<EnginePromptTemplate>[
+  final inc = c.named['includeHidden'] as bool? ?? false;
+  return List.unmodifiable([
     for (final p in gw.promptTemplates)
-      if ((scope == null || p.scope == scope) && (includeHidden || !p.isHidden))
-        p,
+      if ((scope == null || p.scope == scope) && (inc || !p.isHidden)) p,
   ]);
 }
 
-EnginePromptTemplate _savePromptTemplate(RecordingStubGateway gw, StubCall c) {
-  final input = c.arg(0)! as EnginePromptTemplate;
+EnginePromptTemplate _savePromptTemplate(
+  RecordingStubGateway gw,
+  EnginePromptTemplate input,
+) {
   final now = ++gw.clock;
   final id = input.id.trim().isEmpty
       ? 'prompt-${gw.promptTemplates.length + 1}-$now'
@@ -434,50 +449,31 @@ EnginePromptTemplate _savePromptTemplate(RecordingStubGateway gw, StubCall c) {
   return saved;
 }
 
-EnginePromptTemplate _setPromptHidden(RecordingStubGateway gw, StubCall c) {
-  final id = c.arg(0)! as String;
-  final hidden = c.named['isHidden']! as bool;
-  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
-  final updated = gw.promptTemplates[idx].copyWith(
-    isHidden: hidden,
-    updatedAtMs: ++gw.clock,
-  );
-  return gw.promptTemplates[idx] = updated;
-}
-
-void _bumpPromptUsage(RecordingStubGateway gw, String id) {
-  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
-  if (idx < 0) return;
-  gw.promptTemplates[idx] = gw.promptTemplates[idx].copyWith(
-    usageCount: gw.promptTemplates[idx].usageCount + 1,
+EnginePromptTemplate _patchPrompt(
+  RecordingStubGateway gw,
+  String id, {
+  bool? hidden,
+  bool bump = false,
+}) {
+  final i = gw.promptTemplates.indexWhere((p) => p.id == id);
+  if (i < 0) return const EnginePromptTemplate(title: '', body: '');
+  final cur = gw.promptTemplates[i];
+  return gw.promptTemplates[i] = cur.copyWith(
+    isHidden: hidden ?? cur.isHidden,
+    usageCount: bump ? cur.usageCount + 1 : cur.usageCount,
     updatedAtMs: ++gw.clock,
   );
 }
-
-String _exportPromptsJson(RecordingStubGateway gw) =>
-    jsonEncode(<String, Object?>{
-      'format_version': 1,
-      'prompts': <Object?>[
-        for (final p in gw.promptTemplates)
-          if (!p.isBuiltin) p.toJson(),
-      ],
-    });
 
 int _importPromptsJson(RecordingStubGateway gw, String raw) {
-  final decoded = jsonDecode(raw);
-  final list = decoded is Map<String, Object?>
-      ? (decoded['prompts'] as List<Object?>? ?? const <Object?>[])
-      : (decoded is List<Object?> ? decoded : const <Object?>[]);
-  var count = 0;
-  for (final item in list) {
-    if (item is Map<String, Object?>) {
-      final parsed = EnginePromptTemplate.fromJson(item);
-      _savePromptTemplate(
-        gw,
-        StubCall('savePromptTemplate', <Object?>[parsed], const {}),
-      );
-      count++;
+  final d = jsonDecode(raw);
+  final items = d is Map<String, Object?> ? (d['prompts'] as List? ?? []) : d;
+  var n = 0;
+  if (items is List) {
+    for (final e in items.whereType<Map<String, Object?>>()) {
+      _savePromptTemplate(gw, EnginePromptTemplate.fromJson(e));
+      n++;
     }
   }
-  return count;
+  return n;
 }

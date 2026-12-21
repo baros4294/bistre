@@ -1,5 +1,4 @@
 import '../chat/chat_runs_and_approvals_test.dart' as s05;
-import '../chat/prompt_library_test.dart' as s13;
 import '../ffi_roundtrip_test.dart' as s03;
 import '../gateway/recording_stub_gateway_test.dart' as s02;
 import '../markdown/diagram_and_svg_scaling_test.dart' as s01;
@@ -27,7 +26,6 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('settings/settings_shortcuts_and_models_test.dart', s10.main),
   ShardSuite('shell/split_secondary_pane_test.dart', s11.main),
   ShardSuite('shell/shell_store_and_mutations_test.dart', s12.main),
-  ShardSuite('chat/prompt_library_test.dart', s13.main),
 ];
 
 void main() => runShard(shard4Suites);

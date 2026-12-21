@@ -19,7 +19,7 @@ fn v19_to_v20_migrates_prompt_presets_and_seeds_builtins_once() -> TestResult {
     {
         let storage = StorageHandle::open(&db_path)?;
         let settings = AppSettings {
-            prompt_presets_json: r#"[{"name":"Code Reviewer","text":"You are a strict Rust reviewer."},{"name":"Concise Tutor","text":"Explain with short examples."}]"#.to_owned(),
+            prompt_presets_json: r#"[{"name":"Code Reviewer","text":"You are a strict Rust reviewer."},{"name":"Concise Tutor","text":"Explain with short examples."},{"name":"   ","text":"Orphan body"},{"name":"Orphan title","text":"   "}]"#.to_owned(),
             ..AppSettings::default()
         };
         storage.save_settings(settings)?;
@@ -82,7 +82,39 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
         updated_at_ms: 0,
     })?;
     assert_ne!(created.id, "");
+    assert!(created.created_at_ms > 0);
     assert_eq!(created.tags, vec!["writing", "release"]);
+
+    // Verify negative and explicit positive created_at_ms handling in save_prompt_template.
+    let neg_saved = storage.save_prompt_template(PromptTemplateRecord {
+        id: String::new(),
+        title: "Negative ts".to_owned(),
+        body: "Body".to_owned(),
+        tags: vec![],
+        scope: PromptScope::User,
+        is_builtin: false,
+        is_hidden: false,
+        usage_count: 0,
+        created_at_ms: -5,
+        updated_at_ms: 0,
+    })?;
+    assert!(neg_saved.created_at_ms > 0);
+    storage.delete_prompt_template(neg_saved.id)?;
+
+    let explicit_saved = storage.save_prompt_template(PromptTemplateRecord {
+        id: String::new(),
+        title: "Explicit ts".to_owned(),
+        body: "Body".to_owned(),
+        tags: vec![],
+        scope: PromptScope::User,
+        is_builtin: false,
+        is_hidden: false,
+        usage_count: 0,
+        created_at_ms: 123_456,
+        updated_at_ms: 0,
+    })?;
+    assert_eq!(explicit_saved.created_at_ms, 123_456);
+    storage.delete_prompt_template(explicit_saved.id)?;
 
     storage.increment_prompt_template_usage(created.id.clone())?;
     let listed = storage.list_prompt_templates(Some(PromptScope::User), false)?;
@@ -118,27 +150,78 @@ fn prompt_templates_crud_hide_usage_and_import_batch() -> TestResult {
     storage.delete_prompt_template(created.id.clone())?;
     let after_delete = storage.list_prompt_templates(Some(PromptScope::User), true)?;
     assert!(!after_delete.iter().any(|p| p.id == created.id));
+    storage.shutdown()?;
+    Ok(())
+}
 
-    // Batch import inserts custom prompts without corrupting built-ins.
-    let imported = storage.import_prompt_templates_batch(vec![PromptTemplateRecord {
-        id: builtin_id.clone(),
-        title: "Imported copy".to_owned(),
-        body: "Hello {{name}}".to_owned(),
-        tags: vec!["imported".to_owned()],
-        scope: PromptScope::User,
-        is_builtin: false,
-        is_hidden: false,
-        usage_count: 0,
-        created_at_ms: 0,
-        updated_at_ms: 0,
-    }])?;
-    assert_eq!(imported, 1);
+#[test]
+fn prompt_templates_import_batch_handles_builtins_and_timestamps() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("prompts_import.sqlite");
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
+    let builtin_id = storage
+        .list_prompt_templates(Some(PromptScope::User), false)?
+        .into_iter()
+        .find(|p| p.is_builtin)
+        .map(|p| p.id)
+        .ok_or("missing builtin starter")?;
+
+    let imported = storage.import_prompt_templates_batch(vec![
+        PromptTemplateRecord {
+            id: builtin_id.clone(),
+            title: "Imported copy".to_owned(),
+            body: "Hello {{name}}".to_owned(),
+            tags: vec!["imported".to_owned()],
+            scope: PromptScope::User,
+            is_builtin: false,
+            is_hidden: false,
+            usage_count: 0,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        },
+        PromptTemplateRecord {
+            id: String::new(),
+            title: "Imported negative ts".to_owned(),
+            body: "Neg body".to_owned(),
+            tags: vec![],
+            scope: PromptScope::User,
+            is_builtin: false,
+            is_hidden: false,
+            usage_count: 0,
+            created_at_ms: -10,
+            updated_at_ms: -20,
+        },
+        PromptTemplateRecord {
+            id: String::new(),
+            title: "Imported explicit ts".to_owned(),
+            body: "Explicit body".to_owned(),
+            tags: vec![],
+            scope: PromptScope::User,
+            is_builtin: false,
+            is_hidden: false,
+            usage_count: 0,
+            created_at_ms: 111_222,
+            updated_at_ms: 333_444,
+        },
+    ])?;
+    assert_eq!(imported, 3);
     let after_import = storage.list_prompt_templates(Some(PromptScope::User), true)?;
-    assert!(
-        after_import
-            .iter()
-            .any(|p| p.title == "Imported copy" && p.id != builtin_id)
-    );
+    let zero_rec = after_import
+        .iter()
+        .find(|p| p.title == "Imported copy" && p.id != builtin_id)
+        .ok_or("missing imported zero-ts prompt")?;
+    assert!(zero_rec.created_at_ms > 0 && zero_rec.updated_at_ms > 0);
+    let neg_rec = after_import
+        .iter()
+        .find(|p| p.title == "Imported negative ts")
+        .ok_or("missing imported negative-ts prompt")?;
+    assert!(neg_rec.created_at_ms > 0 && neg_rec.updated_at_ms > 0);
+    let explicit_rec = after_import
+        .iter()
+        .find(|p| p.title == "Imported explicit ts")
+        .ok_or("missing imported explicit-ts prompt")?;
+    assert_eq!(explicit_rec.created_at_ms, 111_222);
+    assert_eq!(explicit_rec.updated_at_ms, 333_444);
     storage.shutdown()?;
     Ok(())
 }

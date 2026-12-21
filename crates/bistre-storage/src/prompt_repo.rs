@@ -99,7 +99,6 @@ impl StorageHandle {
         let is_new = record.id.trim().is_empty();
         if is_new {
             record.id = Uuid::now_v7().to_string();
-            record.created_at_ms = now;
             record.is_builtin = false;
         }
         record.updated_at_ms = now;
