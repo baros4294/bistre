@@ -316,3 +316,59 @@ impl StorageHandle {
         Ok(u32::try_from(count).unwrap_or(0))
     }
 }
+
+#[cfg(feature = "test-support")]
+impl StorageHandle {
+    /// Seeds a legacy `attachments` table row directly via SQL for cross-crate storage tests.
+    pub fn seed_legacy_attachment_for_test(
+        &self,
+        thread_id: &str,
+        sha256: &str,
+        storage_rel_path: &str,
+        extracted_text: &str,
+    ) -> BistreResult<()> {
+        let id = Uuid::now_v7().to_string();
+        let thread_id = thread_id.to_owned();
+        let sha256 = sha256.to_owned();
+        let storage_rel_path = storage_rel_path.to_owned();
+        let extracted_text = extracted_text.to_owned();
+        let byte_len = i64::try_from(extracted_text.len()).unwrap_or(i64::MAX);
+        let now = now_unix_ms();
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO attachments (
+                    id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
+                 ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
+                params![id, thread_id, byte_len, sha256, storage_rel_path, extracted_text, now],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
+    /// Reads full legacy `attachments` rows (`(count, total_bytes)`) via SQL for projection benchmarks.
+    pub fn read_legacy_attachments_bytes_for_test(
+        &self,
+        thread_id: &str,
+    ) -> BistreResult<(usize, usize)> {
+        let conn = self.open_reader()?;
+        let rows = crate::query_all(
+            &conn,
+            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
+             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            [thread_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(7)?,
+                    row.get::<_, String>(8)?,
+                    row.get::<_, String>(9)?,
+                ))
+            },
+        )?;
+        let total_bytes = rows
+            .iter()
+            .map(|(sha, rel, text)| sha.len() + rel.len() + text.len())
+            .sum();
+        Ok((rows.len(), total_bytes))
+    }
+}

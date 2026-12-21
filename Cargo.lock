@@ -253,7 +253,6 @@ dependencies = [
  "proptest",
  "regex",
  "reqwest",
- "rusqlite",
  "rustls",
  "rustls-platform-verifier",
  "serde",

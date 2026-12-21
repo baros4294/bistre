@@ -258,13 +258,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     );
 
     // `A-125`: keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
-    seed_legacy_attachment_sql(
-        storage.db_path(),
-        &thread.id,
-        "h1",
-        "attachments/sql_keep.txt",
-        "",
-    )?;
+    storage.seed_legacy_attachment_for_test(&thread.id, "h1", "attachments/sql_keep.txt", "")?;
     root.write("attachments/sql_keep.txt", b"keep")?;
     root.write("attachments/steer_keep.txt", b"keep")?;
     storage.enqueue_steering_message(
@@ -403,8 +397,7 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
         "unique".to_owned(),
         Some(unique_meta),
     )?;
-    seed_legacy_attachment_sql(
-        storage.db_path(),
+    storage.seed_legacy_attachment_for_test(
         &t1.id,
         unique_hex,
         &format!("attachments/{unique_hex}.pdf"),
@@ -566,29 +559,5 @@ fn import_v2_rejects_unknown_top_level_fields_fail_closed() -> Result<(), Box<dy
         .ok_or("expected unknown top-level field to fail closed")?;
     assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
     assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
-    Ok(())
-}
-
-fn seed_legacy_attachment_sql(
-    db_path: &std::path::Path,
-    thread_id: &str,
-    sha256: &str,
-    storage_rel_path: &str,
-    extracted_text: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let conn = rusqlite::Connection::open(db_path)?;
-    conn.execute(
-        "INSERT INTO attachments (
-            id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-         ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, 1)",
-        rusqlite::params![
-            uuid::Uuid::now_v7().to_string(),
-            thread_id,
-            i64::try_from(extracted_text.len()).unwrap_or(i64::MAX),
-            sha256,
-            storage_rel_path,
-            extracted_text,
-        ],
-    )?;
     Ok(())
 }

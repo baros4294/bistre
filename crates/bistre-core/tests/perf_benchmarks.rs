@@ -501,56 +501,20 @@ fn seed_2000_node_attachment_thread(
         .id
         .clone();
     let big_text = "extracted document text ".repeat(10_922);
-    {
-        let conn = rusqlite::Connection::open(storage.db_path())?;
-        for idx in 0..3_usize {
-            conn.execute(
-                "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms)
-                 VALUES (?1, ?2, NULL, 'document', ?3, 'application/pdf', ?4, ?5, ?6, ?7, ?8)",
-                rusqlite::params![
-                    uuid::Uuid::now_v7().to_string(),
-                    tid,
-                    format!("doc-{idx}.pdf"),
-                    i64::try_from(big_text.len()).unwrap_or(0),
-                    format!("{:016x}", idx + 100),
-                    format!("attachments/{:016x}.pdf", idx + 100),
-                    big_text,
-                    i64::try_from(idx).unwrap_or(0),
-                ],
-            )?;
-        }
+    for idx in 0..3_usize {
+        storage.seed_legacy_attachment_for_test(
+            &tid,
+            &format!("{:016x}", idx + 100),
+            &format!("attachments/{:016x}.pdf", idx + 100),
+            &big_text,
+        )?;
     }
     let all_nodes = storage.list_nodes(&tid)?;
     Ok((tid, all_nodes))
 }
 
-fn read_legacy_attachments_sql(
-    conn: &rusqlite::Connection,
-    tid: &str,
-) -> Result<(usize, usize), Box<dyn std::error::Error>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-         FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
-    )?;
-    let rows = stmt.query_map([tid], |row| {
-        Ok((
-            row.get::<_, String>(7)?,
-            row.get::<_, String>(8)?,
-            row.get::<_, String>(9)?,
-        ))
-    })?;
-    let (mut count, mut bytes) = (0_usize, 0_usize);
-    for row in rows {
-        let (sha, rel, text) = row?;
-        count += 1;
-        bytes += sha.len() + rel.len() + text.len();
-    }
-    Ok((count, bytes))
-}
-
 fn measure_projection_bytes(
     storage: &StorageHandle,
-    legacy_conn: &rusqlite::Connection,
     tid: &str,
     target_id: &str,
     all_nodes: &[NodeRecord],
@@ -564,7 +528,7 @@ fn measure_projection_bytes(
         .ok_or("missing get_node")?;
     let opt_node_bytes =
         single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
-    let (_, base_att_bytes) = read_legacy_attachments_sql(legacy_conn, tid)?;
+    let (_, base_att_bytes) = storage.read_legacy_attachments_bytes_for_test(tid)?;
     let opt_att_bytes: usize = storage
         .list_attachment_refs(tid)?
         .iter()
@@ -601,9 +565,8 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
         .map(|n| n.id.clone())
         .collect();
     let mask_refs: Vec<&str> = mask_ids.iter().map(String::as_str).collect();
-    let legacy_conn = rusqlite::Connection::open(storage.db_path())?;
     let [base_node_b, opt_node_b, base_att_b, opt_att_b, opt_meta_b] =
-        measure_projection_bytes(&storage, &legacy_conn, &tid, &target_id, &all_nodes)?;
+        measure_projection_bytes(&storage, &tid, &target_id, &all_nodes)?;
 
     let n = iters(30, 5);
     let (mut base_node_us, mut opt_node_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
@@ -628,7 +591,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
         );
         opt_roles_us.push(t2.elapsed().as_micros());
         let t3 = Instant::now();
-        assert_eq!(read_legacy_attachments_sql(&legacy_conn, &tid)?.0, 3);
+        assert_eq!(storage.read_legacy_attachments_bytes_for_test(&tid)?.0, 3);
         base_att_us.push(t3.elapsed().as_micros());
         let t4 = Instant::now();
         assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
