@@ -323,6 +323,11 @@ extension FolioControllerGuardExt on FolioControllerBase {
   Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
       guardOr(false, () async {
         await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId == null || threadId.isEmpty)) {
+          clearSettingsDiagnostic();
+        }
         return true;
       }, threadId: threadId);
 

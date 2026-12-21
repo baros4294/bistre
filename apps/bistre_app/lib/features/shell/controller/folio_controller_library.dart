@@ -76,7 +76,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
     });
   }
 
-  @override
   Future<void> ensureLibraryLoaded() async {
     if (catalog.library.loaded) return;
     catalog.library.loaded = true;
@@ -117,19 +116,15 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (clean.isEmpty || catalog.library.installingSkill) return false;
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
-    var failed = false;
     try {
-      await gateway.installSkill(clean);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      failed = true;
-      return false;
+      return await guardBool(() async {
+        await gateway.installSkill(clean);
+        catalog.library.appSkills = await gateway.listAppSkills();
+        showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
+      });
     } finally {
       catalog.library.installingSkill = false;
-      notify(StoreMask.catalog | (failed ? StoreMask.sessionComposer : 0));
+      notify(StoreMask.catalog);
     }
   }
 
@@ -220,10 +215,12 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
   Future<bool> setMcpToken(String serverId, String token) =>
-      guardBool(() async {
-        await gateway.setMcpToken(serverId: serverId, token: token.trim());
-        showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-      });
+      guardControllerBoolToast(
+        this,
+        () => gateway.setMcpToken(serverId: serverId, token: token.trim()),
+        L10nKey.toastSettingsSaved,
+        ToastTone.ok,
+      );
 
   /// The opening message of [assistantId]'s new chats ('' for none).
   Future<String> assistantGreeting(String assistantId) => runNonFatal(
@@ -244,65 +241,55 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (clean.isEmpty) return;
     final firstLine = clean.split('\n').first.trim();
     final name = firstLine.characters.take(kPromptPresetNameChars).toString();
-    final next = <PromptPreset>[
-      PromptPreset(name: name, text: clean),
-      for (final p in catalog.library.presets)
-        if (p.name != name) p,
-    ].take(kMaxPromptPresets).toList();
-    await _savePresets(next);
+    await _savePresets(
+      [
+        PromptPreset(name: name, text: clean),
+        ...catalog.library.presets.where((p) => p.name != name),
+      ].take(kMaxPromptPresets).toList(),
+    );
     showToast(L10nKey.toastPresetSaved);
   }
 
-  Future<void> deletePromptPreset(PromptPreset preset) =>
-      _savePresets(<PromptPreset>[
-        for (final p in catalog.library.presets)
-          if (p.name != preset.name) p,
-      ]);
+  Future<void> deletePromptPreset(PromptPreset preset) => _savePresets(
+    catalog.library.presets.where((p) => p.name != preset.name).toList(),
+  );
 
   Future<void> _savePresets(List<PromptPreset> next) async {
     catalog.library.presets = List<PromptPreset>.unmodifiable(next);
     notify(StoreMask.catalog);
     await updateSettings(
       prefs.settings.copyWith(
-        promptPresetsJson: jsonEncode(<Object?>[
-          for (final p in next) p.toJson(),
-        ]),
+        promptPresetsJson: jsonEncode([for (final p in next) p.toJson()]),
       ),
     );
   }
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
+  Future<bool> _persistMcpList(
+    List<EngineMcpServerConfig> list, {
+    L10nKey? toast,
+  }) => persistControllerKv(
+    this,
+    'agent.mcp_servers',
+    jsonEncode(list.map((s) => s.toJson()).toList(growable: false)),
+    savedToastKey: toast,
+  );
+
   @override
   Future<void> persistMcpServers({L10nKey? toast}) async {
-    final payload = jsonEncode(
-      catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: toast,
-    )) {
+    if (await _persistMcpList(catalog.mcpServers, toast: toast)) {
       notify(StoreMask.catalog);
     }
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    final payload = jsonEncode(
-      wire.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: L10nKey.toastSettingsSaved,
-    )) {
-      catalog.mcpServers = <EngineMcpServerConfig>[
-        ...catalog.mcpServers,
-        server.withoutPlaintextEnv(),
-      ];
+    final list = catalog.mcpServers;
+    if (await _persistMcpList([
+      ...list,
+      server,
+    ], toast: L10nKey.toastSettingsSaved)) {
+      catalog.mcpServers = [...list, server.withoutPlaintextEnv()];
       notify(StoreMask.catalog);
     }
   }
@@ -322,15 +309,20 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   Future<EngineMcpDiscoveryReport?> discoverMcpServer(
     EngineMcpServerConfig server,
-  ) => guardOr<EngineMcpDiscoveryReport?>(null, () async {
+  ) => guardNullable(() async {
     final report = await gateway.discoverMcpServer(server);
     final sorted = report.toolNames.toSet().toList()..sort();
     catalog.mcpCachedTools = <String, List<String>>{
       ...catalog.mcpCachedTools,
       server.id: List<String>.unmodifiable(sorted),
     };
-    session.lastDiagnosticKey = null;
-    notify(StoreMask.catalog | StoreMask.sessionComposer);
+    if (prefs.settingsOpen) {
+      clearSettingsDiagnostic();
+      notify(StoreMask.catalog);
+    } else {
+      session.lastDiagnosticKey = null;
+      notify(StoreMask.catalog | StoreMask.sessionComposer);
+    }
     return report;
   });
 
@@ -343,17 +335,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
     final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
-    for (final id in ids) {
-      cleanupThreadState(id);
-    }
-    prefs.splitViewOpen = false;
-    prefs.splitSecondaryThreadId = null;
-    threadStore.openTabIds.clear();
-    threadStore.threads = const <EngineThread>[];
-    threadStore.activeThread = null;
+    ids.forEach(cleanupThreadState);
+    prefs
+      ..splitViewOpen = false
+      ..splitSecondaryThreadId = null;
+    threadStore
+      ..openTabIds.clear()
+      ..threads = const <EngineThread>[]
+      ..activeThread = null
+      ..nodes = const <EngineNode>[]
+      ..branchGeneration += 1;
     session.activeThreadId = null;
-    threadStore.nodes = const <EngineNode>[];
-    threadStore.branchGeneration++;
     liveTurn.clear();
     await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {

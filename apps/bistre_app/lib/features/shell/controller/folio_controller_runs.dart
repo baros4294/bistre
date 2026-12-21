@@ -187,7 +187,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;

@@ -185,6 +185,7 @@ class FolioController extends FolioControllerBase
   bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
+  ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
   MediaOptions get mediaOptions => prefs.mediaOptions;
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
@@ -205,9 +206,7 @@ class FolioController extends FolioControllerBase
 
   void setPendingCrashReport(String? report) {
     final clean = report?.trim();
-    session.pendingCrashReport = (clean == null || clean.isEmpty)
-        ? null
-        : clean;
+    session.pendingCrashReport = clean == null || clean.isEmpty ? null : clean;
     notify(StoreMask.session);
   }
 
@@ -263,25 +262,22 @@ class FolioController extends FolioControllerBase
       threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
-    final parentKey = threadStore.parentKeyOf(node);
-    if (parentKey == '__root__' && threadStore.hasEarlierNodes) return null;
-    final siblings = threadStore.childrenByParent[parentKey];
+    final pk = threadStore.parentKeyOf(node);
+    if (pk == '__root__' && threadStore.hasEarlierNodes) return null;
+    final siblings = threadStore.childrenByParent[pk];
     if (siblings == null || siblings.length <= 1) return null;
     final idx = siblings.indexWhere((n) => n.id == node.id);
-    if (idx < 0) return null;
-    return BranchSlotInfo(
-      parentKey: parentKey,
-      index: idx,
-      total: siblings.length,
-    );
+    return idx < 0
+        ? null
+        : BranchSlotInfo(parentKey: pk, index: idx, total: siblings.length);
   }
 
   void selectSiblingBranch(String parentKey, int delta) {
     final siblings = threadStore.childrenByParent[parentKey];
     if (siblings == null || siblings.length <= 1) return;
-    final current =
+    final cur =
         threadStore.selectedChildIndex[parentKey] ?? (siblings.length - 1);
-    threadStore.selectedChildIndex[parentKey] = (current + delta).clamp(
+    threadStore.selectedChildIndex[parentKey] = (cur + delta).clamp(
       0,
       siblings.length - 1,
     );
@@ -319,34 +315,34 @@ class FolioController extends FolioControllerBase
   String get _contextLimitKey => '${activeProvider?.id ?? ''}\n$activeModelId';
 
   void _ensureContextLimit() {
-    final providerId = activeProvider?.id ?? '';
-    final model = activeModelId;
-    final key = _contextLimitKey;
-    if (providerId.isEmpty ||
-        model.isEmpty ||
-        key == catalog.contextLimitModel) {
+    final pid = activeProvider?.id ?? '',
+        model = activeModelId,
+        key = _contextLimitKey;
+    if (pid.isEmpty || model.isEmpty || key == catalog.contextLimitModel)
       return;
-    }
-    catalog.contextLimitModel = key;
-    catalog.contextLimit = null;
-    catalog.modelInfo = null;
+    catalog
+      ..contextLimitModel = key
+      ..contextLimit = null
+      ..modelInfo = null;
     unawaited(
       gateway
-          .lookupModelCatalogInfo(providerId, model)
+          .lookupModelCatalogInfo(pid, model)
           .then((info) {
-            if (catalog.contextLimitModel != key) return;
-            catalog.modelInfo = info;
-            notify(StoreMask.provider);
+            if (catalog.contextLimitModel == key) {
+              catalog.modelInfo = info;
+              notify(StoreMask.provider);
+            }
           })
           .catchError((Object e) => noteNonFatal('model_info', e)),
     );
     unawaited(
       gateway
-          .modelContextTokens(providerId, model)
+          .modelContextTokens(pid, model)
           .then((limit) {
-            if (catalog.contextLimitModel != key) return;
-            catalog.contextLimit = limit;
-            notify(StoreMask.provider);
+            if (catalog.contextLimitModel == key) {
+              catalog.contextLimit = limit;
+              notify(StoreMask.provider);
+            }
           })
           .catchError((Object e) => noteNonFatal('context_limit', e)),
     );
@@ -381,16 +377,18 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() => nonFatalVoid('load_projects', () async {
-    catalog.projects = await gateway.listProjects();
-  });
+  Future<void> loadProjects() => nonFatalVoid(
+    'load_projects',
+    () async => catalog.projects = await gateway.listProjects(),
+  );
 
   Future<EngineProject?> saveProject(EngineProject project) =>
-      guardOr<EngineProject?>(null, () async {
+      guardNullable(() async {
         final saved = await gateway.saveProject(project);
         catalog.projects = await gateway.listProjects();
         if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
         syncChatFolder();
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         showToast(L10nKey.toastSettingsSaved);
         notify(StoreMask.thread | StoreMask.catalog);
         return saved;
@@ -414,15 +412,10 @@ class FolioController extends FolioControllerBase
     _ => null,
   };
 
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async {
-    if (folder.trim().isEmpty) return null;
-    try {
-      return await gateway.workspaceHooksStatus(folder.trim());
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      return null;
-    }
-  }
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
+      folder.trim().isEmpty
+      ? null
+      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
 
   Future<void> approveProjectHooks(String folder, String digest) =>
       guardVoid(() async {
@@ -488,14 +481,14 @@ class FolioController extends FolioControllerBase
     threadStore.partialThreadSpendMicros = spend;
   }
 
-  @override
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
     final anchor = threadStore.nodes.firstOrNull?.id;
-    if (thread == null || anchor == null || !threadStore.hasEarlierNodes) {
+    if (thread == null ||
+        anchor == null ||
+        !threadStore.hasEarlierNodes ||
+        threadStore.loadingEarlierNodes)
       return false;
-    }
-    if (threadStore.loadingEarlierNodes) return false;
     threadStore.loadingEarlierNodes = true;
     try {
       final page = await gateway.listNodesWindow(
@@ -504,17 +497,14 @@ class FolioController extends FolioControllerBase
         limit: kFeedPage + 1,
       );
       if (threadStore.activeThread?.id != thread ||
-          threadStore.nodes.firstOrNull?.id != anchor) {
+          threadStore.nodes.firstOrNull?.id != anchor)
         return false;
-      }
       final more = page.length > kFeedPage;
-      threadStore.nodes = <EngineNode>[
-        ...(more ? page.sublist(1) : page),
-        ...threadStore.nodes,
-      ];
-      threadStore.hasEarlierNodes = more;
-      threadStore.selectedChildIndex.remove('__root__');
-      threadStore.branchSelectionVersion++;
+      threadStore
+        ..nodes = [...(more ? page.sublist(1) : page), ...threadStore.nodes]
+        ..hasEarlierNodes = more
+        ..selectedChildIndex.remove('__root__')
+        ..branchSelectionVersion += 1;
       if (!more) threadStore.partialThreadSpendMicros = null;
       notify(StoreMask.thread);
       return page.isNotEmpty;
@@ -526,14 +516,12 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  @override
   Future<void> loadEarlierUntil(bool Function() found) async {
     while (!found() && threadStore.hasEarlierNodes) {
       if (!await loadEarlierNodes()) return;
     }
   }
 
-  @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<int> _refreshActiveThreadMeta(

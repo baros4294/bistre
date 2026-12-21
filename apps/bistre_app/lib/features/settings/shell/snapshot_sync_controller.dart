@@ -12,6 +12,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart'
+    show FolioControllerNonFatalExt, failControllerWithToast;
 
 /// Standalone controller for local SQLite database restore and encrypted WebDAV/S3 snapshot sync.
 class SnapshotSyncController extends ChangeNotifier {
@@ -33,58 +35,62 @@ class SnapshotSyncController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> loadConfig() async {
-    try {
-      config = await _folio.gateway.getSyncConfig();
-      _emit();
-    } catch (e) {
-      _folio.noteNonFatal('load_sync_config', e);
-    }
+  Future<void> loadConfig() =>
+      _folio.nonFatalVoid('load_sync_config', () async {
+        config = await _folio.gateway.getSyncConfig();
+        _emit();
+      });
+
+  static String? _cleanPassphrase(String? raw) => switch (raw?.trim()) {
+    final s? when s.isNotEmpty => s,
+    _ => null,
+  };
+
+  void _finishSuccess(L10nKey toast) {
+    _folio.clearSettingsDiagnostic();
+    _folio.showToast(toast);
   }
 
   Future<T> _runBusy<T>(
-    Future<T> Function() action, {
-    required T fallback,
+    T fallbackValue,
+    Future<T> Function() run, {
     L10nKey errorFallback = L10nKey.diagSyncFailed,
   }) async {
-    if (busy) return fallback;
+    if (busy) return fallbackValue;
     busy = true;
     _emit();
     try {
-      return await action();
+      return await run();
     } catch (e) {
-      _reportError(e, fallback: errorFallback);
-      return fallback;
+      failControllerWithToast(_folio, e, fallback: errorFallback);
+      return fallbackValue;
     } finally {
       busy = false;
       _emit();
     }
   }
 
-  Future<bool> saveConfig(EngineSyncConfigInput input) => _runBusy(() async {
-    config = await _folio.gateway.saveSyncConfig(input);
-    conflictManifest = null;
-    _folio.showToast(L10nKey.toastSyncSaved);
-    return true;
-  }, fallback: false);
+  Future<bool> saveConfig(EngineSyncConfigInput input) =>
+      _runBusy<bool>(false, () async {
+        config = await _folio.gateway.saveSyncConfig(input);
+        conflictManifest = null;
+        _finishSuccess(L10nKey.toastSyncSaved);
+        return true;
+      });
 
-  Future<EngineSyncTestResult?> testConnection() => _runBusy(() async {
-    final result = await _folio.gateway.testSyncConnection();
-    _folio.showToast(L10nKey.toastSyncTestOk);
-    return result;
-  }, fallback: null);
-
-  static String? _cleanPass(String? raw) {
-    final s = raw?.trim();
-    return s != null && s.isNotEmpty ? s : null;
-  }
+  Future<EngineSyncTestResult?> testConnection() =>
+      _runBusy<EngineSyncTestResult?>(null, () async {
+        final result = await _folio.gateway.testSyncConnection();
+        _finishSuccess(L10nKey.toastSyncTestOk);
+        return result;
+      });
 
   Future<EngineSyncPushResult?> pushSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
-  }) => _runBusy(() async {
+  }) => _runBusy<EngineSyncPushResult?>(null, () async {
     final result = await _folio.gateway.pushSyncSnapshot(
-      passphrase: _cleanPass(passphrase),
+      passphrase: _cleanPassphrase(passphrase),
       forceOverwrite: forceOverwrite,
     );
     if (result.isConflict) {
@@ -94,36 +100,28 @@ class SnapshotSyncController extends ChangeNotifier {
     }
     conflictManifest = null;
     config = await _folio.gateway.getSyncConfig();
-    _folio.showToast(L10nKey.toastSyncPushed);
+    _finishSuccess(L10nKey.toastSyncPushed);
     return result;
-  }, fallback: null);
+  });
 
-  Future<bool> pullSnapshot({String? passphrase}) => _runBusy(() async {
-    await _folio.gateway.pullSyncSnapshot(passphrase: _cleanPass(passphrase));
-    conflictManifest = null;
-    await _reloadAfterRestore();
-    _folio.showToast(L10nKey.toastSyncPulled);
-    return true;
-  }, fallback: false);
+  Future<bool> pullSnapshot({String? passphrase}) =>
+      _runBusy<bool>(false, () async {
+        await _folio.gateway.pullSyncSnapshot(
+          passphrase: _cleanPassphrase(passphrase),
+        );
+        conflictManifest = null;
+        await _reloadAfterRestore();
+        _finishSuccess(L10nKey.toastSyncPulled);
+        return true;
+      });
 
-  Future<bool> restoreDatabaseFrom(String srcPath) => _runBusy(
-    () async {
-      await _folio.gateway.restoreDatabase(srcPath);
-      await _reloadAfterRestore();
-      _folio.showToast(L10nKey.toastDatabaseRestored);
-      return true;
-    },
-    fallback: false,
-    errorFallback: L10nKey.diagStorageIoError,
-  );
-
-  void _reportError(Object error, {required L10nKey fallback}) {
-    _folio.fail(error);
-    _folio.showToast(
-      L10nKey.byKey[FolioController.extractDiagnosticKey(error)] ?? fallback,
-      tone: ToastTone.error,
-    );
-  }
+  Future<bool> restoreDatabaseFrom(String srcPath) =>
+      _runBusy<bool>(false, () async {
+        await _folio.gateway.restoreDatabase(srcPath);
+        await _reloadAfterRestore();
+        _finishSuccess(L10nKey.toastDatabaseRestored);
+        return true;
+      }, errorFallback: L10nKey.diagStorageIoError);
 
   Future<void> _reloadAfterRestore() async {
     final health = await _folio.gateway.getHealth();
@@ -138,14 +136,15 @@ class SnapshotSyncController extends ChangeNotifier {
     _folio.session.health = snap.health;
     _folio.replaceSettings(snap.settings);
     await _folio.onLocaleSynced?.call(_folio.prefs.settings.locale);
-    _folio.catalog.providers = snap.providers;
-    _folio.catalog.assistants = snap.assistants;
-    _folio.threadStore.threads = _folio.withoutPendingDeletes(snap.threads);
-    if (_folio.threadStore.threads.isNotEmpty) {
-      final first = _folio.threadStore.threads.first;
+    _folio.catalog
+      ..providers = snap.providers
+      ..assistants = snap.assistants;
+    final threads = _folio.withoutPendingDeletes(snap.threads);
+    _folio.threadStore.threads = threads;
+    if (threads.isNotEmpty) {
       await _folio.activateThread(
-        first,
-        snapshot: snap.activeThreadId == first.id ? snap : null,
+        threads.first,
+        snapshot: snap.activeThreadId == threads.first.id ? snap : null,
       );
     }
     await _folio.refreshStorageFiles();
@@ -200,55 +199,53 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     final ctrl = widget.controller;
     return ListenableBuilder(
       listenable: _sync,
-      builder: (context, _) => BistreActionBar(
-        breakpoint: 520,
-        secondary: [
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsStorageBackupDb),
-            compact: true,
-            onPressed: widget.onBackup,
-          ),
-          if (_pendingRestorePath case final restorePath?) ...[
+      builder: (context, _) {
+        final blocked = _sync.busy || ctrl.hasAnyActiveRun;
+        return BistreActionBar(
+          breakpoint: 520,
+          secondary: [
             EngravedButton(
-              key: const Key('storage.restore.confirm'),
-              label: l10n.t(
-                L10nKey.settingsStorageRestoreDbConfirm,
-                <String, Object?>{
-                  'name': restorePath.split(RegExp(r'[/\\]')).last,
-                },
+              label: l10n.t(L10nKey.settingsStorageBackupDb),
+              compact: true,
+              onPressed: widget.onBackup,
+            ),
+            if (_pendingRestorePath case final p?) ...[
+              EngravedButton(
+                key: const Key('storage.restore.confirm'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDbConfirm, {
+                  'name': p.split(RegExp(r'[/\\]')).last,
+                }),
+                compact: true,
+                icon: BistreUiIcon.refresh,
+                iconColor: theme.statusErr,
+                onPressed: blocked
+                    ? null
+                    : () {
+                        setState(() => _pendingRestorePath = null);
+                        unawaited(_sync.restoreDatabaseFrom(p));
+                      },
               ),
-              compact: true,
-              icon: BistreUiIcon.refresh,
-              iconColor: theme.statusErr,
-              onPressed: _sync.busy || ctrl.hasAnyActiveRun
-                  ? null
-                  : () {
-                      setState(() => _pendingRestorePath = null);
-                      unawaited(_sync.restoreDatabaseFrom(restorePath));
-                    },
-            ),
+              EngravedButton(
+                key: const Key('storage.restore.cancel'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDbCancel),
+                compact: true,
+                onPressed: () => setState(() => _pendingRestorePath = null),
+              ),
+            ] else
+              EngravedButton(
+                key: const Key('storage.restore'),
+                label: l10n.t(L10nKey.settingsStorageRestoreDb),
+                compact: true,
+                onPressed: blocked ? null : () => unawaited(_pickRestoreFile()),
+              ),
             EngravedButton(
-              key: const Key('storage.restore.cancel'),
-              label: l10n.t(L10nKey.settingsStorageRestoreDbCancel),
+              label: l10n.t(L10nKey.settingsStorageCleanUnused),
               compact: true,
-              onPressed: () => setState(() => _pendingRestorePath = null),
+              onPressed: () => unawaited(ctrl.cleanUnusedStorageFiles()),
             ),
-          ] else
-            EngravedButton(
-              key: const Key('storage.restore'),
-              label: l10n.t(L10nKey.settingsStorageRestoreDb),
-              compact: true,
-              onPressed: _sync.busy || ctrl.hasAnyActiveRun
-                  ? null
-                  : () => unawaited(_pickRestoreFile()),
-            ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsStorageCleanUnused),
-            compact: true,
-            onPressed: () => unawaited(ctrl.cleanUnusedStorageFiles()),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }

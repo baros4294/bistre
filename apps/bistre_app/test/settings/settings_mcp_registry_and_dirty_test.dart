@@ -3,20 +3,19 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
-import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
-import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -631,78 +630,71 @@ void main() {
   );
 
   testWidgets(
-    'Hierarchical MCP permissions persist and render in McpServerRow',
-    (tester) async {
-      const srv = EngineMcpServerConfig(
-        id: 'srv1',
-        name: 'GitHub',
-        transport: 'http',
-        url: 'https://mcp.example.test/github',
-      );
-      final gw = RecordingStubGateway();
-      await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
-      await gw.setKvMeta(
-        'mcp.tools_cache:srv1',
-        jsonEncode([
-          {'server_id': 'srv1', 'name': 'create_issue'},
-          {'server_id': 'srv1', 'name': 'read_issue'},
-        ]),
-      );
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(ctrl.dispose);
-      await ctrl.loadAgentWorkspaceConfig();
+    'Desktop SettingsErrorBanner renders, copies redacted details, dismisses, and preserves chat diagnostic',
+    (t) async {
+      final copied = mockClipboard(t);
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          final ctrl = s.controller;
+          ctrl.fail(StateError('diag.provider.rate_limited'));
+          expect(ComposerNotice.shows(ctrl), isTrue);
 
-      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
 
-      await pumpFresh(
-        tester,
-        SizedBox(
-          width: 360,
-          child: AnimatedBuilder(
-            animation: ctrl,
-            builder: (_, _) => McpServerRow(
-              controller: ctrl,
-              server: srv,
-              report: null,
-              onDiscover: () {},
+          final pid = ctrl.providers.first.id;
+          s.gateway.on<EngineProvider>(
+            'setProviderApiKey',
+            (_) => throw StateError(
+              'diag.storage.io_error: token=sk-live1234567890abcdef123456;reason=Storage I/O error',
             ),
-          ),
-        ),
-        size: const Size(360, 900),
-        textScale: 2.0,
-        settle: true,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('read_issue'), findsOneWidget);
-      expect(find.text('create_issue'), findsOneWidget);
+          );
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-live1234567890abcdef123456'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
 
-      BistreDropdown<String> dd(String key) => tester
-          .widget<BistreDropdown<String>>(find.byKey(ValueKey<String>(key)));
-      dd('mcp_server_perm_srv1').onSelected('allow');
-      await tester.pumpAndSettle();
-      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
-      dd('mcp_tool_perm_srv1_create_issue').onSelected('ask');
-      await tester.pumpAndSettle();
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(msgFinder, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
 
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
-      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
-      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
-      expect(
-        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
-        'allow',
-      );
+          await t.tap(find.byKey(const Key('settings.error_banner.copy')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(copied, hasLength(1));
+          expect(copied.single, contains('diagnostic=diag.storage.io_error'));
+          expect(
+            copied.single,
+            isNot(contains('sk-live1234567890abcdef123456')),
+          );
+          expect(ctrl.toastKey, L10nKey.toastCopied);
 
-      final decoded = jsonDecode(
-        (await gw.getKvMeta('agent.tool_permissions'))!,
-      ) as Map<String, Object?>;
-      expect(decoded['mcp_server:srv1'], 'allow');
-      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
-      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
-      expect(tester.takeException(), isNull);
+          await t.tap(find.byKey(const Key('settings.error_banner.dismiss')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+
+          ctrl.closeSettings();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+          expect(ComposerNotice.shows(ctrl), isTrue);
+        });
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

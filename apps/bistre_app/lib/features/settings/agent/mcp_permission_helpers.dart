@@ -4,60 +4,47 @@ import '../../../bridge/bistre_engine.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/stores/thread_workspace_helpers.dart';
 
-/// Permission key for a whole MCP server in `agent.tool_permissions`.
 String mcpServerPermissionKey(String serverId) => 'mcp_server:$serverId';
 
-/// Permission key for a single MCP tool in `agent.tool_permissions`.
 String mcpToolPermissionKey(String serverId, String toolName) =>
     'mcp_tool:$serverId:$toolName';
 
-/// Cached discovered tool names for [serverId], sorted alphabetically.
 List<String> cachedMcpToolsFor(FolioControllerBase ctrl, String serverId) =>
     ctrl.catalog.mcpCachedTools[serverId] ?? const <String>[];
 
-/// Explicit override (`'ask'`, `'allow'`, `'off'`) for [key], or `'inherit'` when unset.
 String mcpPermissionOverrideFor(FolioControllerBase ctrl, String key) =>
     ctrl.threadStore.toolPermissions[key] ?? 'inherit';
 
-/// Effective permission for [serverId] (`server` -> global `'mcp'`).
 String effectiveMcpServerPermissionFor(FolioControllerBase ctrl, String id) =>
     ctrl.threadStore.toolPermissions[mcpServerPermissionKey(id)] ??
     ctrl.threadStore.toolPermissions['mcp'] ??
     'ask';
 
-/// Effective permission for `(id, tool)` (`tool` -> `server` -> global `'mcp'`).
 String effectiveMcpToolPermissionFor(
-  FolioControllerBase ctrl,
+  FolioControllerBase c,
   String id,
-  String tool,
+  String t,
 ) =>
-    ctrl.threadStore.toolPermissions[mcpToolPermissionKey(id, tool)] ??
-    effectiveMcpServerPermissionFor(ctrl, id);
+    c.threadStore.toolPermissions[mcpToolPermissionKey(id, t)] ??
+    effectiveMcpServerPermissionFor(c, id);
 
-/// Persists or clears (`mode == 'inherit'`) an MCP permission override at [key].
 Future<void> setMcpPermissionOverride(
-  FolioControllerBase ctrl,
+  FolioControllerBase c,
   String key,
   String mode,
-) => persistToolPermission(ctrl, key, mode == 'inherit' ? null : mode);
+) => persistToolPermission(c, key, mode == 'inherit' ? null : mode);
 
-/// Toggles an MCP tool from the composer context panel: writes `'off'` when disabling,
-/// or clears the tool override to restore inherited behavior when enabling (falling back
-/// to `'ask'` if the inherited server/global default is `'off'`).
 Future<void> setMcpToolEnabledFromContext(
-  FolioControllerBase ctrl,
-  String serverId,
-  String toolName,
+  FolioControllerBase c,
+  String sid,
+  String tool,
   bool enabled,
-) => setMcpPermissionOverride(
-  ctrl,
-  mcpToolPermissionKey(serverId, toolName),
-  !enabled
+) {
+  final mode = !enabled
       ? 'off'
-      : effectiveMcpServerPermissionFor(ctrl, serverId) == 'off'
-      ? 'ask'
-      : 'inherit',
-);
+      : (effectiveMcpServerPermissionFor(c, sid) == 'off' ? 'ask' : 'inherit');
+  return setMcpPermissionOverride(c, mcpToolPermissionKey(sid, tool), mode);
+}
 
 /// Loads cached discovered tool names (`mcp.tools_cache:<server_id>`) for all configured MCP servers.
 Future<Map<String, List<String>>> loadCachedMcpToolsForServers(
@@ -65,25 +52,25 @@ Future<Map<String, List<String>>> loadCachedMcpToolsForServers(
   List<EngineMcpServerConfig> servers,
 ) async {
   if (servers.isEmpty) return const {};
-  final rawList = await Future.wait(
+  final raws = await Future.wait(
     servers.map((s) => ctrl.gateway.getKvMeta('mcp.tools_cache:${s.id}')),
   );
-  final result = <String, List<String>>{};
+  final out = <String, List<String>>{};
   for (var i = 0; i < servers.length; i++) {
-    final raw = rawList[i];
-    if (raw == null || raw.trim().isEmpty) continue;
+    final raw = raws[i]?.trim() ?? '';
+    if (raw.isEmpty) continue;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List<Object?>) continue;
-      final names = {
-        for (final item in decoded)
-          if (item case {'name': final String n} when n.trim().isNotEmpty)
-            n.trim(),
-      }.toList()..sort();
-      if (names.isNotEmpty) result[servers[i].id] = List.unmodifiable(names);
+      if (jsonDecode(raw) case final List<Object?> items) {
+        final names = {
+          for (final x in items)
+            if (x case {'name': final String n} when n.trim().isNotEmpty)
+              n.trim(),
+        }.toList()..sort();
+        if (names.isNotEmpty) out[servers[i].id] = List.unmodifiable(names);
+      }
     } on FormatException catch (e) {
       ctrl.noteNonFatal('mcp_tools_cache_decode', e);
     }
   }
-  return result;
+  return out;
 }

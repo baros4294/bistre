@@ -94,12 +94,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final status = threadStore.workspaceHooks;
     final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
+    });
     await refreshWorkspaceHooks();
   }
 
@@ -254,14 +252,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId, showErrorToast: true);
+    final count = await fetchModelsForProvider(
+      providerId,
+      showErrorToast: true,
+    );
     sw.stop();
-    if (session.lastDiagnosticKey == null) {
+    if (count != null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': modelsForProvider(providerId).length,
+          'count': count,
         },
         tone: ToastTone.ok,
       );

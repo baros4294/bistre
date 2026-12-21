@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../folio_controller_base.dart';
-import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
 import 'pending_delete_queue.dart';
 
@@ -182,8 +181,7 @@ class CatalogPendingDeletes {
     int? removeIndex,
   }) async {
     if (_apiKeys.containsKey(pid)) await commitApiKeyNow(c, pid);
-    final existing = await c.guardOr<List<String>?>(
-      null,
+    final existing = await c.guardNullable(
       () async => List<String>.of(await c.gateway.getProviderApiKeys(pid)),
     );
     if (existing == null) return false;
@@ -346,17 +344,14 @@ class CatalogPendingDeletes {
     }
     for (final pid in _apiKeys.drain()) {
       flushed = true;
-      final snap = _apiKeySnaps.remove(pid);
-      if (snap != null) {
+      if (_apiKeySnaps.remove(pid) case final snap?) {
         final rem = List<String>.of(snap.remaining);
         snap.wipe();
         await run('flush_key', () => _writeApiKeys(c, pid, rem));
         rem.clear();
       }
     }
-    if (_mcp.drain().isNotEmpty) {
-      await run('flush_mcp', () => c.persistMcpServers());
-    }
+    if (_mcp.drain().isNotEmpty) await run('flush_mcp', c.persistMcpServers);
     for (final id in _memory.drain()) {
       await run('flush_memory', () => c.gateway.deleteMemoryEntry(id));
     }

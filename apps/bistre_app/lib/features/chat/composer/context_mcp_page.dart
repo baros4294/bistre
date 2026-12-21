@@ -26,7 +26,7 @@ Widget _mcpTokenRow(
   bool muted = false,
   Widget? trailing,
 }) {
-  final tokenText = InkText(
+  final tok = InkText(
     l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
     role: InkTextRole.captionMeta,
   );
@@ -43,10 +43,10 @@ Widget _mcpTokenRow(
         color: muted ? theme.inkMuted : null,
       ),
       control: trailing == null
-          ? tokenText
+          ? tok
           : Row(
               mainAxisSize: MainAxisSize.min,
-              children: [tokenText, const SizedBox(width: 8), trailing],
+              children: [tok, const SizedBox(width: 8), trailing],
             ),
     ),
   );
@@ -61,8 +61,7 @@ Widget buildContextMcpPage(
   VoidCallback onBack, {
   ContextMcpToolToggle? onToggleTool,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -97,27 +96,27 @@ Widget buildContextMcpPage(
             children: [
               for (final srv in breakdown.mcp) ...[
                 _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
-                for (final tool in srv.tools)
+                for (final t in srv.tools)
                   _mcpTokenRow(
                     theme,
                     l10n,
-                    tool.deferred
+                    t.deferred
                         ? l10n.t(L10nKey.chatContextToolOnDemand, {
-                            'name': tool.name,
+                            'name': t.name,
                           })
-                        : tool.name,
-                    tool.tokens,
-                    muted: tool.deferred || tool.disabled,
+                        : t.name,
+                    t.tokens,
+                    muted: t.deferred || t.disabled,
                     trailing: onToggleTool == null
                         ? null
                         : BistreSwitch(
                             key: ValueKey(
-                              'context_mcp_toggle_${srv.serverId}_${tool.name}',
+                              'context_mcp_toggle_${srv.serverId}_${t.name}',
                             ),
-                            value: !tool.disabled,
-                            semanticsLabel: tool.name,
+                            value: !t.disabled,
+                            semanticsLabel: t.name,
                             onChanged: (on) => unawaited(
-                              onToggleTool(srv.serverId, tool.name, on),
+                              onToggleTool(srv.serverId, t.name, on),
                             ),
                           ),
                   ),

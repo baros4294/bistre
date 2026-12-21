@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
+import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -12,6 +15,7 @@ import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/host_memory.dart';
 import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -531,6 +535,82 @@ void main() {
       expect(stored.theme, nextTheme);
       expect(stored.windowBoundsJson, contains('990'));
       await shell.dispose();
+    },
+  );
+
+  testWidgets(
+    'Hierarchical MCP permissions persist and render in McpServerRow',
+    (tester) async {
+      const srv = EngineMcpServerConfig(
+        id: 'srv1',
+        name: 'GitHub',
+        transport: 'http',
+        url: 'https://mcp.example.test/github',
+      );
+      final gw = RecordingStubGateway();
+      await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
+      await gw.setKvMeta(
+        'mcp.tools_cache:srv1',
+        jsonEncode([
+          {'server_id': 'srv1', 'name': 'create_issue'},
+          {'server_id': 'srv1', 'name': 'read_issue'},
+        ]),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.loadAgentWorkspaceConfig();
+
+      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
+
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 360,
+          child: AnimatedBuilder(
+            animation: ctrl,
+            builder: (_, _) => McpServerRow(
+              controller: ctrl,
+              server: srv,
+              report: null,
+              onDiscover: () {},
+            ),
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('read_issue'), findsOneWidget);
+      expect(find.text('create_issue'), findsOneWidget);
+
+      BistreDropdown<String> dd(String key) => tester
+          .widget<BistreDropdown<String>>(find.byKey(ValueKey<String>(key)));
+      dd('mcp_server_perm_srv1').onSelected('allow');
+      await tester.pumpAndSettle();
+      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
+      dd('mcp_tool_perm_srv1_create_issue').onSelected('ask');
+      await tester.pumpAndSettle();
+
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
+      expect(
+        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
+        'allow',
+      );
+
+      final decoded = jsonDecode(
+        (await gw.getKvMeta('agent.tool_permissions'))!,
+      ) as Map<String, Object?>;
+      expect(decoded['mcp_server:srv1'], 'allow');
+      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
+      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
+      expect(tester.takeException(), isNull);
     },
   );
 }
