@@ -263,15 +263,15 @@ class AskUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final answer = onAnswer;
-    return const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12).pad(
+    return BistreSpacing.only(b: BistreSpacing.s12).pad(
       FolioSurface(
         tone: FolioTone.elevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
           children: [
             InkText(question.question, color: theme.inkPrimary),
-            if (question.options.isNotEmpty) ...[
-              const SizedBox(height: BistreSpacing.s8),
+            if (question.options.isNotEmpty)
               Wrap(
                 spacing: BistreSpacing.s8,
                 runSpacing: BistreSpacing.s8,
@@ -284,7 +284,6 @@ class AskUserCard extends StatelessWidget {
                     ),
                 ],
               ),
-            ],
           ],
         ),
       ),

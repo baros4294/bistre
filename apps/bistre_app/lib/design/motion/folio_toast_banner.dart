@@ -124,10 +124,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s4,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [dot, const SizedBox(width: 9), text],
-        ),
+        Row(mainAxisSize: MainAxisSize.min, spacing: 9, children: [dot, text]),
         if (action != null) action,
         EngravedButton(
           label: widget.extendLabel!,

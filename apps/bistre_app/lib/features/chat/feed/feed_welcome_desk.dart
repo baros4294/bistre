@@ -43,6 +43,7 @@ class FolioWelcomeDesk extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: BistreSpacing.s24,
                     children: [
                       DecoratedBox(
                         decoration: rubricMark(theme),
@@ -53,14 +54,12 @@ class FolioWelcomeDesk extends StatelessWidget {
                           BistreSpacing.s4,
                         ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
                       ),
-                      if (needsSetup) ...[
-                        const SizedBox(height: BistreSpacing.s24),
+                      if (needsSetup)
                         ProviderQuickSetupCard(
                           controller: controller,
                           onOpenProviders: () =>
                               controller.openSettings(SettingsTab.providers),
                         ),
-                      ],
                     ],
                   ),
                 )

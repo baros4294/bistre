@@ -44,17 +44,16 @@ class BistreSelectionFrame extends StatelessWidget {
     final body = inline
         ? Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
               child.flexible,
-              if (selected) ...[
-                const SizedBox(width: 4),
+              if (selected)
                 ExcludeSemantics(
                   child: BistreUiIcon.check.glyph(
                     checkSize,
                     checkColor ?? theme.inkPrimary,
                   ),
                 ),
-              ],
             ],
           )
         : child;

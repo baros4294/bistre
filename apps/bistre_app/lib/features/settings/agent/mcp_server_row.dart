@@ -235,11 +235,11 @@ class _McpServerRowState extends State<McpServerRow> {
             'count': tools.length,
           }),
           compact: true,
-          leading: BistreIcon(
-            _toolsExpanded ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-            size: 11,
-            color: theme.inkSecondary,
-          ),
+          leading:
+              (_toolsExpanded
+                      ? BistreUiIcon.chevronDown
+                      : BistreUiIcon.chevronEnd)
+                  .glyph(11, theme.inkSecondary),
           onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
         ).align(AlignmentDirectional.centerStart),
         DisclosureReveal(

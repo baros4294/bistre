@@ -428,7 +428,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
       builder: (_, hovered, focused) => bistrePanel(
         hovered || focused || rowIdx == _selectedRow ? theme.hoverTint : null,
         radius: BistreRadius.control,
-        child: (const EdgeInsetsDirectional.symmetric(horizontal: 8)).pad(
+        child: BistreSpacing.sym(8).pad(
           Row(
             children: [
               InkText.caption(

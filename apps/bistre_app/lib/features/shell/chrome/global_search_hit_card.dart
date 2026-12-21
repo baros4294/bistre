@@ -223,7 +223,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       timestamp =
           '${dt.year}-$m-$d · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
     }
-    return (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+    return BistreSpacing.only(b: 4).pad(
       buildPaletteTile(
         theme: theme,
         semanticsLabel: '$title, $roleLabel, $timestamp: ${hit.snippet}',

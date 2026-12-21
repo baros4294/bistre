@@ -180,15 +180,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
               radius: BistreRadius.control,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
                   ring,
-                  if (widget.showLabel && shortLabel != null) ...[
-                    const SizedBox(width: 6),
+                  if (widget.showLabel && shortLabel != null)
                     InkText.caption(
                       shortLabel,
                       color: hovered ? theme.inkSecondary : theme.inkMuted,
                     ),
-                  ],
                 ],
               ),
             ),

@@ -135,7 +135,7 @@ class ThinkingLevelsChecklist extends StatelessWidget {
     final label = l10n.t(stop.$2);
     return Padding(
       key: ValueKey('thinking_level_row_${stop.$1}'),
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
+      padding: BistreSpacing.xy(0, 8),
       child: LabelControlLayout(
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

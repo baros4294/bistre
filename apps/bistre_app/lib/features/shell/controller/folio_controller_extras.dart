@@ -336,14 +336,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }, 0);
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) =>
-      runNonFatal('mcp_import', () async {
-        final raw = await readFileStringCapped(
-          File(filePath),
-          kMaxMcpConfigBytes,
-        );
-        return importMcpJsonText(raw);
-      }, 0);
+  Future<int> importMcpJsonFile(String filePath) => runNonFatal(
+    'mcp_import',
+    () async => importMcpJsonText(
+      await readFileStringCapped(File(filePath), kMaxMcpConfigBytes),
+    ),
+    0,
+  );
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
       runNonFatal('split_preview_nodes', () async {

@@ -7,7 +7,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
@@ -277,7 +276,6 @@ mixin FolioSessionMixin on FolioControllerBase {
           notify(StoreMask.sessionComposer);
         }
       });
-
   Future<bool> _reloadPendingSteering(String tid, {L10nKey? toast}) async {
     final list = await gateway.listPendingSteering(tid);
     if (session.disposed) return false;

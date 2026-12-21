@@ -13,7 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
-    show FolioControllerNonFatalExt, failControllerWithToast;
+    show failControllerWithToast;
 
 /// Standalone controller for local SQLite database restore and encrypted WebDAV/S3 snapshot sync.
 class SnapshotSyncController extends ChangeNotifier {

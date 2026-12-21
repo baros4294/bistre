@@ -103,12 +103,12 @@ class AssistantListTile extends StatelessWidget {
         ? assistant.roleSubtitle
         : assistant.systemPrompt;
 
-    return (const EdgeInsetsDirectional.only(bottom: 3)).pad(
+    return BistreSpacing.only(b: 3).pad(
       _sidebarRowFrame(
         theme,
         isSelected: isSelected,
         forceShowActions: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         semanticsLabel: assistant.name,
         onTap: onTap,
         leading: Row(
@@ -235,7 +235,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
             isConfirmingDelete: widget.isConfirmingDelete,
           );
     return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 2),
+      padding: BistreSpacing.only(b: 2),
       child: ContextMenuRegion(
         entries: entries,
         child: ValueListenableBuilder<bool>(
@@ -248,7 +248,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 : widget.isSelected,
             forceShowActions: widget.isConfirmingDelete || menuOpen,
             hideActions: widget.selectionMode,
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+            padding: BistreSpacing.steb(10, 8, 6, 8),
             semanticsLabel: widget.thread.title,
             onTap: widget.onTap,
             leading: Row(
@@ -257,7 +257,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   SidebarSelectionCheckbox(checked: widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
-                  (const EdgeInsetsDirectional.only(end: 8)).pad(
+                  BistreSpacing.only(e: 8).pad(
                     SizedBox(
                       width: kRubricMarkWidth,
                       height: 18,
@@ -311,7 +311,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
               ),
             ],
             restBadge: widget.thread.isPinned
-                ? (const EdgeInsetsDirectional.only(end: 4)).pad(
+                ? BistreSpacing.only(e: 4).pad(
                     BistreUiIcon.pinFilled.glyph(
                       12,
                       theme.accentBrass.withValues(alpha: 0.78),
@@ -342,11 +342,7 @@ Widget quietSidebarAction(
     child: BistreSpacing.xy(10, 8).pad(
       Row(
         children: [
-          BistreIcon(
-            icon,
-            size: 15,
-            color: selected ? theme.accentBrass : theme.inkSecondary,
-          ),
+          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
           const SizedBox(width: 9),
           InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
         ],
@@ -385,7 +381,7 @@ Widget _runStateMark(
     ),
     ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, null),
   };
-  return (const EdgeInsetsDirectional.symmetric(horizontal: 6)).pad(
+  return BistreSpacing.sym(6).pad(
     BistreStatusMark(
       shape: shape,
       color: color,

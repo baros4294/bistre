@@ -561,7 +561,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                                   BistreSpacing.readingWidthMax,
                                 ) +
                                 88)))
-              (const EdgeInsetsDirectional.only(end: 10))
+              BistreSpacing.only(e: 10)
                   .pad(
                     ValueListenableBuilder(
                       valueListenable: _navRailScrollActive,

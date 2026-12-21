@@ -110,7 +110,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
       bottom: DisclosureReveal(
         open: _open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: const EdgeInsetsDirectional.only(top: BistreSpacing.s12).pad(
+        child: BistreSpacing.only(t: BistreSpacing.s12).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -175,7 +175,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
     final ctrl = widget.controller;
 
-    return const EdgeInsetsDirectional.only(bottom: 6).pad(
+    return BistreSpacing.only(b: 6).pad(
       BistreColorPickerButton(
         color: liveColor,
         semanticsLabel: l10n.t(labelKey),
@@ -193,6 +193,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                 : theme.borderHairline,
             child: BistreSpacing.steb(10, 8, 6, 8).pad(
               Row(
+                spacing: 4,
                 children: [
                   PressableArea(
                     key: ValueKey<String>('surface_token_$tokenKey'),
@@ -233,8 +234,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                       ],
                     ),
                   ).exp,
-                  if (isOverridden) ...[
-                    const SizedBox(width: 4),
+                  if (isOverridden)
                     BistreIconButton(
                       icon: BistreUiIcon.refresh,
                       size: 12,
@@ -246,7 +246,6 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                       onPressed: () =>
                           _updateOverrides(overrides.withToken(tokenKey, null)),
                     ),
-                  ],
                 ],
               ),
             ),

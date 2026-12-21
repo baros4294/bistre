@@ -42,7 +42,7 @@ class PassageBranchPager extends StatelessWidget {
               semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
               onPressed: index > 0 ? () => onDelta(-1) : null,
             ),
-            (const EdgeInsetsDirectional.symmetric(horizontal: 3)).pad(
+            BistreSpacing.sym(3).pad(
               InkText.caption(
                 l10n.t(L10nKey.chatBranchIndicator, {
                   'current': index + 1,

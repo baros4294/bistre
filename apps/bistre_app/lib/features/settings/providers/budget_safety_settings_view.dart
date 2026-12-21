@@ -164,6 +164,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s24,
           children: [
             BudgetTodaySpendCard(
               spendBadgeLabel: spendBadgeLabel,
@@ -171,9 +172,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               ratio: ratio,
               reduceMotionOverride: ctrl.reduceMotionOverride,
             ),
-            const SizedBox(height: BistreSpacing.s24),
             SpendBreakdownSection(controller: ctrl),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
@@ -256,7 +255,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               anchorKey: 'trust.prices',
               title: l10n.t(L10nKey.settingsPricesHeading),
@@ -278,7 +276,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
               children: [
@@ -318,7 +315,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [

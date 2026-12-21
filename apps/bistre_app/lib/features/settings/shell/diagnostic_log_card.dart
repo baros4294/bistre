@@ -78,11 +78,7 @@ class MobileSettingsCard extends StatelessWidget {
                             theme.accentBrass.withValues(alpha: 0.14),
                             radius: BistreRadius.control,
                             border: theme.accentBrass.withValues(alpha: 0.45),
-                            child: BistreIcon(
-                              icon,
-                              size: 18,
-                              color: theme.accentBrass,
-                            ).centered,
+                            child: icon.glyph(18, theme.accentBrass).centered,
                           ),
                         ),
                         const SizedBox(width: BistreSpacing.s12),
@@ -118,19 +114,21 @@ class MobileSettingsCard extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     for (final match in visibleMatches)
-                      _MobileMatchChip(
-                        label: match.label,
-                        onPressed: () => onMatchTap(match),
+                      _mobileMatchChip(
+                        theme,
+                        match.label,
+                        () => onMatchTap(match),
                       ),
                     if (hasOverflow && onToggleExpanded != null)
-                      _MobileMatchChip(
-                        label: settingsSearchOverflowLabel(
+                      _mobileMatchChip(
+                        theme,
+                        settingsSearchOverflowLabel(
                           l10n,
                           matches.length,
                           expanded: expanded,
                         ),
+                        onToggleExpanded!,
                         muted: true,
-                        onPressed: onToggleExpanded!,
                       ),
                   ],
                 ),
@@ -142,47 +140,36 @@ class MobileSettingsCard extends StatelessWidget {
   }
 }
 
-class _MobileMatchChip extends StatelessWidget {
-  const _MobileMatchChip({
-    required this.label,
-    required this.onPressed,
-    this.muted = false,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return PressFeedback(
-      pressScale: kRowPressScale,
-      hoverScale: 1,
-      child: PressableArea(
-        label: label,
-        borderRadius: BistreRadius.chip,
-        onPressed: onPressed,
-        child: bistrePanel(
-          muted
-              ? theme.bgSurface
-              : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
-          radius: BistreRadius.chip,
-          border: muted
-              ? theme.borderHairline
-              : theme.accentBrass.withValues(alpha: 0.35),
-          child: BistreSpacing.xy(9, 5).pad(
-            InkText.caption(
-              label,
-              color: muted ? theme.inkSecondary : theme.accentBrass,
-              singleLine: true,
-            ),
-          ),
+Widget _mobileMatchChip(
+  BistreThemeData theme,
+  String label,
+  VoidCallback onPressed, {
+  bool muted = false,
+}) => PressFeedback(
+  pressScale: kRowPressScale,
+  hoverScale: 1,
+  child: PressableArea(
+    label: label,
+    borderRadius: BistreRadius.chip,
+    onPressed: onPressed,
+    child: bistrePanel(
+      muted
+          ? theme.bgSurface
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
+      radius: BistreRadius.chip,
+      border: muted
+          ? theme.borderHairline
+          : theme.accentBrass.withValues(alpha: 0.35),
+      child: BistreSpacing.xy(9, 5).pad(
+        InkText.caption(
+          label,
+          color: muted ? theme.inkSecondary : theme.accentBrass,
+          singleLine: true,
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);
 
 /// Secret-redacted in-memory app log row inside Settings > Updates & Storage:
 /// one-tap Copy log for bug reports, plus a collapsible monospace preview and Clear action.

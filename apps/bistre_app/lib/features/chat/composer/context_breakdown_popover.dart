@@ -286,7 +286,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           },
         ),
         if (widget.uploadedFilesCount > 0)
-          (const EdgeInsetsDirectional.symmetric(vertical: 3)).pad(
+          BistreSpacing.symV(3).pad(
             InkText.caption(
               l10n.t(L10nKey.chatContextFiles, {
                 'count': widget.uploadedFilesCount,
@@ -362,7 +362,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
 
     final tokW = meta(r.t, theme.inkMuted, lo.tokW);
     final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
-    final content = (const EdgeInsetsDirectional.symmetric(vertical: 4)).pad(
+    final content = BistreSpacing.symV(4).pad(
       LabelControlLayout(
         gap: 6,
         stackGap: 2,
@@ -384,7 +384,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ],
         ),
         control: lo.stack
-            ? (const EdgeInsetsDirectional.only(start: 16))
+            ? BistreSpacing.only(s: 16)
                   .pad(Wrap(spacing: 8, runSpacing: 2, children: [tokW, pctW]))
             : Row(
                 mainAxisSize: MainAxisSize.min,

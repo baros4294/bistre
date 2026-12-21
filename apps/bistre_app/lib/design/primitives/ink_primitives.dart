@@ -649,9 +649,9 @@ class _QuillInputState extends State<QuillInput>
     Widget surface = trailing == null
         ? editorStack
         : Row(
+            spacing: BistreSpacing.s4,
             children: [
               Expanded(child: wrapEditor(editorStack)),
-              const SizedBox(width: BistreSpacing.s4),
               trailing,
             ],
           );
@@ -767,11 +767,9 @@ class InkChip extends StatelessWidget {
                 heightFactor: 1,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
-                    if (leading case final lead?) ...[
-                      lead,
-                      const SizedBox(width: 6),
-                    ],
+                    if (leading case final lead?) lead,
                     Flexible(
                       child: InkText.caption(
                         label,

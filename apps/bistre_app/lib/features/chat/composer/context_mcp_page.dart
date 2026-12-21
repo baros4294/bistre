@@ -29,9 +29,7 @@ Widget _mcpTokenRow(
   final tok = InkText.caption(
     l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
   );
-  return (header
-          ? const EdgeInsetsDirectional.only(top: 6)
-          : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3))
+  return (header ? BistreSpacing.only(t: 6) : BistreSpacing.steb(12, 3, 0, 3))
       .pad(
         LabelControlLayout(
           gap: 8,

@@ -144,12 +144,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < count; i++) ...[
-                if (i > 0) const SizedBox(height: BistreSpacing.s8),
-                row(i),
-              ],
-            ],
+            spacing: BistreSpacing.s8,
+            children: [for (var i = 0; i < count; i++) row(i)],
           );
     final sections = <Widget>[
       if (goal != null)
@@ -243,7 +239,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
         onToggle: _toggleNextRequest,
-        child: _NextRequestSectionBody(controller: ctrl),
+        child: _nextRequestSectionBody(theme, l10n, ctrl),
       ),
     ];
 
@@ -274,7 +270,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           const FolioDivider(),
           ScrollEdgeFade.singleChild(
             fadeColor: theme.bgSurface,
-            padding: const EdgeInsetsDirectional.only(bottom: 16),
+            padding: BistreSpacing.only(b: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -287,11 +283,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           ).exp,
           if (showFooter) ...[
             const FolioDivider(),
-            _KeepAwakeFooter(
-              isAwake: isAwake,
-              needsBatteryAction: needsBatteryAction,
-              controller: ctrl,
-            ),
+            _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
           ],
         ],
       ),
@@ -301,116 +293,99 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   }
 }
 
-class _NextRequestSectionBody extends StatelessWidget {
-  const _NextRequestSectionBody({required this.controller});
-
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final req = controller.inspectedRequest;
-    final err = controller.inspectedRequestError;
-    if (err != null) {
-      return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
-    }
-    if (req == null) {
-      return EngravedButton(
-        label: l10n.t(L10nKey.chatTurnRawRequest),
-        compact: true,
-        onPressed: () => unawaited(controller.refreshPromptInspector()),
-      ).align(AlignmentDirectional.centerStart);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            InkText.caption(
-              '${req.method} ${req.model}',
-              color: theme.inkSecondary,
-              singleLine: true,
-            ).exp,
-            BistreIconButton(
-              icon: BistreUiIcon.copy,
-              size: 13,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-              onPressed: () => unawaited(controller.copyText(req.bodyJson)),
-            ),
-            BistreIconButton(
-              icon: BistreUiIcon.refresh,
-              size: 13,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
-              onPressed: () => unawaited(controller.refreshPromptInspector()),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: 8),
-        ColoredBox(
-          color: theme.bgCanvas,
-          child: ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgCanvas,
-            padding: const EdgeInsetsDirectional.all(8),
-            child: InkText(
-              req.bodyJson,
-              role: InkTextRole.codeBlock,
-              color: theme.inkSecondary,
-            ),
-          ),
-        ).constrain(maxHeight: 240),
-      ],
-    );
+Widget _nextRequestSectionBody(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController controller,
+) {
+  final req = controller.inspectedRequest;
+  final err = controller.inspectedRequestError;
+  if (err != null) {
+    return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
   }
-}
-
-class _KeepAwakeFooter extends StatelessWidget {
-  const _KeepAwakeFooter({
-    required this.isAwake,
-    required this.needsBatteryAction,
-    required this.controller,
-  });
-
-  final bool isAwake, needsBatteryAction;
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return (const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 8)).pad(
+  if (req == null) {
+    return EngravedButton(
+      label: l10n.t(L10nKey.chatTurnRawRequest),
+      compact: true,
+      onPressed: () => unawaited(controller.refreshPromptInspector()),
+    ).align(AlignmentDirectional.centerStart);
+  }
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
       Row(
         children: [
-          BistreUiIcon.awake.glyph(
-            13,
-            isAwake ? theme.accentBrass : theme.inkMuted,
-          ),
-          const SizedBox(width: 8),
           InkText.caption(
-            isAwake
-                ? l10n.t(L10nKey.studioPowerActive)
-                : l10n.t(L10nKey.studioPowerGuardTitle),
+            '${req.method} ${req.model}',
             color: theme.inkSecondary,
             singleLine: true,
           ).exp,
-          if (needsBatteryAction) ...[
-            const SizedBox(width: 8),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
-              compact: true,
-              onPressed: () =>
-                  unawaited(controller.requestAndroidBatteryUnrestricted()),
-            ),
-          ],
+          BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            onPressed: () => unawaited(controller.copyText(req.bodyJson)),
+          ),
+          BistreIconButton(
+            icon: BistreUiIcon.refresh,
+            size: 13,
+            dimension: 28,
+            semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
+            onPressed: () => unawaited(controller.refreshPromptInspector()),
+          ),
         ],
       ),
-    );
-  }
+      const SizedBox(height: 4),
+      InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
+      const SizedBox(height: 8),
+      ColoredBox(
+        color: theme.bgCanvas,
+        child: ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgCanvas,
+          padding: const EdgeInsetsDirectional.all(8),
+          child: InkText(
+            req.bodyJson,
+            role: InkTextRole.codeBlock,
+            color: theme.inkSecondary,
+          ),
+        ),
+      ).constrain(maxHeight: 240),
+    ],
+  );
 }
+
+Widget _keepAwakeFooter(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  bool isAwake,
+  bool needsBatteryAction,
+  FolioController controller,
+) => BistreSpacing.steb(14, 8, 12, 8).pad(
+  Row(
+    spacing: 8,
+    children: [
+      BistreUiIcon.awake.glyph(
+        13,
+        isAwake ? theme.accentBrass : theme.inkMuted,
+      ),
+      InkText.caption(
+        isAwake
+            ? l10n.t(L10nKey.studioPowerActive)
+            : l10n.t(L10nKey.studioPowerGuardTitle),
+        color: theme.inkSecondary,
+        singleLine: true,
+      ).exp,
+      if (needsBatteryAction)
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
+          compact: true,
+          onPressed: () =>
+              unawaited(controller.requestAndroidBatteryUnrestricted()),
+        ),
+    ],
+  ),
+);
 
 /// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
 class GroundingSourceRow extends StatelessWidget {
@@ -435,11 +410,11 @@ class GroundingSourceRow extends StatelessWidget {
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 4, 8),
+      padding: BistreSpacing.steb(10, 8, 4, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          (const EdgeInsetsDirectional.only(top: 2)).pad(
+          BistreSpacing.only(t: 2).pad(
             citationIndex != null
                 ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
                 : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
@@ -456,16 +431,15 @@ class GroundingSourceRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               Row(
+                spacing: 6,
                 children: [
                   InkText.caption(source.host, singleLine: true).flexible,
-                  if (turnNumber != null) ...[
-                    const SizedBox(width: 6),
+                  if (turnNumber != null)
                     InkText.caption(
                       l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
                         'turn': turnNumber,
                       }),
                     ),
-                  ],
                 ],
               ),
               if (cited != null && cited.isNotEmpty) ...[

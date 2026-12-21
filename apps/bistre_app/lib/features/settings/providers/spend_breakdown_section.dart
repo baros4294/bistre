@@ -183,7 +183,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   }) {
     final label = l10n.t(labelKey);
     return InkChip(
-      key: ValueKey<String>(keyName),
+      key: ValueKey(keyName),
       label: label,
       tooltip: l10n.t(hintKey, {hintParam: label}),
       selected: selected,
@@ -222,7 +222,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ],
             ),
             WaxSealBadge(
-              key: const ValueKey<String>('spend_breakdown_total_badge'),
+              key: const ValueKey('spend_breakdown_total_badge'),
               label: totalCostLabel,
               status: badgeStatus,
             ),
@@ -278,13 +278,10 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           if (i > 0) const FolioDivider(),
           BistreSettingRow(
             label: rows[i].label,
-            description: l10n.t(
-              L10nKey.settingsBudgetBreakdownRowMeta,
-              <String, Object?>{
-                'requests': rows[i].requests,
-                'tokens': l10n.compactCount(rows[i].tokens),
-              },
-            ),
+            description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+              'requests': rows[i].requests,
+              'tokens': l10n.compactCount(rows[i].tokens),
+            }),
             trailing: InkText.compact(
               _usd(rows[i].costMicros, rtl),
               color: theme.inkPrimary,
@@ -351,6 +348,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
       boxShadow: theme.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           Wrap(
             spacing: 8,
@@ -379,15 +377,13 @@ class BudgetTodaySpendCard extends StatelessWidget {
               ),
             ],
           ),
-          if (!isUnlimited) ...[
-            const SizedBox(height: 12),
+          if (!isUnlimited)
             FolioProgressBar(
               progress: ratio,
               height: 6,
               color: ratio >= 0.9 ? theme.statusErr : theme.accentBrass,
               reduceMotionOverride: reduceMotionOverride,
             ),
-          ],
         ],
       ),
     );

@@ -120,7 +120,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
           ],
         ).exp,
         if (widget.style == FolioSkeletonStyle.listRows)
-          (const EdgeInsetsDirectional.only(start: BistreSpacing.s16))
+          BistreSpacing.only(s: BistreSpacing.s16)
               .pad(_bar(primaryColor, height: 14, width: spec.trailing)),
       ],
     );
@@ -132,10 +132,7 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
         child: inner,
       );
     }
-    return (const EdgeInsetsDirectional.symmetric(
-      horizontal: BistreSpacing.s16,
-      vertical: 14,
-    )).pad(inner);
+    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(inner);
   }
 
   @override

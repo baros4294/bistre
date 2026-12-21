@@ -221,7 +221,7 @@ class _CommandPaletteState extends State<CommandPalette>
                 : ScrollEdgeFade.singleChild(
                     fadeColor: theme.bgElevated,
                     controller: scrollCtrl,
-                    padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 10),
+                    padding: BistreSpacing.steb(8, 6, 8, 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -266,10 +266,9 @@ class _CommandPaletteState extends State<CommandPalette>
           padding: BistreSpacing.xy(10, 7),
           child: Row(
             children: [
-              BistreIcon(
-                entry.icon,
-                size: 14,
-                color: isSelected ? theme.accentBrass : theme.inkSecondary,
+              entry.icon.glyph(
+                14,
+                isSelected ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 10),
               InkText(

@@ -192,6 +192,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s8,
             children: [
               if (stackTitle)
                 Wrap(
@@ -217,19 +218,15 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                     chatButton,
                   ],
                 ),
-              if (pageEntry != null && stackTitle) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (pageEntry != null && stackTitle)
                 _pageTitle(theme, l10n, pageEntry),
-              ],
-              if (page == null) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (page == null)
                 SettingsSearchField(
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
                   onChanged: () => setState(_expandedMobileSearchTabs.clear),
                 ),
-              ],
             ],
           ),
         ),
@@ -380,7 +377,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       final entry = settingsSearchEntryByAnchor(anchorKey);
       return entry == null
           ? null
-          : l10n.t(L10nKey.settingsSearchRevealed, <String, Object?>{
+          : l10n.t(L10nKey.settingsSearchRevealed, {
               'label': l10n.t(entry.labelKey),
             });
     },

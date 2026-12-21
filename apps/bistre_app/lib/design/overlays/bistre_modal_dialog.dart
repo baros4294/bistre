@@ -51,16 +51,13 @@ class BistreModalDialog extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
+                      spacing: BistreSpacing.s8,
                       children: [
                         Semantics(
                           header: true,
                           child: InkText.title(title, singleLine: true),
                         ).exp,
-                        if (headerTrailing != null) ...[
-                          const SizedBox(width: BistreSpacing.s8),
-                          headerTrailing!,
-                        ],
-                        const SizedBox(width: BistreSpacing.s8),
+                        if (headerTrailing != null) headerTrailing!,
                         bistreCloseButton(
                           closeLabel,
                           onClose,

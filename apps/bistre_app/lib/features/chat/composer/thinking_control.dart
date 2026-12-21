@@ -298,32 +298,30 @@ class _ThinkingControlState extends State<ThinkingControl> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s8,
         children: [
           Row(
+            spacing: 8,
             children: [
               InkText.label(
                 l10n.t(L10nKey.chatReasoningEffort),
                 singleLine: true,
               ).exp,
-              if (explicit) ...[
-                const SizedBox(width: 8),
+              if (explicit)
                 InkText.caption(
                   label,
                   color: theme.accentBrass,
                   textAlign: TextAlign.end,
                   singleLine: true,
                 ).flexible,
-              ],
             ],
           ),
-          const SizedBox(height: BistreSpacing.s8),
           ThinkingEffortPicker(
             value: widget.value,
             onChanged: widget.onChanged,
             reduceMotionOverride: widget.reduceMotionOverride,
             disabledLevels: widget.disabledLevels,
           ),
-          const SizedBox(height: BistreSpacing.s8),
           InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
         ],
       ),

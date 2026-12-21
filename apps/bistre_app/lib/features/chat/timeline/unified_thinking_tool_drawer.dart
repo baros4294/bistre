@@ -235,7 +235,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       children: [
         _buildTrigger(theme, l10n, headerLabel, durLabel, effectiveOpen),
         if (images.isNotEmpty)
-          BistreSpacing.steb(18, 6, 0, 4).pad(
+          BistreSpacing.only(s: 18, t: 6, b: 4).pad(
             ToolResultImages(
               images: images,
               pathResolver: widget.attachmentPathResolver,
@@ -248,7 +248,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         DisclosureReveal(
           open: effectiveOpen,
           reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => BistreSpacing.steb(6, 4, 0, 4).pad(
+          childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
             hasTools
                 ? _buildExpandedToolRail(theme, l10n, _allSteps())
                 : _buildDirectThoughtBody(theme, l10n),
@@ -256,7 +256,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ],
     );
-    return (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8)).pad(
+    return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
           ? _startBorderBox(theme.accentWax, 2, 8, bodyCol)
           : bodyCol,
@@ -286,7 +286,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: (const EdgeInsetsDirectional.symmetric(vertical: 4)).pad(
+        child: BistreSpacing.symV(4).pad(
           Row(
             children: [
               AnimatedRotation(
@@ -300,7 +300,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               ),
               const SizedBox(width: 6),
               if (widget.isStreaming)
-                (const EdgeInsetsDirectional.only(end: 6)).pad(
+                BistreSpacing.only(e: 6).pad(
                   SizedBox.square(
                     dimension: 6,
                     child: DecoratedBox(
@@ -355,7 +355,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ? peek.preview
         : (!peek.isToolActive ? headline : '');
     final fadeBase = widget.peekFadeColor ?? theme.bgCanvas;
-    return (const EdgeInsetsDirectional.fromSTEB(6, 4, 0, 4)).pad(
+    return BistreSpacing.steb(6, 4, 0, 4).pad(
       _startBorderBox(
         theme.accentBrass.withValues(alpha: 0.45),
         1.5,
@@ -365,7 +365,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (peek.isToolActive && headline.isNotEmpty)
-              (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+              BistreSpacing.only(b: 4).pad(
                 InkText.caption(
                   headline,
                   color: theme.inkPrimary,
@@ -469,7 +469,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             isStreaming: widget.isStreaming,
           ),
           if (widget.onQuoteThinking != null || showBottomCollapse)
-            (const EdgeInsetsDirectional.only(top: 4)).pad(
+            BistreSpacing.only(t: 4).pad(
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [

@@ -211,12 +211,9 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> cycleTab(int delta) async {
     final tabs = openTabs;
     if (tabs.length < 2) return;
-    final activeId = threadStore.activeThread?.id;
-    final here = tabs.indexWhere((t) => t.id == activeId);
-    final start = here < 0 ? 0 : here;
-    final next = (start + delta) % tabs.length;
-    final wrapped = next < 0 ? next + tabs.length : next;
-    await selectThread(tabs[wrapped].id);
+    final here = tabs.indexWhere((t) => t.id == threadStore.activeThread?.id);
+    final next = ((here < 0 ? 0 : here) + delta) % tabs.length;
+    await selectThread(tabs[next < 0 ? next + tabs.length : next].id);
   }
 
   void _setBoolFlag(bool current, void Function() update) {
@@ -337,6 +334,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
   }) {
     prefs.openSettingsState(
       tab: tab,
@@ -344,6 +342,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       anchorKey: anchorKey,
       disclosureId: disclosureId,
       settingKey: settingKey,
+      providerId: providerId,
     );
     setSettingsTab(tab);
   }
@@ -385,7 +384,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
   void handleEscape() {
-    final actions = <(bool, VoidCallback)>[
+    for (final (open, dismiss) in <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
       (prefs.projectEditorOpen, dismissProjectEditor),
@@ -401,8 +400,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.searchPanelOpen, toggleSearchPanel),
       (prefs.inspectorOpen, toggleInspector),
       (prefs.studioPaneOpen, toggleStudioPane),
-    ];
-    for (final (open, dismiss) in actions) {
+    ]) {
       if (open) return dismiss();
     }
   }

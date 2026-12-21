@@ -159,7 +159,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 hasAnswer
                     ? L10nKey.chatStatusWritingLive
                     : L10nKey.chatStatusThinkingLive,
-                const <String, Object?>{'meta': ''},
+                const {'meta': ''},
               );
               final words = hasAnswer
                   ? textWords
@@ -200,7 +200,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                     hasAnswer
                         ? L10nKey.chatStatusWritingLive
                         : L10nKey.chatStatusThinkingLive,
-                    <String, Object?>{'meta': meta},
+                    {'meta': meta},
                   );
                 }
                 dotColor = theme.accentBrass;

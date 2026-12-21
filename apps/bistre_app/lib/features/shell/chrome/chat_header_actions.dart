@@ -117,12 +117,12 @@ class ChatHeaderActions extends StatelessWidget {
     void Function({bool immediate}) close,
   ) => [
     _menuDivider,
-    (const EdgeInsetsDirectional.fromSTEB(
+    BistreSpacing.steb(
       10,
       2,
       10,
       4,
-    )).pad(InkText.caption(l10n.t(L10nKey.chatInspectorExportSection))),
+    ).pad(InkText.caption(l10n.t(L10nKey.chatInspectorExportSection))),
     for (final fmt in ChatExportFormat.values)
       ContextMenuRow(
         icon: fmt.icon,

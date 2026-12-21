@@ -140,6 +140,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
             children: [
               if (widget.showSearch) ...[
                 Row(
+                  spacing: 4,
                   children: [
                     QuillInput(
                       key: widget.searchFieldKey,
@@ -159,8 +160,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                         }
                       },
                     ).exp,
-                    if (_searchCtrl.text.isNotEmpty) ...[
-                      const SizedBox(width: 4),
+                    if (_searchCtrl.text.isNotEmpty)
                       bistreCloseButton(
                         l10n.t(L10nKey.settingsClearSearch),
                         () => setState(() {
@@ -169,7 +169,6 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                         }),
                         size: 12,
                       ),
-                    ],
                   ],
                 ),
                 const SizedBox(height: 6),

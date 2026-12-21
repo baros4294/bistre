@@ -77,10 +77,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     );
     if (wrapErrorInSurface)
       return FolioSurface(tone: FolioTone.elevated, child: body);
-    return (const EdgeInsetsDirectional.symmetric(
-      horizontal: BistreSpacing.s16,
-      vertical: 14,
-    )).pad(body);
+    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
   }
 
   @override

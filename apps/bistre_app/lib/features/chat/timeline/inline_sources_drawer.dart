@@ -93,9 +93,9 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
-                  for (var i = 0; i < widget.sources.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 6),
+                  for (var i = 0; i < widget.sources.length; i++)
                     GroundingSourceRow(
                       source: widget.sources[i],
                       citationIndex: i + 1,
@@ -104,7 +104,6 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                       onCopyLink: () =>
                           widget.onCopyLink(widget.sources[i].url),
                     ),
-                  ],
                 ],
               ),
             ),

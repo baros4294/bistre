@@ -97,7 +97,7 @@ class GfmTableCard extends StatelessWidget {
         SelectionContainer.disabled(
           child: ColoredBox(
             color: theme.bgSurface,
-            child: (const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5)).pad(
+            child: BistreSpacing.steb(12, 5, 8, 5).pad(
               Row(
                 children: [
                   const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
@@ -181,7 +181,7 @@ class TaskCheckbox extends StatelessWidget {
       checked: checked,
       readOnly: true,
       child: SelectionContainer.disabled(
-        child: (const EdgeInsetsDirectional.only(top: 3, end: 8)).pad(
+        child: BistreSpacing.only(t: 3, e: 8).pad(
           SizedBox(
             width: side,
             height: side,
@@ -240,16 +240,13 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               onTap: _toggle,
               builder: (_, hovered, _) => bistrePanel(
                 hovered ? theme.hoverTint : null,
-                child: (const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8)).pad(
+                child: BistreSpacing.steb(12, 8, 12, 8).pad(
                   Row(
                     children: [
-                      BistreIcon(
-                        _open
-                            ? BistreUiIcon.chevronDown
-                            : BistreUiIcon.chevronEnd,
-                        size: 13,
-                        color: theme.inkSecondary,
-                      ),
+                      (_open
+                              ? BistreUiIcon.chevronDown
+                              : BistreUiIcon.chevronEnd)
+                          .glyph(13, theme.inkSecondary),
                       const SizedBox(width: 8),
                       InlineRichText(
                         text: label,

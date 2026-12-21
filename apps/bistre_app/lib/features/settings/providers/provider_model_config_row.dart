@@ -101,3 +101,13 @@ class ProviderModelConfigRow extends StatelessWidget {
     );
   }
 }
+
+/// Compact "Reset" trailing button for the provider Base URL input row.
+Widget buildProviderBaseUrlResetButton(
+  BistreLocalizationController l10n,
+  VoidCallback onReset,
+) => EngravedButton(
+  label: l10n.t(L10nKey.settingsAppearanceFontReset),
+  compact: true,
+  onPressed: onReset,
+);

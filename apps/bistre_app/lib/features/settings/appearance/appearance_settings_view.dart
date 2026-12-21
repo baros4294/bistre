@@ -575,13 +575,10 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         child: BistreSpacing.xy(4, 10).pad(
           Row(
             children: [
-              BistreIcon(
-                _moreDisplayOpen
-                    ? BistreUiIcon.chevronDown
-                    : BistreUiIcon.chevronEnd,
-                size: 13,
-                color: theme.inkMuted,
-              ),
+              (_moreDisplayOpen
+                      ? BistreUiIcon.chevronDown
+                      : BistreUiIcon.chevronEnd)
+                  .glyph(13, theme.inkMuted),
               const SizedBox(width: BistreSpacing.s8),
               InkText.label(
                 tr(L10nKey.settingsAppearanceMoreOptions),

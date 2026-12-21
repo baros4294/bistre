@@ -81,15 +81,14 @@ class CompactTabBadge extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 4,
                 children: [
-                  if (active) ...[
+                  if (active)
                     StreamingPulseDot(
                       color: theme.accentBrass,
                       size: 6,
                       reduceMotionOverride: reduceMotionOverride,
                     ),
-                    const SizedBox(width: 4),
-                  ],
                   InkText.label(
                     count.toString(),
                     color: active ? theme.accentBrass : theme.inkPrimary,
@@ -281,6 +280,7 @@ class HeaderTitleRow extends StatelessWidget {
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     return Row(
+      spacing: 2,
       children: [
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
@@ -313,8 +313,7 @@ class HeaderTitleRow extends StatelessWidget {
                 ),
               ).flexible,
         ),
-        if (!compact && thread != null && hasMessages) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && hasMessages)
           BistreIconButton(
             icon: BistreUiIcon.refresh,
             size: 14,
@@ -328,9 +327,7 @@ class HeaderTitleRow extends StatelessWidget {
                 ? null
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
-        ],
-        if (!compact && thread != null && (thread.isPinned || hasMessages)) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && (thread.isPinned || hasMessages))
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
             size: 15,
@@ -340,7 +337,6 @@ class HeaderTitleRow extends StatelessWidget {
                 : l10n.t(L10nKey.threadPin),
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
-        ],
       ],
     );
   }

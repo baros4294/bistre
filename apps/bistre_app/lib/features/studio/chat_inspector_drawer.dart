@@ -180,6 +180,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
       children: [
         InspectorSliderRow(
           label: l10n.t(L10nKey.settingsAssistantsTemperature),
@@ -203,7 +204,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             );
           },
         ),
-        const SizedBox(height: 10),
         InspectorSliderRow(
           label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
           displayValue: maxTok != null ? maxTok.toString() : defaultLabel,
@@ -221,7 +221,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             );
           },
         ),
-        const SizedBox(height: 10),
         InspectorSliderRow(
           label: l10n.t(L10nKey.settingsAssistantsTopP),
           displayValue: topPMilli != null
@@ -242,8 +241,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             );
           },
         ),
-        if (thread?.hasAnyOverride == true) ...[
-          const SizedBox(height: 10),
+        if (thread?.hasAnyOverride == true)
           EngravedButton(
             label: l10n.t(L10nKey.chatInspectorResetParams),
             compact: true,
@@ -257,7 +255,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
               unawaited(ctrl.resetActiveThreadOverrides());
             },
           ),
-        ],
       ],
     );
   }
@@ -266,7 +263,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => (const EdgeInsetsDirectional.fromSTEB(16, 10, 10, 10)).pad(
+  ) => BistreSpacing.steb(16, 10, 10, 10).pad(
     Row(
       children: [
         BistreUiIcon.sliders.glyph(15, theme.accentBrass),

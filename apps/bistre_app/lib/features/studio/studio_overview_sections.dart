@@ -85,14 +85,15 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
-        const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
           padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
               if (_editing) ...[
                 QuillInput(
@@ -104,7 +105,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   maxLines: 4,
                   onSubmitted: _commitEdit,
                 ),
-                const SizedBox(height: 6),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -113,12 +113,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         InkText.caption(
                           l10n.t(L10nKey.studioGoalMaxChecks),
                           color: theme.inkSecondary,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronStart,
                           L10nKey.studioGoalDecreaseMaxChecks,
@@ -126,9 +126,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        const SizedBox(width: 6),
                         InkText.label('$_editMaxChecks'),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
                           L10nKey.studioGoalIncreaseMaxChecks,
@@ -140,13 +138,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         EngravedButton(
                           label: l10n.t(L10nKey.threadCancel),
                           compact: true,
                           onPressed: () => setState(() => _editing = false),
                         ),
-                        const SizedBox(width: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.threadSave),
                           primary: true,
@@ -160,11 +158,11 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
               ] else
                 Row(
                   children: [
-                    BistreIcon(
-                      g.completed ? BistreUiIcon.check : BistreUiIcon.think,
-                      size: 13,
-                      color: g.completed ? theme.statusOk : theme.accentBrass,
-                    ),
+                    (g.completed ? BistreUiIcon.check : BistreUiIcon.think)
+                        .glyph(
+                          13,
+                          g.completed ? theme.statusOk : theme.accentBrass,
+                        ),
                     const SizedBox(width: 8),
                     (hasDetails
                             ? TapTargetExpander(
@@ -196,7 +194,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                   ],
                 ),
-              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -213,7 +210,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
-                const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
                   InkText.caption(
                     g.summary,
@@ -221,14 +217,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (g.verification.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                if (g.verification.trim().isNotEmpty)
                   InkText.caption(
                     g.verification,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ],
           ),
@@ -264,11 +258,7 @@ Widget _studioItemHeaderRow(
   required WaxSealStatus badgeStatus,
 }) => Row(
   children: [
-    BistreIcon(
-      icon,
-      size: 13,
-      color: active ? theme.accentBrass : theme.inkMuted,
-    ),
+    icon.glyph(13, active ? theme.accentBrass : theme.inkMuted),
     const SizedBox(width: 8),
     InkText.compact(
       title,
