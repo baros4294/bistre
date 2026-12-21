@@ -357,16 +357,8 @@ extension FolioControllerGuardExt on FolioControllerBase {
     }
   }
 
-  Future<void> nonFatalVoid(
-    String where,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      nonFatalOr<void>(where, null, action);
 
   Future<T> nonFatalOr<T>(
     String where,
