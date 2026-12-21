@@ -640,22 +640,17 @@ impl StreamState {
     }
 
     fn capture_openai_reasoning_item(&mut self, item: &Value) {
-        let enc = item
+        let Some(enc) = item
             .get("encrypted_content")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        if enc.is_empty() {
+            .filter(|s| !s.is_empty())
+        else {
             return;
-        }
-        let id = item
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        };
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
         if self.out.reasoning_blocks.iter().any(|b| {
             matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
-                if (!id.is_empty() && existing == &id) || encrypted_content == &enc)
+                if (!id.is_empty() && existing == id) || encrypted_content == enc)
         }) {
             return;
         }
@@ -667,9 +662,9 @@ impl StreamState {
         self.out
             .reasoning_blocks
             .push(ReasoningBlock::OpenAiReasoning {
-                id,
+                id: id.to_owned(),
                 summary,
-                encrypted_content: enc,
+                encrypted_content: enc.to_owned(),
             });
     }
 

@@ -157,3 +157,19 @@ pub(crate) fn delete_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<()
         .map_err(map_sqlite_err)?;
     Ok(())
 }
+
+pub(crate) fn delete_thread_kv_meta_batched(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: &str,
+) -> BistreResult<()> {
+    let keys: [String; 10] =
+        crate::thread_repo::THREAD_KV_PREFIXES.map(|prefix| format!("{prefix}{thread_id}"));
+    tx.prepare_cached("DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
+        .map_err(map_sqlite_err)?
+        .execute(rusqlite::params![
+            &keys[0], &keys[1], &keys[2], &keys[3], &keys[4], &keys[5], &keys[6], &keys[7],
+            &keys[8], &keys[9],
+        ])
+        .map_err(map_sqlite_err)?;
+    Ok(())
+}

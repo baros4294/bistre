@@ -506,7 +506,7 @@ impl Helper<'_> {
                     provider,
                     &adv,
                     model,
-                    HELPER_PROMPT,
+                    crate::turn_context::PromptBudget::Prompt(HELPER_PROMPT),
                     &history,
                     bistre_protocol::SpendPurpose::Helper,
                 )

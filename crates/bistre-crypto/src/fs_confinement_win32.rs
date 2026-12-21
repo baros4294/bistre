@@ -80,14 +80,11 @@ pub(super) fn open_confined(
             opts.write(true)
                 .create_new(true)
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+            let mut access = windows_sys::Win32::Foundation::GENERIC_WRITE | FILE_READ_ATTRIBUTES;
             if private {
-                opts.access_mode(
-                    windows_sys::Win32::Foundation::GENERIC_WRITE
-                        | READ_CONTROL
-                        | WRITE_DAC
-                        | FILE_READ_ATTRIBUTES,
-                );
+                access |= READ_CONTROL | WRITE_DAC;
             }
+            opts.access_mode(access);
             let file = opts.open(&full)?;
             if is_handle_reparse_point(&file)? {
                 return Err(denied("reparse_point_rejected"));

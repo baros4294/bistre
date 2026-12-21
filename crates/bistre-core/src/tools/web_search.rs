@@ -3,7 +3,7 @@
 //! and legacy `DuckDuckGo` compatibility with bot-challenge detection).
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier, lock_or_recover};
@@ -134,13 +134,11 @@ struct SearchCacheState {
     entries: HashMap<String, (Instant, &'static str, Vec<SearchHit>)>,
 }
 
-fn search_cache() -> &'static Mutex<SearchCacheState> {
-    static CACHE: OnceLock<Mutex<SearchCacheState>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(SearchCacheState::default()))
-}
+static SEARCH_CACHE: LazyLock<Mutex<SearchCacheState>> =
+    LazyLock::new(|| Mutex::new(SearchCacheState::default()));
 
 fn cache_lookup(key: &str) -> Option<(&'static str, Vec<SearchHit>)> {
-    let mut guard = lock_or_recover(search_cache(), "web_search_cache");
+    let mut guard = lock_or_recover(&SEARCH_CACHE, "web_search_cache");
     let now = Instant::now();
     if let Some((stored_at, src, hits)) = guard.entries.get(key) {
         if now.duration_since(*stored_at) < SEARCH_CACHE_TTL {
@@ -156,7 +154,7 @@ fn cache_store(key: String, source: &'static str, hits: &[SearchHit]) {
     if hits.is_empty() {
         return;
     }
-    let mut guard = lock_or_recover(search_cache(), "web_search_cache");
+    let mut guard = lock_or_recover(&SEARCH_CACHE, "web_search_cache");
     let now = Instant::now();
     guard.order.retain(|k| k != &key);
     while guard.order.len() >= MAX_SEARCH_CACHE_ENTRIES {
@@ -168,20 +166,18 @@ fn cache_store(key: String, source: &'static str, hits: &[SearchHit]) {
     guard.entries.insert(key, (now, source, hits.to_vec()));
 }
 
-fn provider_cooldowns() -> &'static Mutex<HashMap<&'static str, Instant>> {
-    static COOLDOWNS: OnceLock<Mutex<HashMap<&'static str, Instant>>> = OnceLock::new();
-    COOLDOWNS.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static PROVIDER_COOLDOWNS: LazyLock<Mutex<HashMap<&'static str, Instant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn is_provider_cooling_down(provider: &'static str) -> bool {
-    let mut guard = lock_or_recover(provider_cooldowns(), "search_provider_cooldowns");
+    let mut guard = lock_or_recover(&PROVIDER_COOLDOWNS, "search_provider_cooldowns");
     let now = Instant::now();
     guard.retain(|_, until| *until > now);
     guard.contains_key(provider)
 }
 
 fn mark_provider_cooldown(provider: &'static str, duration: Duration) {
-    let mut guard = lock_or_recover(provider_cooldowns(), "search_provider_cooldowns");
+    let mut guard = lock_or_recover(&PROVIDER_COOLDOWNS, "search_provider_cooldowns");
     let now = Instant::now();
     guard.retain(|_, until| *until > now);
     guard.insert(provider, now + duration);
@@ -498,11 +494,8 @@ async fn query_public_searxng_pool(
 }
 
 async fn pace_ddg_request() {
-    static DDG_GATE: OnceLock<tokio::sync::Mutex<Option<Instant>>> = OnceLock::new();
-    let mut last = DDG_GATE
-        .get_or_init(|| tokio::sync::Mutex::new(None))
-        .lock()
-        .await;
+    static DDG_GATE: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+    let mut last = DDG_GATE.lock().await;
     if let Some(prev) = *last {
         let elapsed = prev.elapsed();
         if elapsed < DDG_MIN_SPACING {
@@ -597,15 +590,13 @@ struct SearxPoolState {
     cooldowns: HashMap<String, Instant>,
 }
 
-fn searx_pool() -> &'static Mutex<SearxPoolState> {
-    static POOL: OnceLock<Mutex<SearxPoolState>> = OnceLock::new();
-    POOL.get_or_init(|| Mutex::new(SearxPoolState::default()))
-}
+static SEARX_POOL: LazyLock<Mutex<SearxPoolState>> =
+    LazyLock::new(|| Mutex::new(SearxPoolState::default()));
 
 async fn load_searx_candidates(web: &PublicWebTransport) -> Vec<String> {
     let now = Instant::now();
     let needs_refresh = {
-        let guard = lock_or_recover(searx_pool(), "searx_pool");
+        let guard = lock_or_recover(&SEARX_POOL, "searx_pool");
         guard
             .fetched_at
             .is_none_or(|t| now.duration_since(t) >= SEARX_CACHE_TTL)
@@ -624,13 +615,13 @@ async fn load_searx_candidates(web: &PublicWebTransport) -> Vec<String> {
     {
         let parsed = parse_searx_directory(&fetched.body);
         if !parsed.is_empty() {
-            let mut guard = lock_or_recover(searx_pool(), "searx_pool");
+            let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
             guard.instances = parsed;
             guard.fetched_at = Some(Instant::now());
         }
     }
 
-    let mut guard = lock_or_recover(searx_pool(), "searx_pool");
+    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
     let now = Instant::now();
     guard.cooldowns.retain(|_, until| *until > now);
     if guard.instances.is_empty() {
@@ -648,7 +639,7 @@ async fn load_searx_candidates(web: &PublicWebTransport) -> Vec<String> {
 }
 
 fn promote_searx_host(base_url: &str) {
-    let mut guard = lock_or_recover(searx_pool(), "searx_pool");
+    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
     if let Some(pos) = guard.instances.iter().position(|u| u == base_url)
         && pos > 0
     {
@@ -659,7 +650,7 @@ fn promote_searx_host(base_url: &str) {
 }
 
 fn mark_searx_failed(base_url: &str) {
-    let mut guard = lock_or_recover(searx_pool(), "searx_pool");
+    let mut guard = lock_or_recover(&SEARX_POOL, "searx_pool");
     let now = Instant::now();
     guard.cooldowns.retain(|_, until| *until > now);
     if guard.cooldowns.len() >= MAX_COOLDOWN_ENTRIES

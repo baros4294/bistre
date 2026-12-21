@@ -111,6 +111,8 @@ fn apply_migration_step(tx: &rusqlite::Transaction<'_>, from_version: u32) -> Bi
             .map_err(|e| map_migration_err(e, "v17_to_v18")),
         18 => crate::schema_v19::apply_v18_to_v19_tx(tx)
             .map_err(|e| map_migration_err(e, "v18_to_v19")),
+        19 => crate::schema_v20::apply_v19_to_v20_tx(tx)
+            .map_err(|e| map_migration_err(e, "v19_to_v20")),
         _ => Ok(()),
     }
 }

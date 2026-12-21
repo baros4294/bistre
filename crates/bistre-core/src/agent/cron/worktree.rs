@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
 use bistre_storage::StorageHandle;
@@ -51,36 +51,28 @@ pub fn cron_worktrees_root(data_dir: &Path) -> PathBuf {
 /// Positive path discriminator: `true` ONLY when `path` is a direct child of `cron_root`
 /// (whose leaf folder is `cron-worktrees`), starts with `bistre-cron-`, and contains no `..`.
 pub fn is_positive_cron_worktree_path(path: &Path, cron_root: &Path) -> bool {
-    if cron_root.file_name() != Some(OsStr::new(CRON_WORKTREE_ROOT_NAME)) {
-        return false;
-    }
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return false;
-    }
-    let Some(parent) = path.parent() else {
-        return false;
-    };
-    if parent != cron_root {
-        return false;
-    }
-    path.file_name()
-        .and_then(OsStr::to_str)
-        .is_some_and(|name| {
-            name.starts_with(CRON_WORKTREE_DIR_PREFIX)
-                && name.len() > CRON_WORKTREE_DIR_PREFIX.len()
-        })
+    cron_root.file_name() == Some(OsStr::new(CRON_WORKTREE_ROOT_NAME))
+        && !path.components().any(|c| matches!(c, Component::ParentDir))
+        && path.parent() == Some(cron_root)
+        && path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| {
+                name.starts_with(CRON_WORKTREE_DIR_PREFIX)
+                    && name.len() > CRON_WORKTREE_DIR_PREFIX.len()
+            })
 }
 
 /// Loads registered cron worktrees from SQLite `kv_meta["cron.worktrees"]`.
 pub fn load_registered_cron_worktrees(
     storage: &StorageHandle,
 ) -> BistreResult<Vec<RegisteredCronWorktree>> {
-    let Some(raw) = storage.get_kv_meta(CRON_WORKTREES_META_KEY)? else {
+    let Some(raw) = storage
+        .get_kv_meta(CRON_WORKTREES_META_KEY)?
+        .filter(|s| !s.trim().is_empty())
+    else {
         return Ok(Vec::new());
     };
-    if raw.trim().is_empty() {
-        return Ok(Vec::new());
-    }
     serde_json::from_str(&raw).map_err(|_| {
         BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -223,7 +215,7 @@ pub async fn create_isolated_cron_worktree(
         job_id: job_id.to_owned(),
         thread_id: thread_id.to_owned(),
         used_git_worktree,
-        created_at_ms: now_unix_ms(),
+        created_at_ms: crate::turn_context::utc_now_unix_ms(),
     };
     if let Err(err) = register_cron_worktree(storage, entry) {
         let sandbox = SubagentSandbox {
@@ -247,15 +239,22 @@ pub async fn create_isolated_cron_worktree(
 /// AND the positive `cron-worktrees/bistre-cron-*` path prefix, keeping the newest `keep`.
 /// Never inspects or prunes manual user worktrees, subagent worktrees, or active runs' worktrees.
 pub async fn prune_completed_cron_worktrees(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     data_dir: &Path,
     keep: usize,
 ) -> BistreResult<usize> {
-    let entries = load_registered_cron_worktrees(storage)?;
-    if entries.is_empty() {
+    let snapshot = crate::off_worker::off_worker(storage, |s| {
+        let entries = load_registered_cron_worktrees(s)?;
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        let active_runs = s.list_agent_runs(None, true, 200)?;
+        Ok(Some((entries, active_runs)))
+    })
+    .await?;
+    let Some((entries, active_runs)) = snapshot else {
         return Ok(0);
-    }
-    let active_runs = storage.list_agent_runs(None, true, 200)?;
+    };
     let active_threads: HashSet<String> = active_runs.iter().map(|r| r.thread_id.clone()).collect();
     let active_paths: HashSet<String> = active_runs
         .iter()
@@ -265,10 +264,9 @@ pub async fn prune_completed_cron_worktrees(
 
     let mut eligible = Vec::new();
     for entry in entries {
-        let path = PathBuf::from(&entry.path);
         let is_active =
             active_threads.contains(&entry.thread_id) || active_paths.contains(&entry.path);
-        let positive_match = is_positive_cron_worktree_path(&path, &cron_root);
+        let positive_match = is_positive_cron_worktree_path(Path::new(&entry.path), &cron_root);
         if !is_active && positive_match {
             eligible.push(entry);
         }
@@ -305,17 +303,14 @@ pub async fn prune_completed_cron_worktrees(
     }
 
     if !removed_paths.is_empty() {
-        let _guard = bistre_protocol::lock_or_recover(&CRON_WORKTREES_LOCK, "cron_worktrees_prune");
-        let mut current = load_registered_cron_worktrees(storage)?;
-        current.retain(|e| !removed_paths.contains(&e.path));
-        save_registered_cron_worktrees(storage, &current)?;
+        crate::off_worker::off_worker(storage, move |s| {
+            let _guard =
+                bistre_protocol::lock_or_recover(&CRON_WORKTREES_LOCK, "cron_worktrees_prune");
+            let mut current = load_registered_cron_worktrees(s)?;
+            current.retain(|e| !removed_paths.contains(&e.path));
+            save_registered_cron_worktrees(s, &current)
+        })
+        .await?;
     }
     Ok(removed)
-}
-
-fn now_unix_ms() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
-        Err(_) => 0,
-    }
 }
