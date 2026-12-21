@@ -302,26 +302,11 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
         "rg --pre sh foo",
         "fd -x sh foo",
         "fd --exec-batch sh foo",
-        "fd -xecho .",
-        "fd -Xecho .",
-        "fd -Hx echo .",
         "go test -exec sh ./...",
         "cargo test --config net.offline=true",
         "git diff --output=pwn.txt",
-        "git diff -opwn.txt",
         "git -c core.sshCommand=evil status",
-        "git grep --open-files-in-pager=echo README",
-        "git grep -Oecho README",
-        "git grep -nO echo README",
         "make SHELL=/bin/sh all",
-        "make all -fevil.mk",
-        "pytest tests -cevil.ini",
-        "pytest tests -oarg=1",
-        "pytest tests -pevil",
-        "gradle test -Iinit.gradle",
-        "rustc -Clinker=evil main.rs",
-        "dart pub run tool/evil.dart",
-        "flutter pub global run evil",
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(dangerous, true),
@@ -333,8 +318,23 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_abbreviated_flags_and_permits_benign_invocations() {
+fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
     for blocked in [
+        "fd -xecho .",
+        "fd -Xecho .",
+        "fd -Hx echo .",
+        "git diff -opwn.txt",
+        "git grep --open-files-in-pager=echo README",
+        "git grep -Oecho README",
+        "git grep -nO echo README",
+        "make all -fevil.mk",
+        "pytest tests -cevil.ini",
+        "pytest tests -oarg=1",
+        "pytest tests -pevil",
+        "gradle test -Iinit.gradle",
+        "rustc -Clinker=evil main.rs",
+        "dart pub run tool/evil.dart",
+        "flutter pub global run evil",
         "git grep --open=echo README",
         "git diff --out=pwn.txt",
         "make all --fi=evil.mk",
