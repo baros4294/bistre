@@ -135,36 +135,21 @@ pub(crate) fn apply_v18_to_v19_tx(tx: &Transaction<'_>) -> BistreResult<()> {
 
 fn apply_subagent_schema_v19(tx: &Transaction<'_>) -> BistreResult<()> {
     // Reuse existing `agent_runs.worktree_path` (added in v6); only add new subagent columns.
-    add_column_if_missing(
-        tx,
-        "agent_runs",
-        "spawn_depth",
-        "ALTER TABLE agent_runs ADD COLUMN spawn_depth INTEGER NOT NULL DEFAULT 0",
-    )?;
-    add_column_if_missing(
-        tx,
-        "agent_runs",
-        "sub_run_id",
-        "ALTER TABLE agent_runs ADD COLUMN sub_run_id TEXT",
-    )?;
-    add_column_if_missing(
-        tx,
-        "agent_runs",
-        "worktree_owner",
-        "ALTER TABLE agent_runs ADD COLUMN worktree_owner TEXT CHECK (worktree_owner IS NULL OR worktree_owner IN ('cron', 'subagent'))",
-    )?;
-    add_column_if_missing(
-        tx,
-        "agent_runs",
-        "held_by",
-        "ALTER TABLE agent_runs ADD COLUMN held_by TEXT CHECK (held_by IS NULL OR held_by IN ('user', 'parent', 'system'))",
-    )?;
-    add_column_if_missing(
-        tx,
-        "agent_runs",
-        "stop_reason",
-        "ALTER TABLE agent_runs ADD COLUMN stop_reason TEXT",
-    )?;
+    for (col, col_def) in [
+        ("spawn_depth", "INTEGER NOT NULL DEFAULT 0"),
+        ("sub_run_id", "TEXT"),
+        (
+            "worktree_owner",
+            "TEXT CHECK (worktree_owner IS NULL OR worktree_owner IN ('cron', 'subagent'))",
+        ),
+        (
+            "held_by",
+            "TEXT CHECK (held_by IS NULL OR held_by IN ('user', 'parent', 'system'))",
+        ),
+        ("stop_reason", "TEXT"),
+    ] {
+        add_column_if_missing(tx, "agent_runs", col, col_def)?;
+    }
     tx.execute_batch(SCHEMA_V19_SUBAGENT_TABLES_SQL)
         .map_err(map_sqlite_err)
 }

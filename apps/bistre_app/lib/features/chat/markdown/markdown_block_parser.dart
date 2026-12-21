@@ -169,15 +169,6 @@ bool _isEscapedAt(String s, int idx) {
   return slashes.isOdd;
 }
 
-bool isGfmTableSeparator(String line, int expectedCols) {
-  final aligns = MdParserCaches().parseTableDelimiter(line, splitGfmTableRow);
-  return aligns != null && aligns.length == expectedCols;
-}
-
-List<TextAlign> parseGfmTableAlignments(String sepLine) =>
-    MdParserCaches().parseTableDelimiter(sepLine, splitGfmTableRow) ??
-    const <TextAlign>[];
-
 /// Checks whether [line] is a valid closing fence for [fenceChar] of length >= [fenceLen].
 bool isClosingFenceLine(String line, String fenceChar, int fenceLen) {
   if (fenceChar.isEmpty) return false;

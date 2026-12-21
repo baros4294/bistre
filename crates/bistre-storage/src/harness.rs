@@ -45,144 +45,24 @@ pub fn spill_step_output(output_json: String) -> (String, Option<Vec<u8>>) {
     (inline, Some(output_json.into_bytes()))
 }
 
-pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS agent_runs (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    parent_run_id TEXT,
-    root_node_id TEXT,
-    mode TEXT NOT NULL DEFAULT 'chat',
-    status TEXT NOT NULL DEFAULT 'running',
-    step_index INTEGER NOT NULL DEFAULT 0,
-    max_steps INTEGER NOT NULL DEFAULT 40,
-    unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify',
-    worktree_path TEXT,
-    retry_after_ms INTEGER,
-    last_heartbeat_ms INTEGER NOT NULL,
-    partial_text_buffer TEXT NOT NULL DEFAULT '',
-    partial_thinking_buffer TEXT NOT NULL DEFAULT '',
-    cost_micros INTEGER NOT NULL DEFAULT 0,
-    error_key TEXT,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated
-    ON agent_runs (status, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated
-    ON agent_runs (thread_id, updated_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS run_steps (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL,
-    step_index INTEGER NOT NULL,
-    kind TEXT NOT NULL,
-    tool_name TEXT NOT NULL DEFAULT '',
-    risk_tier INTEGER NOT NULL DEFAULT 0,
-    idempotency_key TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    input_json TEXT NOT NULL DEFAULT '{}',
-    output_json TEXT NOT NULL DEFAULT '{}',
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL,
-    completed_at_ms INTEGER,
-    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx
-    ON run_steps (run_id, step_index ASC, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS steering_queue (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    run_id TEXT,
-    content TEXT NOT NULL,
-    attachments_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status
-    ON steering_queue (thread_id, status, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS workspace_checkpoints (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    run_id TEXT,
-    node_id TEXT,
-    file_path TEXT NOT NULL,
-    before_blake3 TEXT NOT NULL,
-    after_blake3 TEXT NOT NULL DEFAULT '',
-    pre_image_blob BLOB NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread
-    ON workspace_checkpoints (thread_id, created_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS attachments (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    node_id TEXT,
-    kind TEXT NOT NULL,
-    filename TEXT NOT NULL,
-    mime_type TEXT NOT NULL,
-    byte_len INTEGER NOT NULL,
-    sha256 TEXT NOT NULL,
-    storage_rel_path TEXT NOT NULL,
-    extracted_text TEXT NOT NULL DEFAULT '',
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_attachments_thread_node
-    ON attachments (thread_id, node_id, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS memory_entries (
-    id TEXT PRIMARY KEY,
-    scope TEXT NOT NULL DEFAULT 'global',
-    scope_id TEXT NOT NULL DEFAULT '',
-    key TEXT NOT NULL,
-    content TEXT NOT NULL,
-    source_thread_id TEXT,
-    pinned INTEGER NOT NULL DEFAULT 0,
-    updated_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned
-    ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS cron_jobs (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    workspace_id TEXT NOT NULL,
-    assistant_id TEXT NOT NULL,
-    schedule_expr TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    mode TEXT NOT NULL DEFAULT 'code',
-    unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue',
-    use_worktree INTEGER NOT NULL DEFAULT 1,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    next_run_ms INTEGER NOT NULL DEFAULT 0,
-    last_run_id TEXT,
-    last_status TEXT NOT NULL DEFAULT 'idle'
-);
-
-CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next
-    ON cron_jobs (enabled, next_run_ms ASC);
-
-CREATE TABLE IF NOT EXISTS engine_events_log (
-    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
-    thread_id TEXT,
-    event_json TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread
-    ON engine_events_log (thread_id, cursor ASC);
+pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS agent_runs (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_run_id TEXT, root_node_id TEXT, mode TEXT NOT NULL DEFAULT 'chat', status TEXT NOT NULL DEFAULT 'running', step_index INTEGER NOT NULL DEFAULT 0, max_steps INTEGER NOT NULL DEFAULT 40, unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify', worktree_path TEXT, retry_after_ms INTEGER, last_heartbeat_ms INTEGER NOT NULL, partial_text_buffer TEXT NOT NULL DEFAULT '', partial_thinking_buffer TEXT NOT NULL DEFAULT '', cost_micros INTEGER NOT NULL DEFAULT 0, error_key TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, updated_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC);
+CREATE TABLE IF NOT EXISTS run_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, kind TEXT NOT NULL, tool_name TEXT NOT NULL DEFAULT '', risk_tier INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', input_json TEXT NOT NULL DEFAULT '{}', output_json TEXT NOT NULL DEFAULT '{}', duration_ms INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, completed_at_ms INTEGER, FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx ON run_steps (run_id, step_index ASC, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS steering_queue (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, content TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status ON steering_queue (thread_id, status, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS workspace_checkpoints (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, file_path TEXT NOT NULL, before_blake3 TEXT NOT NULL, after_blake3 TEXT NOT NULL DEFAULT '', pre_image_blob BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread ON workspace_checkpoints (thread_id, created_at_ms DESC);
+CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, node_id TEXT, kind TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, byte_len INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_rel_path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_attachments_thread_node ON attachments (thread_id, node_id, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'global', scope_id TEXT NOT NULL DEFAULT '', key TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, pinned INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC);
+CREATE TABLE IF NOT EXISTS cron_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace_id TEXT NOT NULL, assistant_id TEXT NOT NULL, schedule_expr TEXT NOT NULL, prompt TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'code', unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue', use_worktree INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, next_run_ms INTEGER NOT NULL DEFAULT 0, last_run_id TEXT, last_status TEXT NOT NULL DEFAULT 'idle');
+CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next ON cron_jobs (enabled, next_run_ms ASC);
+CREATE TABLE IF NOT EXISTS engine_events_log (cursor INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, event_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread ON engine_events_log (thread_id, cursor ASC);
 ";
 
 /// Input parameters for creating a durable `agent_runs` record.

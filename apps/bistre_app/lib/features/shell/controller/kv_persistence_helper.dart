@@ -121,13 +121,27 @@ Future<bool> guardControllerBoolToast(
 
 Future<T?> guardControllerOrNull<T>(
   FolioControllerBase ctrl,
-  Future<T?> Function() run,
-) async {
+  Future<T?> Function() run, {
+  String? threadId,
+}) async {
   try {
     return await run();
   } catch (e) {
-    ctrl.fail(e);
+    ctrl.fail(e, threadId: threadId);
     return null;
+  }
+}
+
+Future<bool> guardControllerBool(
+  FolioControllerBase ctrl,
+  Future<bool> Function() run, {
+  String? threadId,
+}) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.fail(e, threadId: threadId);
+    return false;
   }
 }
 

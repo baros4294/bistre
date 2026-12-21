@@ -81,6 +81,7 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
           EngravedButton(
             label: label,
             semanticsLabel: label,
+            expanded: _open,
             compact: true,
             icon: BistreUiIcon.globe,
             iconSize: 12,

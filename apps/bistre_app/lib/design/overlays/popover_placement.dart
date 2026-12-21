@@ -480,14 +480,18 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
 
 /// Anchors a [FolioOverlay] trigger with [CompositedTransformTarget] and exposes live open state.
 Widget anchoredPopoverTrigger({
+  Key? key,
+  Key? targetKey,
   required FolioOverlayController controller,
   required LayerLink link,
   required WidgetBuilder overlayBuilder,
   required Widget Function(BuildContext context, bool isOpen) builder,
 }) => FolioOverlay(
+  key: key,
   controller: controller,
   overlayBuilder: overlayBuilder,
   child: CompositedTransformTarget(
+    key: targetKey,
     link: link,
     child: ValueListenableBuilder<bool>(
       valueListenable: controller.openListenable,
