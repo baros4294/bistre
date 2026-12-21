@@ -197,7 +197,7 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "2f6d3d7181621d4756531a0ee79b768a130ec156c03c0bcee3e2d7a33990d918",
+    "justfile": "9b1271566497b5cbd1c4b940dc8d55d041ebf3c6e34db5cf42976e5f8756cd13",
     "packaging/linux/build-packages.sh": "50496b22c0a6109950ba9b1c173aeb04321fa04549a49bf1c2fe100179317e74",
     "packaging/linux/dev.bistre.bistre_app.metainfo.xml": "2a3bdb47b2284062f031a0e4901f54562b3d14eb34bd35cd6667cd34d7757f65",
     "packaging/windows/bistre.iss": "2d55cf6d68b46173f47e50f9776428a668eee7d972d7357fc9e4e913e3c4f638",

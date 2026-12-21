@@ -1249,14 +1249,18 @@ jobs:
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
+          mkdir -p "$ci_dir" ../.dart_tool
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
+          # JVM Kotlin/Robolectric unit tests never load libbistre_ffi.so; skip native Rust builds so
+          # Flutter's debug Gradle task does not request unsupported 32-bit armv7 Rust targets.
+          printf '{"skip_native":true}\n' > ../.dart_tool/bistre_hook_mode.json
+          trap 'rm -f ../.dart_tool/bistre_hook_mode.json' EXIT
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          echo "::group::./gradlew testDebugUnitTest"
+          echo "::group::./gradlew testDebugUnitTest -Ptarget-platform=android-arm64"
           set +e
-          ./gradlew testDebugUnitTest 2>&1 | tee "$log_tmp"
+          ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
