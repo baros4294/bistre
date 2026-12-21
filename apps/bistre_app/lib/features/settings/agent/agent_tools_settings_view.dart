@@ -16,7 +16,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 import '../shell/settings_helpers.dart';
@@ -231,16 +230,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
 
-  static String _formatTermuxBadge(
+  Widget _statusOrButton(
     BistreLocalizationController l10n,
-    AndroidTermuxStatus status,
-  ) {
-    if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
-    if (!status.permissionGranted) {
-      return l10n.t(L10nKey.settingsAgentTermuxPermission);
-    }
-    return l10n.t(L10nKey.settingsAgentTermuxReady);
-  }
+    bool ok,
+    L10nKey okKey,
+    L10nKey btnKey,
+    VoidCallback onTap,
+  ) => ok
+      ? BistreStatusNote(label: l10n.t(okKey))
+      : EngravedButton(label: l10n.t(btnKey), compact: true, onPressed: onTap);
 
   @override
   Widget build(BuildContext context) {
@@ -291,40 +289,17 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         color: theme.inkMuted,
                       )
                     else
-                      for (final folder in ctrl.workspaceFolders) ...[
-                        Row(
-                          children: [
-                            BistreIcon(
-                              BistreUiIcon.folder,
-                              size: 13,
-                              color: theme.accentBrass,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OwnDirection(
-                                text: folder,
-                                child: InkText(
-                                  folder,
-                                  role: InkTextRole.codeBlock,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            BistreIconButton(
-                              icon: BistreUiIcon.close,
-                              size: 12,
-                              dimension: 28,
-                              semanticsLabel: l10n.t(
-                                L10nKey.settingsAgentRemoveFolder,
-                              ),
-                              onPressed: () =>
-                                  unawaited(ctrl.removeWorkspaceFolder(folder)),
-                            ),
-                          ],
+                      for (final folder in ctrl.workspaceFolders)
+                        buildAgentRemovableListRow(
+                          theme,
+                          icon: BistreUiIcon.folder,
+                          title: folder,
+                          removeLabel: l10n.t(
+                            L10nKey.settingsAgentRemoveFolder,
+                          ),
+                          onRemove: () =>
+                              unawaited(ctrl.removeWorkspaceFolder(folder)),
                         ),
-                        const SizedBox(height: 6),
-                      ],
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
@@ -753,24 +728,18 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   bottom: BistrePowerGuardHost.isAndroid
                       ? Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: ctrl.androidAccessibilityStatus.enabled
-                              ? BistreStatusNote(
-                                  label: l10n.t(
-                                    L10nKey.settingsAgentPhoneUseEnabled,
-                                  ),
-                                )
-                              : EngravedButton(
-                                  label: l10n.t(
-                                    L10nKey.settingsAgentPhoneUseSetup,
-                                  ),
-                                  compact: true,
-                                  onPressed: () => unawaited(
-                                    showAndroidPhoneUseSetupModal(
-                                      context,
-                                      controller: ctrl,
-                                    ),
-                                  ),
-                                ),
+                          child: _statusOrButton(
+                            l10n,
+                            ctrl.androidAccessibilityStatus.enabled,
+                            L10nKey.settingsAgentPhoneUseEnabled,
+                            L10nKey.settingsAgentPhoneUseSetup,
+                            () => unawaited(
+                              showAndroidPhoneUseSetupModal(
+                                context,
+                                controller: ctrl,
+                              ),
+                            ),
+                          ),
                         )
                       : null,
                 ),
@@ -789,19 +758,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                 BistreSettingRow(
                   anchorKey: 'agent.android_battery',
                   label: l10n.t(L10nKey.settingsSleepAndroidBattery),
-                  trailing: ctrl.powerStatus.androidBatteryUnrestricted
-                      ? BistreStatusNote(
-                          label: l10n.t(L10nKey.settingsSleepAndroidBatteryOk),
-                        )
-                      : EngravedButton(
-                          label: l10n.t(
-                            L10nKey.settingsSleepAndroidBatteryAllow,
-                          ),
-                          compact: true,
-                          onPressed: () => unawaited(
-                            ctrl.requestAndroidBatteryUnrestricted(),
-                          ),
-                        ),
+                  trailing: _statusOrButton(
+                    l10n,
+                    ctrl.powerStatus.androidBatteryUnrestricted,
+                    L10nKey.settingsSleepAndroidBatteryOk,
+                    L10nKey.settingsSleepAndroidBatteryAllow,
+                    () => unawaited(ctrl.requestAndroidBatteryUnrestricted()),
+                  ),
                 ),
                 for (final (show, labelKey, btnKey, onTap)
                     in <(bool, L10nKey, L10nKey, VoidCallback)>[
@@ -840,7 +803,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,
-              statusLabel: _formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
               onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
               onRequestGrant: () => unawaited(_requestTermuxGrant()),
             ),

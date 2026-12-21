@@ -421,6 +421,23 @@ void main() {
     },
   );
 
+  test(
+    'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
+    () {
+      expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
+        isTrue,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'desktopNotifySound': false,
+        }).desktopNotifySound,
+        isFalse,
+      );
+    },
+  );
+
   testWidgets(
     'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',
     (t) async {

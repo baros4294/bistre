@@ -259,17 +259,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     );
 
     // `A-125`: keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
-    storage.save_attachment(
-        thread.id.clone(),
-        None,
-        "file".to_owned(),
-        "sql_keep.txt".to_owned(),
-        "text/plain".to_owned(),
-        4,
-        "h1".to_owned(),
-        "attachments/sql_keep.txt".to_owned(),
-        String::new(),
-    )?;
+    storage.seed_legacy_attachment_for_test(&thread.id, "h1", "attachments/sql_keep.txt", "")?;
     root.write("attachments/sql_keep.txt", b"keep")?;
     root.write("attachments/steer_keep.txt", b"keep")?;
     storage.enqueue_steering_message(
@@ -408,16 +398,11 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
         "unique".to_owned(),
         Some(unique_meta),
     )?;
-    storage.save_attachment(
-        t1.id.clone(),
-        None,
-        "document".to_owned(),
-        "unique.pdf".to_owned(),
-        "application/pdf".to_owned(),
-        12,
-        unique_hex.to_owned(),
-        format!("attachments/{unique_hex}.pdf"),
-        "huge extracted text ".repeat(4096),
+    storage.seed_legacy_attachment_for_test(
+        &t1.id,
+        unique_hex,
+        &format!("attachments/{unique_hex}.pdf"),
+        &"huge extracted text ".repeat(4096),
     )?;
     storage.append_node(
         t2.id,

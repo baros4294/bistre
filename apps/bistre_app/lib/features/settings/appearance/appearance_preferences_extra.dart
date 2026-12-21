@@ -34,7 +34,7 @@ Widget buildAppearancePreferencesExtraSliver(
       _renderingRowBuilders(theme, l10n, ctrl, p),
     ),
     (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(l10n, ctrl, p)),
-    if (Platform.isWindows || Platform.isLinux)
+    if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
       (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, p)),
   ];
 
@@ -329,22 +329,24 @@ List<WidgetBuilder> _desktopRowBuilders(
       ),
     ),
   ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    'appearance.desktop.run_startup',
-    L10nKey.settingsDesktopRunStartup,
-    p.runOnStartup,
-    (v) => p.copyWith(runOnStartup: v),
-    sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
-  ),
-  _toggleRow(
-    l10n,
-    ctrl,
-    'appearance.desktop.system_tray',
-    L10nKey.settingsDesktopSystemTray,
-    p.systemTrayEnabled,
-    (v) => p.copyWith(systemTrayEnabled: v),
-    sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
-  ),
+  if (Platform.isWindows || Platform.isLinux) ...[
+    _toggleRow(
+      l10n,
+      ctrl,
+      'appearance.desktop.run_startup',
+      L10nKey.settingsDesktopRunStartup,
+      p.runOnStartup,
+      (v) => p.copyWith(runOnStartup: v),
+      sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
+    ),
+    _toggleRow(
+      l10n,
+      ctrl,
+      'appearance.desktop.system_tray',
+      L10nKey.settingsDesktopSystemTray,
+      p.systemTrayEnabled,
+      (v) => p.copyWith(systemTrayEnabled: v),
+      sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
+    ),
+  ],
 ];

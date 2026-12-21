@@ -460,3 +460,13 @@ String normalizeApprovalDecision(String raw) =>
       'stop' => 'stop',
       _ => 'deny',
     };
+
+Map<String, Object?> encodeToolApprovalResponse(
+  String decision,
+  String? feedback,
+  bool saveAllowlist,
+) => <String, Object?>{
+  'decision': normalizeApprovalDecision(decision),
+  if (feedback != null) 'feedback': feedback,
+  'save_allowlist': saveAllowlist,
+};

@@ -13,7 +13,8 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
-import 'stores/thread_workspace_helpers.dart' show reloadShellPrefixAllowlist;
+import 'stores/thread_workspace_helpers.dart'
+    show persistShellPrefixAllowlistUpdate, reloadShellPrefixAllowlist;
 
 mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -26,6 +27,22 @@ mixin FolioStudioMixin on FolioControllerBase {
       media.attachmentsFor(threadStore.activeThread?.id);
 
   List<EngineNode> get allThreadNodes => threadStore.nodes;
+
+  Map<String, List<String>> get shellPrefixAllowlist =>
+      threadStore.shellPrefixAllowlist;
+
+  Future<void> refreshShellPrefixAllowlist() =>
+      reloadShellPrefixAllowlist(this);
+
+  Future<void> removeShellPrefixAllowlistEntry(String ws, String prefix) =>
+      persistShellPrefixAllowlistUpdate(
+        this,
+        workspaceRoot: ws,
+        prefix: prefix,
+      );
+
+  Future<void> clearShellPrefixAllowlist() =>
+      persistShellPrefixAllowlistUpdate(this);
 
   void openSessionTree({bool onlyUserPrompts = false}) {
     // Load lightweight tree outline (`A-076`) instead of paging full message bodies into RAM.

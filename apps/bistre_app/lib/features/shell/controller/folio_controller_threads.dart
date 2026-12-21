@@ -560,54 +560,8 @@ mixin FolioThreadsMixin on FolioControllerBase {
   static Object? _decodeKv(String? raw) =>
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
-  Map<String, List<String>> get shellPrefixAllowlist =>
-      threadStore.shellPrefixAllowlist;
-
-  Future<void> refreshShellPrefixAllowlist() =>
-      reloadShellPrefixAllowlist(this);
-
-  Future<void> removeShellPrefixAllowlistEntry(String ws, String prefix) =>
-      persistShellPrefixAllowlistUpdate(
-        this,
-        workspaceRoot: ws,
-        prefix: prefix,
-      );
-
-  Future<void> clearShellPrefixAllowlist() =>
-      persistShellPrefixAllowlistUpdate(this);
-
-  Future<void> loadAgentWorkspaceConfig() async {
-    try {
-      final (rawRoot, rawSearch, rawPerms, rawAllowlist, rawMcp) = await (
-        gateway.getKvMeta('agent.workspace_root'),
-        gateway.getKvMeta('agent.web_search'),
-        gateway.getKvMeta('agent.tool_permissions'),
-        gateway.getKvMeta('agent.shell_prefix_allowlist'),
-        gateway.getKvMeta('agent.mcp_servers'),
-      ).wait;
-      if (session.disposed) return;
-      threadStore.workspaceRootPath = rawRoot ?? '';
-      catalog.webSearchEndpoint = rawSearch ?? '';
-      prefs.profileAvatarPath = prefs.settings.userAvatarPath;
-      if (_decodeKv(rawPerms) case final Map<String, Object?> perms) {
-        threadStore.toolPermissions = <String, String>{
-          for (final e in perms.entries)
-            if (e.value is String) e.key: e.value! as String,
-        };
-      }
-      threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
-        _decodeKv(rawAllowlist),
-      );
-      if (_decodeKv(rawMcp) case final List<Object?> servers) {
-        catalog.mcpServers = servers
-            .whereType<Map<String, Object?>>()
-            .map(EngineMcpServerConfig.fromJson)
-            .toList(growable: false);
-      }
-    } catch (e) {
-      noteNonFatal('agent_workspace_config_load', e);
-    }
-  }
+  Future<void> loadAgentWorkspaceConfig() =>
+      loadAgentWorkspaceConfigIntoStore(this);
 
   @override
   Future<int> loadThreadKvExtras(

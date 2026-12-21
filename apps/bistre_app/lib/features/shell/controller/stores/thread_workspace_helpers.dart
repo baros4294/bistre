@@ -118,6 +118,42 @@ Future<void> persistToolPermission(
   );
 }
 
+/// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
+Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
+  Object? decode(String? raw) =>
+      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
+  try {
+    final (rawRoot, rawSearch, rawPerms, rawAllowlist, rawMcp) = await (
+      ctrl.gateway.getKvMeta('agent.workspace_root'),
+      ctrl.gateway.getKvMeta('agent.web_search'),
+      ctrl.gateway.getKvMeta('agent.tool_permissions'),
+      ctrl.gateway.getKvMeta('agent.shell_prefix_allowlist'),
+      ctrl.gateway.getKvMeta('agent.mcp_servers'),
+    ).wait;
+    if (ctrl.session.disposed) return;
+    ctrl.threadStore.workspaceRootPath = rawRoot ?? '';
+    ctrl.catalog.webSearchEndpoint = rawSearch ?? '';
+    ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
+    if (decode(rawPerms) case final Map<String, Object?> perms) {
+      ctrl.threadStore.toolPermissions = <String, String>{
+        for (final e in perms.entries)
+          if (e.value is String) e.key: e.value! as String,
+      };
+    }
+    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
+      decode(rawAllowlist),
+    );
+    if (decode(rawMcp) case final List<Object?> servers) {
+      ctrl.catalog.mcpServers = servers
+          .whereType<Map<String, Object?>>()
+          .map(EngineMcpServerConfig.fromJson)
+          .toList(growable: false);
+    }
+  } catch (e) {
+    ctrl.noteNonFatal('agent_workspace_config_load', e);
+  }
+}
+
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
 Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) {
   if (decoded is! Map<String, Object?>) return <String, List<String>>{};

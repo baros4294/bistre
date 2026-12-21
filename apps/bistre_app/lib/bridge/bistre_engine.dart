@@ -36,19 +36,13 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<void> _ensureLib() async {
-    if (_libInitialized) return;
-    await BistreRustLib.init(externalLibrary: _externalLibrary);
-    _libInitialized = true;
-  }
-
-  Future<Object?> _raw(String method, [List<Object?> params = const []]) async {
-    final raw = await frb.rpcCall(
-      method: method,
-      paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-    );
-    return jsonDecode(raw);
-  }
+  Future<Object?> _raw(String m, [List<Object?> p = const []]) async =>
+      jsonDecode(
+        await frb.rpcCall(
+          method: m,
+          paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
+        ),
+      );
 
   Future<void> _void(String m, [List<Object?> p = const []]) => _raw(m, p);
   Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
@@ -112,7 +106,10 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineHealth> init(String dataDir) async {
-    await _ensureLib();
+    if (!_libInitialized) {
+      await BistreRustLib.init(externalLibrary: _externalLibrary);
+      _libInitialized = true;
+    }
     final vaultKey = await obtainAndroidVaultKey();
     try {
       final raw = await frb.initRuntime(dataDir: dataDir, vaultKey: vaultKey);
@@ -756,11 +753,7 @@ class FrbBistreEngineGateway
     threadId,
     runId,
     callId,
-    <String, Object?>{
-      'decision': normalizeApprovalDecision(decision),
-      if (feedback != null) 'feedback': feedback,
-      'save_allowlist': saveAllowlist,
-    },
+    encodeToolApprovalResponse(decision, feedback, saveAllowlist),
   ]);
   @override
   Future<bool> respondHostAction({

@@ -270,7 +270,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn delete_cron_job(job_id: String) -> ();
             Work Mutating fn start_scheduled_run(job: CronJobRecord) -> String;
             Work Idempotent fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
-            Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
             Work Mutating fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating fn translate_node(
                 thread_id: String,
@@ -322,6 +321,7 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         voice: Option<String>,
     ) -> EngineFuture<'_, Vec<u8>>;
     fn get_checkpoint_blob(&self, checkpoint_id: String) -> EngineFuture<'_, Option<Vec<u8>>>;
+    fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

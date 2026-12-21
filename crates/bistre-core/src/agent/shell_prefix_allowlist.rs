@@ -141,6 +141,128 @@ pub(crate) fn save_shell_prefix_allowlist_entry(
     Ok(true)
 }
 
+pub(crate) struct ShellApprovalContext {
+    pub(crate) auto_approve: bool,
+    pub(crate) eligible_allowlist_prefix: Option<String>,
+}
+
+/// Resolves direct-argv shell approval context (auto-approval decision and whether
+/// "Always allow <prefix>" may be offered) for a single tool call.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
+)]
+#[must_use]
+pub(crate) fn resolve_shell_approval_context(
+    storage: &StorageHandle,
+    tool_name: &str,
+    risk: bistre_protocol::ToolRiskTier,
+    parsed_args: &serde_json::Value,
+    primary_ws: Option<&Path>,
+    trust_preset: bistre_protocol::TrustPreset,
+    explicit_perm: Option<crate::ToolPermission>,
+    always_asks: bool,
+    chat_granted: bool,
+) -> ShellApprovalContext {
+    let direct_shell = (tool_name == "shell")
+        .then(|| {
+            parsed_args
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|c| {
+                    crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws)
+                })
+        })
+        .flatten();
+    let shell_needs_interpreter = tool_name == "shell" && direct_shell.is_none();
+    let allowlisted_prefix = direct_shell
+        .as_ref()
+        .zip(primary_ws)
+        .filter(|(inv, ws)| is_shell_prefix_allowlisted(storage, ws, &inv.scope_key))
+        .map(|(inv, _)| inv.scope_key.as_str());
+    let auto_approve = crate::agent::shell_exec::should_auto_approve_tool(
+        tool_name,
+        risk,
+        trust_preset,
+        explicit_perm,
+        always_asks,
+        chat_granted,
+        shell_needs_interpreter,
+        allowlisted_prefix,
+    );
+    let eligible_allowlist_prefix = direct_shell
+        .as_ref()
+        .filter(|_| {
+            primary_ws.is_some()
+                && trust_preset != bistre_protocol::TrustPreset::Strict
+                && explicit_perm != Some(crate::ToolPermission::Off)
+        })
+        .map(|inv| inv.scope_key.clone());
+    ShellApprovalContext {
+        auto_approve,
+        eligible_allowlist_prefix,
+    }
+}
+
+/// Formats a tool rejection message, appending trimmed/bounded user steering feedback when allowed.
+#[must_use]
+pub(crate) fn format_rejection_with_feedback(
+    base: &str,
+    feedback: Option<&str>,
+    allow_feedback: bool,
+) -> String {
+    if !allow_feedback {
+        return base.to_owned();
+    }
+    match feedback.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(fb) => {
+            let bounded: String = fb.chars().take(2000).collect();
+            format!("{base} User feedback: {bounded}")
+        }
+        None => base.to_owned(),
+    }
+}
+
+/// Persists a saved shell prefix allowlist entry and/or records a thread-scoped grant after approval.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal approval-grant helper forwarding already-validated execute_tool_batch inputs."
+)]
+pub(crate) fn record_approval_grants(
+    storage: &StorageHandle,
+    thread_auto_approvals: &std::sync::Mutex<crate::agent::agent_approvals::ApprovalMemory>,
+    thread_id: &str,
+    tool_name: &str,
+    parsed_args: &serde_json::Value,
+    risk: bistre_protocol::ToolRiskTier,
+    primary_ws: Option<&Path>,
+    eligible_allowlist_prefix: Option<&str>,
+    response: &bistre_protocol::ToolApprovalResponse,
+) {
+    if response.save_allowlist
+        && let (Some(ws), Some(prefix)) = (primary_ws, eligible_allowlist_prefix)
+        && let Err(err) = save_shell_prefix_allowlist_entry(storage, ws, prefix)
+    {
+        tracing::warn!(%err, "save_shell_prefix_allowlist failed");
+    }
+    if response.decision == bistre_protocol::ToolApprovalDecision::ApproveForThread
+        && tool_name != "computer_use"
+        && !bistre_protocol::lock_or_recover(thread_auto_approvals, "approval_memory").grant(
+            thread_id,
+            tool_name,
+            parsed_args,
+            risk,
+            primary_ws,
+        )
+    {
+        tracing::warn!(
+            key = ?DiagnosticKey::ToolApprovalRequired,
+            detail = "approval_memory_full",
+            "chat grant not remembered; the next identical call asks again"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

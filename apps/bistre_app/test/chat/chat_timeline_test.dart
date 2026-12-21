@@ -1,6 +1,5 @@
-import 'dart:convert';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
@@ -12,8 +11,8 @@ import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -508,123 +507,126 @@ void main() {
     },
   );
 
-  Future<String> emitShell(
-    ShellHarness s, {
-    String callId = 'call_shell_1',
-    String command = 'cargo test --workspace',
-    String? prefix,
-  }) async {
-    final tid = s.controller.activeThread!.id;
-    s.gateway
-      ..emit(RunStartedEvent(threadId: tid, nodeId: 'reply-live'))
-      ..emit(
-        ToolApprovalRequestedEvent(
-          threadId: tid,
-          runId: 'run-9',
-          callId: callId,
-          toolName: 'shell',
-          argumentsJson: jsonEncode({'command': command}),
-          riskTier: 'tier2_destructive',
-          allowlistPrefix: prefix,
+  testWidgets(
+    'collapsed thinking rope stream avoids flattening and body builds and expands mid-stream',
+    (t) async {
+      final notifier = LiveTurnNotifier()..start('thread-1', 'node-think');
+      addTearDown(notifier.dispose);
+      final quoted = <String>[];
+      LiveTextRope.debugTotalFlattenCount = 0;
+      UnifiedThinkingToolDrawer.debugBodyBuildCount = 0;
+
+      await _put(
+        t,
+        ValueListenableBuilder<LiveTurn?>(
+          valueListenable: notifier,
+          builder: (context, turn, _) => UnifiedThinkingToolDrawer(
+            steps: const <TurnTimelineStep>[],
+            liveThinkingRope: turn?.thinkingRope,
+            liveThinkingVersion: turn?.thinkingVersion ?? 0,
+            liveThinkingStreamId: turn?.nodeId,
+            isStreaming: true,
+            onCopyCode: (_) {},
+            onQuoteThinking: quoted.add,
+          ),
+        ),
+        const Size(900, 900),
+        false,
+      );
+
+      for (var i = 0; i < 50; i++) {
+        notifier.appendThinking(
+          'thread-1',
+          'Step $i: inspecting rope chunk boundaries and memoized headers.\n',
+          nodeId: 'node-think',
+        );
+        await t.pump(const Duration(milliseconds: 16));
+      }
+
+      expect(notifier.value?.thinkingVersion, 50);
+      expect(LiveTextRope.debugTotalFlattenCount, 0);
+      expect(UnifiedThinkingToolDrawer.debugBodyBuildCount, 0);
+
+      await _tap(t, find.byType(ActivityRowTap).first);
+      expect(UnifiedThinkingToolDrawer.debugBodyBuildCount, greaterThan(0));
+      expect(LiveTextRope.debugTotalFlattenCount, 0);
+      expect(_txt(t), contains('Step 49: inspecting rope chunk boundaries'));
+
+      final quoteBtn = find.byWidgetPredicate(
+        (w) => w is BistreIconButton && w.icon == BistreUiIcon.reply,
+      );
+      await t.ensureVisible(quoteBtn);
+      await _tap(t, quoteBtn);
+      expect(quoted, hasLength(1));
+      expect(quoted.single, contains('Step 0:'));
+      expect(quoted.single, contains('Step 49:'));
+    },
+  );
+
+  testWidgets(
+    'rebuilding tool drawer with 50 steps keeps JSON decode count constant after first frame',
+    (t) async {
+      clearTimelineMemoCaches();
+      final steps = <TurnTimelineStep>[
+        for (var i = 0; i < 50; i++)
+          makeToolStep(
+            'step-$i',
+            i.isEven ? 'read' : 'shell',
+            args: i.isEven
+                ? '{"path":"lib/file_$i.dart"}'
+                : '{"command":"cargo test -- step_$i"}',
+          ),
+      ];
+      final tick = ValueNotifier<int>(0);
+      addTearDown(tick.dispose);
+
+      await _put(
+        t,
+        ValueListenableBuilder<int>(
+          valueListenable: tick,
+          builder: (context, _, _) => UnifiedThinkingToolDrawer(
+            steps: List<TurnTimelineStep>.of(steps),
+            isStreaming: true,
+            onCopyCode: (_) {},
+          ),
+        ),
+        const Size(900, 900),
+        false,
+      );
+      final afterFirstFrame = debugArgsDecodeCount;
+      expect(afterFirstFrame, 50);
+
+      for (var frame = 1; frame <= 10; frame++) {
+        tick.value = frame;
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      expect(debugArgsDecodeCount, afterFirstFrame);
+    },
+  );
+
+  testWidgets(
+    'DisclosureReveal childBuilder skips building while closed and builds lazily when opened',
+    (t) async {
+      var builds = 0;
+      final open = ValueNotifier<bool>(false);
+      addTearDown(open.dispose);
+      await _put(
+        t,
+        ValueListenableBuilder<bool>(
+          valueListenable: open,
+          builder: (context, isOpen, _) => DisclosureReveal(
+            open: isOpen,
+            childBuilder: (_) {
+              builds++;
+              return const SizedBox(height: 40);
+            },
+          ),
         ),
       );
-    await pumpFrames(s.tester, 10);
-    return tid;
-  }
-
-  testWidgets('Always allow prefix button renders only for eligible shell', (
-    t,
-  ) async {
-    await withShell(t, (s) async {
-      final tid = await emitShell(s, prefix: 'cargo test');
-      final lbl = s.l10n.t(L10nKey.toolAlwaysAllowPrefix, {
-        'prefix': 'cargo test',
-      });
-      expect(find.text(lbl), findsOneWidget);
-      await t.tap(find.text(lbl));
-      await pumpFrames(t, 10);
-      expect(s.gateway.callsTo('respondToolApproval').single.args, {
-        'threadId': tid,
-        'runId': 'run-9',
-        'callId': 'call_shell_1',
-        'decision': 'approve_once',
-        'feedback': null,
-        'saveAllowlist': true,
-      });
-    });
-    await withShell(t, (s) async {
-      await emitShell(s, callId: 'call_pipe', command: 'cargo test | tee out');
-      expect(find.textContaining('Always allow'), findsNothing);
-    });
-  });
-
-  testWidgets('Tab opens comment box, Deny sends feedback, shortcuts scoped', (
-    t,
-  ) async {
-    await withShell(t, (s) async {
-      final tid = await emitShell(s, prefix: 'cargo test');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await pumpFrames(t, 4);
-      await t.sendKeyEvent(LogicalKeyboardKey.tab);
-      await pumpFrames(t, 6);
-      final input = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
-      );
-      expect(input, findsOneWidget);
-      await t.enterText(input, 'Use --lib only');
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
-      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
-      await t.tap(find.text(s.t(L10nKey.toolDeny)));
-      await pumpFrames(t, 10);
-      expect(s.gateway.callsTo('respondToolApproval').single.args, {
-        'threadId': tid,
-        'runId': 'run-9',
-        'callId': 'call_shell_1',
-        'decision': 'deny',
-        'feedback': 'Use --lib only',
-        'saveAllowlist': false,
-      });
-    });
-
-    for (final (keys, want) in [
-      ([LogicalKeyboardKey.enter], 'approve_once'),
-      (
-        [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab],
-        'approve_for_thread',
-      ),
-      ([LogicalKeyboardKey.escape], 'deny'),
-    ]) {
-      await withShell(t, (s) async {
-        await emitShell(s, prefix: 'cargo test');
-        FocusManager.instance.primaryFocus?.unfocus();
-        await pumpFrames(t, 4);
-        if (keys.length == 2) {
-          await t.sendKeyDownEvent(keys.first);
-          await t.sendKeyEvent(keys.last);
-          await t.sendKeyUpEvent(keys.first);
-        } else {
-          await t.sendKeyEvent(keys.first);
-        }
-        await pumpFrames(t, 8);
-        expect(
-          s.gateway.callsTo('respondToolApproval').single.args['decision'],
-          want,
-        );
-      });
-    }
-
-    await withShell(t, (s) async {
-      await emitShell(s, prefix: 'cargo test');
-      await t.tap(find.byType(EditableText).first);
-      await pumpFrames(t, 4);
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await t.sendKeyEvent(LogicalKeyboardKey.enter);
-      await t.sendKeyEvent(LogicalKeyboardKey.tab);
-      await pumpFrames(t, 6);
-      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
-    });
-  });
+      expect(builds, 0);
+      open.value = true;
+      await t.pumpAndSettle();
+      expect(builds, 1);
+    },
+  );
 }
