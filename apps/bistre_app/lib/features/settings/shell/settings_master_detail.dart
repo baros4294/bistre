@@ -57,10 +57,8 @@ class SettingsOptionTile extends StatelessWidget {
   });
 
   final String label;
-  final bool selected;
-  final bool highlighted;
+  final bool selected, highlighted, compact;
   final Widget? leading;
-  final bool compact;
   final double? minHeight;
   final VoidCallback onTap;
 
@@ -155,13 +153,10 @@ class SettingsEntityTile extends StatelessWidget {
     this.cardRow = false,
   });
 
-  final String label;
-  final String subtitle;
+  final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected;
-  final bool muted;
-  final bool cardRow;
+  final bool selected, muted, cardRow;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {
@@ -268,8 +263,7 @@ class SettingsMasterDetailPane extends StatefulWidget {
   final bool showingDetail;
   final ValueChanged<bool>? onWideChanged;
   final double desktopRailWidth;
-  final ScrollController? masterScrollController;
-  final ScrollController? detailScrollController;
+  final ScrollController? masterScrollController, detailScrollController;
   final String? mobileBackLabel;
   final VoidCallback? onMobileBack;
 
@@ -286,8 +280,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
     debugLabel: 'settings_detail_pane',
   );
   FocusNode? _masterReturnFocus;
-  ScrollController? _ownedMaster;
-  ScrollController? _ownedDetail;
+  ScrollController? _ownedMaster, _ownedDetail;
   SettingsAnchorScopeState? _anchorScope;
   bool _lastWide = true;
 

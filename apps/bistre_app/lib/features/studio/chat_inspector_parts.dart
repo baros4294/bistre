@@ -30,14 +30,9 @@ class InspectorSliderRow extends StatelessWidget {
     this.onChangeEnd,
   });
 
-  final String label;
-  final String displayValue;
-  final double value;
-  final double min;
-  final double max;
-  final double step;
+  final String label, displayValue, unsetLabel;
+  final double value, min, max, step;
   final bool unset;
-  final String unsetLabel;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
 
@@ -93,8 +88,7 @@ class InspectorDisclosureSection extends StatelessWidget {
   });
 
   final String label;
-  final bool open;
-  final bool reduceMotionOverride;
+  final bool open, reduceMotionOverride;
   final VoidCallback onToggle;
   final Widget child;
   final String? badge;
@@ -180,16 +174,11 @@ class InspectorUsageSpendSection extends StatelessWidget {
     required this.onRemoveLimit,
   });
 
-  final int totalInputTokens;
-  final int totalOutputTokens;
-  final int totalCostMicros;
+  final int totalInputTokens, totalOutputTokens, totalCostMicros;
   final TextEditingController limitController;
   final FocusNode limitFocusNode;
-  final bool hasActiveLimit;
-  final bool limitInvalid;
-  final VoidCallback onLimitChanged;
-  final VoidCallback onApplyLimit;
-  final VoidCallback onRemoveLimit;
+  final bool hasActiveLimit, limitInvalid;
+  final VoidCallback onLimitChanged, onApplyLimit, onRemoveLimit;
 
   @override
   Widget build(BuildContext context) {

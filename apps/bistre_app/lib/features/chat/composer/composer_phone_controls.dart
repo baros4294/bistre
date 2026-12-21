@@ -31,11 +31,8 @@ class ComposerCircleAction extends StatelessWidget {
   final BistreUiIcon icon;
   final String semanticsLabel;
   final VoidCallback? onPressed;
-  final bool primary;
-  final bool muted;
-  final bool danger;
-  final double size;
-  final double iconSize;
+  final bool primary, muted, danger;
+  final double size, iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -121,8 +118,7 @@ class ComposerGhostChip extends StatelessWidget {
   });
 
   final Widget leading;
-  final String label;
-  final String semanticsLabel;
+  final String label, semanticsLabel;
   final VoidCallback onPressed;
   final bool active;
   final bool? expanded;
@@ -207,8 +203,7 @@ class ComposerTrayToggle extends StatelessWidget {
     required this.onToggle,
   });
 
-  final bool open;
-  final bool marked;
+  final bool open, marked;
   final VoidCallback onToggle;
 
   @override

@@ -31,8 +31,7 @@ class FolioFadeSlide extends StatefulWidget {
 
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
   final double beginScale;
-  final bool fade;
-  final bool reduceMotionOverride;
+  final bool fade, reduceMotionOverride;
 
   @override
   State<FolioFadeSlide> createState() => _FolioFadeSlideState();
@@ -86,9 +85,8 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _opacity;
+  late final Animation<double> _opacity, _scale;
   late final Animation<Offset> _slide;
-  late final Animation<double> _scale;
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
@@ -384,8 +382,7 @@ class FolioProgressBar extends StatefulWidget {
 class _FolioProgressBarState extends State<FolioProgressBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  double _from = 0;
-  double _to = 0;
+  double _from = 0, _to = 0;
   bool _reduceMotion = false;
 
   bool get _isIndeterminate => widget.progress == null || widget.progress! < 0;
@@ -534,20 +531,13 @@ class FolioTopBanner extends StatelessWidget {
     this.reduceMotionOverride = false,
   });
 
-  final bool visible;
+  final bool visible, actionEnabled, actionPrimary, reduceMotionOverride;
   final BistreUiIcon icon;
   final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final bool actionEnabled;
-  final bool actionPrimary;
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
+  final String? actionLabel, dismissLabel;
+  final VoidCallback? onAction, onDismiss;
   final Color? accentColor;
-
-  /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
   final double? progress;
-  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {

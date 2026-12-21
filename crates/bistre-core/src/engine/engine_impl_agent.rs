@@ -13,23 +13,42 @@ use crate::{
 use bistre_protocol::lock_or_recover;
 
 impl InProcessEngine {
-    pub fn list_agent_runs(
-        &self,
-        thread_id: Option<String>,
-        only_active: bool,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<AgentRunRecord>>> {
-        Box::pin(async move {
-            self.storage
-                .list_agent_runs(thread_id.as_deref(), only_active, limit)
-        })
-    }
-
-    pub fn list_run_steps(
-        &self,
-        run_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<RunStepRecord>>> {
-        Box::pin(async move { self.storage.list_run_steps(&run_id) })
+    super::engine_impl::async_methods! {
+        self.list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord> => self.storage.list_agent_runs(thread_id.as_deref(), only_active, limit);
+        self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => self.storage.list_run_steps(&run_id);
+        self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
+        self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
+        self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
+        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, run_id, confirm_completed);
+        self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => self.storage.replay_live_events_after(after_cursor, limit);
+        self.latest_event_cursor() -> u64 => self.storage.latest_event_cursor();
+        self.refresh_prices() -> () => { self.pricing.force_refresh(&self.web); Ok(()) };
+        self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
+        self.save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> () => self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json);
+        self.pending_tool_approvals() -> Vec<EngineEvent> => Ok(crate::agent_approvals::pending_approval_requests(&self.pending_approvals));
+        self.compact_thread(thread_id: String, keep_recent_turns: u32, custom_summary: Option<String>, instructions: Option<String>) -> NodeRecord => self.compact_thread_inner(&thread_id, keep_recent_turns, custom_summary, instructions).await;
+        self.rewrite_compaction_summary(thread_id: String, node_id: String, content: String) -> NodeRecord => self.rewrite_compaction_summary_inner(&thread_id, &node_id, &content);
+        self.undo_compaction(thread_id: String, compaction_node_id: String) -> () => compaction::undo_compaction(&self.storage, &thread_id, &compaction_node_id);
+        self.get_context_start_pin(thread_id: String) -> Option<String> => self.storage.get_kv_meta(&format!("thread_context_start:{thread_id}"));
+        self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
+        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => self.storage.list_memory_entries(scope.as_deref());
+        self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
+        self.discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry> => Ok(in_place(|| skills::discover_workspace_skills(Path::new(&workspace_root))));
+        self.load_skill_body(workspace_root: String, skill_path: String) -> String => in_place(|| skills::load_skill_body(Path::new(&workspace_root), Path::new(&skill_path)));
+        self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
+        self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
+        self.list_cron_jobs() -> Vec<CronJobRecord> => self.storage.list_cron_jobs();
+        self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => in_place(|| self.inspect_next_request_inner(&thread_id, &draft));
+        self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
+        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => self.bg_tasks.list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50));
+        self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks.kill_task(&task_id));
+        self.generate_thread_title(thread_id: String) -> ThreadSummary => self.generate_thread_title_inner(&thread_id).await;
+        self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
+        self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(&provider_id, include_api_key);
+        self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(&code);
+        self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => self.list_nodes_window_inner(&thread_id, before_node_id.as_deref(), limit);
+        self.thread_history_rev(thread_id: String) -> i64 => self.thread_history_rev_inner(&thread_id);
+        self.shutdown() -> () => self.shutdown_inner().await;
     }
 
     pub fn enqueue_steering(
@@ -60,21 +79,6 @@ impl InProcessEngine {
             emit_logged(&self.storage, &self.events_tx, Some(thread_id), ev);
             Ok(msg)
         })
-    }
-
-    pub fn list_pending_steering(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<SteeringMessage>>> {
-        Box::pin(async move { self.storage.list_pending_steering(&thread_id) })
-    }
-
-    pub fn delete_steering(&self, steering_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_steering_message(steering_id) })
-    }
-
-    pub fn power_guard_status(&self) -> BoxFuture<'_, BistreResult<PowerGuardStatus>> {
-        Box::pin(async move { Ok(self.power.status()) })
     }
 
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
@@ -120,33 +124,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn resolve_indeterminate_run(
-        &self,
-        run_id: String,
-        confirm_completed: bool,
-    ) -> BoxFuture<'_, BistreResult<AgentRunRecord>> {
-        Box::pin(async move {
-            agent::resolve_indeterminate_run(
-                &self.storage,
-                &self.events_tx,
-                run_id,
-                confirm_completed,
-            )
-        })
-    }
-
-    pub fn replay_events_after(
-        &self,
-        after_cursor: u64,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<CursorEventRecord>>> {
-        Box::pin(async move { self.storage.replay_live_events_after(after_cursor, limit) })
-    }
-
-    pub fn latest_event_cursor(&self) -> BoxFuture<'_, BistreResult<u64>> {
-        Box::pin(async move { self.storage.latest_event_cursor() })
-    }
-
     pub fn context_breakdown(
         &self,
         thread_id: String,
@@ -186,39 +163,6 @@ impl InProcessEngine {
                 crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id)
                     .context_tokens(&model, base),
             )
-        })
-    }
-
-    pub fn refresh_prices(&self) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.pricing.force_refresh(&self.web);
-            Ok(())
-        })
-    }
-
-    pub fn allow_unpriced_once(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id);
-            Ok(())
-        })
-    }
-
-    pub fn save_provider_overrides(
-        &self,
-        provider_id: String,
-        headers_json: String,
-        body_json: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json)
-        })
-    }
-
-    pub fn pending_tool_approvals(&self) -> BoxFuture<'_, BistreResult<Vec<EngineEvent>>> {
-        Box::pin(async move {
-            Ok(crate::agent_approvals::pending_approval_requests(
-                &self.pending_approvals,
-            ))
         })
     }
 
@@ -269,40 +213,6 @@ impl InProcessEngine {
         self.list_checkpoints_metadata(thread_id, limit)
     }
 
-    pub fn compact_thread(
-        &self,
-        thread_id: String,
-        keep_recent_turns: u32,
-        custom_summary: Option<String>,
-        instructions: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            self.compact_thread_inner(&thread_id, keep_recent_turns, custom_summary, instructions)
-                .await
-        })
-    }
-
-    pub fn rewrite_compaction_summary(
-        &self,
-        thread_id: String,
-        node_id: String,
-        content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(
-            async move { self.rewrite_compaction_summary_inner(&thread_id, &node_id, &content) },
-        )
-    }
-
-    pub fn undo_compaction(
-        &self,
-        thread_id: String,
-        compaction_node_id: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            compaction::undo_compaction(&self.storage, &thread_id, &compaction_node_id)
-        })
-    }
-
     pub fn set_context_start_pin(
         &self,
         thread_id: String,
@@ -320,16 +230,6 @@ impl InProcessEngine {
                 self.storage.delete_kv_meta(key)?;
                 Ok(None)
             }
-        })
-    }
-
-    pub fn get_context_start_pin(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<String>>> {
-        Box::pin(async move {
-            let key = format!("thread_context_start:{thread_id}");
-            self.storage.get_kv_meta(&key)
         })
     }
 
@@ -404,10 +304,6 @@ impl InProcessEngine {
         }))
     }
 
-    pub fn get_kv_meta(&self, key: String) -> BoxFuture<'_, BistreResult<Option<String>>> {
-        Box::pin(async move { self.storage.get_kv_meta(&key) })
-    }
-
     pub fn set_kv_meta(&self, key: String, value: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             self.revoke_approvals_for_key(&key);
@@ -430,13 +326,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn list_memory_entries(
-        &self,
-        scope: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<MemoryEntryRecord>>> {
-        Box::pin(async move { self.storage.list_memory_entries(scope.as_deref()) })
-    }
-
     pub fn upsert_memory_entry(
         &self,
         id: Option<String>,
@@ -452,58 +341,11 @@ impl InProcessEngine {
         })
     }
 
-    pub fn delete_memory_entry(&self, entry_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_memory_entry(entry_id) })
-    }
-
-    pub fn discover_workspace_skills(
-        &self,
-        workspace_root: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<skills::SkillIndexEntry>>> {
-        Box::pin(async move {
-            Ok(in_place(|| {
-                skills::discover_workspace_skills(Path::new(&workspace_root))
-            }))
-        })
-    }
-
-    pub fn load_skill_body(
-        &self,
-        workspace_root: String,
-        skill_path: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            in_place(|| skills::load_skill_body(Path::new(&workspace_root), Path::new(&skill_path)))
-        })
-    }
-
     pub fn list_thread_grounding(
         &self,
         thread_id: String,
     ) -> BoxFuture<'_, BistreResult<Vec<crate::engine_grounding::NodeGrounding>>> {
         Box::pin(self.list_thread_grounding_inner(thread_id))
-    }
-
-    pub fn workspace_hooks_status(
-        &self,
-        workspace_root: String,
-    ) -> BoxFuture<'_, BistreResult<Option<hooks::WorkspaceHooksStatus>>> {
-        Box::pin(async move {
-            in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)))
-        })
-    }
-
-    pub fn approve_workspace_hooks(
-        &self,
-        workspace_root: String,
-        digest: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest))
-        })
-    }
-    pub fn list_cron_jobs(&self) -> BoxFuture<'_, BistreResult<Vec<CronJobRecord>>> {
-        Box::pin(async move { self.storage.list_cron_jobs() })
     }
 
     pub fn upsert_cron_job(
@@ -529,94 +371,7 @@ impl InProcessEngine {
         })
     }
 
-    pub fn inspect_next_request(
-        &self,
-        thread_id: String,
-        draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::context_breakdown::InspectedRequest>> {
-        Box::pin(async move { in_place(|| self.inspect_next_request_inner(&thread_id, &draft)) })
-    }
-
-    pub fn transcribe_dictation_audio(
-        &self,
-        wav_bytes: Vec<u8>,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move { self.transcribe_dictation_audio_inner(wav_bytes).await })
-    }
-
-    /// Lists background shell tasks (newest first), optionally scoped to one thread.
-    pub fn list_background_tasks(
-        &self,
-        thread_id: Option<String>,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<bistre_protocol::BackgroundTaskRecord>>> {
-        Box::pin(async move {
-            self.bg_tasks
-                .list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50))
-        })
-    }
-
-    /// Terminates one running background shell task and its process tree.
-    pub fn kill_background_task(&self, task_id: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move { Ok(self.bg_tasks.kill_task(&task_id)) })
-    }
-
-    pub fn generate_thread_title(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        Box::pin(async move { self.generate_thread_title_inner(&thread_id).await })
-    }
-
-    pub fn translate_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-        target_language: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move {
-            self.translate_node_inner(&thread_id, &node_id, target_language.as_deref())
-                .await
-        })
-    }
-
-    pub fn export_provider_share_code(
-        &self,
-        provider_id: String,
-        include_api_key: bool,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(
-            async move { self.export_provider_share_code_inner(&provider_id, include_api_key) },
-        )
-    }
-
-    pub fn import_provider_share_code(
-        &self,
-        code: String,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move { self.import_provider_share_code_inner(&code) })
-    }
-
-    pub fn list_nodes_window(
-        &self,
-        thread_id: String,
-        before_node_id: Option<String>,
-        limit: usize,
-    ) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {
-        Box::pin(async move {
-            self.list_nodes_window_inner(&thread_id, before_node_id.as_deref(), limit)
-        })
-    }
-
-    pub fn thread_history_rev(&self, thread_id: String) -> BoxFuture<'_, BistreResult<i64>> {
-        Box::pin(async move { self.thread_history_rev_inner(&thread_id) })
-    }
-
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         self.events_tx.subscribe()
-    }
-
-    pub fn shutdown(&self) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.shutdown_inner().await })
     }
 }

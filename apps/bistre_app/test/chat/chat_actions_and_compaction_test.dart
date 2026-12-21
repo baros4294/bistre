@@ -672,7 +672,6 @@ void main() {
 }
 
 const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
-  threadId: 'thread-1',
   files: <EngineRewindFilePreview>[
     EngineRewindFilePreview(
       filePath: 'src/app.dart',
@@ -680,10 +679,6 @@ const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
       diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1,1 +1,1 @@\n-new\n+old\n',
       isBinary: false,
       hasExternalConflict: true,
-      currentBlake3: 'ccc',
-      expectedBlake3: 'bbb',
-      targetBlake3: 'aaa',
-      checkpointIds: <String>['cp-1', 'cp-2'],
     ),
     EngineRewindFilePreview(
       filePath: 'src/extra.dart',
@@ -691,15 +686,8 @@ const EngineRewindPreview _kRewindPreview = EngineRewindPreview(
       diffText: '--- a/src/extra.dart\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n',
       isBinary: false,
       hasExternalConflict: false,
-      currentBlake3: 'ddd',
-      expectedBlake3: 'ddd',
-      targetBlake3: '',
-      checkpointIds: <String>['cp-3'],
     ),
   ],
-  totalCheckpoints: 3,
-  hasConflicts: true,
-  activeRunBlocking: false,
 );
 
 RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
@@ -708,9 +696,6 @@ RecordingStubGateway _seedRewindGateway() => seedTripGateway(twoTurns: true)
     'executeRewind',
     (c) => EngineRewindResult(
       restoredFiles: const <String>['src/app.dart', 'src/extra.dart'],
-      skippedFiles: (c.args['skipPaths'] as List<Object?>? ?? const <Object?>[])
-          .cast<String>(),
-      safetyCheckpointIds: const <String>['cp-safety-1'],
       conversationRewound: c.args['mode'] != EngineRewindMode.codeOnly,
     ),
   );

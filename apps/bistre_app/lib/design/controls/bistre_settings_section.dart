@@ -84,8 +84,7 @@ class BistreSettingsSection extends StatelessWidget {
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
-  final String? subtitle;
-  final String? anchorKey;
+  final String? subtitle, anchorKey;
   final List<Widget> children;
 
   @override
@@ -196,14 +195,10 @@ class BistreSettingRow extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
-  final Widget? trailing;
-  final Widget? bottom;
+  final String? description, anchorKey;
+  final Widget? trailing, bottom;
   final double bottomSpacing;
-
-  /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
@@ -314,8 +309,7 @@ class BistreActionBar extends StatelessWidget {
 
   final Widget? primary;
   final List<Widget> secondary;
-  final double breakpoint;
-  final double spacing;
+  final double breakpoint, spacing;
 
   @override
   Widget build(BuildContext context) {

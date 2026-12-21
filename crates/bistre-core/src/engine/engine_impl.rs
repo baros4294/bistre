@@ -30,7 +30,48 @@ use bistre_protocol::{
 /// Longest direction a guided Regenerate sends, in characters.
 pub(crate) const MAX_REPLY_GUIDANCE_CHARS: usize = 2_000;
 
+macro_rules! async_methods {
+    ($($this:ident . $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty => $body:expr;)*) => {
+        $(pub fn $name(&$this $(, $arg: $ty)*) -> BoxFuture<'_, BistreResult<$ret>> {
+            Box::pin(async move { $body })
+        })*
+    };
+}
+pub(super) use async_methods;
+
 impl InProcessEngine {
+    async_methods! {
+        self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(&provider_id);
+        self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
+        self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
+        self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
+        self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
+        self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
+        self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
+        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => self.storage.list_threads(workspace_id.as_deref());
+        self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
+        self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
+        self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
+        self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice.send_pcm_chunk(&session_id, pcm_base64);
+        self.stop_live_voice_session(session_id: String) -> () => { self.live_voice.stop_session(&session_id); Ok(()) };
+        self.delete_node(thread_id: String, node_id: String) -> () => self.storage.delete_node(thread_id, node_id);
+        self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.delete_from_node(thread_id, node_id) };
+        self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await; self.storage.clear_thread_messages(thread_id) };
+        self.wallet_daily_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms());
+        self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await;
+        self.thread_spend_micros(thread_id: String) -> MoneyMicros => self.storage.thread_spend_micros(&thread_id);
+        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => self.storage.wallet_usage_by_purpose(since_unix_ms);
+        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => self.storage.wallet_spend_breakdown(since_unix_ms);
+        self.load_draft(thread_id: String) -> Option<DraftRecord> => self.storage.load_draft(&thread_id);
+        self.load_settings() -> AppSettings => self.storage.load_settings();
+        self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
+        self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
+        self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
+        self.export_thread(thread_id: String, format: String) -> String => off_worker(&self.storage, move |s| s.export_thread(&thread_id, &format)).await;
+        self.backup_database(dest_path: String) -> () => off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await;
+        self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
+        self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
+    }
     pub fn health(&self) -> BoxFuture<'_, BistreResult<AppHealthSnapshot>> {
         Box::pin(async move {
             let h = self.storage.health()?;
@@ -142,24 +183,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn get_provider_api_keys(
-        &self,
-        provider_id: String,
-    ) -> BoxFuture<'_, BistreResult<Vec<String>>> {
-        Box::pin(async move { self.get_provider_api_keys_inner(&provider_id) })
-    }
-
-    pub fn lookup_model_catalog_info(
-        &self,
-        provider_id: String,
-        model_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<ModelCatalogInfo>>> {
-        Box::pin(async move {
-            self.lookup_model_catalog_info_inner(&provider_id, &model_id)
-                .await
-        })
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "Explicit provider creation fields map directly across EngineClient implementations."
@@ -218,10 +241,6 @@ impl InProcessEngine {
         Ok(())
     }
 
-    pub fn delete_provider(&self, provider_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.delete_provider_inner(provider_id).await })
-    }
-
     pub fn fetch_provider_models(
         &self,
         provider_id: String,
@@ -244,37 +263,6 @@ impl InProcessEngine {
             )
             .await
         })
-    }
-
-    pub fn list_assistants(&self) -> BoxFuture<'_, BistreResult<Vec<AssistantRecord>>> {
-        Box::pin(async move { self.storage.list_assistants() })
-    }
-
-    pub fn create_assistant(
-        &self,
-        name: String,
-        role_subtitle: String,
-        system_prompt: String,
-        default_mode: ThreadMode,
-        badge_code: String,
-    ) -> BoxFuture<'_, BistreResult<AssistantRecord>> {
-        Box::pin(async move {
-            self.storage.create_assistant(
-                &name,
-                &role_subtitle,
-                &system_prompt,
-                default_mode,
-                &badge_code,
-            )
-        })
-    }
-
-    pub fn update_assistant(
-        &self,
-        assistant_id: String,
-        patch: AssistantPatch,
-    ) -> BoxFuture<'_, BistreResult<AssistantRecord>> {
-        Box::pin(async move { self.storage.update_assistant(assistant_id, patch) })
     }
 
     pub fn delete_assistant(&self, assistant_id: String) -> BoxFuture<'_, BistreResult<()>> {
@@ -305,17 +293,6 @@ impl InProcessEngine {
             )?;
             crate::chat_extras::open_with_greeting(&self.storage, thread)
         })
-    }
-
-    pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.delete_thread_inner(thread_id).await })
-    }
-
-    pub fn list_threads(
-        &self,
-        workspace_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<ThreadSummary>>> {
-        Box::pin(async move { self.storage.list_threads(workspace_id.as_deref()) })
     }
 
     pub fn append_node(
@@ -365,27 +342,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn steer_active_run_now(
-        &self,
-        thread_id: String,
-        content: String,
-    ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
-        Box::pin(async move { self.steer_active_run_now_inner(thread_id, &content).await })
-    }
-
-    pub fn import_threads_json(&self, raw_json: String) -> BoxFuture<'_, BistreResult<u32>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            storage_files::import_threads_json(s, &raw_json)
-        }))
-    }
-
-    pub fn export_settings_json(&self) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(
-            &self.storage,
-            storage_files::export_settings_json,
-        ))
-    }
-
     pub fn import_settings_json(
         &self,
         raw_json: String,
@@ -399,47 +355,6 @@ impl InProcessEngine {
             // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
             self.revoke_approvals();
             Ok(imported)
-        })
-    }
-
-    pub fn synthesize_speech(
-        &self,
-        provider_id: String,
-        model_id: String,
-        text: String,
-        voice: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
-        Box::pin(async move {
-            self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref())
-                .await
-        })
-    }
-
-    pub fn start_live_voice_session(
-        &self,
-        provider_id: String,
-        model_id: String,
-        voice: String,
-        system_prompt: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt)
-                .await
-        })
-    }
-
-    pub fn send_live_voice_pcm_chunk(
-        &self,
-        session_id: String,
-        pcm_base64: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.live_voice.send_pcm_chunk(&session_id, pcm_base64) })
-    }
-
-    pub fn stop_live_voice_session(&self, session_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.live_voice.stop_session(&session_id);
-            Ok(())
         })
     }
 
@@ -535,14 +450,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn delete_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move { self.storage.delete_node(thread_id, node_id) })
-    }
-
     /// Copies the branch ending at `node_id` into a new chat (`StorageHandle::fork_thread`).
     pub fn fork_thread(
         &self,
@@ -562,42 +469,6 @@ impl InProcessEngine {
         }))
     }
 
-    /// Removes `node_id` and every message after it, stopping the chat's reply first.
-    pub fn delete_from_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.stop_previous_run(&thread_id).await;
-            self.storage.delete_from_node(thread_id, node_id)
-        })
-    }
-
-    /// Removes every message of a chat and keeps the chat, stopping its reply first.
-    pub fn clear_thread_messages(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(async move {
-            self.stop_previous_run(&thread_id).await;
-            self.storage.clear_thread_messages(thread_id)
-        })
-    }
-
-    pub fn export_thread(
-        &self,
-        thread_id: String,
-        format: String,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.export_thread(&thread_id, &format)
-        }))
-    }
-
-    pub fn backup_database(&self, dest_path: String) -> BoxFuture<'_, BistreResult<()>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.backup_database(Path::new(&dest_path))
-        }))
-    }
-
     pub fn storage_stats(&self) -> BoxFuture<'_, BistreResult<StorageStats>> {
         Box::pin(async move {
             let h = self.storage.health()?;
@@ -612,44 +483,6 @@ impl InProcessEngine {
                 active_runs: self.active_runs.load(Ordering::Relaxed),
             })
         })
-    }
-
-    pub fn wallet_daily_spend_micros(&self) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move {
-            self.storage
-                .sum_wallet_spend_since_micros(utc_day_start_unix_ms())
-        })
-    }
-
-    pub fn search_mcp_registry(
-        &self,
-        query: String,
-        cursor: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<McpRegistryPage>> {
-        Box::pin(async move {
-            crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await
-        })
-    }
-
-    pub fn thread_spend_micros(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move { self.storage.thread_spend_micros(&thread_id) })
-    }
-
-    pub fn wallet_usage_by_purpose(
-        &self,
-        since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>> {
-        Box::pin(async move { self.storage.wallet_usage_by_purpose(since_unix_ms) })
-    }
-
-    pub fn wallet_spend_breakdown(
-        &self,
-        since_unix_ms: i64,
-    ) -> BoxFuture<'_, BistreResult<WalletSpendBreakdown>> {
-        Box::pin(async move { self.storage.wallet_spend_breakdown(since_unix_ms) })
     }
 
     pub fn check_for_updates(
@@ -746,10 +579,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn list_nodes(&self, thread_id: String) -> BoxFuture<'_, BistreResult<Vec<NodeRecord>>> {
-        Box::pin(off_worker(&self.storage, move |s| s.list_nodes(&thread_id)))
-    }
-
     pub fn save_draft(
         &self,
         thread_id: String,
@@ -768,17 +597,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn load_draft(
-        &self,
-        thread_id: String,
-    ) -> BoxFuture<'_, BistreResult<Option<DraftRecord>>> {
-        Box::pin(async move { self.storage.load_draft(&thread_id) })
-    }
-
-    pub fn load_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.storage.load_settings() })
-    }
-
     pub fn save_settings(&self, settings: AppSettings) -> BoxFuture<'_, BistreResult<AppSettings>> {
         Box::pin(async move {
             let saved = self.storage.save_settings(settings)?;
@@ -791,21 +609,6 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
             Ok(saved)
         })
-    }
-
-    pub fn wallet_spend_micros(&self) -> BoxFuture<'_, BistreResult<MoneyMicros>> {
-        Box::pin(async move { self.storage.sum_wallet_spend_micros() })
-    }
-
-    pub fn search_nodes(
-        &self,
-        query: String,
-        thread_id: Option<String>,
-        limit: u32,
-    ) -> BoxFuture<'_, BistreResult<Vec<SearchHit>>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            s.search_nodes(&query, thread_id.as_deref(), limit)
-        }))
     }
 }
 

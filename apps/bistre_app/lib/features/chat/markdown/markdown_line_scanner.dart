@@ -19,10 +19,7 @@ final class MdInlineFlags {
     hasEscape: false,
   );
 
-  final bool hasCode;
-  final bool hasMath;
-  final bool hasLink;
-  final bool hasEscape;
+  final bool hasCode, hasMath, hasLink, hasEscape;
 
   bool get isPlain => !hasCode && !hasMath && !hasLink && !hasEscape;
 
@@ -79,13 +76,13 @@ final class MdScannedLine {
     required this.firstNonSpaceChar,
   });
 
-  final int startOffset;
-  final int endOffset;
-  final int contentEnd;
+  final int startOffset,
+      endOffset,
+      contentEnd,
+      leadingCols,
+      firstNonSpaceIdx,
+      firstNonSpaceChar;
   final String text;
-  final int leadingCols;
-  final int firstNonSpaceIdx;
-  final int firstNonSpaceChar;
 
   bool get isBlank => firstNonSpaceChar == 0;
 }
@@ -228,12 +225,8 @@ final class MdFenceOpenInfo {
     required this.lang,
   });
 
-  final int leadingCols;
-  final String fenceChar;
-  final int fenceCodeUnit;
-  final int fenceLen;
-  final String info;
-  final String lang;
+  final int leadingCols, fenceCodeUnit, fenceLen;
+  final String fenceChar, info, lang;
 }
 
 /// Matches a CommonMark fenced code opener (`>= 3` backticks or tildes at `cols <= 3`).
@@ -369,13 +362,9 @@ final class MdListMarkerInfo {
     required this.rest,
   });
 
-  final int leadingCols;
-  final int contentCol;
+  final int leadingCols, contentCol, orderNumber;
   final bool ordered;
-  final String markerChar;
-  final String displayMarker;
-  final int orderNumber;
-  final String rest;
+  final String markerChar, displayMarker, rest;
 }
 
 /// Matches an unordered (`-`/`*`/`+`) or ordered (`0-9{1,9}[.)]`) list marker at any indent.

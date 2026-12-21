@@ -112,15 +112,11 @@ class SidebarBulkActionBar extends StatelessWidget {
   });
 
   final int selectedCount;
-  final bool allVisibleSelected;
-  final bool allSelectedPinned;
-  final bool isConfirmingDelete;
-  final bool hasVisibleThreads;
-  final VoidCallback onToggleSelectAll;
-  final VoidCallback onMove;
-  final VoidCallback onTogglePin;
-  final VoidCallback onDelete;
-  final VoidCallback onCancel;
+  final bool allVisibleSelected,
+      allSelectedPinned,
+      isConfirmingDelete,
+      hasVisibleThreads;
+  final VoidCallback onToggleSelectAll, onMove, onTogglePin, onDelete, onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -230,9 +226,7 @@ class _BulkChipButton extends StatelessWidget {
   final BistreUiIcon? icon;
   final String label;
   final VoidCallback onTap;
-  final bool enabled;
-  final bool destructive;
-  final bool emphasized;
+  final bool enabled, destructive, emphasized;
 
   @override
   Widget build(BuildContext context) {

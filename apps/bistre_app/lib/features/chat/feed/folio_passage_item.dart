@@ -80,62 +80,27 @@ class PassageItem extends StatefulWidget {
   });
 
   final EngineNode node;
-
-  /// Opens a file sent with this message.
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
-
-  /// Where a sent file is on disk; with it, a sent picture shows as a thumbnail.
   final String Function(EngineNodeAttachment)? attachmentPath;
-
-  /// Settings > Your name; empty shows the plain `You` label.
   final String userName, userAvatarPath, assistantName;
   final EngineProvider? activeProvider;
   final FolioLayoutMode layoutMode;
-  final bool showTokenMetrics;
-
-  /// Settings > Appearance display choices (each one is read here).
   final UiDisplayPrefs prefs;
-  final bool isPinnedContextStart;
-  final bool isPinnedReply;
   final BranchSlotInfo? branchInfo;
-  final bool showBottomDivider;
-  final bool reduceMotionOverride;
-
-  /// Touch screens have no hover: the newest turns keep their actions visible.
-  final bool showActionsAtRest;
-  final VoidCallback onCopy;
-  final VoidCallback? onCopyPlain;
-  final VoidCallback? onBranchNewChat;
-
-  /// Saves this reply as one of Bistre's skills.
-  final VoidCallback? onSaveAsSkill;
-  final ValueChanged<String> onCopyCode;
+  final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
+  final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
+  final bool isSpeaking, isExcluded;
+  final VoidCallback onCopy, onReply;
+  final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
+  final VoidCallback? onToggleContextPin, onTogglePinReply, onTranslate;
+  final VoidCallback? onInspectTurnDetails, onSpeak, onToggleExcluded;
+  final VoidCallback? onRegenerate, onContinue, onDelete;
+  final ValueChanged<String> onCopyCode, onQuoteThinking;
+  final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
   final Future<void> Function(String code, String language) onSaveCode;
-  final VoidCallback onReply;
-  final ValueChanged<String> onQuoteThinking;
-  final VoidCallback? onToggleContextPin;
-  final VoidCallback? onTogglePinReply;
-  final VoidCallback? onInspectTurnDetails;
-  final VoidCallback? onTranslate;
-
-  /// Web pages this reply used; rendered in an inline expandable `N Sources` drawer.
+  final Future<bool> Function(String edited)? onEditResend, onEditReply;
   final List<EngineGroundingSource> sources;
-  final ValueChanged<String>? onOpenLink;
   final TurnGroup? turnGroup;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final bool isSpeaking;
-  final VoidCallback? onSpeak;
-  final Future<bool> Function(String edited)? onEditResend;
-
-  /// Left out of the chat's context: shown dimmed, never sent.
-  final bool isExcluded;
-  final VoidCallback? onToggleExcluded;
-
-  /// Saves the edited text as a new version of this reply.
-  final Future<bool> Function(String edited)? onEditReply;
-  final VoidCallback? onRegenerate;
-  final VoidCallback? onContinue;
-  final VoidCallback? onDelete;
   final ValueChanged<int>? onBranchDelta;
 
   @override
@@ -144,22 +109,10 @@ class PassageItem extends StatefulWidget {
 
 class _PassageItemState extends State<PassageItem>
     with AutomaticKeepAliveClientMixin<PassageItem> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _actionFocusWithin = false;
-
-  /// Touch screens have no hover: a tap on the message shows or hides its actions.
-  bool _revealed = false;
-  bool _editing = false;
-  bool _saving = false;
-  bool _moreActionsOpen = false;
-
-  /// A long message you sent shows its start until opened (`kLongMessageChars`).
-  bool _longOpen = false;
-
-  /// Settings > Confirm before regenerating: the first press arms Regenerate.
-  bool _regenerateArmed = false;
-  bool _copiedMessage = false;
+  bool _hovered = false, _focused = false, _actionFocusWithin = false;
+  bool _revealed = false, _editing = false, _saving = false;
+  bool _moreActionsOpen = false, _longOpen = false;
+  bool _regenerateArmed = false, _copiedMessage = false;
   Timer? _copiedReset;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();

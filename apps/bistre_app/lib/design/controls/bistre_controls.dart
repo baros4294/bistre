@@ -38,22 +38,12 @@ class BistreSlider extends StatefulWidget {
     this.valueLabel,
   });
 
-  final double value;
-
-  /// No value is chosen here (it follows a default, or Auto): the track has no fill and
-  /// the thumb is hollow, so its place says nothing; moving it chooses a value.
-  final bool unset;
-
-  /// What a screen reader hears as the value, when the number alone says the wrong thing
-  /// (Default, Auto).
+  final double value, min, max, step;
+  final bool unset, reduceMotionOverride;
   final String? valueLabel;
-  final double min;
-  final double max;
-  final double step;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final String semanticsLabel;
-  final bool reduceMotionOverride;
 
   @override
   State<BistreSlider> createState() => _BistreSliderState();
@@ -62,9 +52,7 @@ class BistreSlider extends StatefulWidget {
 class _BistreSliderState extends State<BistreSlider>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animFrac;
-  bool _focused = false;
-  bool _hovered = false;
-  bool _dragging = false;
+  bool _focused = false, _hovered = false, _dragging = false;
   double? _dragFraction;
 
   double _fractionFor(double v) {
@@ -341,15 +329,9 @@ class BistreSliderPainter extends CustomPainter {
 
   final Animation<double> animation;
   final double? dragFraction;
-  final bool isRtl;
-  final bool unset;
-  final double thumbScale;
-  final Color trackColor;
-  final Color trackBorder;
-  final Color fillColor;
-  final Color thumbFill;
-  final Color thumbBorder;
-  final double thumbBorderWidth;
+  final bool isRtl, unset;
+  final double thumbScale, thumbBorderWidth;
+  final Color trackColor, trackBorder, fillColor, thumbFill, thumbBorder;
   final BoxShadow? shadow;
 
   /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
@@ -453,11 +435,9 @@ class BistreSwitch extends StatefulWidget {
     this.enabled = true,
   });
 
-  final bool value;
+  final bool value, reduceMotionOverride, enabled;
   final ValueChanged<bool> onChanged;
   final String semanticsLabel;
-  final bool reduceMotionOverride;
-  final bool enabled;
 
   @override
   State<BistreSwitch> createState() => _BistreSwitchState();
@@ -749,8 +729,7 @@ class _IntrinsicHintBox extends SingleChildRenderObjectWidget {
     required super.child,
   });
 
-  final double intrinsicWidth;
-  final double intrinsicHeight;
+  final double intrinsicWidth, intrinsicHeight;
 
   @override
   _RenderIntrinsicHintBox createRenderObject(BuildContext context) =>

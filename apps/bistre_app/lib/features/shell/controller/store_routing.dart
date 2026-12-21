@@ -84,16 +84,9 @@ final class ShellStoreBindings {
   final UiPrefsStore _prefs;
   final List<(int, VoidCallback)> _routes;
 
-  final Listenable feed;
-  final Listenable feedUpdates;
-  final Listenable composer;
-  final Listenable header;
-  final Listenable sidebar;
-  final Listenable sidebarFilter;
-  final Listenable sidebarAssistants;
-  final Listenable workspace;
-  final Listenable modal;
-  final Listenable windowTitle;
+  final Listenable feed, feedUpdates, composer, header, sidebar;
+  final Listenable sidebarFilter, sidebarAssistants, workspace;
+  final Listenable modal, windowTitle;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;

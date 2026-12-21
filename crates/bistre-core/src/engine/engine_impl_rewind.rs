@@ -36,19 +36,14 @@ pub trait EngineRewindClient: Send + Sync {
 
 /// Companion RPC table for [`EngineRewindClient`] methods dispatched over daemon IPC.
 macro_rules! with_rewind_rpc_table {
-    ($callback:ident) => {
-        $callback! {
+    ($cb:ident) => {
+        $cb! {
             Work Idempotent fn preview_rewind(
-                thread_id: String,
-                workspace_root: String,
-                target: bistre_protocol::RewindTarget,
+                thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget,
             ) -> bistre_protocol::RewindPreview;
             Work Mutating fn execute_rewind(
-                thread_id: String,
-                workspace_root: String,
-                target: bistre_protocol::RewindTarget,
-                mode: bistre_protocol::RewindMode,
-                overwrite_conflict_paths: Vec<String>,
+                thread_id: String, workspace_root: String, target: bistre_protocol::RewindTarget,
+                mode: bistre_protocol::RewindMode, overwrite_conflict_paths: Vec<String>,
                 skip_paths: Vec<String>,
             ) -> bistre_protocol::RewindExecutionResult;
         }
@@ -56,27 +51,27 @@ macro_rules! with_rewind_rpc_table {
 }
 pub(crate) use with_rewind_rpc_table;
 
-macro_rules! rewind_rpc_dispatch {
-    ($($wait:ident $mutability:ident fn $method:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        pub(super) async fn dispatch_rewind_rpc(
-            engine: &dyn crate::EngineClient,
-            method: &str,
-            params: serde_json::Value,
-        ) -> BistreResult<serde_json::Value> {
-            match method {
-                $(stringify!($method) => {
-                    let ($($arg,)*): ($($ty,)*) = super::engine_rpc::parse_params(params)?;
-                    super::engine_rpc::to_payload(&engine.$method($($arg),*).await?)
-                })*
-                _ => Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "unknown_rpc_method",
-                )),
-            }
+pub(super) async fn dispatch_rewind_rpc(
+    engine: &dyn crate::EngineClient,
+    method: &str,
+    params: serde_json::Value,
+) -> BistreResult<serde_json::Value> {
+    use super::engine_rpc::{parse_params, to_payload};
+    match method {
+        "preview_rewind" => {
+            let (tid, ws, tgt) = parse_params(params)?;
+            to_payload(&engine.preview_rewind(tid, ws, tgt).await?)
         }
-    };
+        "execute_rewind" => {
+            let (tid, ws, tgt, mode, ov, sk) = parse_params(params)?;
+            to_payload(&engine.execute_rewind(tid, ws, tgt, mode, ov, sk).await?)
+        }
+        _ => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "unknown_rpc_method",
+        )),
+    }
 }
-with_rewind_rpc_table!(rewind_rpc_dispatch);
 
 impl EngineRewindClient for InProcessEngine {
     fn preview_rewind(
@@ -85,7 +80,20 @@ impl EngineRewindClient for InProcessEngine {
         workspace_root: String,
         target: RewindTarget,
     ) -> BoxFuture<'_, BistreResult<RewindPreview>> {
-        InProcessEngine::preview_rewind(self, thread_id, workspace_root, target)
+        Box::pin(async move {
+            let active = self.has_active_run_on_thread(&thread_id);
+            let storage = Arc::clone(&self.storage);
+            crate::off_worker::blocking(move || {
+                tools::rewind::preview_workspace_rewind(
+                    &storage,
+                    Path::new(&workspace_root),
+                    &thread_id,
+                    &target,
+                    active,
+                )
+            })
+            .await
+        })
     }
 
     fn execute_rewind(
@@ -97,15 +105,43 @@ impl EngineRewindClient for InProcessEngine {
         overwrite_conflict_paths: Vec<String>,
         skip_paths: Vec<String>,
     ) -> BoxFuture<'_, BistreResult<RewindExecutionResult>> {
-        InProcessEngine::execute_rewind(
-            self,
-            thread_id,
-            workspace_root,
-            target,
-            mode,
-            overwrite_conflict_paths,
-            skip_paths,
-        )
+        Box::pin(async move {
+            if self.has_active_run_on_thread(&thread_id) {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::RuntimeAlreadyRunning,
+                    "rewind_active_run",
+                ));
+            }
+            let mut result = if mode == RewindMode::ConversationOnly {
+                RewindExecutionResult::default()
+            } else {
+                let storage = Arc::clone(&self.storage);
+                let (tid, ws, tgt) = (thread_id.clone(), workspace_root, target.clone());
+                let ov: HashSet<String> = overwrite_conflict_paths.into_iter().collect();
+                let sk: HashSet<String> = skip_paths.into_iter().collect();
+                crate::off_worker::blocking(move || {
+                    tools::rewind::execute_workspace_rewind(
+                        &storage,
+                        Path::new(&ws),
+                        &tid,
+                        &tgt,
+                        &ov,
+                        &sk,
+                    )
+                })
+                .await?
+            };
+            for rel_path in &result.restored_files {
+                self.read_ledger.invalidate_path(rel_path);
+            }
+            if mode != RewindMode::CodeOnly
+                && let RewindTarget::Turn { node_id } = target
+            {
+                self.storage.delete_from_node(thread_id, node_id)?;
+                result.conversation_rewound = true;
+            }
+            Ok(result)
+        })
     }
 }
 
@@ -137,89 +173,6 @@ impl InProcessEngine {
             )?;
             self.read_ledger.invalidate_path(&rel_path);
             Ok(rel_path)
-        })
-    }
-
-    pub fn preview_rewind(
-        &self,
-        thread_id: String,
-        workspace_root: String,
-        target: RewindTarget,
-    ) -> BoxFuture<'_, BistreResult<RewindPreview>> {
-        Box::pin(async move {
-            let active_run_blocking = self.has_active_run_on_thread(&thread_id);
-            let storage = Arc::clone(&self.storage);
-            crate::off_worker::blocking(move || {
-                tools::rewind::preview_workspace_rewind(
-                    &storage,
-                    Path::new(&workspace_root),
-                    &thread_id,
-                    &target,
-                    active_run_blocking,
-                )
-            })
-            .await
-        })
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Matches JSON-RPC wire signature for execute_rewind."
-    )]
-    pub fn execute_rewind(
-        &self,
-        thread_id: String,
-        workspace_root: String,
-        target: RewindTarget,
-        mode: RewindMode,
-        overwrite_conflict_paths: Vec<String>,
-        skip_paths: Vec<String>,
-    ) -> BoxFuture<'_, BistreResult<RewindExecutionResult>> {
-        Box::pin(async move {
-            if self.has_active_run_on_thread(&thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
-            }
-            let restore_code =
-                matches!(mode, RewindMode::CodeAndConversation | RewindMode::CodeOnly);
-            let restore_conversation = matches!(
-                mode,
-                RewindMode::CodeAndConversation | RewindMode::ConversationOnly
-            );
-            let mut result = if restore_code {
-                let storage = Arc::clone(&self.storage);
-                let (tid, ws, tgt) = (thread_id.clone(), workspace_root.clone(), target.clone());
-                let overwrites: HashSet<String> = overwrite_conflict_paths.into_iter().collect();
-                let skips: HashSet<String> = skip_paths.into_iter().collect();
-                crate::off_worker::blocking(move || {
-                    tools::rewind::execute_workspace_rewind(
-                        &storage,
-                        Path::new(&ws),
-                        &tid,
-                        &tgt,
-                        &overwrites,
-                        &skips,
-                    )
-                })
-                .await?
-            } else {
-                RewindExecutionResult {
-                    restored_files: Vec::new(),
-                    skipped_files: Vec::new(),
-                    safety_checkpoint_ids: Vec::new(),
-                    conversation_rewound: false,
-                }
-            };
-            for rel_path in &result.restored_files {
-                self.read_ledger.invalidate_path(rel_path);
-            }
-            if restore_conversation && let RewindTarget::Turn { node_id } = target {
-                self.storage.delete_from_node(thread_id, node_id)?;
-                result.conversation_rewound = true;
-            }
-            Ok(result)
         })
     }
 }

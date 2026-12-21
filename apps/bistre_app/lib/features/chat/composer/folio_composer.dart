@@ -15,7 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../overlays/turn_rewind_parts.dart' show EmptyComposerEscapeTracker;
+import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_asides.dart';
 import 'composer_folder_button.dart';
 import 'composer_notice.dart';

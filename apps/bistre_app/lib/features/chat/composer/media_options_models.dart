@@ -48,28 +48,12 @@ class ImageMediaOptions {
         moderation: _optStr(json['moderation']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final String? quality;
-  final String? outputFormat;
-  final String? background;
-  final int? count;
-  final int? seed;
-  final String? negativePrompt;
+  final String? aspectRatio, resolution, quality, outputFormat, background;
+  final String? negativePrompt, moderation;
+  final int? count, seed;
   final bool? watermark;
-  final String? moderation;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      quality == null &&
-      outputFormat == null &&
-      background == null &&
-      count == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null &&
-      moderation == null;
+  bool get isEmpty => toJson().isEmpty;
 
   ImageMediaOptions copyWith({
     String? aspectRatio,
@@ -159,26 +143,11 @@ class VideoMediaOptions {
         watermark: _optBool(json['watermark']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final int? durationS;
-  final bool? generateAudio;
-  final bool? cameraFixed;
-  final int? fps;
-  final int? seed;
-  final String? negativePrompt;
-  final bool? watermark;
+  final String? aspectRatio, resolution, negativePrompt;
+  final int? durationS, fps, seed;
+  final bool? generateAudio, cameraFixed, watermark;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      durationS == null &&
-      generateAudio == null &&
-      cameraFixed == null &&
-      fps == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null;
+  bool get isEmpty => toJson().isEmpty;
 
   VideoMediaOptions copyWith({
     String? aspectRatio,
@@ -250,20 +219,12 @@ class AudioMediaOptions {
         durationS: _optInt(json['duration_s'])?.clamp(1, 300),
       );
 
-  final String? voice;
+  final String? voice, outputFormat, instructions;
 
   /// Fixed-point playback speed (`1000` = `1.0x`, `250..=4000`, zero floats).
-  final int? speedMilli;
-  final String? outputFormat;
-  final String? instructions;
-  final int? durationS;
+  final int? speedMilli, durationS;
 
-  bool get isEmpty =>
-      voice == null &&
-      speedMilli == null &&
-      outputFormat == null &&
-      instructions == null &&
-      durationS == null;
+  bool get isEmpty => toJson().isEmpty;
 
   AudioMediaOptions copyWith({
     String? voice,

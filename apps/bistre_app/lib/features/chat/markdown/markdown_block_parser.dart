@@ -53,9 +53,8 @@ final class MdList extends MdBlock {
     required this.items,
   });
 
-  final bool ordered;
+  final bool ordered, tight;
   final int start;
-  final bool tight;
   final List<MdListItem> items;
 }
 
@@ -73,16 +72,11 @@ final class MdCodeBlock extends MdBlock {
     this.codeEnd = 0,
   }) : _code = code;
 
-  final String language;
-  final String info;
-  final String _code;
+  final String language, info, _code, fenceChar;
   final String? sourceBuffer;
   final LiveTextRope? sourceRope;
-  final int codeStart;
-  final int codeEnd;
+  final int codeStart, codeEnd, fenceLen;
   final bool open;
-  final String fenceChar;
-  final int fenceLen;
 
   String get code => sourceRope != null
       ? sourceRope!.sliceRange(codeStart, codeEnd)
@@ -134,8 +128,7 @@ final class ParsedBlocksResult {
 
   final List<MdBlock> blocks;
   final Map<String, MdLinkDef> refs;
-  final int cleanSplitOffset;
-  final int cleanBlockCount;
+  final int cleanSplitOffset, cleanBlockCount;
   final bool foundLinkDefs;
 }
 
@@ -151,8 +144,7 @@ final class ParsedSpanBlocksResult {
 
   final List<MdSpanBlock> spans;
   final Map<String, MdLinkDef> refs;
-  final int cleanSplitOffset;
-  final int cleanBlockCount;
+  final int cleanSplitOffset, cleanBlockCount;
   final bool foundLinkDefs;
 }
 

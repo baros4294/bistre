@@ -11,8 +11,7 @@ use bistre_protocol::{
     RewindFileAction, RewindFilePreview, RewindPreview, RewindTarget,
 };
 use bistre_storage::StorageHandle;
-use cap_std::ambient_authority;
-use cap_std::fs::Dir;
+use cap_std::{ambient_authority, fs::Dir};
 
 use crate::fs_tools::ABSENT_FILE_DIGEST;
 use crate::tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff};
@@ -31,29 +30,7 @@ struct FilePlan {
     checkpoint_ids: Vec<String>,
 }
 
-enum DiskState {
-    Present(Vec<u8>, String),
-    Absent,
-}
-
-impl DiskState {
-    fn digest(&self) -> &str {
-        match self {
-            Self::Present(_, d) => d.as_str(),
-            Self::Absent => ABSENT_FILE_DIGEST,
-        }
-    }
-
-    fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Present(b, _) => b.as_slice(),
-            Self::Absent => &[],
-        }
-    }
-}
-
-/// Computes a diff-backed, conflict-checked preview for a turn or single-checkpoint rewind
-/// without mutating disk or conversation state.
+/// Computes a diff-backed, conflict-checked preview for a turn or single-checkpoint rewind.
 pub(crate) fn preview_workspace_rewind(
     storage: &StorageHandle,
     workspace_root: &Path,
@@ -64,21 +41,18 @@ pub(crate) fn preview_workspace_rewind(
     if workspace_root.as_os_str().is_empty() {
         return Ok(RewindPreview {
             thread_id: thread_id.to_owned(),
-            files: Vec::new(),
-            total_checkpoints: 0,
-            has_conflicts: false,
             active_run_blocking,
+            ..Default::default()
         });
     }
     let (plans, total_checkpoints) = build_file_plans(storage, thread_id, target)?;
     let mut files = Vec::with_capacity(plans.len());
-    let mut has_conflicts = false;
-    for plan in plans {
-        if let Some(preview) = build_file_preview(storage, workspace_root, &plan)? {
-            has_conflicts |= preview.has_external_conflict;
+    for plan in &plans {
+        if let Some(preview) = build_file_preview(storage, workspace_root, plan)? {
             files.push(preview);
         }
     }
+    let has_conflicts = files.iter().any(|f| f.has_external_conflict);
     Ok(RewindPreview {
         thread_id: thread_id.to_owned(),
         files,
@@ -99,49 +73,40 @@ pub(crate) fn execute_workspace_rewind(
     skip_paths: &HashSet<String>,
 ) -> BistreResult<RewindExecutionResult> {
     if workspace_root.as_os_str().is_empty() {
-        return Ok(RewindExecutionResult {
-            restored_files: Vec::new(),
-            skipped_files: Vec::new(),
-            safety_checkpoint_ids: Vec::new(),
-            conversation_rewound: false,
-        });
+        return Ok(RewindExecutionResult::default());
     }
     let (plans, _) = build_file_plans(storage, thread_id, target)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
-
-    let mut restored_files = Vec::new();
-    let mut skipped_files = Vec::new();
-    let mut safety_checkpoint_ids = Vec::new();
-
+    let mut res = RewindExecutionResult::default();
     for plan in &plans {
         if skip_paths.contains(&plan.file_path) {
-            skipped_files.push(plan.file_path.clone());
+            res.skipped_files.push(plan.file_path.clone());
             continue;
         }
-        let disk = read_disk_state(workspace_root, &plan.file_path)?;
-        let conflict = has_external_conflict(&disk, plan);
-        if conflict && !overwrite_conflicts.contains(&plan.file_path) {
+        let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
+        if has_external_conflict(&digest, plan) && !overwrite_conflicts.contains(&plan.file_path) {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ToolStaleRead,
                 "file_changed_since_tool",
             ));
         }
-        if disk.digest() == plan.earliest.before_blake3 {
+        if digest == plan.earliest.before_blake3 {
             continue;
         }
-        let safety_id =
-            apply_single_file_restore(storage, workspace_root, &dir, thread_id, plan, &disk)?;
-        safety_checkpoint_ids.push(safety_id);
-        restored_files.push(plan.file_path.clone());
+        let id = apply_single_file_restore(
+            storage,
+            workspace_root,
+            &dir,
+            thread_id,
+            plan,
+            disk_bytes.as_deref(),
+            &digest,
+        )?;
+        res.safety_checkpoint_ids.push(id);
+        res.restored_files.push(plan.file_path.clone());
     }
-
-    Ok(RewindExecutionResult {
-        restored_files,
-        skipped_files,
-        safety_checkpoint_ids,
-        conversation_rewound: false,
-    })
+    Ok(res)
 }
 
 /// Chain-aware single-checkpoint rewind used by `tool_rewind_checkpoint`.
@@ -153,11 +118,11 @@ pub(crate) fn rewind_single_checkpoint(
     let cp = storage
         .get_workspace_checkpoint(checkpoint_id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let target = RewindTarget::Checkpoint {
-        checkpoint_id: cp.id.clone(),
-    };
     let empty = HashSet::new();
-    let _result = execute_workspace_rewind(
+    let target = RewindTarget::Checkpoint {
+        checkpoint_id: cp.id,
+    };
+    execute_workspace_rewind(
         storage,
         workspace_root,
         &cp.thread_id,
@@ -175,54 +140,63 @@ fn build_file_plans(
 ) -> BistreResult<(Vec<FilePlan>, u32)> {
     let mut all = storage.list_checkpoints_metadata(thread_id, MAX_REWIND_CHECKPOINTS)?;
     all.sort_by(|a, b| (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id)));
-    let selected_indices = match target {
+    let selected = match target {
         RewindTarget::Turn { node_id } => {
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?
         }
         RewindTarget::Checkpoint { checkpoint_id } => {
-            select_single_checkpoint_indices(checkpoint_id, &all)?
+            let start = all
+                .iter()
+                .position(|cp| cp.id == *checkpoint_id)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let path = all
+                .get(start)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
+                .file_path
+                .as_str();
+            all.iter()
+                .enumerate()
+                .skip(start)
+                .filter(|(_, cp)| cp.file_path == path)
+                .map(|(i, _)| i)
+                .collect()
         }
     };
-    let total = u32::try_from(selected_indices.len()).unwrap_or(u32::MAX);
-    let mut latest_agent_by_path: HashMap<String, String> = HashMap::new();
+    let total = u32::try_from(selected.len()).unwrap_or(u32::MAX);
+    let mut latest_by_path: HashMap<&str, &str> = HashMap::new();
     for cp in &all {
         if !cp.after_blake3.is_empty() {
-            latest_agent_by_path.insert(cp.file_path.clone(), cp.after_blake3.clone());
+            latest_by_path.insert(&cp.file_path, &cp.after_blake3);
         }
     }
-
     let mut by_path: HashMap<String, FilePlan> = HashMap::new();
-    for idx in selected_indices {
-        let Some(cp) = all.get(idx) else {
-            continue;
-        };
+    for idx in selected {
+        let Some(cp) = all.get(idx) else { continue };
         if is_forbidden_secret_path(&cp.file_path) {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ToolTierBlocked,
                 "tier3_secret_path_blocked",
             ));
         }
-        let latest_after = latest_agent_by_path
-            .get(&cp.file_path)
-            .cloned()
-            .unwrap_or_else(|| cp.after_blake3.clone());
+        let latest = latest_by_path
+            .get(cp.file_path.as_str())
+            .copied()
+            .unwrap_or(&cp.after_blake3);
         by_path
             .entry(cp.file_path.clone())
-            .and_modify(|entry| {
-                entry.latest_seq = idx;
-                entry.checkpoint_ids.push(cp.id.clone());
+            .and_modify(|e| {
+                e.latest_seq = idx;
+                e.checkpoint_ids.push(cp.id.clone());
             })
             .or_insert_with(|| FilePlan {
                 file_path: cp.file_path.clone(),
                 earliest: cp.clone(),
-                latest_agent_after: latest_after,
+                latest_agent_after: latest.to_owned(),
                 latest_seq: idx,
                 checkpoint_ids: vec![cp.id.clone()],
             });
     }
-
     let mut plans: Vec<FilePlan> = by_path.into_values().collect();
-    // Reverse chronological order: most recently mutated files are restored/deleted first.
     plans.sort_by_key(|p| std::cmp::Reverse(p.latest_seq));
     Ok((plans, total))
 }
@@ -234,81 +208,53 @@ fn select_turn_checkpoint_indices(
     all: &[CheckpointMetadata],
 ) -> BistreResult<Vec<usize>> {
     let nodes = storage.list_nodes(thread_id)?;
-    let target_node = nodes
+    let target_ms = nodes
         .iter()
         .find(|n| n.id == target_node_id)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let target_created_ms = target_node.created_at_ms;
-    let descendants = collect_descendant_ids(&nodes, target_node_id);
-
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
+        .created_at_ms;
+    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for node in &nodes {
+        if let Some(p) = node.parent_id.as_deref() {
+            children.entry(p).or_default().push(&node.id);
+        }
+    }
+    let (mut descendants, mut stack) = (HashSet::new(), vec![target_node_id]);
+    while let Some(id) = stack.pop() {
+        if descendants.insert(id)
+            && let Some(kids) = children.get(id)
+        {
+            stack.extend(kids.iter().copied());
+        }
+    }
     let runs = storage.list_agent_runs(Some(thread_id), false, MAX_REWIND_CHECKPOINTS)?;
     let matched_runs: HashSet<&str> = runs
         .iter()
         .filter(|r| {
             r.root_node_id
                 .as_deref()
-                .is_some_and(|root| descendants.contains(root))
+                .is_some_and(|r| descendants.contains(r))
         })
         .map(|r| r.id.as_str())
         .collect();
-
-    let mut indices = Vec::new();
-    for (idx, cp) in all.iter().enumerate() {
-        let matched = match (cp.node_id.as_deref(), cp.run_id.as_deref()) {
-            (Some(nid), _) => descendants.contains(nid),
-            (None, Some(rid)) => matched_runs.contains(rid),
-            (None, None) => cp.created_at_ms >= target_created_ms,
-        };
-        if matched {
-            indices.push(idx);
-        }
-    }
-    Ok(indices)
-}
-
-fn select_single_checkpoint_indices(
-    checkpoint_id: &str,
-    all: &[CheckpointMetadata],
-) -> BistreResult<Vec<usize>> {
-    let start_idx = all
-        .iter()
-        .position(|cp| cp.id == checkpoint_id)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let file_path = all
-        .get(start_idx)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-        .file_path
-        .as_str();
-    let indices = all
+    Ok(all
         .iter()
         .enumerate()
-        .skip(start_idx)
-        .filter(|(_, cp)| cp.file_path == file_path)
-        .map(|(idx, _)| idx)
-        .collect();
-    Ok(indices)
+        .filter(
+            |(_, cp)| match (cp.node_id.as_deref(), cp.run_id.as_deref()) {
+                (Some(nid), _) => descendants.contains(nid),
+                (None, Some(rid)) => matched_runs.contains(rid),
+                (None, None) => cp.created_at_ms >= target_ms,
+            },
+        )
+        .map(|(i, _)| i)
+        .collect())
 }
 
-fn collect_descendant_ids(nodes: &[bistre_protocol::NodeRecord], root_id: &str) -> HashSet<String> {
-    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
-    for node in nodes {
-        if let Some(parent) = node.parent_id.as_deref() {
-            children.entry(parent).or_default().push(node.id.as_str());
-        }
-    }
-    let mut out = HashSet::new();
-    let mut stack = vec![root_id];
-    while let Some(id) = stack.pop() {
-        if out.insert(id.to_owned())
-            && let Some(kids) = children.get(id)
-        {
-            stack.extend(kids.iter().copied());
-        }
-    }
-    out
-}
-
-fn read_disk_state(workspace_root: &Path, rel_path: &str) -> BistreResult<DiskState> {
+fn read_disk_state(
+    workspace_root: &Path,
+    rel_path: &str,
+) -> BistreResult<(Option<Vec<u8>>, String)> {
     if is_forbidden_secret_path(rel_path) {
         return Err(BistreError::with_detail(
             DiagnosticKey::ToolTierBlocked,
@@ -323,22 +269,31 @@ fn read_disk_state(workspace_root: &Path, rel_path: &str) -> BistreResult<DiskSt
     ) {
         Ok(bytes) => {
             let digest = bytes_blake3(&bytes);
-            Ok(DiskState::Present(bytes, digest))
+            Ok((Some(bytes), digest))
         }
-        Err(err) if err.key == DiagnosticKey::StorageNotFound => Ok(DiskState::Absent),
-        Err(err) => Err(err),
+        Err(e) if e.key == DiagnosticKey::StorageNotFound => {
+            Ok((None, ABSENT_FILE_DIGEST.to_owned()))
+        }
+        Err(e) => Err(e),
     }
 }
 
-fn has_external_conflict(disk: &DiskState, plan: &FilePlan) -> bool {
-    let current = disk.digest();
-    if current == plan.earliest.before_blake3 {
-        return false;
+fn has_external_conflict(current: &str, plan: &FilePlan) -> bool {
+    current != plan.earliest.before_blake3
+        && !plan.latest_agent_after.is_empty()
+        && current != plan.latest_agent_after
+}
+
+fn load_target_bytes(
+    storage: &StorageHandle,
+    earliest: &CheckpointMetadata,
+) -> BistreResult<Vec<u8>> {
+    if earliest.before_blake3 == ABSENT_FILE_DIGEST {
+        return Ok(Vec::new());
     }
-    if plan.latest_agent_after.is_empty() {
-        return false;
-    }
-    current != plan.latest_agent_after
+    storage
+        .get_checkpoint_blob(&earliest.id)?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 
 fn build_file_preview(
@@ -346,91 +301,71 @@ fn build_file_preview(
     workspace_root: &Path,
     plan: &FilePlan,
 ) -> BistreResult<Option<RewindFilePreview>> {
-    let disk = read_disk_state(workspace_root, &plan.file_path)?;
-    let target_absent = plan.earliest.before_blake3 == ABSENT_FILE_DIGEST;
-    if disk.digest() == plan.earliest.before_blake3 {
+    let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
+    if digest == plan.earliest.before_blake3 {
         return Ok(None);
     }
-    let pre_bytes = if target_absent {
-        Vec::new()
-    } else {
-        storage
-            .get_checkpoint_blob(&plan.earliest.id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-    };
-
-    let action = if target_absent {
+    let pre_bytes = load_target_bytes(storage, &plan.earliest)?;
+    let action = if plan.earliest.before_blake3 == ABSENT_FILE_DIGEST {
         RewindFileAction::Delete
-    } else if matches!(disk, DiskState::Absent) {
+    } else if disk_bytes.is_none() {
         RewindFileAction::Recreate
     } else {
         RewindFileAction::Restore
     };
-
     let (diff_text, is_binary) = match (
-        std::str::from_utf8(disk.bytes()),
+        std::str::from_utf8(disk_bytes.as_deref().unwrap_or(&[])),
         std::str::from_utf8(&pre_bytes),
     ) {
         (Ok(cur), Ok(target)) => (compute_unified_diff(cur, target), false),
         _ => (String::new(), true),
     };
-
     Ok(Some(RewindFilePreview {
         file_path: plan.file_path.clone(),
         action,
         diff_text,
         is_binary,
-        has_external_conflict: has_external_conflict(&disk, plan),
-        current_blake3: disk.digest().to_owned(),
+        has_external_conflict: has_external_conflict(&digest, plan),
+        current_blake3: digest,
         expected_blake3: plan.latest_agent_after.clone(),
         target_blake3: plan.earliest.before_blake3.clone(),
         checkpoint_ids: plan.checkpoint_ids.clone(),
     }))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace and disk snapshot inputs for single-file restore."
+)]
 fn apply_single_file_restore(
     storage: &StorageHandle,
     workspace_root: &Path,
     dir: &Dir,
     thread_id: &str,
     plan: &FilePlan,
-    disk: &DiskState,
+    disk_bytes: Option<&[u8]>,
+    digest: &str,
 ) -> BistreResult<String> {
-    if is_forbidden_secret_path(&plan.file_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
     let target_absent = plan.earliest.before_blake3 == ABSENT_FILE_DIGEST;
-    let pre_bytes = if target_absent {
-        Vec::new()
-    } else {
-        storage
-            .get_checkpoint_blob(&plan.earliest.id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-    };
-
+    let pre_bytes = load_target_bytes(storage, &plan.earliest)?;
     // Save pre-rewind safety snapshot BEFORE mutating disk so the user can undo this rewind.
     let safety = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         None,
         None,
         plan.file_path.clone(),
-        disk.digest().to_owned(),
+        digest.to_owned(),
         plan.earliest.before_blake3.clone(),
-        disk.bytes().to_vec(),
+        disk_bytes.unwrap_or(&[]).to_vec(),
     )?;
-
     if target_absent {
-        if matches!(disk, DiskState::Present(_, _)) {
+        if disk_bytes.is_some() {
             unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
             })?;
         }
         return Ok(safety.id);
     }
-
     let _canon = verify_no_reparse_ancestors(workspace_root, &plan.file_path)?;
     if let Some(parent) = Path::new(&plan.file_path)
         .parent()
