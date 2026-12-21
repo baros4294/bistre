@@ -3,7 +3,7 @@
 ## 1. Canonical Local-First Sovereignty & Dev/Prod Isolation
 Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`. Provider-side state IDs (`previous_response_id`, `previous_interaction_id`) are strictly optional disposable cache pointers stored in `provider_meta_json` and never required to read, branch, export, or replay history (`ADR-0004`, `ADR-0005`).
 - Dev vs Production Data Directory Separation: Production builds store SQLite and OS-encrypted `SecretVault` data under `%LOCALAPPDATA%\Bistre` (Windows) / `$XDG_DATA_HOME/bistre` (Linux) / app private data dir (Android). Debug builds (`kDebugMode`) automatically isolate both SQLite and `SecretVault` inside `<repo>/.bistre-dev/` (gitignored) so local development never collides with real user data; `BISTRE_DATA_DIR` overrides either mode explicitly.
-- WAL-Safe Backups & Conversation Export: `backup_database(dest_path)` performs an atomic `VACUUM INTO` hot snapshot without stalling readers, and `export_thread(thread_id, format)` renders full conversation history to Markdown or JSON.
+- WAL-Safe Backups & Conversation Export: `backup_database(dest_path)` performs an atomic `VACUUM INTO` hot snapshot without stalling readers, and `export_thread(thread_id, format)` renders the active branch to Markdown or self-contained print-ready HTML5 (with UTC timestamps, model IDs, and scrubbed metadata) or exports the full DAG as v2 portable JSON.
 
 ## 2. Concurrency & WAL Configuration
 - Single-Writer Actor: Exactly one dedicated thread (`bistre-sqlite-writer`) holds the `READ_WRITE` SQLite connection behind a bounded `SyncSender` (`cap=256`). Write transactions are strictly short and never span `.await` or network I/O, eliminating write-write `SQLITE_BUSY`.
