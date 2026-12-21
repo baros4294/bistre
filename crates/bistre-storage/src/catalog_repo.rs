@@ -383,14 +383,6 @@ impl StorageHandle {
         })
     }
 
-    /// Inserts or replaces an assistant by `id` (used by settings bundle import).
-    pub fn upsert_assistant_record(
-        &self,
-        assistant: AssistantRecord,
-    ) -> BistreResult<AssistantRecord> {
-        self.write(move |conn| upsert_assistant_on(conn, &assistant, now_unix_ms()))
-    }
-
     /// Resets all non-provider user settings to factory defaults in one transaction while
     /// keeping chat history and configured provider profiles/keys intact.
     pub fn reset_user_settings_tables(&self) -> BistreResult<AppSettings> {
