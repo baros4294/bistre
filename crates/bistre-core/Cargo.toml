@@ -42,6 +42,7 @@ zip.workspace = true
 oo7.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 proptest.workspace = true

@@ -501,25 +501,56 @@ fn seed_2000_node_attachment_thread(
         .id
         .clone();
     let big_text = "extracted document text ".repeat(10_922);
-    for idx in 0..3_usize {
-        storage.save_attachment(
-            tid.clone(),
-            None,
-            "document".to_owned(),
-            format!("doc-{idx}.pdf"),
-            "application/pdf".to_owned(),
-            u64::try_from(big_text.len()).unwrap_or(0),
-            format!("{:016x}", idx + 100),
-            format!("attachments/{:016x}.pdf", idx + 100),
-            big_text.clone(),
-        )?;
+    {
+        let conn = rusqlite::Connection::open(storage.db_path())?;
+        for idx in 0..3_usize {
+            conn.execute(
+                "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms)
+                 VALUES (?1, ?2, NULL, 'document', ?3, 'application/pdf', ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    uuid::Uuid::now_v7().to_string(),
+                    tid,
+                    format!("doc-{idx}.pdf"),
+                    i64::try_from(big_text.len()).unwrap_or(0),
+                    format!("{:016x}", idx + 100),
+                    format!("attachments/{:016x}.pdf", idx + 100),
+                    big_text,
+                    i64::try_from(idx).unwrap_or(0),
+                ],
+            )?;
+        }
     }
     let all_nodes = storage.list_nodes(&tid)?;
     Ok((tid, all_nodes))
 }
 
+fn read_legacy_attachments_sql(
+    conn: &rusqlite::Connection,
+    tid: &str,
+) -> Result<(usize, usize), Box<dyn std::error::Error>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
+         FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+    )?;
+    let rows = stmt.query_map([tid], |row| {
+        Ok((
+            row.get::<_, String>(7)?,
+            row.get::<_, String>(8)?,
+            row.get::<_, String>(9)?,
+        ))
+    })?;
+    let (mut count, mut bytes) = (0_usize, 0_usize);
+    for row in rows {
+        let (sha, rel, text) = row?;
+        count += 1;
+        bytes += sha.len() + rel.len() + text.len();
+    }
+    Ok((count, bytes))
+}
+
 fn measure_projection_bytes(
     storage: &StorageHandle,
+    legacy_conn: &rusqlite::Connection,
     tid: &str,
     target_id: &str,
     all_nodes: &[NodeRecord],
@@ -533,11 +564,7 @@ fn measure_projection_bytes(
         .ok_or("missing get_node")?;
     let opt_node_bytes =
         single.content.len() + single.provider_meta_json.as_deref().map_or(0, str::len);
-    let base_att_bytes: usize = storage
-        .list_attachments(tid)?
-        .iter()
-        .map(|a| a.sha256.len() + a.storage_rel_path.len() + a.extracted_text.len())
-        .sum();
+    let (_, base_att_bytes) = read_legacy_attachments_sql(legacy_conn, tid)?;
     let opt_att_bytes: usize = storage
         .list_attachment_refs(tid)?
         .iter()
@@ -574,8 +601,9 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
         .map(|n| n.id.clone())
         .collect();
     let mask_refs: Vec<&str> = mask_ids.iter().map(String::as_str).collect();
+    let legacy_conn = rusqlite::Connection::open(storage.db_path())?;
     let [base_node_b, opt_node_b, base_att_b, opt_att_b, opt_meta_b] =
-        measure_projection_bytes(&storage, &tid, &target_id, &all_nodes)?;
+        measure_projection_bytes(&storage, &legacy_conn, &tid, &target_id, &all_nodes)?;
 
     let n = iters(30, 5);
     let (mut base_node_us, mut opt_node_us) = (Vec::with_capacity(n), Vec::with_capacity(n));
@@ -600,7 +628,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
         );
         opt_roles_us.push(t2.elapsed().as_micros());
         let t3 = Instant::now();
-        assert_eq!(storage.list_attachments(&tid)?.len(), 3);
+        assert_eq!(read_legacy_attachments_sql(&legacy_conn, &tid)?.0, 3);
         base_att_us.push(t3.elapsed().as_micros());
         let t4 = Instant::now();
         assert_eq!(storage.list_attachment_refs(&tid)?.len(), 3);
@@ -622,7 +650,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
     report_ms("baseline_list_nodes_2000", &base_node_us);
     report_ms("targeted_get_node_2000", &opt_node_us);
     report_ms("targeted_get_node_roles_16_of_2000", &opt_roles_us);
-    report_ms("baseline_list_attachments_3x256k", &base_att_us);
+    report_ms("baseline_full_attachments_sql_3x256k", &base_att_us);
     report_ms("targeted_list_attachment_refs_3", &opt_att_us);
     report_ms(
         "targeted_list_thread_attachment_meta_jsons_2000",
@@ -630,7 +658,7 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
     );
     report_ms("targeted_collect_live_attachment_refs_2000", &opt_live_us);
     emit_line(&format!(
-        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B list_attachments={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
+        "[PERF_BENCH] bytes_read: list_nodes={base_node_b}B get_node={opt_node_b}B full_attachments_sql={base_att_b}B list_attachment_refs={opt_att_b}B thread_att_meta={opt_meta_b}B"
     ));
     assert!(opt_node_b * 100 < base_node_b);
     assert!(opt_att_b * 100 < base_att_b);

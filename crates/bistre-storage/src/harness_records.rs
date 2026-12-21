@@ -1,9 +1,9 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    AttachmentRecord, BistreResult, Connection, CronJobRecord, MemoryEntryRecord,
-    OptionalExtension, StorageHandle, Uuid, WorkspaceCheckpointRecord, map_attachment_row,
-    map_checkpoint_row, map_cron_job_row, map_memory_row, map_sqlite_err, now_unix_ms, params,
+    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, OptionalExtension, StorageHandle,
+    Uuid, WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
+    map_sqlite_err, now_unix_ms, params,
 };
 
 /// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
@@ -148,21 +148,6 @@ impl StorageHandle {
         })
     }
 
-    /// Lists pre-image checkpoints for a thread (most recent first).
-    pub fn list_workspace_checkpoints(
-        &self,
-        thread_id: &str,
-    ) -> BistreResult<Vec<WorkspaceCheckpointRecord>> {
-        let conn = self.open_reader()?;
-        crate::query_all(
-            &conn,
-            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-             FROM workspace_checkpoints WHERE thread_id = ?1 ORDER BY created_at_ms DESC",
-            [thread_id],
-            map_checkpoint_row,
-        )
-    }
-
     /// Fetches a single workspace checkpoint by ID.
     pub fn get_workspace_checkpoint(
         &self,
@@ -178,75 +163,6 @@ impl StorageHandle {
         stmt.query_row([checkpoint_id], map_checkpoint_row)
             .optional()
             .map_err(map_sqlite_err)
-    }
-
-    /// Persists multimodal attachment metadata linked to a thread/node.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit attachment metadata fields persisted atomically."
-    )]
-    pub fn save_attachment(
-        &self,
-        thread_id: String,
-        node_id: Option<String>,
-        kind: String,
-        filename: String,
-        mime_type: String,
-        byte_len: u64,
-        sha256: String,
-        storage_rel_path: String,
-        extracted_text: String,
-    ) -> BistreResult<AttachmentRecord> {
-        let id = Uuid::now_v7().to_string();
-        let now = now_unix_ms();
-        let byte_len_i64 = i64::try_from(byte_len).unwrap_or(i64::MAX);
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO attachments (
-                    id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                params![
-                    id,
-                    thread_id,
-                    node_id,
-                    kind,
-                    filename,
-                    mime_type,
-                    byte_len_i64,
-                    sha256,
-                    storage_rel_path,
-                    extracted_text,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
-            Ok(AttachmentRecord {
-                id,
-                thread_id,
-                node_id,
-                kind,
-                filename,
-                mime_type,
-                byte_len,
-                sha256,
-                storage_rel_path,
-                extracted_text,
-                created_at_ms: now,
-            })
-        })
-    }
-
-    /// Lists attachments belonging to a thread.
-    pub fn list_attachments(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRecord>> {
-        let conn = self.open_reader()?;
-        crate::query_all(
-            &conn,
-            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
-            [thread_id],
-            map_attachment_row,
-        )
     }
 
     /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping

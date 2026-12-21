@@ -60,6 +60,15 @@ fn spilled_step_output_round_trips_through_v8_schema() -> TestResult {
             .first()
             .is_some_and(|s| s.output_json.len() < 8 * 1024)
     }));
-    assert_eq!(storage.load_run_step_output(&step.id)?, Some(big));
+    let conn = storage.open_reader()?;
+    let overflow: Option<Vec<u8>> = conn.query_row(
+        "SELECT result_overflow FROM run_steps WHERE id = ?1",
+        [&step.id],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        overflow.map(|b| String::from_utf8_lossy(&b).into_owned()),
+        Some(big)
+    );
     Ok(())
 }

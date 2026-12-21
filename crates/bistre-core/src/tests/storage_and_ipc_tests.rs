@@ -258,16 +258,12 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     );
 
     // `A-125`: keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
-    storage.save_attachment(
-        thread.id.clone(),
-        None,
-        "file".to_owned(),
-        "sql_keep.txt".to_owned(),
-        "text/plain".to_owned(),
-        4,
-        "h1".to_owned(),
-        "attachments/sql_keep.txt".to_owned(),
-        String::new(),
+    seed_legacy_attachment_sql(
+        storage.db_path(),
+        &thread.id,
+        "h1",
+        "attachments/sql_keep.txt",
+        "",
     )?;
     root.write("attachments/sql_keep.txt", b"keep")?;
     root.write("attachments/steer_keep.txt", b"keep")?;
@@ -407,16 +403,12 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
         "unique".to_owned(),
         Some(unique_meta),
     )?;
-    storage.save_attachment(
-        t1.id.clone(),
-        None,
-        "document".to_owned(),
-        "unique.pdf".to_owned(),
-        "application/pdf".to_owned(),
-        12,
-        unique_hex.to_owned(),
-        format!("attachments/{unique_hex}.pdf"),
-        "huge extracted text ".repeat(4096),
+    seed_legacy_attachment_sql(
+        storage.db_path(),
+        &t1.id,
+        unique_hex,
+        &format!("attachments/{unique_hex}.pdf"),
+        &"huge extracted text ".repeat(4096),
     )?;
     storage.append_node(
         t2.id,
@@ -574,5 +566,29 @@ fn import_v2_rejects_unknown_top_level_fields_fail_closed() -> Result<(), Box<dy
         .ok_or("expected unknown top-level field to fail closed")?;
     assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
     assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
+    Ok(())
+}
+
+fn seed_legacy_attachment_sql(
+    db_path: &std::path::Path,
+    thread_id: &str,
+    sha256: &str,
+    storage_rel_path: &str,
+    extracted_text: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let conn = rusqlite::Connection::open(db_path)?;
+    conn.execute(
+        "INSERT INTO attachments (
+            id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
+         ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, 1)",
+        rusqlite::params![
+            uuid::Uuid::now_v7().to_string(),
+            thread_id,
+            i64::try_from(extracted_text.len()).unwrap_or(i64::MAX),
+            sha256,
+            storage_rel_path,
+            extracted_text,
+        ],
+    )?;
     Ok(())
 }
