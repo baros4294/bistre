@@ -321,8 +321,7 @@ class _RawExchangeRows extends StatefulWidget {
 }
 
 class _RawExchangeRowsState extends State<_RawExchangeRows> {
-  bool _requestOpen = false;
-  bool _responseOpen = false;
+  bool _requestOpen = false, _responseOpen = false;
 
   @override
   Widget build(BuildContext context) {

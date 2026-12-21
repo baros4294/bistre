@@ -48,17 +48,13 @@ mixin FolioThreadsMixin on FolioControllerBase {
     await _persistDraftNow(pending.threadId, pending.text);
   }
 
-  Future<void> _persistDraftNow(String threadId, String text) async {
-    try {
-      await gateway.saveDraft(threadId, text);
-      if (session.disposed) return;
-      if (threadStore.activeThread?.id == threadId) {
-        draftSavedState.value = text.isNotEmpty;
-      }
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _persistDraftNow(String threadId, String text) =>
+      guardVoid(() async {
+        await gateway.saveDraft(threadId, text);
+        if (!session.disposed && threadStore.activeThread?.id == threadId) {
+          draftSavedState.value = text.isNotEmpty;
+        }
+      });
 
   Future<bool> submitPassage(String rawText) async {
     final body = rawText.trim();
@@ -307,7 +303,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
   Future<void> branchIntoNewChat(String nodeId) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return;
-    try {
+    await guardVoid(() async {
       final fork = await gateway.forkThread(threadId: tid, nodeId: nodeId);
       if (session.disposed) return;
       threadStore.upsertThread(fork, reorder: true);
@@ -315,9 +311,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       showToast(L10nKey.toastBranched);
       notify(StoreMask.threadSwitch);
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   Future<void> _finishBranchMutation({
@@ -349,10 +343,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
     Future<void> Function() action, {
     required L10nKey toast,
     bool refreshStorage = false,
-  }) async {
+  }) {
     final gen = threadStore.threadGeneration;
     final bGen = threadStore.branchGeneration;
-    try {
+    return guardVoid(() async {
       await flushPendingNodeDeletes(threadId: tid);
       if (!isSameBranchState(tid, gen, bGen)) return;
       await action();
@@ -363,9 +357,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         toast: toast,
         refreshStorage: refreshStorage,
       );
-    } catch (e) {
-      fail(e, threadId: tid);
-    }
+    }, threadId: tid);
   }
 
   /// `/rewind`: removes the last message the user sent with everything after it.

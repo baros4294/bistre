@@ -150,13 +150,9 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         : BistreHaptics.confirm)();
     try {
       final r = widget.onToolApproval;
+      final clean = fb == null || fb.isEmpty ? null : fb;
       await (r != null
-          ? r(
-              widget.entry.id,
-              d,
-              feedback: fb == null || fb.isEmpty ? null : fb,
-              saveAllowlist: save,
-            )
+          ? r(widget.entry.id, d, feedback: clean, saveAllowlist: save)
           : _fallback(d)?.call(widget.entry.id));
     } catch (err, st) {
       FlutterError.reportError(FlutterErrorDetails(exception: err, stack: st));
