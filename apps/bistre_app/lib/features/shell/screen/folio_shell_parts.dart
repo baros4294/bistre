@@ -174,12 +174,14 @@ class HeaderPressable extends StatelessWidget {
     required this.child,
     required this.semanticsLabel,
     required this.onPressed,
+    this.expanded,
     this.cursor = SystemMouseCursors.click,
   });
 
   final Widget child;
   final String semanticsLabel;
   final VoidCallback? onPressed;
+  final bool? expanded;
   final MouseCursor cursor;
 
   @override
@@ -188,6 +190,7 @@ class HeaderPressable extends StatelessWidget {
       message: onPressed != null ? semanticsLabel : '',
       child: BistreInteractive(
         semanticsLabel: semanticsLabel,
+        expanded: expanded,
         enabled: onPressed != null,
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,

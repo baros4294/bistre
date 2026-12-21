@@ -56,6 +56,7 @@ class AppearanceFontPickerRow extends StatelessWidget {
       trailing: EngravedButton(
         label: selectedFamily.isNotEmpty ? selectedFamily : defaultFamily,
         semanticsLabel: label,
+        expanded: open,
         compact: true,
         trailing: BistreIcon(
           open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,

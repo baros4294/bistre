@@ -688,17 +688,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     ctrl.sidebarOpenNotifier,
                     _mobileSidebarCtrl.openNotifier,
                   ]),
-                  builder: (_, _) => BistreIconButton(
-                    icon: BistreUiIcon.sidebar,
-                    color:
-                        (isWide
-                            ? ctrl.sidebarOpenNotifier.value
-                            : _mobileSidebarCtrl.openNotifier.value)
-                        ? theme.inkPrimary
-                        : theme.inkSecondary,
-                    semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-                    onPressed: _toggleSidebarAdaptive,
-                  ),
+                  builder: (_, _) {
+                    final sidebarOpen = isWide
+                        ? ctrl.sidebarOpenNotifier.value
+                        : _mobileSidebarCtrl.openNotifier.value;
+                    return BistreIconButton(
+                      icon: BistreUiIcon.sidebar,
+                      color: sidebarOpen
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
+                      expanded: sidebarOpen,
+                      semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+                      onPressed: _toggleSidebarAdaptive,
+                    );
+                  },
                 ),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
@@ -720,9 +723,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           child: CompositedTransformTarget(
                             key: _providerPillKey,
                             link: _providerPillLink,
-                            child: HeaderPressable(
-                              semanticsLabel: modelSubtitle,
-                              onPressed: _providerPopoverCtrl.toggle,
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable:
+                                  _providerPopoverCtrl.openListenable,
+                              builder: (_, open, child) => HeaderPressable(
+                                semanticsLabel: modelSubtitle,
+                                expanded: open,
+                                onPressed: _providerPopoverCtrl.toggle,
+                                child: child!,
+                              ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

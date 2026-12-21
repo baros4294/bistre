@@ -55,12 +55,8 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
   final FolioOverlayController _menuCtrl = FolioOverlayController();
   final LayerLink _menuLink = LayerLink();
   final GlobalKey _menuKey = GlobalKey();
-  bool _menuOpen = false;
 
-  void _setMenuOpen(bool open) {
-    if (_menuOpen != open && mounted) setState(() => _menuOpen = open);
-    open ? _menuCtrl.show() : _menuCtrl.hide();
-  }
+  void _setMenuOpen(bool open) => open ? _menuCtrl.show() : _menuCtrl.hide();
 
   void _runMenuAction(VoidCallback action) {
     _setMenuOpen(false);
@@ -73,13 +69,14 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
-    bool active = false,
+    bool? active,
     String? shortcutId,
   }) {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
-      active: active,
+      active: active ?? false,
+      toggled: active,
       semanticsLabel: label,
       tooltip: shortcutId == null
           ? null
@@ -179,6 +176,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       ctrl.shortcutFor('palette'),
     );
     return FolioOverlay(
+      key: const ValueKey<String>('chat_header_overflow'),
       controller: _menuCtrl,
       overlayBuilder: (ctx) => BistreAnchoredPopover(
         anchorContext: _menuKey.currentContext ?? ctx,
@@ -204,38 +202,42 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
             child: HoverHint(
               message: tooltip,
               child: PressFeedback(
-                child: BistreInteractive(
-                  semanticsLabel: label,
-                  excludeSemantics: true,
-                  onTap: () => _setMenuOpen(!_menuCtrl.isShowing),
-                  builder: (_, hovered, focused) {
-                    final fg = _menuOpen
-                        ? theme.accentBrass
-                        : (hovered ? theme.inkPrimary : theme.inkSecondary);
-                    final dot = DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: fg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: SizedBox.square(dimension: 2.4 * scale),
-                    );
-                    return EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: _menuOpen || hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.control,
-                        border: focused
-                            ? Border.all(color: theme.accentBrass, width: 1.6)
-                            : null,
-                      ),
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 2.6 * scale,
-                          children: [dot, dot, dot],
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _menuCtrl.openListenable,
+                  builder: (_, menuOpen, _) => BistreInteractive(
+                    semanticsLabel: label,
+                    expanded: menuOpen,
+                    excludeSemantics: true,
+                    onTap: () => _setMenuOpen(!_menuCtrl.isShowing),
+                    builder: (_, hovered, focused) {
+                      final fg = menuOpen
+                          ? theme.accentBrass
+                          : (hovered ? theme.inkPrimary : theme.inkSecondary);
+                      final dot = DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: fg,
+                          shape: BoxShape.circle,
                         ),
-                      ),
-                    );
-                  },
+                        child: SizedBox.square(dimension: 2.4 * scale),
+                      );
+                      return EaseDecoration(
+                        decoration: BoxDecoration(
+                          color: menuOpen || hovered ? theme.hoverTint : null,
+                          borderRadius: BistreRadius.control,
+                          border: focused
+                              ? Border.all(color: theme.accentBrass, width: 1.6)
+                              : null,
+                        ),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 2.6 * scale,
+                            children: [dot, dot, dot],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),

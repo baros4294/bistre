@@ -371,6 +371,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           BistreIconButton(
             icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
             size: 14,
+            expanded: open,
             semanticsLabel: l10n.t(title),
             onPressed: onToggle,
           ),

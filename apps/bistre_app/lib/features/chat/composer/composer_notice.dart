@@ -60,7 +60,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.provider.model_required',
   };
 
-  final OverlayPortalController _modelPickerCtrl = OverlayPortalController();
+  final FolioOverlayController _modelPickerCtrl = FolioOverlayController();
   final LayerLink _modelPickerLink = LayerLink();
   final GlobalKey _modelPickerKey = GlobalKey();
 
@@ -128,16 +128,20 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     child: CompositedTransformTarget(
       key: _modelPickerKey,
       link: _modelPickerLink,
-      child: EngravedButton(
-        label: l10n.t(L10nKey.chatFixSwitchModel),
-        semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
-        compact: true,
-        trailing: BistreIcon(
-          BistreUiIcon.chevronDown,
-          size: 11,
-          color: theme.inkMuted,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _modelPickerCtrl.openListenable,
+        builder: (_, open, _) => EngravedButton(
+          label: l10n.t(L10nKey.chatFixSwitchModel),
+          semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
+          expanded: open,
+          compact: true,
+          trailing: BistreIcon(
+            BistreUiIcon.chevronDown,
+            size: 11,
+            color: theme.inkMuted,
+          ),
+          onPressed: _modelPickerCtrl.toggle,
         ),
-        onPressed: _modelPickerCtrl.toggle,
       ),
     ),
   );

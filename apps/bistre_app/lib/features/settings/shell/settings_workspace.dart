@@ -306,6 +306,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       hoverScale: 1,
       child: PressableArea(
         label: label,
+        selected: active,
         onPressed: onPressed,
         child: DecoratedBox(
           decoration: BoxDecoration(

@@ -483,6 +483,7 @@ class _UpdatesStorageSettingsViewState
                         const SizedBox(height: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsOtaTechnicalDetails),
+                          expanded: _showOtaDetails,
                           compact: true,
                           leading: BistreIcon(
                             _showOtaDetails

@@ -33,13 +33,17 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
       overlayBuilder: (ctx) => _buildPopover(ctx, theme, l10n),
       child: CompositedTransformTarget(
         link: _link,
-        child: BistreIconButton(
-          icon: BistreUiIcon.info,
-          size: 12,
-          dimension: 24,
-          color: theme.inkMuted,
-          semanticsLabel: l10n.t(L10nKey.chatCostUnavailableTitle),
-          onPressed: _popover.toggle,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _popover.openListenable,
+          builder: (_, open, _) => BistreIconButton(
+            icon: BistreUiIcon.info,
+            size: 12,
+            dimension: 24,
+            color: theme.inkMuted,
+            expanded: open,
+            semanticsLabel: l10n.t(L10nKey.chatCostUnavailableTitle),
+            onPressed: _popover.toggle,
+          ),
         ),
       ),
     );

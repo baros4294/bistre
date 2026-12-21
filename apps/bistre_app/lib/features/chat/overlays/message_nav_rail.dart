@@ -159,12 +159,16 @@ class _MessageNavRailState extends State<MessageNavRail> {
                         widget.onJumpPrev,
                         size: 12,
                       ),
-                      _railBtn(
-                        BistreUiIcon.branchTree,
-                        l10n,
-                        L10nKey.chatNavMap,
-                        _toggleMap,
-                        active: _mapOverlay.isShowing,
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _mapOverlay.openListenable,
+                        builder: (_, mapOpen, _) => _railBtn(
+                          BistreUiIcon.branchTree,
+                          l10n,
+                          L10nKey.chatNavMap,
+                          _toggleMap,
+                          active: mapOpen,
+                          expanded: mapOpen,
+                        ),
                       ),
                       _railBtn(
                         BistreUiIcon.chevronEnd,
@@ -209,11 +213,13 @@ class _MessageNavRailState extends State<MessageNavRail> {
     VoidCallback onPressed, {
     double size = 13,
     bool active = false,
+    bool? expanded,
   }) => BistreIconButton(
     icon: icon,
     size: size,
     dimension: 28,
     active: active,
+    expanded: expanded,
     semanticsLabel: l10n.t(key),
     onPressed: onPressed,
   );

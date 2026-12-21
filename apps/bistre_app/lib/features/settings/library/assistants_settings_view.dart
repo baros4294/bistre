@@ -549,6 +549,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     icon: _iconPickerOpen
                         ? BistreUiIcon.chevronUp
                         : BistreUiIcon.chevronDown,
+                    expanded: _iconPickerOpen,
                     semanticsLabel: l10n.t(L10nKey.settingsAssistantsIconLabel),
                     onPressed: () =>
                         setState(() => _iconPickerOpen = !_iconPickerOpen),
