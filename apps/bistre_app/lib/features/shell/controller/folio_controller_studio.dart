@@ -10,6 +10,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
+import 'folio_controller_library.dart';
 import 'folio_controller_models.dart';
 
 mixin FolioStudioMixin on FolioControllerBase {
@@ -266,32 +267,25 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) async {
-    try {
-      final size = await File(path).length();
-      if (session.disposed) return;
-      if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
-    } catch (e) {
-      noteNonFatal('attachment_size', e);
-    }
-  }
+  }) => guardNonFatal('attachment_size', () async {
+    final size = await File(path).length();
+    if (session.disposed) return;
+    if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
+  });
 
-  Future<(String, String)> loadProviderOverrides(String providerId) async {
-    try {
-      final raw = await gateway.getKvMeta('provider.overrides:$providerId');
-      if (raw == null || raw.trim().isEmpty) return ('', '');
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        return (
-          decoded['headers_json'] as String? ?? '',
-          decoded['body_json'] as String? ?? '',
-        );
-      }
-    } catch (e) {
-      noteNonFatal('provider_overrides_load', e);
-    }
-    return ('', '');
-  }
+  Future<(String, String)> loadProviderOverrides(String providerId) =>
+      guardNonFatalOr('provider_overrides_load', ('', ''), () async {
+        final raw = await gateway.getKvMeta('provider.overrides:$providerId');
+        if (raw == null || raw.trim().isEmpty) return ('', '');
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, Object?>) {
+          return (
+            decoded['headers_json'] as String? ?? '',
+            decoded['body_json'] as String? ?? '',
+          );
+        }
+        return ('', '');
+      });
 
   Future<void> saveProviderOverrides({
     required String providerId,
@@ -316,22 +310,17 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() async {
-    try {
+  Future<void> refreshMemorySkillsAndCron() => guardNonFatal(
+    'memory_cron_skills_refresh',
+    () async {
       catalog.memoryEntries = await gateway.listMemoryEntries();
       catalog.cronJobs = await gateway.listCronJobs();
-      if (threadStore.workspaceRootPath.isNotEmpty) {
-        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-          threadStore.workspaceRootPath,
-        );
-      } else {
-        catalog.discoveredSkills = const <EngineSkillIndex>[];
-      }
+      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
+          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
+          : const <EngineSkillIndex>[];
       notify();
-    } catch (e) {
-      noteNonFatal('memory_cron_skills_refresh', e);
-    }
-  }
+    },
+  );
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
@@ -378,15 +367,11 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
-    try {
-      return await gateway.loadSkillBody(
-        threadStore.workspaceRootPath,
-        skillPath,
-      );
-    } catch (e) {
-      noteNonFatal('skill_body', e);
-      return '';
-    }
+    return guardNonFatalOr(
+      'skill_body',
+      '',
+      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+    );
   }
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
@@ -500,12 +485,10 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await guardVoid(() async {
       await _loadInspectedRequest(active.id);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.

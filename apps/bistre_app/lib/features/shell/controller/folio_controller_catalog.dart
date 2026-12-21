@@ -232,24 +232,20 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.providers = await gateway.listProviders();
     replaceSettings(await gateway.loadSettings());
     catalog.modelsByProvider.remove(providerId);
-    try {
-      await gateway.setKvMeta('provider.cached_models:$providerId', '');
-    } catch (e) {
-      noteNonFatal('cached_models_clear', e);
-    }
+    await guardNonFatal(
+      'cached_models_clear',
+      () => gateway.setKvMeta('provider.cached_models:$providerId', ''),
+    );
     showToast(L10nKey.toastProviderDeleted);
     notify();
   });
 
-  Future<void> _maybeAutoFetchModels(String providerId) async {
-    try {
-      final adv = await loadProviderAdvanced(providerId);
-      if (!adv.autoFetchModels || session.disposed) return;
-      await fetchModelsForProvider(providerId);
-    } catch (e) {
-      noteNonFatal('auto_fetch_models', e);
-    }
-  }
+  Future<void> _maybeAutoFetchModels(String providerId) =>
+      guardNonFatal('auto_fetch_models', () async {
+        final adv = await loadProviderAdvanced(providerId);
+        if (!adv.autoFetchModels || session.disposed) return;
+        await fetchModelsForProvider(providerId);
+      });
 
   Future<int?> fetchModelsForProvider(
     String providerId, {
