@@ -201,3 +201,18 @@ fn check_schema_version_handles_below_exact_and_above_current_boundaries() -> Te
     reopened.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn apply_migration_step_11_adds_workspace_instructions_column() -> TestResult {
+    use crate::schema::{apply_migration_step, table_has_column};
+    let mut conn = Connection::open_in_memory()?;
+    conn.execute_batch(
+        "CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at_ms INTEGER NOT NULL);",
+    )?;
+    let tx = conn.transaction()?;
+    assert!(!table_has_column(&tx, "workspaces", "instructions")?);
+    apply_migration_step(&tx, 11)?;
+    assert!(table_has_column(&tx, "workspaces", "instructions")?);
+    tx.commit()?;
+    Ok(())
+}

@@ -1,5 +1,7 @@
 //! Connection configuration, Expand-Contract migrations, seeding, and schema DDL.
 
+use rusqlite::Transaction;
+
 use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, CURRENT_SCHEMA_VERSION, CheckpointStats, Connection,
@@ -17,11 +19,7 @@ fn map_migration_err(err: BistreError, code: &'static str) -> BistreError {
     }
 }
 
-fn apply_batch_tx(
-    tx: &rusqlite::Transaction<'_>,
-    code: &'static str,
-    sql: &str,
-) -> BistreResult<()> {
+fn apply_batch_tx(tx: &Transaction<'_>, code: &'static str, sql: &str) -> BistreResult<()> {
     tx.execute_batch(sql).map_err(|err| {
         tracing::error!(error = %err, migration = code, "sqlite migration failed");
         map_migration_err(map_sqlite_err(err), code)
@@ -78,7 +76,7 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
     Ok(true)
 }
 
-fn apply_migration_step(tx: &rusqlite::Transaction<'_>, from_version: u32) -> BistreResult<()> {
+pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> BistreResult<()> {
     let step = |code, res: BistreResult<()>| res.map_err(|e| map_migration_err(e, code));
     let batch = |code, sql| apply_batch_tx(tx, code, sql);
     match from_version {
@@ -108,7 +106,7 @@ fn apply_migration_step(tx: &rusqlite::Transaction<'_>, from_version: u32) -> Bi
     }
 }
 
-fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+fn apply_v2_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     for (col, def) in [
         ("is_pinned", "INTEGER NOT NULL DEFAULT 0"),
         ("topic", "TEXT NOT NULL DEFAULT 'general'"),
@@ -121,7 +119,7 @@ fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
 
 /// FK-safe, PK-collision-safe v3->v4 assistant consolidation (`D3-03`): ensures
 /// `default_assistant` exists first, reparents all child tables before deleting legacy builtins.
-fn apply_v4_cleanup_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+fn apply_v4_cleanup_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     let legacy_exists: bool = query_one(
         tx,
         "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1
@@ -176,7 +174,7 @@ fn apply_v4_cleanup_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
 }
 
 /// Idempotent v7->v8 migration (`D3-03`): checks `pragma_table_info('run_steps')` before `ALTER TABLE`.
-fn apply_v8_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+fn apply_v8_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     exec_cached(
         tx,
         "CREATE INDEX IF NOT EXISTS idx_threads_pinned_recent ON threads (updated_at_ms DESC) WHERE is_pinned = 1",
@@ -218,7 +216,7 @@ const WALLET_V5_COLUMNS: [(&str, &str, &str); 3] = [
 const WORKSPACE_INSTRUCTIONS_COL: (&str, &str, &str) =
     ("workspaces", "instructions", TEXT_DEF_EMPTY);
 
-fn apply_v5_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+fn apply_v5_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     let alters: [(&str, &str, &str); 14] = [
         ("providers", "icon_slug", TEXT_DEF_EMPTY),
         ("providers", "custom_icon_path", TEXT_DEF_EMPTY),
@@ -248,7 +246,7 @@ fn apply_v5_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
 /// v12 -> v13 (additive, N-1 readable): repairs databases upgraded past v5 before
 /// `wallet_ledger.purpose` was introduced in `apply_v5_expand_tx`, ensuring every
 /// additive wallet and project column exists.
-fn apply_v13_wallet_repair_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+fn apply_v13_wallet_repair_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     add_columns(tx, &WALLET_V5_COLUMNS)?;
     add_columns(tx, &[WORKSPACE_INSTRUCTIONS_COL])
 }

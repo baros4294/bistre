@@ -55,7 +55,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
   ) {
     final q = _filterCtrl.text.trim().toLowerCase();
     if (q.isEmpty) return tabs;
-    return <EngineThread>[
+    return [
       for (final t in tabs)
         if (t.title.toLowerCase().contains(q) ||
             (ctrl.assistantNameFor(t.assistantId)?.toLowerCase().contains(q) ??
@@ -102,13 +102,9 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
     }
 
     final headingParts = <String>[
-      l10n.t(L10nKey.shellTabsOpenHeading, <String, Object?>{
-        'count': tabs.length,
-      }),
+      l10n.t(L10nKey.shellTabsOpenHeading, {'count': tabs.length}),
       if (activeStreamingCount > 0)
-        l10n.t(L10nKey.shellTabsActiveCount, <String, Object?>{
-          'count': activeStreamingCount,
-        }),
+        l10n.t(L10nKey.shellTabsActiveCount, {'count': activeStreamingCount}),
     ];
     final newTabButton = EngravedButton(
       label: l10n.t(L10nKey.shellTabsNewTab),
@@ -123,7 +119,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
     final closeEmptyButton = ctrl.emptyOpenTabs.isEmpty
         ? null
         : EngravedButton(
-            label: l10n.t(L10nKey.shellTabsCloseEmpty, <String, Object?>{
+            label: l10n.t(L10nKey.shellTabsCloseEmpty, {
               'count': ctrl.emptyOpenTabs.length,
             }),
             compact: true,
@@ -381,21 +377,17 @@ class _TabCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: BistreSpacing.s4),
-                      InkText(
+                      InkText.caption(
                         assistantName,
-                        role: InkTextRole.captionMeta,
                         color: theme.accentBrass,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                       if (modelLabel.isNotEmpty) ...[
                         const SizedBox(height: 2),
-                        InkText(
+                        InkText.caption(
                           modelLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkMuted,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ],
                       if (streaming) ...[
@@ -409,12 +401,10 @@ class _TabCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                             Flexible(
-                              child: InkText(
+                              child: InkText.caption(
                                 l10n.t(L10nKey.shellTabsReplyingBackground),
-                                role: InkTextRole.captionMeta,
                                 color: theme.accentBrass,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                singleLine: true,
                               ),
                             ),
                           ],

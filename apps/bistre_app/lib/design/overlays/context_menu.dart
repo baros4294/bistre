@@ -279,13 +279,12 @@ class ContextMenuRow extends StatelessWidget {
   final VoidCallback? onSelected;
   final bool active, destructive, autofocus;
 
-  static const Map<ShortcutActivator, Intent> _shortcuts =
-      <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
-        SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
-      };
+  static const Map<ShortcutActivator, Intent> _shortcuts = {
+    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
+    SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -316,18 +315,14 @@ class ContextMenuRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 4,
-            ),
+            padding: BistreSpacing.xy(10, 4),
             child: Row(
               children: [
                 BistreIcon(icon, size: 14, color: color),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: InkText(
+                  child: InkText.compact(
                     label,
-                    role: InkTextRole.bodyCompact,
                     color: color,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
@@ -335,9 +330,8 @@ class ContextMenuRow extends StatelessWidget {
                 ),
                 if (shortcut.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  InkText(
+                  InkText.caption(
                     shortcut,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkMuted,
                     maxLines: 1,
                     softWrap: false,

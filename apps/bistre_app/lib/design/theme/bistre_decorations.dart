@@ -25,7 +25,7 @@ Color dualFocusHaloColor(BistreThemeData theme) {
 /// Pure-Widgets dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`, W3C C40 / G195).
 List<BoxShadow> dualFocusRingShadows(
   BistreThemeData theme, {
-  List<BoxShadow> baseShadows = const <BoxShadow>[],
+  List<BoxShadow> baseShadows = const [],
 }) => <BoxShadow>[
   ...baseShadows,
   BoxShadow(

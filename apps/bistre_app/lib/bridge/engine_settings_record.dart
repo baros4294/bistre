@@ -11,7 +11,7 @@ List<String> jsonStrList(Map<String, Object?> m, String k) {
   final v = m[k];
   return v is List<Object?>
       ? v.whereType<String>().toList(growable: false)
-      : const <String>[];
+      : const [];
 }
 
 List<T> jsonMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
@@ -63,7 +63,7 @@ class EngineSettings {
     this.persistentMode = true,
     this.userAvatarPath = '',
     this.androidKeepReady = false,
-    this.disabledThinkingLevels = const <String>[],
+    this.disabledThinkingLevels = const [],
     this.promptPresetsJson = '',
     this.maskWindowTitleAndNotifications = false,
   });
@@ -182,7 +182,7 @@ class EngineSettings {
         maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'theme': theme,
     'layout_mode': layoutMode,
     'locale': locale,

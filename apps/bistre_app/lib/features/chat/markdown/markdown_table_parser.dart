@@ -234,7 +234,7 @@ TextAlign? _parseDelimiterCell(String cell) {
 
 List<String> _normalizeTableRow(List<String> row, int cols) {
   if (row.length < cols) {
-    return <String>[...row, for (var k = row.length; k < cols; k++) ''];
+    return [...row, for (var k = row.length; k < cols; k++) ''];
   }
   if (row.length > cols) return row.sublist(0, cols);
   return row;

@@ -354,11 +354,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         ),
       );
     }
-    return FolioMessageFeed(
-      controller: ctrl,
-      onReplyToPassage: _insertQuote,
-      onSelectSearchHit: (_) {},
-    );
+    return FolioMessageFeed(controller: ctrl, onReplyToPassage: _insertQuote);
   }
 
   Widget _buildToastBanner(

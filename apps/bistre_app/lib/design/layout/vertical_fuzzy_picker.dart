@@ -49,7 +49,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
-  final Map<int, GlobalKey> _itemKeys = <int, GlobalKey>{};
+  final Map<int, GlobalKey> _itemKeys = {};
   late FuzzySearchIndex<T> _index;
   int _highlightedIndex = 0;
   bool _searchHasFocus = false, _keyboardNavigated = false;
@@ -130,10 +130,10 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         return KeyEventResult.handled;
       },
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: theme.borderHairline),
+          borderColor: theme.borderHairline,
+          radius: BorderRadius.circular(10),
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
@@ -183,10 +183,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               if (filtered.isEmpty)
                 BistreLiveStatus.text(
                   l10n.t(L10nKey.commonNoMatches),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 10,
-                  ),
+                  padding: BistreSpacing.xy(8, 10),
                   debounce: BistreLiveStatus.defaultDebounce,
                 )
               else
@@ -250,10 +247,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               : null,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
+          padding: BistreSpacing.xy(10, 7),
           child: Row(
             children: [
               if (leading != null) ...[leading, const SizedBox(width: 8)],
@@ -268,16 +262,10 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: selected ? theme.accentWax : theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                     if (subtitle.isNotEmpty)
-                      InkText(
-                        subtitle,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      InkText.caption(subtitle, singleLine: true),
                   ],
                 ),
               ),

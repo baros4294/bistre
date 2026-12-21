@@ -78,13 +78,11 @@ class SidebarSelectionCheckbox extends StatelessWidget {
       child: SizedBox.square(
         dimension: 16,
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: checked ? theme.accentBrass : theme.bgCanvas,
-            borderRadius: BistreRadius.tiny,
-            border: Border.all(
-              color: checked ? theme.accentBrass : theme.borderHairline,
-              width: 1.2,
-            ),
+            radius: BistreRadius.tiny,
+            borderColor: checked ? theme.accentBrass : theme.borderHairline,
+            borderWidth: 1.2,
           ),
           child: checked
               ? Center(
@@ -127,11 +125,11 @@ class SidebarBulkActionBar extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+      padding: BistreSpacing.steb(12, 0, 12, 8),
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

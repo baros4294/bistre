@@ -435,8 +435,8 @@ mixin FolioSessionMixin on FolioControllerBase {
       gateway.getContextStartPin(thread.id),
       gateway.listCheckpoints(thread.id),
       gateway.loadDraft(thread.id),
-      query.isNotEmpty && !search.allThreads
-          ? gateway.searchNodes(query, threadId: thread.id)
+      query.isNotEmpty
+          ? gateway.searchNodes(query, threadId: thread.id, limit: 200)
           : Future<List<EngineSearchHit>?>.value(),
     ).wait;
     final spend = page.earlier
@@ -459,7 +459,7 @@ mixin FolioSessionMixin on FolioControllerBase {
       ),
     );
     if (hits != null && search.query == query) {
-      search.update(hits: hits, loading: false, clearError: true);
+      refreshInlineFindMatches(hits: hits);
     }
   }
 

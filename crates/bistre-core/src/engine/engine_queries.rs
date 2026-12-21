@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use bistre_protocol::{
     BackgroundTaskRecord, BistreResult, BootSnapshot, GenerationParams, NodeRecord,
-    ProviderProfile, ThreadSummary,
+    ProviderProfile, SearchHit, SearchNodesFilter, ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
@@ -303,6 +303,19 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(off_worker(&self.storage, move |s| {
             s.export_wallet_ledger(since_unix_ms, &format)
+        }))
+    }
+
+    /// Full-text searches canonical nodes with optional project, role, and date filters.
+    pub fn search_nodes_filtered(
+        &self,
+        query: String,
+        thread_id: Option<String>,
+        limit: u32,
+        filter: SearchNodesFilter,
+    ) -> BoxFuture<'_, BistreResult<Vec<SearchHit>>> {
+        Box::pin(off_worker(&self.storage, move |s| {
+            s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)
         }))
     }
 }

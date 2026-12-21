@@ -52,10 +52,9 @@ class PromptPresetsRow extends StatelessWidget {
               EngravedButton(
                 label: p.name,
                 compact: true,
-                semanticsLabel: l10n.t(
-                  L10nKey.settingsPresetsUse,
-                  <String, Object?>{'name': p.name},
-                ),
+                semanticsLabel: l10n.t(L10nKey.settingsPresetsUse, {
+                  'name': p.name,
+                }),
                 onPressed: () => prompt.value = TextEditingValue(
                   text: p.text,
                   selection: TextSelection.collapsed(offset: p.text.length),
@@ -63,10 +62,9 @@ class PromptPresetsRow extends StatelessWidget {
               ),
               BistreIconButton.close(
                 size: 11,
-                semanticsLabel: l10n.t(
-                  L10nKey.settingsPresetsRemove,
-                  <String, Object?>{'name': p.name},
-                ),
+                semanticsLabel: l10n.t(L10nKey.settingsPresetsRemove, {
+                  'name': p.name,
+                }),
                 onPressed: () => unawaited(controller.deletePromptPreset(p)),
               ),
             ],

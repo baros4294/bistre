@@ -61,7 +61,7 @@ final class DeltaBatchEvent extends BistreEvent {
     required this.threadId,
     required this.nodeId,
     required this.textDelta,
-    this.chunks = const <DeltaChunk>[],
+    this.chunks = const [],
     super.eventSeq,
     super.daemonEpoch,
   });

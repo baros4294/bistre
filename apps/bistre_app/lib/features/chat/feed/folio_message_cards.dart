@@ -11,7 +11,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_timeline_view.dart';
@@ -38,9 +37,8 @@ class PinnedContextBanner extends StatelessWidget {
           const SizedBox(width: 10),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
           const SizedBox(width: 5),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
-            role: InkTextRole.captionMeta,
             color: theme.accentBrass,
           ),
           const SizedBox(width: 6),
@@ -190,11 +188,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 onSubmitted: canSave ? () => unawaited(_save()) : () {},
               )
             else
-              InkText(
-                widget.node.content,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkSecondary,
-              ),
+              InkText.compact(widget.node.content, color: theme.inkSecondary),
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -218,10 +212,10 @@ class StreamingPassageCard extends StatelessWidget {
     required this.assistantName,
     required this.provider,
     required this.modelId,
-    this.committedSteps = const <TurnTimelineStep>[],
+    this.committedSteps = const [],
     this.committedDurationMs = 0,
     this.hasSignature = false,
-    this.toolActivities = const <ToolActivityEntry>[],
+    this.toolActivities = const [],
     required this.layoutMode,
     this.prefs = const UiDisplayPrefs(),
     required this.reduceMotionOverride,
@@ -273,8 +267,7 @@ class StreamingPassageCard extends StatelessWidget {
             assistantName,
             role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
         const SizedBox(width: BistreSpacing.s8),
@@ -292,7 +285,7 @@ class StreamingPassageCard extends StatelessWidget {
       controller: controller,
       compactMetaOnly: true,
     );
-    return ValueListenableBuilder<LiveTurn?>(
+    return ValueListenableBuilder(
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
@@ -489,9 +482,7 @@ class _FeedSystemNote extends StatelessWidget {
         children: [
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: InkText(l10n.t(labelKey), role: InkTextRole.captionMeta),
-          ),
+          Expanded(child: InkText.caption(l10n.t(labelKey))),
         ],
       ),
     );

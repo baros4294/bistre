@@ -38,7 +38,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     this.stackGap = 8,
     this.minLabelWidth = 120,
     this.forceStacked,
-  }) : super(children: <Widget>[label, control]);
+  }) : super(children: [label, control]);
 
   /// Space between the label and the control in a row.
   final double gap;

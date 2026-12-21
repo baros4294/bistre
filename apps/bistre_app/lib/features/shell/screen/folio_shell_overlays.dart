@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -14,6 +15,7 @@ import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
+import '../chrome/global_search_modal.dart';
 import '../chrome/inline_editor_dialog.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
@@ -22,6 +24,7 @@ import 'folio_shell_parts.dart';
 /// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
+    ctrl.globalSearchOpen ||
     ctrl.tabSwitcherOpen ||
     ctrl.sessionTreeOpen ||
     ctrl.rewindMenuOpen ||
@@ -91,12 +94,19 @@ class FolioModalOverlays extends StatelessWidget {
     required this.controller,
     required this.isWide,
     required this.canDockInspector,
+    required this.onTriggerFindInChat,
     required this.onTriggerSearch,
+    required this.onSelectGlobalSearchHit,
+    this.globalSearchInitialQuery = '',
   });
 
   final FolioController controller;
   final bool isWide, canDockInspector;
+  final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
+  final void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit;
+  final String globalSearchInitialQuery;
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +122,7 @@ class FolioModalOverlays extends StatelessWidget {
         ctrl.inspectorOpen,
         ctrl.studioPaneOpen,
         ctrl.commandPaletteOpen,
+        ctrl.globalSearchOpen,
         ctrl.tabSwitcherOpen,
         ctrl.sessionTreeOpen,
         ctrl.sessionTreePromptsOnly,
@@ -142,7 +153,18 @@ class FolioModalOverlays extends StatelessWidget {
           child: RunsDockPanel(controller: ctrl),
         ),
       if (ctrl.commandPaletteOpen)
-        CommandPalette(controller: ctrl, onTriggerSearch: onTriggerSearch),
+        CommandPalette(
+          controller: ctrl,
+          onTriggerFindInChat: onTriggerFindInChat,
+          onTriggerSearch: onTriggerSearch,
+        ),
+      if (ctrl.globalSearchOpen)
+        GlobalSearchModal(
+          controller: ctrl,
+          initialQuery: globalSearchInitialQuery,
+          onClose: ctrl.closeGlobalSearch,
+          onSelectHit: onSelectGlobalSearchHit,
+        ),
       if (ctrl.tabSwitcherOpen)
         TabSwitcherModal(
           controller: ctrl,
@@ -233,7 +255,7 @@ class FolioToastOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder<ToastMessage?>(
+    return ValueListenableBuilder(
       valueListenable: controller.toast,
       builder: (context, toast, _) => toast == null
           ? const SizedBox.shrink()

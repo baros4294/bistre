@@ -103,9 +103,8 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
             ),
           ),
           const SizedBox(width: BistreSpacing.s4),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
         ],
@@ -115,10 +114,9 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
         min: kAutoCompactMinPercent.toDouble(),
         max: kAutoCompactMaxPercent.toDouble(),
         semanticsLabel: label,
-        valueLabel: l10n.t(
-          L10nKey.settingsDefaultModelsAutoCompactValue,
-          <String, Object?>{'percent': shown},
-        ),
+        valueLabel: l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
+          'percent': shown,
+        }),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onChanged: (v) {
           setState(() => _dragging = v.round());

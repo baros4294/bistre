@@ -88,7 +88,7 @@ List<ParsedMcpImportEntry> parseMcpJsonEntries(
 }) {
   if (rawJson.length > kMaxMcpConfigBytes ||
       utf8.encode(rawJson).length > kMaxMcpConfigBytes) {
-    return const <ParsedMcpImportEntry>[];
+    return const [];
   }
   final decoded = jsonDecode(rawJson);
   final android = isAndroid ?? Platform.isAndroid;

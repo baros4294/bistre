@@ -428,7 +428,7 @@ class LabIconCatalog {
         }),
   );
 
-  static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
+  static final Map<String, LabIconEntry> _bySlug = {
     for (final e in all) e.slug: e,
   };
 
@@ -494,7 +494,7 @@ class LabIcon extends StatelessWidget {
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = <String, bool>{};
+  static final Map<String, bool> _existsCache = {};
 
   static bool _customIconExists(String path) {
     if (_existsCache.length > 128) _existsCache.clear();
@@ -548,10 +548,10 @@ class LabIcon extends StatelessWidget {
     return SizedBox.square(
       dimension: size + 12,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.borderHairline),
+          borderColor: theme.borderHairline,
+          radius: BorderRadius.circular(8),
         ),
         child: Center(child: mark),
       ),

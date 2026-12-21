@@ -25,12 +25,7 @@ class SettingsErrorBanner extends StatelessWidget {
   }) {
     if (!shows(ctrl)) return const SizedBox.shrink();
     final inner = Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(
-        horizontal,
-        BistreSpacing.s12,
-        horizontal,
-        0,
-      ),
+      padding: BistreSpacing.steb(horizontal, BistreSpacing.s12, horizontal, 0),
       child: SettingsErrorBanner(controller: ctrl),
     );
     return safeArea

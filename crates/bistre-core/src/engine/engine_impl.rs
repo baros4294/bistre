@@ -17,10 +17,10 @@ use crate::{
     CronJobRecord, CursorEventRecord, DiagnosticKey, DraftRecord, EngineClient, EngineEvent,
     InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
     Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
-    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage,
-    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, credentials,
-    hooks, mcp, ota, ota_install, providers, skills,
+    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter,
+    SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
+    ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
+    UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,

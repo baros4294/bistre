@@ -140,6 +140,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "load_settings"
             | "wallet_spend_micros"
             | "search_nodes"
+            | "search_nodes_filtered"
             | "list_agent_runs"
             | "list_background_tasks"
             | "get_background_task_output"

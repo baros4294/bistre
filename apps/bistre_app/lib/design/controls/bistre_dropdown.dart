@@ -73,8 +73,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     debugLabelPrefix: 'bistre_dropdown_option',
   );
 
-  bool _open = false, _keyboardFocus = false;
+  bool _open = false;
   int _highlightedIndex = 0;
+  bool _keyboardFocus = false;
 
   @override
   void initState() {
@@ -134,9 +135,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   void _selectOption(BistreDropdownOption<T> opt) {
     _closeMenu(restoreFocus: true, immediate: true);
-    if (opt.value != widget.selected) {
-      widget.onSelected(opt.value);
-    }
+    if (opt.value != widget.selected) widget.onSelected(opt.value);
   }
 
   double _measureMenuWidth(BuildContext context, BistreThemeData theme) {
@@ -233,21 +232,16 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             },
             onTap: _toggleMenu,
             builder: (context, hovered, focused) => EaseDecoration(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: _open || hovered ? theme.bgElevated : theme.bgSurface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: focused || _open
-                      ? theme.accentBrass
-                      : theme.borderControl,
-                  width: focused ? 2 : 1,
-                ),
+                borderColor: focused || _open
+                    ? theme.accentBrass
+                    : theme.borderControl,
+                borderWidth: focused ? 2 : 1,
+                radius: BistreRadius.control,
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
+                padding: BistreSpacing.xy(10, 7),
                 child: Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
@@ -259,13 +253,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     ],
                     Flexible(
                       fit: widget.expand ? FlexFit.tight : FlexFit.loose,
-                      child: InkText(
+                      child: InkText.caption(
                         currentLabel,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -350,8 +341,8 @@ class _DropdownOptionRow<T> extends StatelessWidget {
   });
 
   final FocusNode focusNode;
-  final bool autofocus, selected, highlighted, showFocusBorder;
   final BistreDropdownOption<T> option;
+  final bool autofocus, selected, highlighted, showFocusBorder;
   final ValueChanged<bool> onHover;
   final VoidCallback onTap;
 
@@ -377,10 +368,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
             border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
+            padding: BistreSpacing.xy(10, 8),
             child: Row(
               children: [
                 if (option.leading != null) ...[
@@ -394,9 +382,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 if (selected) ...[
