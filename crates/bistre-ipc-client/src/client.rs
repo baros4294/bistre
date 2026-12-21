@@ -7,13 +7,13 @@
 //! Deriving the endpoint hash strictly from the canonical `data_dir` guarantees dev (`.bistre-dev/`)
 //! and production (`%LOCALAPPDATA%\Bistre`) daemons never collide.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bistre_crypto::sha256_hex;
 use bistre_protocol::{
     BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
-    IPC_PROTOCOL_VERSION,
+    IPC_PROTOCOL_VERSION, canonicalize_existing_ancestor,
 };
 
 pub use crate::framing::{
@@ -27,34 +27,6 @@ pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
 /// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
 
-#[cfg(windows)]
-fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
-    let raw = path.to_string_lossy();
-    if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{stripped}"));
-    }
-    if let Some(stripped) = raw.strip_prefix(r"\\?\") {
-        return PathBuf::from(stripped);
-    }
-    path
-}
-
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Prefix(p) => out.push(p.as_os_str()),
-            Component::RootDir => out.push(comp.as_os_str()),
-            Component::Normal(seg) => out.push(seg),
-        }
-    }
-    out
-}
-
 /// Canonicalizes `data_dir` identically across existing and not-yet-created paths so client,
 /// daemon, and keyring always derive the exact same identity (`D5-2`, `A-069`).
 #[must_use]
@@ -64,32 +36,7 @@ pub fn canonical_data_dir(data_dir: &Path) -> PathBuf {
     } else {
         std::env::current_dir().map_or_else(|_| data_dir.to_path_buf(), |cwd| cwd.join(data_dir))
     };
-    let lexical = normalize_lexical(&abs);
-    if let Ok(canon) = std::fs::canonicalize(&lexical) {
-        #[cfg(windows)]
-        return strip_windows_verbatim_prefix(canon);
-        #[cfg(not(windows))]
-        return canon;
-    }
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cur = lexical.as_path();
-    while let Some(parent) = cur.parent() {
-        if let Some(name) = cur.file_name() {
-            tail.push(name.to_os_string());
-        }
-        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
-            #[cfg(windows)]
-            let mut base = strip_windows_verbatim_prefix(canon_parent);
-            #[cfg(not(windows))]
-            let mut base = canon_parent;
-            for seg in tail.into_iter().rev() {
-                base.push(seg);
-            }
-            return base;
-        }
-        cur = parent;
-    }
-    lexical
+    canonicalize_existing_ancestor(&abs)
 }
 
 fn canonical_hash_key(data_dir: &Path) -> String {

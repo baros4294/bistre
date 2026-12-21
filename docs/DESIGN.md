@@ -178,6 +178,12 @@ Animation never delays an action: the action fires on the event, and motion only
 | Cache read / write | Reused / Saved for reuse |
 | Utility requests | Background requests |
 | Auto-retrying / backoff | Trying again |
+| SQLite / Schema | Offline local storage / Storage format |
+| Daemon | Background service |
+| Streamable HTTP / Stdio | Web server (HTTP) / Local command |
+| RUN_COMMAND | Command-running permission |
+| Glob / Grep / Subagent | Find files / Search files / Helper |
+| Prefill | Starting reply text |
 
 ## 10. Screen Anatomy & Interaction Contracts
 Detailed widget wiring, state transitions, and test matrices live in [`docs/specs/08-sepia-book-ui.md`](specs/08-sepia-book-ui.md); this section locks the visual layout and interaction contract per surface.
