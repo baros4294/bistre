@@ -2,9 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_controls.dart'
-    show BistreSettingRow, BistreSlider;
-import '../../../design/controls/bistre_selection_frame.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -167,6 +165,17 @@ class AppearanceFontPickerList extends StatelessWidget {
     child: InkText(text, role: InkTextRole.captionMeta, color: color),
   );
 
+  Widget _optionTile(String label, bool selected, VoidCallback onTap) =>
+      TapTargetExpander(
+        minSize: minTapTarget,
+        child: SettingsOptionTile(
+          label: label,
+          selected: selected,
+          minHeight: 32,
+          onTap: onTap,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -199,41 +208,26 @@ class AppearanceFontPickerList extends StatelessWidget {
             fadeColor: theme.bgElevated,
             child: ListView.builder(
               itemCount: count,
-              itemBuilder: (_, i) {
-                if (i == 0) {
-                  return _sectionLabel(
-                    l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                    theme.accentBrass,
-                  );
-                }
-                if (i == 1) {
-                  return TapTargetExpander(
-                    minSize: minTapTarget,
-                    child: SettingsOptionTile(
-                      label: l10n.t(L10nKey.settingsAppearanceFontDefault),
-                      selected: selectedFamily.isEmpty,
-                      minHeight: 32,
-                      onTap: onReset,
-                    ),
-                  );
-                }
-                if (i == 2) {
-                  return _sectionLabel(
-                    l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                    theme.inkMuted,
-                    top: 8,
-                  );
-                }
-                final f = visible[i - 3];
-                return TapTargetExpander(
-                  minSize: minTapTarget,
-                  child: SettingsOptionTile(
-                    label: f.familyName,
-                    selected: selectedFamily == f.familyName,
-                    minHeight: 32,
-                    onTap: () => onPickFont(f),
-                  ),
-                );
+              itemBuilder: (_, i) => switch (i) {
+                0 => _sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                  theme.accentBrass,
+                ),
+                1 => _optionTile(
+                  l10n.t(L10nKey.settingsAppearanceFontDefault),
+                  selectedFamily.isEmpty,
+                  onReset,
+                ),
+                2 => _sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                  theme.inkMuted,
+                  top: 8,
+                ),
+                _ => _optionTile(
+                  visible[i - 3].familyName,
+                  selectedFamily == visible[i - 3].familyName,
+                  () => onPickFont(visible[i - 3]),
+                ),
               },
             ),
           ),
@@ -258,7 +252,6 @@ class ThemePresetChoices extends StatelessWidget {
 
   static String _presetLabel(BistreLocalizationController l10n, String id) =>
       switch (id) {
-        'day' => l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
         'blue_cream' => l10n.t(L10nKey.settingsAppearancePresetBlueCream),
         'night_blue' => l10n.t(L10nKey.settingsAppearancePresetNightBlue),
         'warm_ivory' => l10n.t(L10nKey.settingsAppearancePresetWarmIvory),
@@ -272,33 +265,26 @@ class ThemePresetChoices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = textScaleOf(context);
+    final desired = (132.0 * textScaleOf(context)).clamp(132.0, 210.0);
     final sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa);
+    final theme = BistreTheme.of(context);
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final desired = (132.0 * scale).clamp(132.0, 210.0);
-        final cardWidth =
-            constraints.hasBoundedWidth && constraints.maxWidth < desired
-            ? constraints.maxWidth
-            : desired;
-        final theme = BistreTheme.of(context);
-        return Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            for (final preset in BistreThemePreset.presets)
-              _themePreviewCard(
-                theme,
-                preset: preset,
-                label: _presetLabel(l10n, preset.id),
-                sampleAa: sampleAa,
-                width: cardWidth,
-                selected: activePresetId == preset.id,
-                onTap: () => onSelectPreset(preset.id),
-              ),
-          ],
-        );
-      },
+      builder: (context, constraints) => Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        children: [
+          for (final preset in BistreThemePreset.presets)
+            _themePreviewCard(
+              theme,
+              preset: preset,
+              label: _presetLabel(l10n, preset.id),
+              sampleAa: sampleAa,
+              width: math.min(constraints.maxWidth, desired),
+              selected: activePresetId == preset.id,
+              onTap: () => onSelectPreset(preset.id),
+            ),
+        ],
+      ),
     );
   }
 }

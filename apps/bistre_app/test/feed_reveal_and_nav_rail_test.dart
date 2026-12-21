@@ -227,6 +227,11 @@ void main() {
   testWidgets(
     'BistreSelectionFrame and Settings pickers show 2px border, check icon, and 36x36/48dp tile target',
     (tester) async {
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
       await pumpFresh(
         tester,
         Builder(
@@ -251,17 +256,14 @@ void main() {
                   l10n: BistreLocalizations.of(context),
                   onSelectPreset: (_) {},
                 ),
-                AssistantIconTile(
-                  semanticsLabel: 'Quill',
-                  selected: true,
-                  onTap: () {},
-                  child: const BistreIcon(BistreUiIcon.edit, size: 18),
-                ),
-                AssistantIconTile(
-                  semanticsLabel: 'Code',
-                  selected: false,
-                  onTap: () {},
-                  child: const BistreIcon(BistreUiIcon.code, size: 18),
+                AssistantIconPickerRow(
+                  iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                  open: true,
+                  emojiController: emojiController,
+                  emojiFocusNode: emojiFocusNode,
+                  onToggleOpen: () {},
+                  onSelectPreset: (_) {},
+                  onEmojiChanged: (_) {},
                 ),
               ],
             ),
@@ -293,40 +295,36 @@ void main() {
       );
       expect(checkIconsIn(presets), findsOneWidget);
 
-      final selTile = find.byWidgetPredicate(
-        (w) => w is AssistantIconTile && w.selected,
+      final iconRow = find.byType(AssistantIconPickerRow);
+      Finder iconFrame({required bool selected}) => find.descendant(
+        of: iconRow,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreSelectionFrame && w.selected == selected,
+        ),
       );
-      final selFrame = find.descendant(
-        of: selTile,
-        matching: find.byType(BistreSelectionFrame),
-      );
+      final selFrame = iconFrame(selected: true);
+      final unselFrame = iconFrame(selected: false).first;
       expect(selFrame, findsOneWidget);
       expect(tester.getSize(selFrame), const Size.square(36));
-      expect(
-        tester
-            .widget<TapTargetExpander>(
-              find.descendant(
-                of: selTile,
-                matching: find.byType(TapTargetExpander),
-              ),
-            )
-            .minSize,
-        greaterThanOrEqualTo(48),
+      final expander = tester.widget<TapTargetExpander>(
+        find.ancestor(of: selFrame, matching: find.byType(TapTargetExpander)),
       );
+      expect(expander.minSize, greaterThanOrEqualTo(48));
       expect(frameBorder(tester, selFrame).top.width, 2.0);
-      expect(checkIconsIn(selTile), findsOneWidget);
-      expect(
-        checkIconsIn(
-          find.byWidgetPredicate((w) => w is AssistantIconTile && !w.selected),
-        ),
-        findsNothing,
-      );
+      expect(checkIconsIn(selFrame), findsOneWidget);
+      expect(frameBorder(tester, unselFrame).top.width, 1.0);
+      expect(checkIconsIn(unselFrame), findsNothing);
     },
   );
 
   testWidgets(
     'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
     (tester) async {
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
       await pumpFresh(
         tester,
         Builder(
@@ -359,23 +357,14 @@ void main() {
                     l10n: BistreLocalizations.of(context),
                     onSelectPreset: (_) {},
                   ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      AssistantIconTile(
-                        semanticsLabel: 'Quill',
-                        selected: true,
-                        onTap: () {},
-                        child: const BistreIcon(BistreUiIcon.edit, size: 18),
-                      ),
-                      AssistantIconTile(
-                        semanticsLabel: 'Code',
-                        selected: false,
-                        onTap: () {},
-                        child: const BistreIcon(BistreUiIcon.code, size: 18),
-                      ),
-                    ],
+                  AssistantIconPickerRow(
+                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                    open: true,
+                    emojiController: emojiController,
+                    emojiFocusNode: emojiFocusNode,
+                    onToggleOpen: () {},
+                    onSelectPreset: (_) {},
+                    onEmojiChanged: (_) {},
                   ),
                 ],
               ),
@@ -388,10 +377,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
       expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
-      expect(
-        checkIconsIn(find.byType(AssistantIconTile).first),
-        findsOneWidget,
-      );
+      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
     },
   );
 }

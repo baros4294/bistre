@@ -35,11 +35,8 @@ class SettingsSubpageHeader extends StatelessWidget {
         EngravedButton(
           label: l10n.t(L10nKey.settingsBack),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.arrowBack,
-            size: 13,
-            color: theme.inkPrimary,
-          ),
+          icon: BistreUiIcon.arrowBack,
+          iconColor: theme.inkPrimary,
           onPressed: onBack,
         ),
         if (title case final heading?) ...[

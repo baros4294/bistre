@@ -106,11 +106,7 @@ class SettingsOptionTile extends StatelessWidget {
                   ),
                 ),
                 if (selected)
-                  BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
               ],
             ),
           ),
@@ -406,11 +402,8 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
                   child: EngravedButton(
                     label: backLabel,
                     compact: true,
-                    leading: BistreIcon(
-                      BistreUiIcon.arrowBack,
-                      size: 13,
-                      color: theme.inkPrimary,
-                    ),
+                    icon: BistreUiIcon.arrowBack,
+                    iconColor: theme.inkPrimary,
                     onPressed: widget.onMobileBack,
                   ),
                 ),

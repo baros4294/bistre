@@ -45,15 +45,8 @@ class BistreSelectionFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = selectedBorderColor ?? theme.accentBrass;
-    final decoration = BoxDecoration(
-      color: backgroundColor,
-      borderRadius: borderRadius,
-      border: Border.all(
-        color: selected ? accent : theme.borderHairline,
-        width: selected ? 2.0 : 1.0,
-      ),
-    );
-    final body = placement == BistreSelectionCheckPlacement.inline
+    final inline = placement == BistreSelectionCheckPlacement.inline;
+    final body = inline
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -72,14 +65,18 @@ class BistreSelectionFrame extends StatelessWidget {
           )
         : child;
     final frame = DecoratedBox(
-      decoration: decoration,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: borderRadius,
+        border: Border.all(
+          color: selected ? accent : theme.borderHairline,
+          width: selected ? 2.0 : 1.0,
+        ),
+      ),
       child: padding == null ? body : Padding(padding: padding!, child: body),
     );
-    if (!selected || placement == BistreSelectionCheckPlacement.inline) {
-      return frame;
-    }
+    if (!selected || inline) return frame;
     final fill = badgeColor ?? accent;
-    final fg = checkColor ?? BistreAccentOption.highContrastInkOn(fill);
     return Stack(
       clipBehavior: Clip.none,
       fit: StackFit.passthrough,
@@ -100,7 +97,8 @@ class BistreSelectionFrame extends StatelessWidget {
                 child: BistreIcon(
                   BistreUiIcon.check,
                   size: checkSize,
-                  color: fg,
+                  color:
+                      checkColor ?? BistreAccentOption.highContrastInkOn(fill),
                 ),
               ),
             ),

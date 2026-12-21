@@ -277,7 +277,7 @@ Future<void> _shootSettings(GalleryShooter g) async {
     locale: 'ar',
     fixtures: (gw) => gw.seedProject(),
     prepare: (s) async {
-      s.ctrl.openProjectEditor('p-novel');
+      s.ctrl.openProjectSettings('p-novel');
       await s.tester.pumpAndSettle();
     },
   );
