@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_spend_records.dart';
+import 'engine_sync_records.dart';
 
 /// Engine lifecycle, streaming event bus, active runs, steering, background tasks,
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
@@ -11,6 +13,7 @@ abstract interface class EngineSessionGateway {
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
   Future<EngineHealth> getHealth();
   Stream<BistreEvent> subscribeEvents();
+  Future<void> reconnectEventStream();
   Future<void> shutdown();
   Future<List<EngineAgentRun>> listAgentRuns({
     String? threadId,
@@ -88,6 +91,8 @@ abstract interface class EngineThreadGateway {
     bool clearTopP = false,
   });
   Future<void> deleteThread(String threadId);
+  Future<int> setThreadsPinnedBatch(List<String> threadIds, bool isPinned);
+  Future<int> deleteThreadsBatch(List<String> threadIds);
   Future<List<EngineThread>> listThreads();
   Future<EngineNode> appendNode({
     required String threadId,
@@ -295,6 +300,7 @@ abstract interface class EngineCatalogGateway {
     required String bodyJson,
   });
   List<EngineDialectDescriptor> dialectDescriptors();
+  List<EngineProviderPreset> providerPresets();
   String defaultTitlePrompt();
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,
@@ -332,16 +338,30 @@ abstract interface class EngineCatalogGateway {
   Future<EngineProject> saveProject(EngineProject project);
   Future<void> deleteProject(String projectId);
   Future<void> moveThreadToProject(String threadId, String? projectId);
+  Future<int> moveThreadsToProjectBatch(
+    List<String> threadIds,
+    String? projectId,
+  );
   Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);
   Future<int> cleanUnusedStorageFiles();
   Future<void> backupDatabase(String destPath);
+  Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath);
+  Future<EngineSyncConfig> getSyncConfig();
+  Future<EngineSyncConfig> saveSyncConfig(EngineSyncConfigInput input);
+  Future<EngineSyncTestResult> testSyncConnection();
+  Future<EngineSyncPushResult> pushSyncSnapshot({
+    String? passphrase,
+    bool forceOverwrite = false,
+  });
+  Future<EngineSyncPullResult> pullSyncSnapshot({String? passphrase});
   Future<void> requestDataWipe();
   Future<bool> cancelDataWipe();
   Future<bool> dataWipePending();
   Future<int> getWalletDailySpendMicros();
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
+  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);
@@ -402,7 +422,6 @@ abstract interface class EngineMediaGateway {
   });
   Future<void> stopLiveVoiceSession(String sessionId);
   Future<String> transcribeDictationAudio(List<int> wavBytes);
-  Future<void> allowUnpricedMediaOnce();
 }
 
 /// Persistent app settings and key-value preferences (`UiPrefsStore`).
@@ -428,3 +447,14 @@ abstract interface class BistreEngineGateway
         EngineCatalogGateway,
         EngineMediaGateway,
         EnginePrefsGateway {}
+
+String normalizeApprovalDecision(String raw) =>
+    switch (raw.trim().toLowerCase()) {
+      'approve_once' || 'once' || 'allow' => 'approve_once',
+      'approve_for_thread' ||
+      'thread' ||
+      'chat' ||
+      'allow_chat' => 'approve_for_thread',
+      'stop' => 'stop',
+      _ => 'deny',
+    };

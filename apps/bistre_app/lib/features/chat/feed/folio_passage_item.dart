@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -144,6 +146,7 @@ class _PassageItemState extends State<PassageItem>
     with AutomaticKeepAliveClientMixin<PassageItem> {
   bool _hovered = false;
   bool _focused = false;
+  bool _actionFocusWithin = false;
 
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
   bool _revealed = false;
@@ -373,7 +376,6 @@ class _PassageItemState extends State<PassageItem>
               InkText(
                 l10n.t(L10nKey.chatExcludedNote),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
               const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
@@ -427,16 +429,14 @@ class _PassageItemState extends State<PassageItem>
                 child: contentBody,
               ),
               if (phone)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
+                _phoneBar(
+                  actionBar,
+                  pad: const EdgeInsetsDirectional.only(
                     top: 4,
                     start: 4,
                     end: 4,
                   ),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: actionBar,
-                  ),
+                  alignStart: true,
                 ),
             ],
           ),
@@ -473,19 +473,10 @@ class _PassageItemState extends State<PassageItem>
                         ),
                         const SizedBox(height: 4),
                         FolioSurface(
-                          padding: phone
-                              ? const EdgeInsetsDirectional.fromSTEB(
-                                  12,
-                                  9,
-                                  12,
-                                  9,
-                                )
-                              : const EdgeInsetsDirectional.fromSTEB(
-                                  15,
-                                  10,
-                                  15,
-                                  10,
-                                ),
+                          padding: EdgeInsetsDirectional.symmetric(
+                            horizontal: phone ? 12 : 15,
+                            vertical: phone ? 9 : 10,
+                          ),
                           customBorderRadius:
                               const BorderRadiusDirectional.only(
                                 topStart: Radius.circular(16),
@@ -499,9 +490,9 @@ class _PassageItemState extends State<PassageItem>
                     ),
                   ),
                   if (phone)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 4, end: 2),
-                      child: actionBar,
+                    _phoneBar(
+                      actionBar,
+                      pad: const EdgeInsetsDirectional.only(top: 4, end: 2),
                     ),
                 ],
               ),
@@ -532,11 +523,7 @@ class _PassageItemState extends State<PassageItem>
                 _buildSpeakerHeader(theme, speaker, false, null, headerActions),
                 const SizedBox(height: 6),
                 contentBody,
-                if (phone)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(top: 6),
-                    child: actionBar,
-                  ),
+                if (phone) _phoneBar(actionBar),
               ],
             ),
           ),
@@ -554,11 +541,7 @@ class _PassageItemState extends State<PassageItem>
             _buildSpeakerHeader(theme, speaker, true, usage, headerActions),
             const SizedBox(height: 10),
             contentBody,
-            if (phone)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(top: 6),
-                child: actionBar,
-              ),
+            if (phone) _phoneBar(actionBar),
             if (widget.showBottomDivider) ...[
               const SizedBox(height: BistreSpacing.s24),
               const FolioDivider(),
@@ -594,45 +577,44 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        QuillInput(
-          controller: _editCtrl,
-          focusNode: _editFocus,
-          placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
-          maxLines: 6,
-          submitOnEnter: false,
-          onSubmitted: () => unawaited(_submitEdit()),
-        ),
-        const SizedBox(height: 8),
-        // Wraps so a long save label at phone width or 200% text moves to its own line.
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: () => _setEditing(false),
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      QuillInput(
+        controller: _editCtrl,
+        focusNode: _editFocus,
+        placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
+        semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
+        maxLines: 6,
+        submitOnEnter: false,
+        onSubmitted: () => unawaited(_submitEdit()),
+      ),
+      const SizedBox(height: 8),
+      // Wraps so a long save label at phone width or 200% text moves to its own line.
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.threadCancel),
+            compact: true,
+            onPressed: () => _setEditing(false),
+          ),
+          EngravedButton(
+            label: l10n.t(
+              isAssistant
+                  ? L10nKey.chatActionSaveVersion
+                  : L10nKey.chatActionSaveResend,
             ),
-            EngravedButton(
-              label: l10n.t(
-                isAssistant
-                    ? L10nKey.chatActionSaveVersion
-                    : L10nKey.chatActionSaveResend,
-              ),
-              primary: true,
-              compact: true,
-              onPressed: _saving ? null : () => unawaited(_submitEdit()),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+            primary: true,
+            compact: true,
+            onPressed: _saving ? null : () => unawaited(_submitEdit()),
+          ),
+        ],
+      ),
+    ],
+  );
 
   Widget _buildMetricsFooter(
     BistreThemeData theme,
@@ -825,28 +807,45 @@ class _PassageItemState extends State<PassageItem>
             _longOpen ? L10nKey.chatActionShowLess : L10nKey.chatActionShowMore,
           ),
           compact: true,
+          expanded: _longOpen,
           onPressed: () => setState(() => _longOpen = !_longOpen),
         ),
       ],
     );
   }
 
-  Widget _actionBtn(
+  Widget _phoneBar(
+    Widget bar, {
+    EdgeInsetsGeometry pad = const EdgeInsetsDirectional.only(top: 6),
+    bool alignStart = false,
+  }) => Padding(
+    padding: pad,
+    child: alignStart
+        ? Align(alignment: AlignmentDirectional.centerStart, child: bar)
+        : bar,
+  );
+
+  Widget? _actionBtn(
+    BistreLocalizationController l10n,
     BistreUiIcon icon,
-    String label,
+    L10nKey key,
     VoidCallback? onPressed, {
     double size = 13,
     bool active = false,
+    bool? expanded,
     Color? color,
-  }) => BistreIconButton(
-    icon: icon,
-    size: size,
-    dimension: 28,
-    active: active,
-    color: color,
-    semanticsLabel: label,
-    onPressed: onPressed,
-  );
+  }) => onPressed == null
+      ? null
+      : BistreIconButton(
+          icon: icon,
+          size: size,
+          dimension: 28,
+          active: active,
+          expanded: expanded,
+          color: color,
+          semanticsLabel: l10n.t(key),
+          onPressed: onPressed,
+        );
 
   Widget _buildActionBar(
     BistreThemeData theme,
@@ -854,103 +853,107 @@ class _PassageItemState extends State<PassageItem>
     bool isAssistant,
   ) {
     final branch = widget.branchInfo;
-    // Controls appear when needed (DESIGN §1.1): hidden at rest on pointer
-    // devices, revealed on hover or keyboard focus (focusing a hidden button reveals the bar).
+    // Controls appear when needed (DESIGN §1.1): hidden visually at rest on pointer
+    // devices while remaining in the semantics tree, revealed on hover or focus-within.
     final alwaysShow =
         branch != null ||
         _hovered ||
         _focused ||
+        _actionFocusWithin ||
         _editing ||
         _revealed ||
         widget.showActionsAtRest;
 
-    // A hidden action never takes a tap (Regenerate is a paid call); Visibility keeps stable
-    // layout height with zero `AnimatedOpacity` saveLayer per message row.
-    return IgnorePointer(
-      ignoring: !alwaysShow,
-      child: Visibility(
-        visible: alwaysShow,
-        maintainSize: true,
-        maintainAnimation: true,
-        maintainState: true,
-        // The actions wrap onto a second line when they are wider than the row (a phone at
-        // 200% text with every action open).
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (branch != null && widget.onBranchDelta != null) ...[
-              PassageBranchPager(
-                index: branch.index,
-                total: branch.total,
-                onDelta: widget.onBranchDelta!,
-              ),
-              const SizedBox(width: 6),
-            ],
-            if (!isAssistant && widget.onEditResend != null && !_editing)
-              _actionBtn(
-                BistreUiIcon.edit,
-                l10n.t(L10nKey.chatActionEdit),
-                _startEdit,
-                size: 14,
-              ),
-            _actionBtn(
-              _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-              l10n.t(
-                _copiedMessage
-                    ? L10nKey.chatActionCopied
-                    : L10nKey.chatActionCopy,
-              ),
-              _copyMessage,
-              size: 14,
-              active: _copiedMessage,
-              color: _copiedMessage ? theme.accentBrass : null,
+    // A hidden action never takes a pointer tap (Regenerate is a paid call);
+    // RestAccessibleActions keeps stable layout height, zero saveLayer, and rest-state a11y.
+    final bar = RestAccessibleActions(
+      visible: alwaysShow,
+      collapseWhenHidden: false,
+      onFocusWithinChanged: (v) {
+        if (_actionFocusWithin != v) setState(() => _actionFocusWithin = v);
+      },
+      // The actions wrap onto a second line when they are wider than the row (a phone at
+      // 200% text with every action open).
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (branch != null && widget.onBranchDelta != null) ...[
+            PassageBranchPager(
+              index: branch.index,
+              total: branch.total,
+              onDelta: widget.onBranchDelta!,
             ),
-            if (widget.onSpeak != null)
-              _actionBtn(
-                widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
-                l10n.t(
-                  widget.isSpeaking
-                      ? L10nKey.chatActionStop
-                      : L10nKey.chatActionListen,
-                ),
-                widget.onSpeak,
-                size: 14,
-                active: widget.isSpeaking,
-                color: widget.isSpeaking ? theme.accentWax : null,
-              ),
-            if (widget.onRegenerate case final regenerate?)
-              _actionBtn(
-                _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
-                l10n.t(
-                  _regenerateArmed
-                      ? L10nKey.chatActionRegenerateConfirm
-                      : L10nKey.chatActionRegenerate,
-                ),
-                () {
-                  if (widget.prefs.confirmBeforeRegenerating &&
-                      !_regenerateArmed) {
-                    setState(() => _regenerateArmed = true);
-                    return;
-                  }
-                  setState(() => _regenerateArmed = false);
-                  regenerate();
-                },
-                size: 14,
-                active: _regenerateArmed,
-                color: _regenerateArmed ? theme.accentWax : null,
-              ),
-            if (_moreActionsOpen)
-              ..._buildMoreActions(theme, l10n, isAssistant),
-            _actionBtn(
-              _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
-              l10n.t(L10nKey.chatActionMore),
-              () => setState(() => _moreActionsOpen = !_moreActionsOpen),
-              active: _moreActionsOpen,
-            ),
+            const SizedBox(width: 6),
           ],
-        ),
+          if (!isAssistant && widget.onEditResend != null && !_editing)
+            ?_actionBtn(
+              l10n,
+              BistreUiIcon.edit,
+              L10nKey.chatActionEdit,
+              _startEdit,
+              size: 14,
+            ),
+          ?_actionBtn(
+            l10n,
+            _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
+            _copiedMessage ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+            _copyMessage,
+            size: 14,
+            active: _copiedMessage,
+            color: _copiedMessage ? theme.accentBrass : null,
+          ),
+          ?_actionBtn(
+            l10n,
+            widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
+            widget.isSpeaking
+                ? L10nKey.chatActionStop
+                : L10nKey.chatActionListen,
+            widget.onSpeak,
+            size: 14,
+            active: widget.isSpeaking,
+            color: widget.isSpeaking ? theme.accentWax : null,
+          ),
+          if (widget.onRegenerate case final regenerate?)
+            ?_actionBtn(
+              l10n,
+              _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
+              _regenerateArmed
+                  ? L10nKey.chatActionRegenerateConfirm
+                  : L10nKey.chatActionRegenerate,
+              () {
+                if (widget.prefs.confirmBeforeRegenerating &&
+                    !_regenerateArmed) {
+                  setState(() => _regenerateArmed = true);
+                  return;
+                }
+                setState(() => _regenerateArmed = false);
+                regenerate();
+              },
+              size: 14,
+              active: _regenerateArmed,
+              color: _regenerateArmed ? theme.accentWax : null,
+            ),
+          if (_moreActionsOpen) ..._buildMoreActions(theme, l10n, isAssistant),
+          ?_actionBtn(
+            l10n,
+            _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
+            L10nKey.chatActionMore,
+            () => setState(() => _moreActionsOpen = !_moreActionsOpen),
+            active: _moreActionsOpen,
+            expanded: _moreActionsOpen,
+          ),
+        ],
       ),
+    );
+    return BistreLiveStatus(
+      excludeSemantics: false,
+      announcement: _copiedMessage
+          ? l10n.t(L10nKey.chatActionCopied)
+          : _regenerateArmed
+          ? l10n.t(L10nKey.chatActionRegenerateConfirm)
+          : '',
+      child: bar,
     );
   }
 
@@ -958,88 +961,84 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) {
-    final out = <Widget>[];
-    void add(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback? cb, {
-      double size = 13,
-      bool active = false,
-      Color? color,
-    }) {
-      if (cb != null) {
-        out.add(
-          _actionBtn(
-            icon,
-            l10n.t(key),
-            cb,
-            size: size,
-            active: active,
-            color: color,
-          ),
-        );
-      }
-    }
-
-    if (isAssistant) {
-      add(
+  ) => <Widget>[
+    if (isAssistant)
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.reply,
         L10nKey.chatActionReply,
         widget.onReply,
         size: 14,
-      );
-    }
-    if (!_editing) {
-      add(
+      ),
+    if (!_editing) ...[
+      ?_actionBtn(
+        l10n,
         widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
         widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
         widget.onTogglePinReply,
         color: widget.isPinnedReply ? theme.accentBrass : theme.inkMuted,
-      );
-      add(
+      ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.branchTree,
         L10nKey.chatPinContextStart,
         widget.onToggleContextPin,
         color: widget.isPinnedContextStart ? theme.accentBrass : theme.inkMuted,
-      );
-      if (isAssistant && widget.onEditReply != null) {
-        add(BistreUiIcon.edit, L10nKey.chatActionEditReply, _startEdit);
-      }
-      add(
+      ),
+      if (isAssistant && widget.onEditReply != null)
+        ?_actionBtn(
+          l10n,
+          BistreUiIcon.edit,
+          L10nKey.chatActionEditReply,
+          _startEdit,
+        ),
+      ?_actionBtn(
+        l10n,
         widget.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
         widget.isExcluded
             ? L10nKey.chatActionIncludeContext
             : L10nKey.chatActionExcludeContext,
         widget.onToggleExcluded,
         active: widget.isExcluded,
-      );
-      add(BistreUiIcon.globe, L10nKey.chatActionTranslate, widget.onTranslate);
-      if (isAssistant) {
-        add(
+      ),
+      ?_actionBtn(
+        l10n,
+        BistreUiIcon.globe,
+        L10nKey.chatActionTranslate,
+        widget.onTranslate,
+      ),
+      if (isAssistant)
+        ?_actionBtn(
+          l10n,
           BistreUiIcon.bookOpen,
           L10nKey.chatActionSaveSkill,
           widget.onSaveAsSkill,
-        );
-      }
-      add(
+        ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.newChat,
         L10nKey.chatActionBranchNewChat,
         widget.onBranchNewChat,
-      );
-      add(
+      ),
+      ?_actionBtn(
+        l10n,
         BistreUiIcon.trash,
         L10nKey.chatActionDelete,
         widget.onDelete,
         size: 14,
-      );
-    }
-    add(
+      ),
+    ],
+    ?_actionBtn(
+      l10n,
       BistreUiIcon.info,
       L10nKey.chatTurnDetails,
       widget.onInspectTurnDetails,
-    );
-    add(BistreUiIcon.document, L10nKey.chatActionCopyPlain, widget.onCopyPlain);
-    return out;
-  }
+    ),
+    ?_actionBtn(
+      l10n,
+      BistreUiIcon.document,
+      L10nKey.chatActionCopyPlain,
+      widget.onCopyPlain,
+    ),
+  ];
 }

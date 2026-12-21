@@ -1,10 +1,101 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    AttachmentRecord, BistreResult, CronJobRecord, MemoryEntryRecord, OptionalExtension,
-    StorageHandle, Uuid, WorkspaceCheckpointRecord, map_attachment_row, map_checkpoint_row,
-    map_cron_job_row, map_memory_row, map_sqlite_err, now_unix_ms, params,
+    AttachmentRecord, BistreResult, Connection, CronJobRecord, MemoryEntryRecord,
+    OptionalExtension, StorageHandle, Uuid, WorkspaceCheckpointRecord, map_attachment_row,
+    map_checkpoint_row, map_cron_job_row, map_memory_row, map_sqlite_err, now_unix_ms, params,
 };
+
+/// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MemorySourceThreadConflict {
+    /// Overwrite `source_thread_id` with the incoming value (single-record upsert).
+    OverwriteSourceThread,
+    /// Preserve any existing `source_thread_id` on conflict (settings bundle import).
+    PreserveSourceThread,
+}
+
+pub(crate) fn upsert_memory_entry_on(
+    conn: &Connection,
+    entry: &MemoryEntryRecord,
+    conflict: MemorySourceThreadConflict,
+) -> BistreResult<()> {
+    let overwrite_source_thread = i64::from(matches!(
+        conflict,
+        MemorySourceThreadConflict::OverwriteSourceThread
+    ));
+    conn.execute(
+        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET
+            scope = excluded.scope,
+            scope_id = excluded.scope_id,
+            key = excluded.key,
+            content = excluded.content,
+            source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END,
+            pinned = excluded.pinned,
+            updated_at_ms = excluded.updated_at_ms",
+        params![
+            entry.id,
+            entry.scope,
+            entry.scope_id,
+            entry.key,
+            entry.content,
+            entry.source_thread_id,
+            i64::from(entry.pinned),
+            entry.updated_at_ms,
+            overwrite_source_thread,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
+    conn.execute(
+        "INSERT INTO cron_jobs (
+            id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
+            unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            workspace_id = excluded.workspace_id,
+            assistant_id = excluded.assistant_id,
+            schedule_expr = excluded.schedule_expr,
+            prompt = excluded.prompt,
+            mode = excluded.mode,
+            unattended_policy = excluded.unattended_policy,
+            use_worktree = excluded.use_worktree,
+            enabled = excluded.enabled,
+            next_run_ms = excluded.next_run_ms,
+            last_run_id = excluded.last_run_id,
+            last_status = excluded.last_status",
+        params![
+            job.id,
+            job.name,
+            job.workspace_id,
+            job.assistant_id,
+            job.schedule_expr,
+            job.prompt,
+            job.mode.as_str(),
+            job.unattended_policy.as_str(),
+            i64::from(job.use_worktree),
+            i64::from(job.enabled),
+            job.next_run_ms,
+            job.last_run_id,
+            job.last_status,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+/// Lightweight attachment hash and storage path reference without `extracted_text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentRef {
+    pub sha256: String,
+    pub storage_rel_path: String,
+}
 
 impl StorageHandle {
     /// Stores a pre-edit workspace file snapshot (`workspace_checkpoints`) for instant 1-click Rewind.
@@ -158,6 +249,24 @@ impl StorageHandle {
         )
     }
 
+    /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
+    /// `extracted_text`.
+    pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {
+        let conn = self.open_reader()?;
+        crate::query_all(
+            &conn,
+            "SELECT sha256, storage_rel_path
+             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            [thread_id],
+            |row| {
+                Ok(AttachmentRef {
+                    sha256: row.get(0)?,
+                    storage_rel_path: row.get(1)?,
+                })
+            },
+        )
+    }
+
     /// Upserts a persistent cross-chat / workspace / assistant memory item.
     #[expect(
         clippy::too_many_arguments,
@@ -177,62 +286,46 @@ impl StorageHandle {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| Uuid::now_v7().to_string());
         let now = now_unix_ms();
+        let entry = MemoryEntryRecord {
+            id: entry_id,
+            scope,
+            scope_id,
+            key,
+            content,
+            source_thread_id,
+            pinned,
+            updated_at_ms: now,
+        };
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 ON CONFLICT(id) DO UPDATE SET
-                    scope = excluded.scope,
-                    scope_id = excluded.scope_id,
-                    key = excluded.key,
-                    content = excluded.content,
-                    source_thread_id = excluded.source_thread_id,
-                    pinned = excluded.pinned,
-                    updated_at_ms = excluded.updated_at_ms",
-                params![
-                    entry_id,
-                    scope,
-                    scope_id,
-                    key,
-                    content,
-                    source_thread_id,
-                    i64::from(pinned),
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-
-            Ok(MemoryEntryRecord {
-                id: entry_id,
-                scope,
-                scope_id,
-                key,
-                content,
-                source_thread_id,
-                pinned,
-                updated_at_ms: now,
-            })
+            upsert_memory_entry_on(
+                conn,
+                &entry,
+                MemorySourceThreadConflict::OverwriteSourceThread,
+            )?;
+            Ok(entry)
         })
     }
 
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        let sql = if scope.is_some() {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC"
+        if let Some(sc) = scope {
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
+                [sc],
+                map_memory_row,
+            )
         } else {
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC"
-        };
-        let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
-        let rows = if let Some(sc) = scope {
-            stmt.query_map([sc], map_memory_row)
-        } else {
-            stmt.query_map([], map_memory_row)
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
+                [],
+                map_memory_row,
+            )
         }
-        .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
     }
 
     /// Deletes a memory entry by ID.
@@ -250,41 +343,7 @@ impl StorageHandle {
             job.id = Uuid::now_v7().to_string();
         }
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO cron_jobs (
-                    id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
-                    unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-                 ON CONFLICT(id) DO UPDATE SET
-                    name = excluded.name,
-                    workspace_id = excluded.workspace_id,
-                    assistant_id = excluded.assistant_id,
-                    schedule_expr = excluded.schedule_expr,
-                    prompt = excluded.prompt,
-                    mode = excluded.mode,
-                    unattended_policy = excluded.unattended_policy,
-                    use_worktree = excluded.use_worktree,
-                    enabled = excluded.enabled,
-                    next_run_ms = excluded.next_run_ms,
-                    last_run_id = excluded.last_run_id,
-                    last_status = excluded.last_status",
-                params![
-                    job.id,
-                    job.name,
-                    job.workspace_id,
-                    job.assistant_id,
-                    job.schedule_expr,
-                    job.prompt,
-                    job.mode.as_str(),
-                    job.unattended_policy.as_str(),
-                    i64::from(job.use_worktree),
-                    i64::from(job.enabled),
-                    job.next_run_ms,
-                    job.last_run_id,
-                    job.last_status
-                ],
-            )
-            .map_err(map_sqlite_err)?;
+            upsert_cron_job_on(conn, &job)?;
             Ok(job)
         })
     }

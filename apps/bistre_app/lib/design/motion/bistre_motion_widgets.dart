@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
@@ -12,6 +11,7 @@ import '../theme/bistre_theme.dart';
 import 'disclosure_reveal.dart';
 
 export '../overlays/bistre_modal_dialog.dart';
+export 'folio_toast_banner.dart';
 
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
 /// Set [fade] to `false` for large full-pane surfaces to avoid wide `OpacityLayer` allocations.
@@ -72,6 +72,12 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
   }
 
   @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncMotion();
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
@@ -100,14 +106,6 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
       end: Offset.zero,
     ).animate(curved);
     _scale = Tween<double>(begin: widget.beginScale, end: 1).animate(curved);
-  }
-
-  @override
-  void didUpdateWidget(FolioFadeSlide oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _syncMotion();
-    }
   }
 
   @override
@@ -147,95 +145,50 @@ class FolioModalBackdrop extends StatefulWidget {
 
 class _FolioModalBackdropState extends State<FolioModalBackdrop>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  /// Tab cycles inside the modal, and focus goes back where it was when it closes.
-  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'modal');
-  final FocusNode? _returnFocus = FocusManager.instance.primaryFocus;
-  late final Animation<double> _fade;
-  late final Animation<double> _scale;
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+  );
+  late final Animation<double> _scale = Tween<double>(
+    begin: 0.96,
+    end: 1.0,
+  ).animate(_fade);
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
-  void initState() {
-    super.initState();
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: BistreMotion.easeOut,
-    );
-    _fade = curved;
-    _scale = Tween<double>(begin: 0.96, end: 1.0).animate(curved);
-  }
-
-  @override
-  void didUpdateWidget(FolioModalBackdrop oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _syncMotion();
-    }
-  }
-
-  @override
-  void dispose() {
-    restoreFocusNextFrame(_returnFocus);
-    _scope.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: FocusScope(
-          node: _scope,
-          autofocus: true,
-          child: FocusTraversalGroup(
-            policy: OrderedTraversalPolicy(),
-            child: Focus(
-              autofocus: true,
-              onKeyEvent: (_, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape &&
-                    !isPrimaryFocusImeComposing()) {
-                  widget.onDismiss();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  overlayDismissBackdrop(
-                    context,
-                    onDismiss: widget.onDismiss,
-                    child: AnimatedBuilder(
-                      animation: _fade,
-                      builder: (context, _) => ColoredBox(
-                        color: theme.scrim.withValues(
-                          alpha: theme.scrim.a * _fade.value,
-                        ),
-                      ),
-                    ),
+    return modalRouteSemantics(
+      child: BistreOverlayFocusTrap(
+        debugLabel: 'modal',
+        onDismiss: widget.onDismiss,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            overlayDismissBackdrop(
+              context,
+              onDismiss: widget.onDismiss,
+              child: AnimatedBuilder(
+                animation: _fade,
+                builder: (context, _) => ColoredBox(
+                  color: theme.scrim.withValues(
+                    alpha: theme.scrim.a * _fade.value,
                   ),
-                  BistreSafeArea(
-                    includeKeyboard: true,
-                    child: Align(
-                      alignment: widget.alignment,
-                      child: RepaintBoundary(
-                        child: ScaleTransition(
-                          scale: _scale,
-                          child: widget.child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            BistreSafeArea(
+              includeKeyboard: true,
+              child: Align(
+                alignment: widget.alignment,
+                child: RepaintBoundary(
+                  child: ScaleTransition(scale: _scale, child: widget.child),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -260,35 +213,27 @@ class StreamingPulseDot extends StatefulWidget {
   State<StreamingPulseDot> createState() => _StreamingPulseDotState();
 }
 
-class _StreamingPulseDotState extends State<StreamingPulseDot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _curved;
-  bool _running = false;
+mixin _RepeatingMotionMixin<T extends StatefulWidget>
+    on State<T>, SingleTickerProviderStateMixin<T> {
+  bool get repeatReduceMotionOverride;
+  Duration get repeatPeriod;
+  double get repeatLowerBound => 0.0;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.pulsePeriod,
-    );
-    _curved = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-  }
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: repeatPeriod,
+    lowerBound: repeatLowerBound,
+  );
 
-  void _syncMotion() {
-    final reduce = BistreMotion.shouldReduceMotion(
+  void _syncRepeatMotion() {
+    if (BistreMotion.shouldReduceMotion(
       context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduce) {
-      if (_running) {
-        _controller.stop();
-        _running = false;
-      }
-      _controller.value = 1.0;
-    } else if (!_running) {
-      _running = true;
+      reduceMotionOverride: repeatReduceMotionOverride,
+    )) {
+      _controller
+        ..stop()
+        ..value = 1.0;
+    } else if (!_controller.isAnimating) {
       _controller.repeat(reverse: true).ignore();
     }
   }
@@ -296,15 +241,13 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncMotion();
+    _syncRepeatMotion();
   }
 
   @override
-  void didUpdateWidget(StreamingPulseDot oldWidget) {
+  void didUpdateWidget(covariant T oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _syncMotion();
-    }
+    _syncRepeatMotion();
   }
 
   @override
@@ -312,6 +255,20 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
     _controller.dispose();
     super.dispose();
   }
+}
+
+class _StreamingPulseDotState extends State<StreamingPulseDot>
+    with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOut,
+  );
+
+  @override
+  bool get repeatReduceMotionOverride => widget.reduceMotionOverride;
+
+  @override
+  Duration get repeatPeriod => BistreMotion.pulsePeriod;
 
   @override
   Widget build(BuildContext context) {
@@ -319,34 +276,42 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
-        painter: _PulseDotPainter(animation: _curved, color: color),
+        painter: _AnimatedColorPainter(
+          animation: _curved,
+          color: color,
+          paintFrame: (canvas, size, t, c) {
+            final radius = (size.shortestSide * 0.5) * (0.82 + 0.18 * t);
+            canvas.drawCircle(
+              size.center(Offset.zero),
+              radius,
+              Paint()..color = c.withValues(alpha: c.a * (0.35 + 0.65 * t)),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-class _PulseDotPainter extends CustomPainter {
-  _PulseDotPainter({required this.animation, required this.color})
-    : super(repaint: animation);
+class _AnimatedColorPainter extends CustomPainter {
+  _AnimatedColorPainter({
+    required this.animation,
+    required this.color,
+    required this.paintFrame,
+  }) : super(repaint: animation);
 
   final Animation<double> animation;
   final Color color;
+  final void Function(Canvas, Size, double, Color) paintFrame;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = animation.value;
-    final alpha = 0.35 + 0.65 * t;
-    final scale = 0.82 + 0.18 * t;
-    final radius = (size.shortestSide * 0.5) * scale;
-    canvas.drawCircle(
-      size.center(Offset.zero),
-      radius,
-      Paint()..color = color.withValues(alpha: color.a * alpha),
-    );
+    if (!size.isFinite) return;
+    paintFrame(canvas, size, animation.value, color);
   }
 
   @override
-  bool shouldRepaint(_PulseDotPainter oldDelegate) =>
+  bool shouldRepaint(_AnimatedColorPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.animation != animation;
 }
 
@@ -361,50 +326,15 @@ class FolioStreamingCursor extends StatefulWidget {
 }
 
 class _FolioStreamingCursorState extends State<FolioStreamingCursor>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+    with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  @override
+  bool get repeatReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: BistreMotion.cursorPeriod,
-      lowerBound: 0.25,
-    );
-  }
+  Duration get repeatPeriod => BistreMotion.cursorPeriod;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _follow();
-  }
-
-  @override
-  void didUpdateWidget(FolioStreamingCursor oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _follow();
-  }
-
-  /// Breathes, or holds still while Reduce motion is on, also when it changes mid-reply.
-  void _follow() {
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
-      _controller
-        ..stop()
-        ..value = 1.0;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true).ignore();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  double get repeatLowerBound => 0.25;
 
   @override
   Widget build(BuildContext context) {
@@ -412,132 +342,15 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
     return RepaintBoundary(
       child: CustomPaint(
         size: const Size(8, 16),
-        painter: _StreamingCursorPainter(
+        painter: _AnimatedColorPainter(
           animation: _controller,
           color: theme.accentWax,
-        ),
-      ),
-    );
-  }
-}
-
-class _StreamingCursorPainter extends CustomPainter {
-  _StreamingCursorPainter({required this.animation, required this.color})
-    : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final alpha = animation.value.clamp(0.0, 1.0);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2)),
-      Paint()..color = color.withValues(alpha: color.a * alpha),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_StreamingCursorPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.animation != animation;
-}
-
-/// Centered top floating notification pill (`• <plain sentence> [Action] ×`)
-/// with spring pop-in, `liveRegion` semantics, and accessible dismiss control.
-class FolioToastBanner extends StatelessWidget {
-  const FolioToastBanner({
-    super.key,
-    required this.message,
-    this.reduceMotionOverride = false,
-    this.dotColor,
-    this.actionLabel,
-    this.onAction,
-    this.dismissLabel,
-    this.onDismiss,
-  });
-
-  final String message;
-  final bool reduceMotionOverride;
-  final Color? dotColor;
-
-  /// Optional trailing action (e.g. `Undo` after deleting a chat).
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final hasAction = actionLabel != null && onAction != null;
-    final hasDismiss = onDismiss != null;
-    final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final phone = isPhoneWidth(context);
-    return Align(
-      alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
-          start: safe.start + BistreSpacing.s16,
-          end: safe.end + BistreSpacing.s16,
-        ),
-        child: FolioFadeSlide(
-          beginOffset: const Offset(0, -0.45),
-          beginScale: 0.9,
-          reduceMotionOverride: reduceMotionOverride,
-          child: Semantics(
-            liveRegion: true,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
-                borderRadius: 999,
-                boxShadow: theme.floatingShadow,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: dotColor ?? theme.accentBrass,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Flexible(
-                      child: InkText(
-                        message,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (hasAction) ...[
-                      const SizedBox(width: BistreSpacing.s8),
-                      EngravedButton(
-                        label: actionLabel!,
-                        compact: true,
-                        onPressed: onAction,
-                      ),
-                    ],
-                    if (hasDismiss) ...[
-                      const SizedBox(width: 4),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: dismissLabel ?? message,
-                        onPressed: onDismiss,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+          paintFrame: (canvas, size, t, c) => canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Offset.zero & size,
+              const Radius.circular(2),
             ),
+            Paint()..color = c.withValues(alpha: c.a * t.clamp(0.0, 1.0)),
           ),
         ),
       ),
@@ -555,12 +368,14 @@ class FolioProgressBar extends StatefulWidget {
     this.color,
     this.height = 2.5,
     this.reduceMotionOverride = false,
+    this.semanticsLabel,
   });
 
   final double? progress;
   final Color? color;
   final double height;
   final bool reduceMotionOverride;
+  final String? semanticsLabel;
 
   @override
   State<FolioProgressBar> createState() => _FolioProgressBarState();
@@ -645,49 +460,55 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     final theme = BistreTheme.of(context);
     final fill = widget.color ?? theme.accentBrass;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    return SizedBox(
-      height: widget.height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: theme.borderHairline),
-        child: ClipRect(
-          child: _isIndeterminate
-              ? (_reduceMotion
-                    ? Align(
-                        alignment: AlignmentDirectional.center,
-                        child: FractionallySizedBox(
-                          widthFactor: 0.35,
-                          heightFactor: 1.0,
-                          child: ColoredBox(color: fill),
-                        ),
-                      )
-                    : Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: AnimatedBuilder(
-                          animation: _controller,
-                          builder: (context, child) {
-                            // 30%-wide bar travels across the track purely via GPU transform.
-                            final travel = -1.0 + 4.333 * _controller.value;
-                            return FractionalTranslation(
-                              translation: Offset(isRtl ? -travel : travel, 0),
-                              child: child,
-                            );
-                          },
-                          child: FractionallySizedBox(
-                            widthFactor: 0.30,
-                            heightFactor: 1.0,
-                            child: ColoredBox(color: fill),
+    Widget fillBar(double widthFactor) => FractionallySizedBox(
+      widthFactor: widthFactor,
+      heightFactor: 1.0,
+      child: ColoredBox(color: fill),
+    );
+    final semanticValue = _isIndeterminate
+        ? null
+        : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
+    return Semantics(
+      label: widget.semanticsLabel,
+      value: semanticValue,
+      child: SizedBox(
+        height: widget.height,
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: theme.borderHairline),
+          child: ClipRect(
+            child: _isIndeterminate
+                ? Align(
+                    alignment: _reduceMotion
+                        ? AlignmentDirectional.center
+                        : AlignmentDirectional.centerStart,
+                    child: _reduceMotion
+                        ? fillBar(0.35)
+                        : AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, child) {
+                              // 30%-wide bar travels across the track purely via GPU transform.
+                              final travel = -1.0 + 4.333 * _controller.value;
+                              return FractionalTranslation(
+                                translation: Offset(
+                                  isRtl ? -travel : travel,
+                                  0,
+                                ),
+                                child: child,
+                              );
+                            },
+                            child: fillBar(0.30),
                           ),
-                        ),
-                      ))
-              : AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) => Transform.scale(
-                    scaleX: _currentDeterminate.clamp(0.0, 1.0),
-                    alignment: AlignmentDirectional.centerStart,
-                    child: child,
+                  )
+                : AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) => Transform.scale(
+                      scaleX: _currentDeterminate.clamp(0.0, 1.0),
+                      alignment: AlignmentDirectional.centerStart,
+                      child: child,
+                    ),
+                    child: SizedBox.expand(child: ColoredBox(color: fill)),
                   ),
-                  child: SizedBox.expand(child: ColoredBox(color: fill)),
-                ),
+          ),
         ),
       ),
     );
@@ -732,6 +553,15 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
+    final msg = InkText(
+      message,
+      role: InkTextRole.bodyCompact,
+      color: theme.inkPrimary,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    final hasAction =
+        actionLabel != null && (onAction != null || !actionEnabled);
     return DisclosureReveal(
       open: visible,
       reduceMotionOverride: reduceMotionOverride,
@@ -750,20 +580,12 @@ class FolioTopBanner extends StatelessWidget {
                     BistreIcon(icon, size: 15, color: accent),
                     const SizedBox(width: 10),
                     Expanded(
-                      child:
-                          (actionLabel != null &&
-                              (onAction != null || !actionEnabled))
+                      child: hasAction
                           ? LabelControlLayout(
                               gap: 10,
                               stackGap: 6,
                               minLabelWidth: 140,
-                              label: InkText(
-                                message,
-                                role: InkTextRole.bodyCompact,
-                                color: theme.inkPrimary,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              label: msg,
                               control: EngravedButton(
                                 label: actionLabel!,
                                 primary: actionPrimary,
@@ -771,13 +593,7 @@ class FolioTopBanner extends StatelessWidget {
                                 onPressed: actionEnabled ? onAction : null,
                               ),
                             )
-                          : InkText(
-                              message,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : msg,
                     ),
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show Listenable;
 import 'package:flutter/services.dart';
 
 import '../../../app/shell_notifiers.dart';
@@ -13,6 +14,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../chrome/shortcut_combo.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'ui_prefs_store.dart';
 
 /// Appearance, fonts, shortcuts, settings persistence, tabs, and navigation actions
@@ -27,17 +29,15 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.systemFonts = fonts;
     prefs.systemFontsLoaded = true;
     prefs.loadingSystemFonts = false;
-    if (!session.disposed) notify();
+    if (!session.disposed) notify(StoreMask.prefs);
   }
 
+  /// Listenable for the active sidebar tab's inner list (filter query, plus catalog on assistants tab).
+  Listenable get sidebarList =>
+      stores.sidebarList(prefs.sidebarTab == SidebarTab.assistant);
+
   /// Starts a public price-list refresh now (Settings -> Safety & Budget).
-  Future<void> refreshPrices() async {
-    try {
-      await gateway.refreshPrices();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> refreshPrices() => guardVoid(gateway.refreshPrices);
 
   Future<void> _commitFont(
     bool mono,
@@ -162,7 +162,9 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;
-    if (prefs.settings.theme == 'system') notify();
+    if (prefs.settings.theme == 'system') {
+      notify(StoreMask.prefsAppearance);
+    }
   }
 
   // --- Open Chat Tabs ---
@@ -190,7 +192,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       );
       return;
     }
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Open non-active tabs that have no committed messages and are not streaming.
@@ -207,7 +209,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final emptyIds = <String>{for (final t in emptyOpenTabs) t.id};
     if (emptyIds.isEmpty) return;
     threadStore.openTabIds.removeWhere(emptyIds.contains);
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Cycles through open tabs (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
@@ -225,7 +227,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void _setBoolFlag(bool current, void Function() update) {
     if (!current) return;
     update();
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void openTabSwitcher() => _setBoolFlag(!prefs.tabSwitcherOpen, () {
@@ -261,7 +263,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
       prefs.studioPaneOpen = false;
       unawaited(refreshThreadSummary());
     }
-    notify();
+    notify(StoreMask.prefs);
+  }
+
+  void openStudioPane() {
+    if (!prefs.studioPaneOpen) toggleStudioPane();
   }
 
   void toggleStudioPane() {
@@ -271,7 +277,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       unawaited(refreshRunsAndPower());
       unawaited(refreshThreadSummary());
     }
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void setSidebarTab(SidebarTab tab) =>
@@ -282,7 +288,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void toggleSearchPanel() {
     prefs.searchPanelOpen = !prefs.searchPanelOpen;
     if (!prefs.searchPanelOpen) search.clear();
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void setSearchAllThreads(bool allThreads) {
@@ -324,32 +330,26 @@ mixin FolioNavigationMixin on FolioControllerBase {
     );
   }
 
-  void openSettings([SettingsTab? tab]) =>
-      _openSettingsInternal(tab, sectionKey: null);
+  void openSettings([SettingsTab? tab]) {
+    prefs.openSettingsState(tab: tab, clearTarget: true);
+    setSettingsTab(prefs.settingsTab);
+  }
 
   void openSettingsAt(
     SettingsTab tab, {
     String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
     String? settingKey,
   }) {
-    prefs.highlightedSettingKey = (settingKey != null && settingKey.isNotEmpty)
-        ? settingKey
-        : null;
-    _openSettingsInternal(tab, sectionKey: sectionKey);
-  }
-
-  void _selectSettingsTab(SettingsTab tab) {
-    prefs.settingsTab = tab;
-    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-  }
-
-  void _openSettingsInternal(SettingsTab? tab, {required String? sectionKey}) {
-    prefs.pendingSettingsSectionKey = sectionKey;
-    prefs.commandPaletteOpen = false;
-    prefs.settingsOpenedExplicitly = tab != null;
-    _selectSettingsTab(tab ?? SettingsTab.providers);
-    prefs.settingsOpen = true;
-    notify();
+    prefs.openSettingsState(
+      tab: tab,
+      sectionKey: sectionKey,
+      anchorKey: anchorKey,
+      disclosureId: disclosureId,
+      settingKey: settingKey,
+    );
+    setSettingsTab(tab);
   }
 
   void openAssistantEditor([String? assistantId]) {
@@ -361,13 +361,14 @@ mixin FolioNavigationMixin on FolioControllerBase {
       _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
 
   void setSettingsTab(SettingsTab tab) {
-    _selectSettingsTab(tab);
-    notify();
+    prefs.settingsTab = tab;
+    if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
+    notify(StoreMask.prefs);
   }
 
   void toggleCommandPalette() {
     prefs.commandPaletteOpen = !prefs.commandPaletteOpen;
-    notify();
+    notify(StoreMask.prefs);
   }
 
   void closeCommandPalette() => _setBoolFlag(
@@ -401,12 +402,12 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void replyToPassage(String content) {
     final compact = content.replaceAll(RegExp(r'\s+'), ' ').trim();
     threadStore.quotedExcerpt = clipText(compact, 96);
-    notify();
+    notify(StoreMask.thread);
   }
 
   void clearQuote() {
     threadStore.quotedExcerpt = null;
-    notify();
+    notify(StoreMask.thread);
   }
 
   /// Opens a web source in the default browser, and says so when none opened it.
@@ -446,23 +447,24 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Applies [patch] to the latest settings state (merging any pending quiet update) and
   /// serializes writes through `prefs.settingsSaveChain` keyed by `prefs.settingsSeq` (`A-045`).
-  Future<void> applySettingsPatch(
+  Future<bool> applySettingsPatch(
     EngineSettings Function(EngineSettings current) patch, {
     bool quiet = false,
     bool notifyUi = true,
     bool? showSavedToast,
     Duration? debounce,
   }) async {
-    if (session.bootState != BootState.ready) return;
-    final prevLocale = prefs.settings.locale;
-    final base = prefs.pendingQuietSettings ?? prefs.settings;
+    if (session.bootState != BootState.ready) return false;
+    final prevSettings = prefs.settings;
+    final prevLocale = prevSettings.locale;
+    final base = prefs.pendingQuietSettings ?? prevSettings;
     final next = patch(base);
     final seq = ++prefs.settingsSeq;
     prefs.settings = next;
     prefs.sidebarOpen = next.sidebarOpen;
     sidebarOpenNotifier.value = prefs.sidebarOpen;
     if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
-    if (notifyUi) notify();
+    if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
     final toast = showSavedToast ?? !quiet;
     if (quiet) {
@@ -485,43 +487,54 @@ mixin FolioNavigationMixin on FolioControllerBase {
           }
         },
       );
-      return;
+      return true;
     }
     prefs.pendingQuietSettings = null;
-    await _enqueueSettingsPersist(
+    return _enqueueSettingsPersist(
       seq,
       next,
       showSavedToast: toast,
       notifyUi: notifyUi,
+      prevSettings: prevSettings,
     );
   }
 
   /// Applies [next] at once through the serialized settings patch pipeline (`A-045`).
-  Future<void> updateSettings(EngineSettings next, {bool quiet = false}) =>
+  Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
       applySettingsPatch((_) => next, quiet: quiet);
 
-  Future<void> _enqueueSettingsPersist(
+  Future<bool> _enqueueSettingsPersist(
     int seq,
     EngineSettings next, {
     required bool showSavedToast,
     required bool notifyUi,
+    EngineSettings? prevSettings,
   }) {
     final prev = prefs.settingsSaveChain;
-    Future<void> run() async {
-      if (session.disposed || seq != prefs.settingsSeq) return;
+    Future<bool> run() async {
+      if (session.disposed || seq != prefs.settingsSeq) return false;
       try {
         final saved = await gateway.saveSettings(next);
         // An older save's response never overwrites a newer value.
-        if (seq != prefs.settingsSeq) return;
+        if (seq != prefs.settingsSeq) return false;
         prefs.settings = saved;
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
-        if (notifyUi) notify();
+        if (notifyUi) notify(StoreMask.prefsAppearance);
+        return true;
       } catch (e) {
-        fail(e);
+        if (prevSettings != null &&
+            !session.disposed &&
+            seq == prefs.settingsSeq) {
+          prefs.settings = prevSettings;
+          prefs.sidebarOpen = prevSettings.sidebarOpen;
+          sidebarOpenNotifier.value = prevSettings.sidebarOpen;
+        }
+        failControllerWithToast(this, e);
+        return false;
       }
     }
 
-    late final Future<void> op;
+    late final Future<bool> op;
     op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
       if (identical(prefs.settingsSaveChain, op)) {
         prefs.settingsSaveChain = null;

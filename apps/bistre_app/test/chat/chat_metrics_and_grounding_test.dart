@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/settings/providers/usage_by_purpose_section.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/design_fixtures.dart';
 import '../support/gallery_harness.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -54,6 +57,7 @@ List<String> _mockBrowser(WidgetTester tester, {required bool opens}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(loadBundledFonts);
 
   test('NodeUsageMeta, contextPercent, and webLink parse and bound safely', () {
     expect(
@@ -222,6 +226,76 @@ void main() {
       expect(find.text(text), findsOneWidget);
     }
   });
+
+  testWidgets(
+    'UsageDetailsPill hover preview bridges onto popover without stealing focus and dismisses on Escape',
+    (tester) async {
+      final siblingFocus = FocusNode(debugLabel: 'sibling_focus');
+      addTearDown(siblingFocus.dispose);
+
+      await pumpFresh(
+        tester,
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Focus(
+              focusNode: siblingFocus,
+              child: const SizedBox(width: 24, height: 24),
+            ),
+            const UsageDetailsPill(
+              usage: NodeUsageMeta(
+                providerName: 'OpenAI',
+                modelId: 'test-chat-model',
+                inputTokens: 1234,
+                outputTokens: 200,
+                costMicros: 25000,
+                elapsedMs: 2500,
+              ),
+              summaryText: '↑ 1.2k ↓ 200',
+              reduceMotionOverride: true,
+            ),
+          ],
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      siblingFocus.requestFocus();
+      await tester.pump();
+      expect(siblingFocus.hasFocus, isTrue);
+
+      final mouse = await createMouseAtOrigin(tester);
+      await mouse.moveTo(tester.getCenter(find.byType(UsageDetailsPill)));
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+      expect(siblingFocus.hasFocus, isTrue);
+
+      await mouse.moveTo(tester.getCenter(find.text('test-chat-model')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('test-chat-model'), findsOneWidget);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text('test-chat-model'), findsNothing);
+
+      await mouse.moveTo(tester.getCenter(find.byType(UsageDetailsPill)));
+      await tester.pump(const Duration(milliseconds: 550));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('test-chat-model'), findsNothing);
+      expect(siblingFocus.hasFocus, isTrue);
+
+      await tester.tap(find.byType(UsageDetailsPill));
+      await tester.pump();
+      expect(find.text('test-chat-model'), findsOneWidget);
+      expect(siblingFocus.hasFocus, isFalse);
+    },
+  );
 
   testWidgets('ContextGaugeRing shows cost, files, MCP drill-down, Esc fade', (
     tester,
@@ -447,4 +521,131 @@ void main() {
     expect(opened, 'https://example.org/spec');
     await s.dispose();
   });
+
+  testWidgets(
+    'ComposerNotice renders specific localized text for every user-visible heal code',
+    (tester) async {
+      final (s, _) = await _chatWithSources(tester);
+      final generic = s.l10n.tRawKey('diag.provider.request_healed');
+      const expectedByCode = <String, L10nKey>{
+        'heal_strip_thought_signatures':
+            L10nKey.noticeHealStripThoughtSignatures,
+        'heal_strip_reply_prefill': L10nKey.noticeHealStripReplyPrefill,
+        'heal_strip_prompt_cache_control':
+            L10nKey.noticeHealStripPromptCacheControl,
+        'heal_strip_include': L10nKey.noticeHealStripInclude,
+        'heal_fallback_input_file': L10nKey.noticeHealInputFileFallback,
+        'heal_strip_adaptive_thinking': L10nKey.noticeHealStripAdaptiveThinking,
+        'heal_strip_builtin_tools': L10nKey.noticeHealDropTools,
+        'heal_strip_sampling_params': L10nKey.noticeHealStripSampling,
+        'heal_strip_service_tier': L10nKey.noticeHealStripServiceTier,
+        'heal_drop_reasoning': L10nKey.noticeHealDropReasoning,
+        'heal_drop_reasoning_once': L10nKey.noticeHealDropReasoning,
+        'heal_drop_server_chain': L10nKey.noticeHealDropServerChain,
+        'heal_fallback_input_file;provider=openai':
+            L10nKey.noticeHealInputFileFallback,
+      };
+      for (final entry in expectedByCode.entries) {
+        s.gateway.emit(
+          DiagnosticRaisedEvent(
+            key: 'diag.provider.request_healed',
+            detailCode: entry.key,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(s.t(entry.value)), findsOneWidget);
+        expect(find.text(generic), findsNothing);
+      }
+      s.gateway.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.provider.request_healed',
+          detailCode: 'heal_unknown_future_code',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(generic), findsOneWidget);
+      await s.dispose();
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing popover scales on desktop 200% and stacks cleanly on 360dp phone 200%',
+    (tester) async {
+      Future<BistreLocalizationController> openAt(
+        Size size,
+        double scale,
+      ) async {
+        final l10n = await pumpFresh(
+          tester,
+          Align(
+            alignment: AlignmentDirectional.bottomEnd,
+            child: ContextGaugeRing(
+              usage: kSampleContextBreakdown,
+              limitTokens: 100000,
+              sessionSpendMicros: 4600,
+              onOpenPrices: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.tap(find.byType(ContextGaugeRing));
+        await tester.pumpAndSettle();
+        return l10n;
+      }
+
+      // Desktop 100%: keeps 360 px width and single-line tabular rows.
+      var l10n = await openAt(const Size(1280, 800), 1.0);
+      final surface100 = tester.getRect(find.byType(FolioSurface));
+      expect(surface100.width, closeTo(360, 0.5));
+      final msg100 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatMessages, {'count': 12})),
+      );
+      final tok100 = tester.getRect(
+        find.text(
+          l10n.t(L10nKey.chatContextTokens, {
+            'tokens': l10n.compactCount(39800),
+          }),
+        ),
+      );
+      expect(tok100.left, greaterThan(msg100.left));
+      expect(tok100.top, lessThan(msg100.bottom));
+
+      // Desktop 200%: widens to 1.6x (576 px) and keeps rows inline without clipping.
+      l10n = await openAt(const Size(1280, 800), 2.0);
+      final surface200 = tester.getRect(find.byType(FolioSurface));
+      expect(surface200.width, closeTo(576, 0.5));
+      final reserve200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tok200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tok200.left, greaterThan(reserve200.left));
+      expect(tester.takeException(), isNull);
+
+      // Phone 360 dp at 200%: clamps to 336 px, stacks rows uniformly, and drills into MCP cleanly.
+      l10n = await openAt(const Size(360, 740), 2.0);
+      final surfacePhone = tester.getRect(find.byType(FolioSurface));
+      expect(surfacePhone.width, closeTo(336, 0.5));
+      final reservePhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      );
+      final tokPhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+      );
+      expect(tokPhone.top, greaterThanOrEqualTo(reservePhone.bottom - 1));
+      await tester.tap(
+        find.text(l10n.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Files server'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 }

@@ -23,13 +23,10 @@ class ManageProvidersRow extends StatelessWidget {
     return BistreInteractive(
       semanticsLabel: label,
       onTap: onTap,
-      builder: (_, hovered, focused) => DecoratedBox(
+      builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: hovered ? theme.hoverTint : null,
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.8)
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -161,6 +158,7 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
               controller: _ctrl,
               focusNode: _focus,
               placeholder: widget.placeholder,
+              semanticsLabel: widget.placeholder,
               maxLines: 1,
               compact: true,
               onSubmitted: _commit,

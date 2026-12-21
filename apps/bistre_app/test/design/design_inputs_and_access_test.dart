@@ -1,6 +1,5 @@
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
-import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -9,6 +8,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -258,7 +258,7 @@ void main() {
     );
 
     testWidgets(
-      'HoverHint handles touch long-press linger and popover dismissal suppression',
+      'HoverHint persists touch long-press until outside tap and respects popover dismissal suppression',
       (tester) async {
         HoverHint.resetOverlaySuppression();
         addTearDown(HoverHint.resetOverlaySuppression);
@@ -283,7 +283,10 @@ void main() {
         await touch.up();
         await tester.pump();
         expect(tapped, isFalse);
-        await tester.pump(const Duration(milliseconds: 1850));
+        await tester.pump(const Duration(milliseconds: 1900));
+        expect(find.text('Send message'), findsOneWidget);
+        await tester.tapAt(const Offset(16, 16));
+        await tester.pump();
         expect(find.text('Send message'), findsNothing);
 
         final mouse = await createMouseAtOrigin(tester);
@@ -309,6 +312,82 @@ void main() {
         await mouse.moveTo(center + const Offset(10, 0));
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'HoverHint reveals on Tab focus, dismisses on Escape before outer handlers, and bridges pointer onto tooltip',
+      (tester) async {
+        HoverHint.resetOverlaySuppression();
+        addTearDown(HoverHint.resetOverlaySuppression);
+        final btnFocus = FocusNode(debugLabel: 'hint_btn');
+        addTearDown(btnFocus.dispose);
+        var outerEscapeCount = 0;
+
+        await pumpFresh(
+          tester,
+          Shortcuts(
+            shortcuts: WidgetsApp.defaultShortcuts,
+            child: Actions(
+              actions: WidgetsApp.defaultActions,
+              child: FocusScope(
+                autofocus: true,
+                child: CallbackShortcuts(
+                  bindings: <ShortcutActivator, VoidCallback>{
+                    const SingleActivator(LogicalKeyboardKey.escape): () =>
+                        outerEscapeCount++,
+                  },
+                  child: Center(
+                    child: HoverHint(
+                      message: 'Inspect action',
+                      child: BistreInteractive(
+                        focusNode: btnFocus,
+                        semanticsLabel: 'Inspect action',
+                        onTap: () {},
+                        builder: (_, _, _) =>
+                            const SizedBox(width: 40, height: 40),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          size: const Size(800, 600),
+          settle: true,
+        );
+
+        await tester.tap(find.byType(BistreInteractive));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Inspect action'), findsNothing);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(btnFocus.hasFocus, isTrue);
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.text('Inspect action'), findsNothing);
+        expect(btnFocus.hasFocus, isTrue);
+        expect(outerEscapeCount, 0);
+
+        btnFocus.unfocus();
+        await tester.pump();
+        final mouse = await createMouseAtOrigin(tester);
+        await mouse.moveTo(tester.getCenter(find.byType(BistreInteractive)));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await mouse.moveTo(tester.getCenter(find.text('Inspect action')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await mouse.moveTo(Offset.zero);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Inspect action'), findsNothing);
       },
     );
   });
@@ -351,13 +430,34 @@ void main() {
         await withShell(tester, gw: gw2, (desk) async {
           await desk.controller.selectThread(chat.id);
           await tester.pumpAndSettle();
+          final selectedRow = find.ancestor(
+            of: find.text('Trip notes'),
+            matching: find.byType(ThreadListTile),
+          );
           expect(
-            iconButtonByLabel(desk.t(L10nKey.threadRename)),
+            find.descendant(
+              of: selectedRow,
+              matching: iconButtonByLabel(desk.t(L10nKey.threadRename)),
+            ),
             findsOneWidget,
           );
           expect(
-            iconButtonByLabel(desk.t(L10nKey.threadDelete)),
+            find.descendant(
+              of: selectedRow,
+              matching: iconButtonByLabel(desk.t(L10nKey.threadDelete)),
+            ),
             findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<RestAccessibleActions>(
+                  find.descendant(
+                    of: selectedRow,
+                    matching: find.byType(RestAccessibleActions),
+                  ),
+                )
+                .visible,
+            isTrue,
           );
 
           desk.controller.addAttachment(

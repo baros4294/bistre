@@ -34,7 +34,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 - Writing: plain, specific words; zero filler or marketing slop words (`just guard`); comments explain why, invariants, units, bounds, or prevented failure, never next-line narration; UI copy is plain everyday language per locale (`just i18n-check`).
 - No `TODO`, `FIXME`, `HACK`, `XXX`, dead code, boilerplate, BOM, or CRLF (except `.bat`, `.cmd`, `.iss`, `.rc`); `.ps1` stays ASCII.
 - Lint exceptions: Rust `#[expect(.., reason)]` only when unavoidable, never for `unwrap_used`, `expect_used`, `panic`, `dead_code`, `unused_*`, `unreachable_*`, or `unsafe_code` outside audited shims; Dart never suppresses `bistre_*` or safety/dead-code rules.
-- File/folder names are lowercase (`-`, `_`, `.`), except tool-required names in `tools/bistre_guard/lib/writing_gates.dart`.
+- File/folder names are lowercase (`-`, `_`, `.`), except tool-required names in `tools/bistre-lint-ast/src/guard/gates/doc_links.rs`.
 
 ## 6. Build, Disk, CI, and Documentation Ownership
 
@@ -42,4 +42,4 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 - Budgets: `target/` <= 4 GiB, `apps/bistre_app/build/` <= 1 GiB (`just disk`; `just prune` keeps debug and Android caches). Never touch `%LOCALAPPDATA%\Bistre` or an installed build; debug uses `<repo>/.bistre-dev/`; tests use temp dirs.
 - CI: Actions pinned to 40-char SHAs, `persist-credentials: false`, least privilege, `timeout-minutes`, no `${{ }}` in `run:`.
 - Documentation owners (update in the same change): architecture/deps -> ADR, Spec 00, `README.md`, `AGENTS.md`, `docs/STACK.md`; domain -> owning spec; UI -> `docs/DESIGN.md`, Spec 08; strings/`DiagnosticKey` -> `l10n/catalog/`, Spec 09; commands/CI -> `justfile`, `README.md`, `CONTRIBUTING.md`; security -> `SECURITY.md`; notices -> `THIRD_PARTY_NOTICES.md`. Record session build/platform pitfalls in `CONTRIBUTING.md` Known Pitfalls.
-- Commands: `just guard`, `just check-fast`, `just check-all`, `just check-cross-targets`, `just lint-rust`, `just lint-dart`, `just test-rust`, `just test-flutter`, `just test-goldens`, `just sync-goldens`, `just ui-gallery`, `just perf`, `just perf --app-memory`, `just dead-code --strict`, `just policy-rehash`, `just status`, `just codegen-frb`, `just i18n-gen`, `just i18n-check`.
+- Commands: `just guard`, `just check-fast`, `just check-all`, `just check-cross-targets`, `just lint-rust`, `just lint-dart`, `just test-rust`, `just test-flutter`, `just test-android`, `just test-goldens`, `just sync-goldens`, `just ui-gallery`, `just perf`, `just perf --app-memory`, `just dead-code --strict`, `just policy-rehash`, `just status`, `just codegen-frb`, `just i18n-gen`, `just i18n-check`.

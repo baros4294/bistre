@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.util.Log
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,7 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class AndroidMicCapture(
     private val activity: Activity,
-    private val permissionRequestCode: Int,
+    private val requestAudioPermission: () -> Unit,
     private val onPcmChunk: (String) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -46,11 +45,7 @@ class AndroidMicCapture(
         if (!hasMic) {
             pendingStartResult?.success(false)
             pendingStartResult = result
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.RECORD_AUDIO),
-                permissionRequestCode,
-            )
+            requestAudioPermission()
             return
         }
         result.success(startCaptureInternal())

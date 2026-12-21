@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import 'stores/pending_delete_queue.dart';
+
+export 'stores/pending_delete_queue.dart';
 
 /// Standalone store for threads, DAG nodes, branch selection cache, windowed paging,
 /// open tabs, drafts, search, workspace context, grounding, and pins.
@@ -28,6 +31,44 @@ class ThreadStore extends ChangeNotifier {
   final Set<String> defaultTitles;
 
   List<EngineThread> threads = const <EngineThread>[];
+  ({List<EngineThread> src, int len, String q, List<EngineThread> list})?
+  _filteredCache;
+  ({List<EngineThread> src, int len, List<EngineThread> list})? _pinnedCache;
+
+  List<EngineThread> filteredThreadsFor(String rawQuery) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return threads;
+    final c = _filteredCache;
+    if (c != null &&
+        identical(c.src, threads) &&
+        c.len == threads.length &&
+        c.q == q) {
+      return c.list;
+    }
+    final list = <EngineThread>[
+      for (final t in threads)
+        if (t.title.toLowerCase().contains(q) ||
+            t.topic.toLowerCase().contains(q))
+          t,
+    ];
+    _filteredCache = (src: threads, len: threads.length, q: q, list: list);
+    return list;
+  }
+
+  List<EngineThread> pinnedThreadsFor(String rawQuery) {
+    final src = filteredThreadsFor(rawQuery);
+    final c = _pinnedCache;
+    if (c != null && identical(c.src, src) && c.len == src.length) {
+      return c.list;
+    }
+    final list = <EngineThread>[
+      for (final t in src)
+        if (t.isPinned) t,
+    ];
+    _pinnedCache = (src: src, len: src.length, list: list);
+    return list;
+  }
+
   EngineThread? activeThread;
   List<EngineNode> nodes = const <EngineNode>[];
   bool hasEarlierNodes = false;
@@ -47,9 +88,10 @@ class ThreadStore extends ChangeNotifier {
   String? newestBranchTopId;
 
   final List<String> openTabIds = <String>[];
-  final Map<String, Timer> pendingThreadDeletes = <String, Timer>{};
-  final Map<String, int> pendingDeleteTokens = <String, int>{};
-  int deleteTokenSeq = 0;
+  final PendingDeleteQueue<String> pendingThreadDeletes =
+      PendingDeleteQueue<String>();
+  final PendingDeleteQueue<(String, String)> pendingNodeDeletes =
+      PendingDeleteQueue<(String, String)>();
   final Set<String> manuallyRenamedThreads = <String>{};
 
   int threadGeneration = 0;
@@ -83,10 +125,69 @@ class ThreadStore extends ChangeNotifier {
     threadLiveRevision.value = (threadId: threadId, rev: ++_liveRevSeq);
   }
 
+  /// Active visible branch from root to leaf based on [selectedChildIndex].
+  List<EngineNode> get visibleBranchNodes {
+    if (nodes.isEmpty) return const <EngineNode>[];
+    if (identical(visibleBranchForNodes, nodes) &&
+        visibleBranchForVersion == branchSelectionVersion) {
+      return visibleBranchCache;
+    }
+    final byParent = childrenByParent;
+    final result = <EngineNode>[];
+    String? currentParent;
+    final visited = <String>{};
+    while (true) {
+      final parentKey = currentParent ?? '__root__';
+      final siblings = byParent[parentKey];
+      if (siblings == null || siblings.isEmpty) break;
+      final selected =
+          (selectedChildIndex[parentKey] ?? defaultChildIndex(parentKey)).clamp(
+            0,
+            siblings.length - 1,
+          );
+      final chosen = siblings[selected];
+      if (!visited.add(chosen.id)) break;
+      result.add(chosen);
+      currentParent = chosen.id;
+    }
+    visibleBranchForNodes = nodes;
+    visibleBranchForVersion = branchSelectionVersion;
+    return visibleBranchCache = List<EngineNode>.unmodifiable(result);
+  }
+
+  void syncActiveThreadFromList() {
+    final activeId = activeThread?.id;
+    if (activeId == null) return;
+    final refreshed = threads.where((t) => t.id == activeId).firstOrNull;
+    if (refreshed != null) activeThread = refreshed;
+  }
+
+  void replaceActiveIfMatch(EngineThread updated) {
+    if (activeThread?.id == updated.id) activeThread = updated;
+  }
+
   void ensureOpenTab(String threadId) {
     if (openTabIds.contains(threadId)) return;
     openTabIds.add(threadId);
     if (openTabIds.length > kMaxOpenTabs) openTabIds.removeAt(0);
+  }
+
+  /// Canonical sidebar ordering matching SQLite `ORDER BY is_pinned DESC, updated_at_ms DESC`.
+  static int compareThreads(EngineThread a, EngineThread b) =>
+      a.isPinned != b.isPinned
+      ? (a.isPinned ? -1 : 1)
+      : b.updatedAtMs.compareTo(a.updatedAtMs);
+
+  /// Inserts or replaces [updated] in [threads] and [activeThread], skipping pending deletes.
+  void upsertThread(EngineThread updated, {bool reorder = false}) {
+    if (pendingThreadDeletes.containsKey(updated.id)) return;
+    if (activeThread?.id == updated.id) activeThread = updated;
+    final idx = threads.indexWhere((t) => t.id == updated.id);
+    final next = idx >= 0
+        ? (List<EngineThread>.of(threads)..[idx] = updated)
+        : <EngineThread>[...threads, updated];
+    if (reorder) next.sort(compareThreads);
+    threads = next.toList(growable: false);
   }
 
   void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) =>
@@ -116,7 +217,7 @@ class ThreadStore extends ChangeNotifier {
     branchSelectionVersion++;
     branchGeneration++;
     quotedExcerpt = null;
-    this.nodes = nodes;
+    this.nodes = visibleNodesFor(thread.id, nodes);
     this.hasEarlierNodes = hasEarlierNodes;
     partialThreadSpendMicros = partialSpendMicros;
     this.pinnedContextNodeId = pinnedContextNodeId;
@@ -207,6 +308,98 @@ class ThreadStore extends ChangeNotifier {
     return at < 0 ? siblings.length - 1 : at;
   }
 
+  /// Schedules a deferred node delete, hiding [nodeId] and reparenting its children immediately.
+  void schedulePendingNodeDelete(
+    String threadId,
+    String nodeId,
+    void Function(int token) onFire,
+  ) {
+    pendingNodeDeletes.schedule((threadId, nodeId), onFire);
+    nodes = visibleNodesFor(threadId, nodes);
+    selectedChildIndex.remove(nodeId);
+    branchSelectionVersion++;
+    branchGeneration++;
+    bumpThreadRevision(threadId);
+  }
+
+  /// Drains and commits pending node deletes via [gateway]; returns true if any were drained.
+  Future<bool> flushPendingNodeDeletesWith(
+    EngineThreadGateway gateway,
+    void Function(String where, Object error) onError, {
+    String? threadId,
+  }) async {
+    final keys = pendingNodeDeletes.drain(
+      threadId == null ? null : (key) => key.$1 == threadId,
+    );
+    if (keys.isEmpty) return false;
+    for (final (tid, nid) in keys) {
+      try {
+        await gateway.deleteNode(threadId: tid, nodeId: nid);
+      } catch (e) {
+        onError('flush_pending_node_delete', e);
+      }
+    }
+    return true;
+  }
+
+  /// Hides pending-deleted nodes for [threadId] and reparents direct children to the nearest kept ancestor.
+  List<EngineNode> visibleNodesFor(String threadId, List<EngineNode> allNodes) {
+    if (pendingNodeDeletes.isEmpty || allNodes.isEmpty) return allNodes;
+    return withoutPendingDeletedNodes(allNodes, <String>{
+      for (final (tid, nid) in pendingNodeDeletes.keys)
+        if (tid == threadId) nid,
+    });
+  }
+
+  /// Removes [hiddenIds] from [allNodes] while reparenting direct children to the nearest kept ancestor.
+  static List<EngineNode> withoutPendingDeletedNodes(
+    List<EngineNode> allNodes,
+    Set<String> hiddenIds,
+  ) {
+    if (hiddenIds.isEmpty || allNodes.isEmpty) return allNodes;
+    final byId = <String, EngineNode>{for (final n in allNodes) n.id: n};
+    var changed = false;
+    final out = <EngineNode>[];
+    for (final node in allNodes) {
+      if (hiddenIds.contains(node.id)) {
+        changed = true;
+        continue;
+      }
+      var parent = node.parentId;
+      for (
+        var hops = 0;
+        hops <= hiddenIds.length &&
+            parent != null &&
+            hiddenIds.contains(parent);
+        hops++
+      ) {
+        parent = byId[parent]?.parentId;
+      }
+      if (parent != null && hiddenIds.contains(parent)) parent = null;
+      if (parent != node.parentId) {
+        changed = true;
+        out.add(_reparentNode(node, parent));
+      } else {
+        out.add(node);
+      }
+    }
+    return changed ? out : allNodes;
+  }
+
+  static EngineNode _reparentNode(EngineNode node, String? parentId) =>
+      EngineNode(
+        id: node.id,
+        threadId: node.threadId,
+        parentId: parentId,
+        role: node.role,
+        content: node.content,
+        providerMetaJson: node.providerMetaJson,
+        createdAtMs: node.createdAtMs,
+        attachments: node.attachments,
+        interrupted: node.interrupted,
+        truncated: node.truncated,
+      );
+
   static Map<String, List<EngineNode>> groupNodesByParent(
     List<EngineNode> allNodes,
     Set<String> loaded,
@@ -265,22 +458,12 @@ class ThreadStore extends ChangeNotifier {
 
   List<EngineNode> get pinnedNodes {
     if (pinnedNodeIds.isEmpty) return const <EngineNode>[];
-    if (pinnedNodesCache.isNotEmpty) {
-      final cached = <EngineNode>[
-        for (final n in pinnedNodesCache)
-          if (pinnedNodeIds.contains(n.id)) n,
-      ];
-      final cachedIds = <String>{for (final n in cached) n.id};
-      for (final n in nodes) {
-        if (pinnedNodeIds.contains(n.id) && cachedIds.add(n.id)) {
-          cached.add(n);
-        }
-      }
-      return cached;
-    }
+    final seen = <String>{};
     return <EngineNode>[
+      for (final n in pinnedNodesCache)
+        if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
       for (final n in nodes)
-        if (pinnedNodeIds.contains(n.id)) n,
+        if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
     ];
   }
 
@@ -292,15 +475,13 @@ class ThreadStore extends ChangeNotifier {
     final existingIds = <String>{for (final n in existing) n.id};
     if (!trimmed.any((n) => existingIds.contains(n.id))) return trimmed;
     final existingFirst = existingIds.contains(trimmed.first.id);
-    final merged = <EngineNode>[];
     final seen = <String>{};
-    for (final n in existingFirst ? existing : trimmed) {
-      if (seen.add(n.id)) merged.add(n);
-    }
-    for (final n in existingFirst ? trimmed : existing) {
-      if (seen.add(n.id)) merged.add(n);
-    }
-    return merged;
+    return <EngineNode>[
+      for (final n in existingFirst ? existing : trimmed)
+        if (seen.add(n.id)) n,
+      for (final n in existingFirst ? trimmed : existing)
+        if (seen.add(n.id)) n,
+    ];
   }
 
   /// Fetches lightweight thread summary counters for [tid] when still active.

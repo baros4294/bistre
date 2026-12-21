@@ -62,15 +62,15 @@ impl McpHttpTransport {
         body: &Value,
         max_open: Duration,
     ) -> BistreResult<reqwest::Response> {
-        drop(validate_remote_mcp_url(url, true)?);
-        if !crate::net::is_loopback_url(url) {
+        let parsed = validate_remote_mcp_url(url, true)?;
+        if !crate::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
-                .open_json_stream(url, headers, body, max_open)
+                .open_json_stream(parsed.as_str(), headers, body, max_open)
                 .await;
         }
         self.local_client()?
-            .post(url)
+            .post(parsed)
             .headers(headers)
             .json(body)
             .timeout(max_open)
@@ -92,13 +92,13 @@ impl McpHttpTransport {
 
     /// Sends a bodiless `DELETE` (session close, zero JSON `null` body); only the status matters.
     pub(super) async fn delete(&self, url: &str, headers: HeaderMap) -> BistreResult<StatusCode> {
-        drop(validate_remote_mcp_url(url, true)?);
-        if !crate::net::is_loopback_url(url) {
+        let parsed = validate_remote_mcp_url(url, true)?;
+        if !crate::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
                 .send_strict(
                     Method::DELETE,
-                    url,
+                    parsed.as_str(),
                     headers,
                     PublicBody::Empty,
                     MAX_MCP_HTTP_RESPONSE_BYTES,
@@ -108,7 +108,7 @@ impl McpHttpTransport {
                 .map_err(map_too_large);
         }
         self.local_client()?
-            .delete(url)
+            .delete(parsed)
             .headers(headers)
             .send()
             .await
@@ -116,61 +116,24 @@ impl McpHttpTransport {
             .map_err(|_| mcp_connect_err())
     }
 
-    /// SSRF-hardened `GET` expecting JSON (OAuth 2.1 discovery), failing closed on truncation.
-    pub(super) async fn get_json_strict(
-        &self,
-        url: &str,
-        max_bytes: usize,
-    ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        drop(validate_remote_mcp_url(url, true)?);
-        let mut headers = HeaderMap::new();
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(url) {
-            let fetched = self
-                .public
-                .get_with_headers(url, &headers, max_bytes)
-                .await?;
-            if fetched.truncated {
-                return Err(mcp_too_large_err());
-            }
-            let status = StatusCode::from_u16(fetched.status).unwrap_or(StatusCode::BAD_GATEWAY);
-            return Ok((status, fetched.body));
-        }
-        let resp = self
-            .local_client()?
-            .get(url)
-            .headers(headers)
-            .send()
-            .await
-            .map_err(|_| mcp_connect_err())?;
-        let status = resp.status();
-        let bytes = crate::http_clients::read_body_capped(
-            resp,
-            max_bytes,
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
-            mcp_too_large_err(),
-        )
-        .await?;
-        Ok((status, bytes))
-    }
-
-    /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token exchange/refresh), failing closed on
+    /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token refresh), failing closed on
     /// redirects and post-decompression truncation (`A-001`, `A-135`).
     pub(super) async fn post_form_strict(
         &self,
         url: &str,
         form: &[(String, String)],
         max_bytes: usize,
+        allow_loopback: bool,
     ) -> BistreResult<(StatusCode, Vec<u8>)> {
-        drop(validate_remote_mcp_url(url, true)?);
+        let parsed = validate_remote_mcp_url(url, allow_loopback)?;
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        if !crate::net::is_loopback_url(url) {
+        if !allow_loopback || !crate::net::is_loopback_url(parsed.as_str()) {
             return self
                 .public
                 .send_strict(
                     Method::POST,
-                    url,
+                    parsed.as_str(),
                     headers,
                     PublicBody::Form(form),
                     max_bytes,
@@ -181,23 +144,30 @@ impl McpHttpTransport {
         }
         let resp = self
             .local_client()?
-            .post(url)
+            .post(parsed)
             .headers(headers)
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(crate::ssrf::encode_form_urlencoded(form))
             .send()
             .await
             .map_err(|_| mcp_connect_err())?;
-        let status = resp.status();
-        let bytes = crate::http_clients::read_body_capped(
-            resp,
-            max_bytes,
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
-            mcp_too_large_err(),
-        )
-        .await?;
-        Ok((status, bytes))
+        read_local_strict(resp, max_bytes).await
     }
+}
+
+async fn read_local_strict(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> BistreResult<(StatusCode, Vec<u8>)> {
+    let status = resp.status();
+    let bytes = crate::http_clients::read_body_capped(
+        resp,
+        max_bytes,
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_read"),
+        mcp_too_large_err(),
+    )
+    .await?;
+    Ok((status, bytes))
 }
 
 pub(super) struct McpHeaderSpec<'a> {
@@ -238,7 +208,10 @@ pub(super) fn mcp_headers(
         headers.insert(MCP_SESSION_HEADER, v);
     }
     if let Some(tok) = bearer_token.map(str::trim).filter(|t| !t.is_empty()) {
-        let safe_scheme = url.starts_with("https://") || crate::net::is_loopback_url(url);
+        let safe_scheme = Url::parse(url.trim()).is_ok_and(|parsed| {
+            parsed.scheme() == "https"
+                || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
+        });
         if !safe_scheme {
             return Err(BistreError::with_detail(
                 DiagnosticKey::NetworkDestinationBlocked,
@@ -426,20 +399,12 @@ fn inspect_sse_event(
 /// Validates an MCP HTTP URL (`A-030`): rejects embedded credentials, scoped zones, and private
 /// RFC1918 addresses. Loopback is allowed only when `allow_loopback` is true (never remote registry).
 pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
-    let parsed = Url::parse(raw.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_mcp_url"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_mcp_url",
-        ));
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
-            "embedded_credentials",
-        ));
-    }
+    let parsed = crate::net::parse_http_url_without_credentials(
+        raw,
+        "invalid_mcp_url",
+        DiagnosticKey::InvalidInput,
+        "invalid_mcp_url",
+    )?;
     if crate::net::is_loopback_url(parsed.as_str()) {
         if allow_loopback {
             return Ok(parsed);

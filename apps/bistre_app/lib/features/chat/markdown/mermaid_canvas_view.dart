@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -226,18 +227,28 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
                         color: theme.inkSecondary,
                       ),
                     )
-                  : SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
+                  : FocusableHorizontalScroller(
                       padding: const EdgeInsetsDirectional.all(14),
-                      child: SizedBox(
-                        width: canvasSize.width,
-                        height: canvasSize.height,
-                        child: CustomPaint(
-                          painter: _MermaidPainter(
-                            source: widget.source,
-                            diagram: diagram,
-                            theme: theme,
-                            layout: layout,
+                      child: Semantics(
+                        image: true,
+                        label: l10n.t(
+                          L10nKey.chatMermaidA11ySummary,
+                          <String, Object?>{
+                            'kind': l10n.t(diagram.kindLabelKey),
+                            'nodes': diagram.nodes.length,
+                            'edges': diagram.edges.length,
+                          },
+                        ),
+                        child: SizedBox(
+                          width: canvasSize.width,
+                          height: canvasSize.height,
+                          child: CustomPaint(
+                            painter: _MermaidPainter(
+                              source: widget.source,
+                              diagram: diagram,
+                              theme: theme,
+                              layout: layout,
+                            ),
                           ),
                         ),
                       ),

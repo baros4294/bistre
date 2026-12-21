@@ -98,6 +98,7 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
             controller: _filterCtrl,
             focusNode: _filterFocus,
             placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.shellSearchPlaceholder),
             maxLines: 1,
             compact: true,
             onSubmitted: () {},
@@ -193,6 +194,7 @@ class _TreeNodeRow extends StatelessWidget {
       child: BistreInteractive(
         semanticsLabel: '$roleLabel: $summary',
         selected: onActivePath,
+        showDefaultFocusRing: false,
         onTap: onSelect,
         builder: (_, hovered, focused) => DecoratedBox(
           decoration: BoxDecoration(

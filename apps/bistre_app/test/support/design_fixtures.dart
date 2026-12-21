@@ -275,6 +275,7 @@ Future<void> pumpQuill(
     controller: ctrl,
     focusNode: focus,
     placeholder: hint,
+    semanticsLabel: hint,
     maxLines: maxLines,
     submitOnEnter: submitOnEnter,
     onSubmitted: onSubmitted,
@@ -282,10 +283,7 @@ Future<void> pumpQuill(
   final box = Center(
     child: width == null ? input : SizedBox(width: width, child: input),
   );
-  if (appL10n == null) {
-    await pumpFresh(t, box, settle: settle);
-    return;
-  }
+  if (appL10n == null) return pumpFresh(t, box, settle: settle).then((_) {});
   await t.pumpWidget(const SizedBox.shrink());
   await t.pumpWidget(
     WidgetsApp(

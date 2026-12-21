@@ -156,7 +156,7 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
                  DROP TABLE IF EXISTS pending_remote_deletions;",
             )?;
         }
-        if from_v == CURRENT_SCHEMA_VERSION - 1 {
+        if from_v == 17 {
             conn.execute_batch(
                 "DROP INDEX IF EXISTS idx_tool_execution_intents_state;
                  DROP TABLE IF EXISTS tool_execution_intents;",
@@ -325,7 +325,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("intents.sqlite");
     let storage = StorageHandle::open(&db_path)?;
-    assert_eq!(storage.health()?.schema_version, 18);
+    assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
 
     for (call_id, key, replay_safe, state, ts) in [
         ("c_shell", "k1", false, ToolIntentState::Executing, 100),

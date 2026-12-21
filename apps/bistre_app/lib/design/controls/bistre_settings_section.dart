@@ -4,6 +4,9 @@ import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_settings_anchor.dart';
+
+export 'bistre_settings_anchor.dart';
 
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
 /// segmented controls and input rows keep generous breathing room, `28 dp` on desktop.
@@ -16,40 +19,84 @@ EdgeInsetsDirectional settingsPagePadding(
   return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
 }
 
+/// Shared Settings page and subpage title exposing `Semantics(header: true)` and optional
+/// programmatic focus handoff (`skipTraversal: true` so Tab order stays uncluttered).
+class SettingsPageHeader extends StatelessWidget {
+  const SettingsPageHeader({
+    super.key,
+    required this.title,
+    this.role = InkTextRole.titleLarge,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.focusNode,
+  });
+
+  final String title;
+  final InkTextRole role;
+  final Color? color;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final heading = Semantics(
+      header: true,
+      child: InkText(
+        title,
+        role: role,
+        color: color,
+        maxLines: maxLines,
+        overflow: overflow,
+      ),
+    );
+    final node = focusNode;
+    if (node == null) return heading;
+    return Focus(focusNode: node, skipTraversal: true, child: heading);
+  }
+}
+
+Widget _buildSectionHeading(
+  BistreThemeData theme,
+  String title,
+  String? subtitle,
+) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
+    if (subtitle != null && subtitle.isNotEmpty) ...[
+      const SizedBox(height: 3),
+      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+    ],
+  ],
+);
+
 /// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
 class BistreSettingsSection extends StatelessWidget {
   const BistreSettingsSection({
     super.key,
     this.title = '',
     this.subtitle,
+    this.anchorKey,
     required this.children,
   });
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
   final String? subtitle;
+  final String? anchorKey;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return RepaintBoundary(
+    final section = RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title.isNotEmpty) ...[
-            Semantics(
-              header: true,
-              child: InkText(title, role: InkTextRole.titleMedium),
-            ),
-            if (subtitle != null && subtitle!.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              InkText(
-                subtitle!,
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
-            ],
+            _buildSectionHeading(theme, title, subtitle),
             const SizedBox(height: BistreSpacing.s12),
           ],
           FolioSurface(
@@ -72,6 +119,12 @@ class BistreSettingsSection extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (anchorKey == null) return section;
+    return BistreSettingAnchor(
+      anchorKey: anchorKey!,
+      borderRadius: BorderRadius.circular(12),
+      child: section,
     );
   }
 }
@@ -105,23 +158,7 @@ class SliverSettingsSection extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(
                 bottom: BistreSpacing.s12,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Semantics(
-                    header: true,
-                    child: InkText(title, role: InkTextRole.titleMedium),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    InkText(
-                      subtitle!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
-              ),
+              child: _buildSectionHeading(theme, title, subtitle),
             ),
           ),
         DecoratedSliver(
@@ -155,6 +192,7 @@ class BistreSettingRow extends StatelessWidget {
     this.bottom,
     this.bottomSpacing = BistreSpacing.s12,
     this.forceStacked,
+    this.anchorKey,
   });
 
   final String label;
@@ -165,11 +203,12 @@ class BistreSettingRow extends StatelessWidget {
 
   /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsetsDirectional.symmetric(
         horizontal: BistreSpacing.s16,
         vertical: 14,
@@ -216,6 +255,8 @@ class BistreSettingRow extends StatelessWidget {
         ],
       ),
     );
+    if (anchorKey == null) return row;
+    return BistreSettingAnchor(anchorKey: anchorKey!, child: row);
   }
 }
 

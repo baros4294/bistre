@@ -237,6 +237,35 @@ class CiSummaryTests(unittest.TestCase):
         self.assertIn("`5.00 MiB`", md_and)
         self.assertIn("62%", md_and)
 
+        and_gates = self.tmp / "android_gates_fail.tsv"
+        and_gates.write_text(
+            "Android Rust Clippy\tpass\t5\tjust lint-rust\tok\n"
+            "Build arm64-v8a Release APK\tpass\t40\tjust build-android\tok\n"
+            "APK Budgets & 16 KiB ELF\tpass\t2\tbash .github/scripts/verify-android-apk.sh <apk>\tverified\n"
+            "Android Kotlin Unit Tests\tfail\t18\tjust test-android\texit 1\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        and_fail_log = self.tmp / "android_fail.log"
+        and_fail_log.write_text("SecurityAndStorageTest > fails FAILED\n", encoding="utf-8", newline="\n")
+        md_and_fail, _, _ = ci_summary.dispatch(
+            [
+                "android",
+                "--gates",
+                str(and_gates),
+                "--verify-log",
+                str(apk_log),
+                "--log-tail",
+                str(and_fail_log),
+                "--status",
+                "failure",
+            ]
+        )
+        self.assertIn("\u2717 FAIL", md_and_fail)
+        self.assertIn("> [!CAUTION]", md_and_fail)
+        self.assertIn("Android Kotlin Unit Tests", md_and_fail)
+        self.assertIn("`just test-android`", md_and_fail)
+
         md_gate, _, _ = ci_summary.dispatch(
             [
                 "gate",
@@ -378,6 +407,25 @@ class RenderReleaseNotesTests(unittest.TestCase):
             encoding="utf-8",
             newline="\n",
         )
+        sbom_hashes = {
+            name: hashlib.sha256(files[name]).hexdigest()
+            for name in (
+                f"bistre-{tag}-daemon.cdx.json",
+                f"bistre-{tag}-engine-android.cdx.json",
+                f"bistre-{tag}-engine-ipc.cdx.json",
+            )
+        }
+        (dist / "sha256sums-sbom.txt").write_text(
+            "".join(f"{digest}  {name}\n" for name, digest in sbom_hashes.items()),
+            encoding="utf-8",
+            newline="\n",
+        )
+        parsed_digests = render_release_notes.parse_checksum_files(dist)
+        self.assertEqual({name: parsed_digests.get(name) for name in sbom_hashes}, sbom_hashes)
+        self.assertEqual(
+            render_release_notes.classify_artifact("sha256sums-sbom.txt"),
+            (60, "Checksums", "sbom", "SHA-256 Digest List", "supply_chain"),
+        )
         raw_notes = self.tmp / "raw-notes.md"
         raw_notes.write_text(
             "## What's Changed\n* feat: ship executive CI summaries by @baros4294 in #101\n",
@@ -415,6 +463,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         self.assertIn("Signed at publish", rendered)
         self.assertIn("RWSzNjkoCQGmhPhmWgUEVRju0AEHELP3evLMpoKRKRvhlpCZAL43T2Yb", rendered)
         self.assertIn("sha256sum -c sha256sums-linux-x64.txt", rendered)
+        self.assertIn("| Checksums | `sbom` | SHA-256 Digest List | [`sha256sums-sbom.txt`]", rendered)
         self.assertIn(f"Get-FileHash .\\bistre-{tag}-windows-x64-setup.exe -Algorithm SHA256", rendered)
         self.assertIn("gh attestation verify", rendered)
         self.assertIn(linux_deb_sha, rendered)
@@ -584,6 +633,18 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
+    def test_windows_unzip_shim_matches_unconditional_flutter_setup_in_rust_and_ffi(self) -> None:
+        ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        marker = "  rust-and-ffi:\n"
+        self.assertIn(marker, ci_yml)
+        rust_job = ci_yml.split(marker, 1)[1].split("\n  flutter-test:\n", 1)[0]
+        shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+        flutter_idx = rust_job.index("uses: subosito/flutter-action@")
+        self.assertLess(shim_idx, flutter_idx)
+        shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+        self.assertNotIn("ffi_roundtrip", shim_block)
+
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
     def test_policy_gate_publishes_sha_bound_status_and_automerge_enforces_it(self) -> None:
@@ -602,6 +663,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
+
+    def test_windows_flutter_sdk_jobs_always_install_unzip_shim(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        for wf_name in ("ci.yml", "release.yml"):
+            text = (workflows_dir / wf_name).read_text(encoding="utf-8")
+            lines = text.splitlines()
+            for idx, line in enumerate(lines):
+                if "ensure-windows-unzip.sh" not in line:
+                    continue
+                window = "\n".join(lines[max(0, idx - 3) : idx + 6])
+                self.assertIn("if: runner.os == 'Windows'\n", window, f"{wf_name}:{idx + 1} must not gate unzip shim beyond Windows")
+                self.assertIn("subosito/flutter-action@", window, f"{wf_name}:{idx + 1} must precede subosito/flutter-action")
 
 
 if __name__ == "__main__":

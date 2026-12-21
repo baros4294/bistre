@@ -13,6 +13,26 @@ class ScrollEdgeFade extends StatefulWidget {
     this.fadeColor,
   });
 
+  /// Wraps [child] in a `SingleChildScrollView` with matching [axis] and edge fades.
+  factory ScrollEdgeFade.singleChild({
+    Key? key,
+    Axis axis = Axis.vertical,
+    Color? fadeColor,
+    ScrollController? controller,
+    EdgeInsetsGeometry? padding,
+    required Widget child,
+  }) => ScrollEdgeFade(
+    key: key,
+    axis: axis,
+    fadeColor: fadeColor,
+    child: SingleChildScrollView(
+      scrollDirection: axis,
+      controller: controller,
+      padding: padding,
+      child: child,
+    ),
+  );
+
   final Widget child;
   final Axis axis;
 
@@ -62,58 +82,36 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       ),
     );
 
+    Widget fadeEdge({required bool before}) => PositionedDirectional(
+      top: horizontal || before ? 0 : null,
+      bottom: horizontal || !before ? 0 : null,
+      start: !horizontal || before ? 0 : null,
+      end: !horizontal || !before ? 0 : null,
+      width: horizontal ? _extentPx : null,
+      height: horizontal ? null : _extentPx,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: horizontal
+                  ? AlignmentDirectional.centerStart
+                  : AlignmentDirectional.topCenter,
+              end: horizontal
+                  ? AlignmentDirectional.centerEnd
+                  : AlignmentDirectional.bottomCenter,
+              colors: before ? <Color>[solid, clear] : <Color>[clear, solid],
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Stack(
       fit: StackFit.passthrough,
       children: [
         listener,
-        if (_moreBefore)
-          PositionedDirectional(
-            top: 0,
-            bottom: horizontal ? 0 : null,
-            start: 0,
-            end: horizontal ? null : 0,
-            width: horizontal ? _extentPx : null,
-            height: horizontal ? null : _extentPx,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: horizontal
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.topCenter,
-                    end: horizontal
-                        ? AlignmentDirectional.centerEnd
-                        : AlignmentDirectional.bottomCenter,
-                    colors: <Color>[solid, clear],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        if (_moreAfter)
-          PositionedDirectional(
-            top: horizontal ? 0 : null,
-            bottom: 0,
-            start: horizontal ? null : 0,
-            end: 0,
-            width: horizontal ? _extentPx : null,
-            height: horizontal ? null : _extentPx,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: horizontal
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.topCenter,
-                    end: horizontal
-                        ? AlignmentDirectional.centerEnd
-                        : AlignmentDirectional.bottomCenter,
-                    colors: <Color>[clear, solid],
-                  ),
-                ),
-              ),
-            ),
-          ),
+        if (_moreBefore) fadeEdge(before: true),
+        if (_moreAfter) fadeEdge(before: false),
       ],
     );
   }

@@ -1,7 +1,40 @@
 //! App settings and their stored defaults.
 
-use super::{MoneyMicros, TrustPreset};
+use super::MoneyMicros;
 use serde::{Deserialize, Serialize};
+
+/// Trust preset governing automatic tool execution tiers (Spec 06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustPreset {
+    Off,
+    #[serde(alias = "parchment", alias = "parchment_safe")]
+    Strict,
+    GuidedCraft,
+    UnchainedSandbox,
+}
+
+impl TrustPreset {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Strict => "strict",
+            Self::GuidedCraft => "guided_craft",
+            Self::UnchainedSandbox => "unchained_sandbox",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" => Self::Off,
+            "unchained_sandbox" | "sandbox" => Self::UnchainedSandbox,
+            "guided_craft" | "guided" => Self::GuidedCraft,
+            // "strict", "parchment", "parchment_safe", and any unknown text: unknown text
+            // never loosens trust.
+            _ => Self::Strict,
+        }
+    }
+}
 
 pub(crate) fn default_theme() -> String {
     "system".to_owned()

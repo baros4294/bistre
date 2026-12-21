@@ -5,6 +5,7 @@ pub(crate) mod continuation_segments;
 pub(crate) mod durability;
 pub(crate) mod engine_client;
 pub(crate) mod engine_extras;
+pub(crate) mod engine_failover;
 pub(crate) mod engine_grounding;
 pub(crate) mod engine_impl;
 pub(crate) mod engine_impl_agent;

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
+import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 import 'sidebar_dock_motion.dart';
 
@@ -153,6 +154,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   }
 
   void openInteractive() {
+    _drawerTrap.captureReturnFocus();
     FocusManager.instance.primaryFocus?.unfocus();
     _settleSpring(1.0);
   }
@@ -215,6 +217,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     _anim.value = next;
     if (!_unfocusedForDrag && next > 0.08) {
       _unfocusedForDrag = true;
+      _drawerTrap.captureReturnFocus();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }
@@ -290,16 +293,19 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                     offstage: _isFullyClosed,
                     child: TickerMode(
                       enabled: !_isFullyClosed,
-                      child: AnimatedBuilder(
-                        animation: _anim,
-                        child: sidebarLayer,
-                        builder: (_, cached) => Transform.translate(
-                          offset: Offset(
-                            (rtl ? -1.0 : 1.0) *
-                                (-drawerW * 0.22 * (1.0 - _anim.value)),
-                            0,
+                      child: excludeInertSubtree(
+                        excluding: _isFullyClosed,
+                        child: AnimatedBuilder(
+                          animation: _anim,
+                          child: sidebarLayer,
+                          builder: (_, cached) => Transform.translate(
+                            offset: Offset(
+                              (rtl ? -1.0 : 1.0) *
+                                  (-drawerW * 0.22 * (1.0 - _anim.value)),
+                              0,
+                            ),
+                            child: cached,
                           ),
-                          child: cached,
                         ),
                       ),
                     ),
@@ -307,12 +313,9 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                 ),
                 AnimatedBuilder(
                   animation: _anim,
-                  child: ExcludeSemantics(
+                  child: excludeInertSubtree(
                     excluding: _openState,
-                    child: ExcludeFocus(
-                      excluding: _openState,
-                      child: chatLayer,
-                    ),
+                    child: chatLayer,
                   ),
                   builder: (_, cachedChat) {
                     final t = _anim.value;
@@ -331,7 +334,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                               child: ColoredBox(color: theme.borderHairline),
                             ),
                           if (t > 0.0)
-                            DrawerOverlayTrap.buildScrim(
+                            overlayDismissBackdrop(
                               context,
                               onDismiss: closeInteractive,
                               color: theme.scrim.withValues(

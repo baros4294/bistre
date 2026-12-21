@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 
+import '../fixtures/provider_presets_fixture.dart';
 import 'fake_context.dart';
 import 'recording_stub_gateway.dart';
 import 'stub_query_defaults.dart';
@@ -32,6 +33,8 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
   'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
+  'getWalletSpendBreakdown': (g, m) =>
+      _val(g, m, EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': (g, m) => _val(g, m, kDefaultModels),
   'lookupModelCatalogInfo': (g, m) =>
@@ -68,74 +71,54 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
 /// Default typed responses for [RecordingStubGateway.noSuchMethod].
 Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
   if (_kDefaults[name] case final fn?) return fn(gw, name);
+  Future<T> g<T>(T Function() fn) => gw.gated<T>(name, fn);
+  String s(int i) => c.arg(i)! as String;
   return switch (name) {
     'subscribeEvents' => gw.eventStream,
     'dialectDescriptors' => kTestDialectDescriptors,
+    'providerPresets' => kTestProviderPresets,
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,
-    'resolveProviderEndpoint' => resolveTestEndpoint(
-      c.arg(0)! as String,
-      c.arg(1)! as String,
-    ),
-    'init' || 'getHealth' => gw.gated(name, () => testHealth(gw)),
-    'getStorageStats' => gw.gated(name, () => testStorageStats(gw)),
+    'resolveProviderEndpoint' => resolveTestEndpoint(s(0), s(1)),
+    'init' || 'getHealth' => g(() => testHealth(gw)),
+    'getStorageStats' => g(() => testStorageStats(gw)),
     'loadSettings' ||
     'resetUserSettings' ||
-    'importSettingsJson' => gw.gated(name, () => gw.settings),
-    'saveSettings' => gw.gated(
-      name,
-      () => gw.settings = c.arg(0)! as EngineSettings,
-    ),
-    'getKvMeta' => gw.gated<String?>(
-      name,
-      () => gw.kvMeta[c.arg(0)! as String],
-    ),
-    'setKvMeta' => gw.gated<void>(
-      name,
-      () => gw.kvMeta[c.arg(0)! as String] = c.arg(1)! as String,
-    ),
-    'listProviders' => gw.gated(
-      name,
-      () => List<EngineProvider>.unmodifiable(gw.providers),
-    ),
-    'createProvider' => gw.gated(name, () => _createProvider(gw, c)),
-    'updateProvider' => gw.gated(name, () => _updateProvider(gw, c)),
-    'setProviderApiKey' => gw.gated(name, () => _setApiKey(gw, c, has: true)),
-    'clearProviderApiKey' => gw.gated(
-      name,
-      () => _setApiKey(gw, c, has: false),
-    ),
-    'getProviderApiKeys' => gw.gated(
-      name,
+    'importSettingsJson' => g(() => gw.settings),
+    'saveSettings' => g(() => gw.settings = c.arg(0)! as EngineSettings),
+    'getKvMeta' => g<String?>(() => gw.kvMeta[s(0)]),
+    'setKvMeta' => g<void>(() => gw.kvMeta[s(0)] = s(1)),
+    'listProviders' => g(() => List<EngineProvider>.unmodifiable(gw.providers)),
+    'createProvider' => g(() => _createProvider(gw, c)),
+    'updateProvider' => g(() => _updateProvider(gw, c)),
+    'setProviderApiKey' => g(() => _setApiKey(gw, c, has: true)),
+    'clearProviderApiKey' => g(() => _setApiKey(gw, c, has: false)),
+    'getProviderApiKeys' => g(
       () => gw.providers.any((p) => p.id == c.arg(0) && p.hasApiKey)
           ? const <String>['sk-test-primary-key']
           : const <String>[],
     ),
-    'deleteProvider' => gw.gated<void>(
-      name,
+    'deleteProvider' => g<void>(
       () => gw.providers.removeWhere((p) => p.id == c.arg(0)),
     ),
-    'listAssistants' => gw.gated(
-      name,
+    'listAssistants' => g(
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
-    'listThreads' => gw.gated(name, () => _sortedThreads(gw)),
-    'createThread' => gw.gated(name, () => _createThread(gw, c)),
-    'updateThread' => gw.gated(name, () => _updateThread(gw, c)),
-    'deleteThread' => gw.gated<void>(
-      name,
-      () => _deleteThread(gw, c.arg(0)! as String),
-    ),
-    'listNodes' => gw.gated(name, () => gw.nodesOf(c.arg(0)! as String)),
-    'listNodesWindow' => gw.gated(
-      name,
+    'listThreads' => g(() => _sortedThreads(gw)),
+    'createThread' => g(() => _createThread(gw, c)),
+    'updateThread' => g(() => _updateThread(gw, c)),
+    'deleteThread' => g<void>(() => _deleteThread(gw, s(0))),
+    'moveThreadsToProjectBatch' => g(() => _moveBatch(gw, c)),
+    'setThreadsPinnedBatch' => g(() => _pinBatch(gw, c)),
+    'deleteThreadsBatch' => g(() => _deleteBatch(gw, c)),
+    'listNodes' => g(() => gw.nodesOf(s(0))),
+    'listNodesWindow' => g(
       () => windowNodes(
         gw.nodesOf(c.named['threadId']! as String),
         c.named['beforeNodeId'] as String?,
         c.named['limit']! as int,
       ),
     ),
-    'listNodesWindowAround' => gw.gated(
-      name,
+    'listNodesWindowAround' => g(
       () => stubWindowAround(
         gw.nodesOf(c.named['threadId']! as String),
         c.named['anchorNodeId']! as String,
@@ -143,104 +126,50 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         c.named['after'] as int? ?? 30,
       ),
     ),
-    'listThreadSummary' => gw.gated(
-      name,
-      () => stubThreadSummary(gw, c.arg(0)! as String),
-    ),
-    'listPinnedNodes' => gw.gated(
-      name,
-      () => stubPinnedNodes(gw, c.arg(0)! as String),
-    ),
-    'listTreeOutline' => gw.gated(
-      name,
-      () => stubTreeOutline(gw.nodesOf(c.arg(0)! as String)),
-    ),
-    'appendNode' => gw.gated(name, () => _appendNode(gw, c)),
-    'deleteNode' => gw.gated<void>(
-      name,
+    'listThreadSummary' => g(() => stubThreadSummary(gw, s(0))),
+    'listPinnedNodes' => g(() => stubPinnedNodes(gw, s(0))),
+    'listTreeOutline' => g(() => stubTreeOutline(gw.nodesOf(s(0)))),
+    'appendNode' => g(() => _appendNode(gw, c)),
+    'deleteNode' => g<void>(
       () => gw.nodes.removeWhere(
         (n) => n.threadId == c.named['threadId'] && n.id == c.named['nodeId'],
       ),
     ),
-    'clearThreadMessages' => gw.gated<void>(
-      name,
+    'clearThreadMessages' => g<void>(
       () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
     ),
     'sendAndStreamReply' ||
-    'sendAndStreamReplyWithAttachments' => gw.gated(name, () => _send(gw, c)),
-    'steerActiveRunNow' => gw.gated(name, () => _send(gw, c, key: 'content')),
-    'regenerateReply' ||
-    'regenerateReplyGuided' => gw.gated(name, () => _regen(gw, c)),
-    'continueTurn' => gw.gated(name, () => _continue(gw, c)),
-    'saveDraft' => gw.gated<void>(
-      name,
-      () => gw.drafts[c.arg(0)! as String] = c.arg(1)! as String,
-    ),
-    'loadDraft' => gw.gated<String?>(
-      name,
-      () => gw.drafts[c.arg(0)! as String],
-    ),
-    'searchNodes' => gw.gated(name, () => stubSearchNodes(gw, c)),
-    'contextBreakdown' => gw.gated(
-      name,
+    'sendAndStreamReplyWithAttachments' => g(() => _send(gw, c)),
+    'steerActiveRunNow' => g(() => _send(gw, c, key: 'content')),
+    'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
+    'continueTurn' => g(() => _continue(gw, c)),
+    'saveDraft' => g<void>(() => gw.drafts[s(0)] = s(1)),
+    'loadDraft' => g<String?>(() => gw.drafts[s(0)]),
+    'searchNodes' => g(() => stubSearchNodes(gw, c)),
+    'contextBreakdown' => g(
       () => estimateFakeBreakdown(
-        gw.nodesOf(c.arg(0)! as String),
-        c.arg(1)! as String,
+        gw.nodesOf(s(0)),
+        s(1),
         c.named['draft'] as String? ?? '',
       ),
     ),
-    'getThreadSpendMicros' => gw.gated(
-      name,
+    'getThreadSpendMicros' => g(
       () => gw
-          .nodesOf(c.arg(0)! as String)
-          .fold<int>(0, (s, n) => s + (n.usageMeta?.costMicros ?? 0)),
+          .nodesOf(s(0))
+          .fold<int>(0, (sum, n) => sum + (n.usageMeta?.costMicros ?? 0)),
     ),
-    'threadHistoryRev' => gw.gated(
-      name,
-      () => gw.nodesOf(c.arg(0)! as String).length,
-    ),
-    'exportThread' => gw.gated(name, () => '# Export (${c.named['format']})'),
-    'stageUpdate' || 'reinstallUpdate' => gw.gated(
-      name,
-      () => '.bistre-dev/updates/bistre-${c.arg(0)}.zip',
-    ),
-    'shutdown' => gw.gated<void>(name, gw.closeEvents),
-    _ => gw.gated<Null>(name, () => null),
+    'threadHistoryRev' => g(() => gw.nodesOf(s(0)).length),
+    'exportThread' => g(() => '# Export (${c.named['format']})'),
+    'stageUpdate' ||
+    'reinstallUpdate' => g(() => '.bistre-dev/updates/bistre-${c.arg(0)}.zip'),
+    'shutdown' => g<void>(gw.closeEvents),
+    _ => g<Null>(() => null),
   };
 }
 
 String _keyHint(String key) => key.isEmpty
     ? ''
     : '••••${key.substring(key.length > 4 ? key.length - 4 : 0)}';
-
-EngineProvider _copyProvider(
-  EngineProvider o,
-  int ts, {
-  String? name,
-  String? baseUrl,
-  String? defaultModel,
-  String? keyHint,
-  bool? hasApiKey,
-  bool? isEnabled,
-  bool? useServerStateCache,
-  String? iconSlug,
-  String? customIconPath,
-}) => EngineProvider(
-  id: o.id,
-  name: name ?? o.name,
-  dialect: o.dialect,
-  baseUrl: baseUrl ?? o.baseUrl,
-  defaultModel: defaultModel ?? o.defaultModel,
-  keyHint: keyHint ?? o.keyHint,
-  hasApiKey: hasApiKey ?? o.hasApiKey,
-  isEnabled: isEnabled ?? o.isEnabled,
-  isBuiltin: o.isBuiltin,
-  useServerStateCache: useServerStateCache ?? o.useServerStateCache,
-  iconSlug: iconSlug ?? o.iconSlug,
-  customIconPath: customIconPath ?? o.customIconPath,
-  createdAtMs: o.createdAtMs,
-  updatedAtMs: ts,
-);
 
 List<EngineThread> _sortedThreads(RecordingStubGateway gw) =>
     List<EngineThread>.of(gw.threads)..sort(
@@ -307,6 +236,52 @@ void _deleteThread(RecordingStubGateway gw, String id) {
   gw.drafts.remove(id);
 }
 
+int _moveBatch(RecordingStubGateway gw, StubCall c) {
+  final raw = c.arg(1) as String?;
+  final target = (raw == null || raw.trim().isEmpty)
+      ? 'ws-default'
+      : raw.trim();
+  return _mapThreads(gw, c, (t) => t.withWorkspace(target));
+}
+
+int _pinBatch(RecordingStubGateway gw, StubCall c) => _mapThreads(
+  gw,
+  c,
+  (t) => _updateThread(
+    gw,
+    StubCall('updateThread', const [], {
+      'threadId': t.id,
+      'isPinned': c.arg(1)! as bool,
+    }),
+  ),
+);
+
+int _mapThreads(
+  RecordingStubGateway gw,
+  StubCall c,
+  EngineThread Function(EngineThread) fn,
+) {
+  final unique = (c.arg(0)! as List<Object?>).cast<String>().toSet();
+  var count = 0;
+  for (var i = 0; i < gw.threads.length; i++) {
+    if (!unique.contains(gw.threads[i].id)) continue;
+    gw.threads[i] = fn(gw.threads[i]);
+    count++;
+  }
+  return count;
+}
+
+int _deleteBatch(RecordingStubGateway gw, StubCall c) {
+  var deleted = 0;
+  for (final id in (c.arg(0)! as List<Object?>).cast<String>().toSet()) {
+    if (gw.threads.any((t) => t.id == id)) {
+      _deleteThread(gw, id);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
 EngineNode _appendNode(RecordingStubGateway gw, StubCall c) {
   final n = gw.seedNode(
     threadId: c.named['threadId']! as String,
@@ -361,13 +336,17 @@ String _continue(RecordingStubGateway gw, StubCall c) {
 EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {
   final ts = ++gw.clock;
   final key = (c.named['apiKey'] as String? ?? '').trim();
+  final dialect = c.named['dialect']! as String;
+  final baseUrl = c.named['baseUrl']! as String;
   final p = EngineProvider(
     id: 'provider-${gw.providers.length + 1}',
     name: c.named['name']! as String,
-    dialect: c.named['dialect']! as String,
-    baseUrl: c.named['baseUrl']! as String,
+    dialect: dialect,
+    baseUrl: baseUrl,
     defaultModel: c.named['defaultModel']! as String,
     keyHint: _keyHint(key),
+    isLocal: isLoopbackTestUrl(baseUrl),
+    requiresApiKey: requiresKeyTestEndpoint(dialect, baseUrl),
     hasApiKey: key.isNotEmpty,
     isEnabled: true,
     isBuiltin: false,
@@ -377,13 +356,12 @@ EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {
     createdAtMs: ts,
     updatedAtMs: ts,
   );
-  gw.providers.add(p);
-  return p;
+  return (gw.providers..add(p)).last;
 }
 
 EngineProvider _updateProvider(RecordingStubGateway gw, StubCall c) {
   final i = gw.providers.indexWhere((p) => p.id == c.named['providerId']);
-  return gw.providers[i] = _copyProvider(
+  return gw.providers[i] = stubCopyProvider(
     gw.providers[i],
     ++gw.clock,
     name: c.named['name'] as String?,
@@ -404,7 +382,7 @@ EngineProvider _setApiKey(
   final id = has ? c.named['providerId']! as String : c.arg(0)! as String;
   final i = gw.providers.indexWhere((p) => p.id == id);
   final key = has ? (c.named['apiKey'] as String? ?? '').trim() : '';
-  return gw.providers[i] = _copyProvider(
+  return gw.providers[i] = stubCopyProvider(
     gw.providers[i],
     ++gw.clock,
     keyHint: has ? _keyHint(key) : '',

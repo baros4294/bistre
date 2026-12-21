@@ -12,6 +12,7 @@ mod daemon_env;
 pub mod fs_confinement;
 pub mod pipe_identity;
 pub mod sealed;
+pub mod snapshot_cipher;
 
 use bistre_protocol::lock_or_recover;
 use std::collections::BTreeMap;

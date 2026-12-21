@@ -7,6 +7,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -37,7 +38,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerUpdated);
+    widget.controller.addListener(_syncNextRequestForActiveThread);
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -46,19 +47,17 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   void didUpdateWidget(covariant RunsDockPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerUpdated);
-      widget.controller.addListener(_onControllerUpdated);
+      oldWidget.controller.removeListener(_syncNextRequestForActiveThread);
+      widget.controller.addListener(_syncNextRequestForActiveThread);
       _syncNextRequestForActiveThread();
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerUpdated);
+    widget.controller.removeListener(_syncNextRequestForActiveThread);
     super.dispose();
   }
-
-  void _onControllerUpdated() => _syncNextRequestForActiveThread();
 
   void _syncNextRequestForActiveThread() {
     final tid = widget.controller.activeThread?.id;
@@ -308,19 +307,17 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             ),
             const FolioDivider(),
             Expanded(
-              child: ScrollEdgeFade(
+              child: ScrollEdgeFade.singleChild(
                 fadeColor: theme.bgSurface,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsetsDirectional.only(bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < sections.length; i++) ...[
-                        if (i > 0) const FolioDivider(),
-                        sections[i],
-                      ],
+                padding: const EdgeInsetsDirectional.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < sections.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      sections[i],
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -364,6 +361,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
       children: [
         PressableArea(
           label: title,
+          expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
           child: Padding(
@@ -433,11 +431,7 @@ class _NextRequestSectionBody extends StatelessWidget {
     final req = controller.inspectedRequest;
     final err = controller.inspectedRequestError;
     if (err != null) {
-      return InkText(
-        l10n.tRawKey(err),
-        role: InkTextRole.captionMeta,
-        color: theme.statusErr,
-      );
+      return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
     }
     if (req == null) {
       return Align(
@@ -483,7 +477,6 @@ class _NextRequestSectionBody extends StatelessWidget {
         InkText(
           req.url,
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -492,15 +485,13 @@ class _NextRequestSectionBody extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 240),
           child: ColoredBox(
             color: theme.bgCanvas,
-            child: ScrollEdgeFade(
+            child: ScrollEdgeFade.singleChild(
               fadeColor: theme.bgCanvas,
-              child: SingleChildScrollView(
-                padding: const EdgeInsetsDirectional.all(8),
-                child: InkText(
-                  req.bodyJson,
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkSecondary,
-                ),
+              padding: const EdgeInsetsDirectional.all(8),
+              child: InkText(
+                req.bodyJson,
+                role: InkTextRole.codeBlock,
+                color: theme.inkSecondary,
               ),
             ),
           ),
@@ -622,7 +613,6 @@ class GroundingSourceRow extends StatelessWidget {
                       child: InkText(
                         source.host,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -634,7 +624,6 @@ class GroundingSourceRow extends StatelessWidget {
                           'turn': turnNumber,
                         }),
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                       ),
                     ],
                   ],

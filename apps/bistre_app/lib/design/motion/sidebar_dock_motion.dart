@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
@@ -336,13 +335,22 @@ class DrawerOverlayTrap {
   FocusNode? _returnFocus;
   VoidCallback? _registeredDismiss;
 
+  /// Captures the currently focused node before an opening transition unfocuses it.
+  void captureReturnFocus() {
+    _returnFocus ??= FocusManager.instance.primaryFocus;
+  }
+
+  void _unregisterDismiss() {
+    if (_registeredDismiss == null) return;
+    AnchoredPopoverRegistry.unregister(_registeredDismiss!);
+    _registeredDismiss = null;
+  }
+
   void sync({required bool active, required VoidCallback? onDismiss}) {
     if (active && onDismiss != null) {
-      _returnFocus ??= FocusManager.instance.primaryFocus;
+      captureReturnFocus();
       if (_registeredDismiss != onDismiss) {
-        if (_registeredDismiss != null) {
-          AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-        }
+        _unregisterDismiss();
         _registeredDismiss = onDismiss;
         AnchoredPopoverRegistry.register(onDismiss);
       }
@@ -351,10 +359,7 @@ class DrawerOverlayTrap {
         if (ctx != null && ctx.mounted) scope.requestFocus();
       });
     } else {
-      if (_registeredDismiss != null) {
-        AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-        _registeredDismiss = null;
-      }
+      _unregisterDismiss();
       final back = _returnFocus;
       _returnFocus = null;
       restoreFocusNextFrame(back);
@@ -370,33 +375,16 @@ class DrawerOverlayTrap {
       : Semantics(
           scopesRoute: true,
           explicitChildNodes: true,
-          child: FocusScope(
-            node: scope,
-            autofocus: true,
-            onKeyEvent: (_, event) {
-              if (onDismiss != null &&
-                  event is KeyDownEvent &&
-                  event.logicalKey == LogicalKeyboardKey.escape) {
-                onDismiss();
-                return KeyEventResult.handled;
-              }
-              return KeyEventResult.ignored;
-            },
+          child: BistreOverlayFocusTrap(
+            focusScopeNode: scope,
+            onDismiss: onDismiss,
+            restoreFocus: false,
             child: child,
           ),
         );
 
-  static Widget buildScrim(
-    BuildContext context, {
-    required VoidCallback? onDismiss,
-    Color? color,
-  }) => overlayDismissBackdrop(context, onDismiss: onDismiss, color: color);
-
   void dispose() {
-    if (_registeredDismiss != null) {
-      AnchoredPopoverRegistry.unregister(_registeredDismiss!);
-      _registeredDismiss = null;
-    }
+    _unregisterDismiss();
     scope.dispose();
   }
 }

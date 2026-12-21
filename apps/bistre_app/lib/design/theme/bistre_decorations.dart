@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
@@ -5,10 +7,63 @@ import 'bistre_theme.dart';
 /// Width of the single bold start-edge accent bar.
 const double kRubricMarkWidth = 3;
 
+/// Inner halo and outer focus ring widths for filled controls (W3C C40 / G195).
+const double kDualFocusInnerWidth = 1.5;
+const double kDualFocusOuterWidth = 2.0;
+
+/// Picks the higher-contrast inner halo (`onAccentWax` or `bgCanvas`) against both accents.
+Color dualFocusHaloColor(BistreThemeData theme) {
+  double minRatio(Color c) => math.min(
+    BistreAccentOption.contrastRatio(c, theme.accentWax),
+    BistreAccentOption.contrastRatio(c, theme.accentBrass),
+  );
+  return minRatio(theme.onAccentWax) >= minRatio(theme.bgCanvas)
+      ? theme.onAccentWax
+      : theme.bgCanvas;
+}
+
+/// Pure-Widgets dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`, W3C C40 / G195).
+List<BoxShadow> dualFocusRingShadows(
+  BistreThemeData theme, {
+  List<BoxShadow> baseShadows = const <BoxShadow>[],
+}) => <BoxShadow>[
+  ...baseShadows,
+  BoxShadow(
+    color: theme.accentBrass,
+    spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
+  ),
+  BoxShadow(
+    color: dualFocusHaloColor(theme),
+    spreadRadius: kDualFocusInnerWidth,
+  ),
+];
+
+/// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
+Color opaqueStateFill(
+  Color fill, {
+  required Color onFill,
+  double amount = 0.14,
+}) => BistreAccentOption.opaqueStateFill(fill, onFill: onFill, amount: amount);
+
+/// 2 px `accentBrass` keyboard focus border for menu/dropdown items (transparent when unfocused).
+Border menuFocusBorder(BistreThemeData theme, {required bool focused}) =>
+    Border.all(
+      color: focused
+          ? theme.accentBrass
+          : theme.accentBrass.withValues(alpha: 0),
+      width: 2,
+    );
+
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {
   /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
   static const double phone = 720.0;
+
+  /// Below 480 dp total height: landscape phone / short viewport (non-docked sidebar, compact chrome).
+  static const double shortViewportHeight = 480.0;
+
+  /// Below 420 dp usable height above keyboard/system insets: compact vertical chrome and deferred banners.
+  static const double compactHeight = 420.0;
 
   /// Below 520 dp: compact single-column form rows & auto-soft-wrap for code blocks.
   static const double compactPane = 520.0;
@@ -29,6 +84,20 @@ const double kPhoneBreakpoint = BistreBreakpoints.phone;
 /// Whether [context]'s window width is narrower than [kPhoneBreakpoint].
 bool isPhoneWidth(BuildContext context) =>
     MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+
+/// Whether usable height above [MediaQuery.viewInsetsOf] is below [BistreBreakpoints.compactHeight].
+bool isCompactHeight(BuildContext context) =>
+    MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom <
+    BistreBreakpoints.compactHeight;
+
+/// Whether [context]'s viewport should use compact chrome (single-row composer, simplified header):
+/// true on phone widths, short landscape viewports (< 480 dp), or when usable height above the
+/// keyboard is below [BistreBreakpoints.compactHeight] (420 dp).
+bool isCompactViewport(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < BistreBreakpoints.phone ||
+    MediaQuery.sizeOf(context).height < BistreBreakpoints.shortViewportHeight ||
+    isCompactHeight(context);
 
 /// Maximum growth of fixed-width columns at large text scales (`docs/DESIGN.md` §7).
 const double kMaxTextScaledWidthFactor = 1.6;
@@ -62,7 +131,5 @@ double iconScaleOf(BuildContext context) =>
 
 /// Scales a fixed column width with the user's text size, capped at `1.6x`, so labels in
 /// sidebars and settings navigation never break mid-word at `200%` text.
-double textScaledWidth(BuildContext context, double base) {
-  final factor = textScaleOf(context).clamp(1.0, kMaxTextScaledWidthFactor);
-  return base * factor;
-}
+double textScaledWidth(BuildContext context, double base) =>
+    base * textScaleOf(context).clamp(1.0, kMaxTextScaledWidthFactor);

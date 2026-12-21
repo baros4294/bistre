@@ -38,6 +38,49 @@ fn is_complete_json(text: &str) -> bool {
         && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
 }
 
+/// Single-pass byte scanner checking whether a single-line SSE `data:` payload has balanced
+/// outer `{}` or `[]` delimiters (tracking string quotes and backslash escapes) without running
+/// a full `serde_json` parse.
+fn is_balanced_json_frame(text: &str) -> bool {
+    let bytes = text.trim().as_bytes();
+    let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
+        return false;
+    };
+    if bytes.len() < 2 || !((first == b'{' && last == b'}') || (first == b'[' && last == b']')) {
+        return false;
+    }
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut depth = 0_usize;
+    for (idx, &b) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => depth = depth.saturating_add(1),
+            b'}' | b']' => {
+                let Some(next_depth) = depth.checked_sub(1) else {
+                    return false;
+                };
+                depth = next_depth;
+                if depth == 0 && idx + 1 < bytes.len() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    !in_string && depth == 0
+}
+
 impl SseFramer {
     pub fn new() -> Self {
         Self::default()
@@ -51,24 +94,32 @@ impl SseFramer {
             .saturating_add(self.data_lines_bytes)
     }
 
+    fn check_buffer_cap(&self) -> BistreResult<()> {
+        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_buffer_cap",
+            ));
+        }
+        Ok(())
+    }
+
+    fn flush_data_lines(&mut self, out: &mut Vec<String>) {
+        if !self.data_lines.is_empty() {
+            out.push(self.data_lines.join("\n"));
+            self.data_lines.clear();
+            self.data_lines_bytes = 0;
+        }
+    }
+
     /// Feeds network bytes and returns every dispatchable `data` payload.
     pub fn push_bytes(&mut self, bytes: &[u8]) -> BistreResult<Vec<String>> {
         self.utf8_carry.extend_from_slice(bytes);
         self.drain_valid_utf8();
-        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "sse_buffer_cap",
-            ));
-        }
+        self.check_buffer_cap()?;
         let mut out = Vec::new();
         self.process_lines(false, &mut out);
-        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "sse_buffer_cap",
-            ));
-        }
+        self.check_buffer_cap()?;
         Ok(out)
     }
 
@@ -81,11 +132,7 @@ impl SseFramer {
         }
         let mut out = Vec::new();
         self.process_lines(true, &mut out);
-        if !self.data_lines.is_empty() {
-            out.push(self.data_lines.join("\n"));
-            self.data_lines.clear();
-            self.data_lines_bytes = 0;
-        }
+        self.flush_data_lines(&mut out);
         if !self.saw_sse_field && is_complete_json(&self.plain_body) {
             out.push(core::mem::take(&mut self.plain_body).trim().to_owned());
         }
@@ -193,17 +240,13 @@ impl SseFramer {
 
     fn handle_line(&mut self, line: &str, out: &mut Vec<String>) {
         if line.is_empty() {
-            if !self.data_lines.is_empty() {
-                out.push(self.data_lines.join("\n"));
-                self.data_lines.clear();
-                self.data_lines_bytes = 0;
-            }
+            self.flush_data_lines(out);
             return;
         }
         if let Some(value) = line.strip_prefix("data:") {
             self.saw_sse_field = true;
             let value = value.strip_prefix(' ').unwrap_or(value);
-            if self.data_lines.is_empty() && (value == "[DONE]" || is_complete_json(value)) {
+            if self.data_lines.is_empty() && (value == "[DONE]" || is_balanced_json_frame(value)) {
                 out.push(value.to_owned());
             } else {
                 self.data_lines_bytes = self.data_lines_bytes.saturating_add(value.len() + 1);
@@ -323,6 +366,48 @@ mod tests {
         let mut framer = SseFramer::new();
         let got = framer.push_bytes(b"data: {\"a\":1}\n").unwrap_or_default();
         assert_eq!(got, vec!["{\"a\":1}".to_owned()]);
+        let arr = framer
+            .push_bytes(b"data: [1,{\"b\":2}]\n")
+            .unwrap_or_default();
+        assert_eq!(arr, vec!["[1,{\"b\":2}]".to_owned()]);
+    }
+
+    #[test]
+    fn unbalanced_multiline_json_with_outer_braces_buffers_until_blank_line() {
+        let mut framer = SseFramer::new();
+        // Line 1 starts with `{` and ends with `}`, but nesting depth is still 1.
+        let first = framer
+            .push_bytes(b"data: {\"nested\":{\"k\":1}\n")
+            .unwrap_or_default();
+        assert_eq!(first, Vec::<String>::new());
+        let second = framer
+            .push_bytes(b"data: ,\"tail\":2}\n\n")
+            .unwrap_or_default();
+        assert_eq!(
+            second,
+            vec!["{\"nested\":{\"k\":1}\n,\"tail\":2}".to_owned()]
+        );
+    }
+
+    #[test]
+    fn escaped_quotes_and_braces_in_strings_dispatch_immediately() {
+        let mut framer = SseFramer::new();
+        let payload = r#"{"t":"quote \" and brace } and slash \\","ok":true}"#;
+        let line = format!("data: {payload}\n");
+        let got = framer.push_bytes(line.as_bytes()).unwrap_or_default();
+        assert_eq!(got, vec![payload.to_owned()]);
+        // Unterminated string ending with `}` must not dispatch early.
+        let partial = framer
+            .push_bytes(b"data: {\"t\":\"unterminated}\n")
+            .unwrap_or_default();
+        assert_eq!(partial, Vec::<String>::new());
+        let rest = framer
+            .push_bytes(b"data: still_str\"}\n\n")
+            .unwrap_or_default();
+        assert_eq!(
+            rest,
+            vec!["{\"t\":\"unterminated}\nstill_str\"}".to_owned()]
+        );
     }
 
     #[test]

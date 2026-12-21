@@ -1369,6 +1369,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.fix.bump_plus_amount": {
+      "message": "+{amount}",
+      "context": "Quick preset button on the spending-limit notice that raises the limit by a fixed USD amount (e.g. +$1.00)",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "amount": {
+          "type": "string",
+          "example": "$1.00"
+        }
+      }
+    },
     "chat.fix.continue_message": {
       "message": "Please continue from where you stopped.",
       "context": "The message sent to the model when the user presses Continue after a cut-off reply; written to the model, short",
@@ -1390,9 +1402,30 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.fix.raise_and_retry": {
+      "message": "Raise & retry",
+      "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.reconnect": {
+      "message": "Reconnect",
+      "context": "Button on the disconnected local engine notice that resets reconnect backoff and re-attaches the event stream",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.review_hooks": {
       "message": "Review hooks",
       "context": "Button on the hooks notice: opens Agent settings to review the folder's hooks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.fix.review_run": {
+      "message": "Review run",
+      "context": "Button on the indeterminate halt notice that opens the Studio runs panel to confirm or retry the interrupted step",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -1804,6 +1837,26 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.mermaid.a11y_summary": {
+      "message": "{kind} diagram, {nodes} nodes, {edges} edges",
+      "context": "Screen reader summary for a rendered Mermaid diagram",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "kind": {
+          "type": "string",
+          "example": "Flowchart (top-down)"
+        },
+        "nodes": {
+          "type": "int",
+          "example": "4"
+        },
+        "edges": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.mermaid.copy_source": {
       "message": "Copy Mermaid",
       "context": "Action button to copy diagram source code",
@@ -1947,6 +2000,13 @@
       "context": "Jump to top of conversation tooltip",
       "tone": "calm_editorial",
       "max_chars": 23,
+      "placeholders": {}
+    },
+    "chat.notice.chat_limit_exceeded": {
+      "message": "Request blocked: this chat's spending limit was reached.",
+      "context": "Composer notice when the active chat's per-chat spending cap blocks a turn",
+      "tone": "diagnostic",
+      "max_chars": 96,
       "placeholders": {}
     },
     "chat.open_here": {
@@ -2224,6 +2284,13 @@
           "example": "85 words · 5s"
         }
       }
+    },
+    "chat.svg.a11y_fallback": {
+      "message": "SVG image preview",
+      "context": "Screen reader fallback label for an SVG preview without title or description",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
     },
     "chat.svg.preview": {
       "message": "Preview",
@@ -2961,6 +3028,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "diag.daemon.disconnected": {
+      "message": "Local engine disconnected. Reconnect to resume live updates.",
+      "context": "Rust DiagnosticKey::DaemonDisconnected: desktop IPC event stream disconnected after reconnect attempts or circuit breaker exhaustion",
+      "tone": "diagnostic",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "diag.daemon.unavailable": {
       "message": "Background daemon unavailable. Running directly inside the app.",
       "context": "Diagnostic message when desktop daemon IPC falls back to in-process",
@@ -3283,6 +3357,20 @@
       "max_chars": 96,
       "placeholders": {}
     },
+    "diag.sync.conflict": {
+      "message": "Remote snapshot is newer than this device. Pull the latest snapshot or confirm overwrite.",
+      "context": "Diagnostic message when remote snapshot revision is newer than the local device",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "diag.sync.failed": {
+      "message": "Encrypted snapshot sync failed. Check your server URL, credentials, and passphrase.",
+      "context": "Diagnostic message when encrypted snapshot sync transfer, auth, or decryption fails",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
     "diag.tool.approval_required": {
       "message": "This action needs your approval again.",
       "context": "Rust DiagnosticKey::ToolApprovalRequired message",
@@ -3522,9 +3610,23 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_openrouter_zdr": {
-      "message": "Strict zero-retention routing was unavailable for this model.",
-      "context": "Specific amber notice when ZDR routing had to be dropped",
+    "notice.heal.strip_include": {
+      "message": "Extra response fields were omitted because this model does not support them.",
+      "context": "Specific amber notice when include fields had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_prompt_cache_control": {
+      "message": "Prompt caching was omitted because this model does not support it.",
+      "context": "Specific amber notice when prompt cache_control had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_reply_prefill": {
+      "message": "Assistant reply prefill was omitted because this model does not support it.",
+      "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
@@ -3543,23 +3645,9 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_system_role": {
-      "message": "System instructions were merged into the first message for this model.",
-      "context": "Specific amber notice when system role was merged into user message",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "notice.heal.strip_temperature": {
-      "message": "Temperature was omitted for this model.",
-      "context": "Specific amber notice when temperature was omitted",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "notice.heal.thinking_budget_fallback": {
-      "message": "Thinking switched to a token budget for this model.",
-      "context": "Specific amber notice when thinking level fell back to token budget",
+    "notice.heal.strip_thought_signatures": {
+      "message": "Prior thinking signatures were omitted for this model.",
+      "context": "Specific amber notice when opaque thought signatures had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
@@ -3977,6 +4065,17 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "provider.key.hide_item": {
+      "message": "Hide API key {label}",
+      "context": "Accessible label to mask a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
     "provider.key.make_primary": {
       "message": "Primary",
       "context": "Button promoting a secondary API key to be the primary key",
@@ -3992,11 +4091,26 @@
       "placeholders": {}
     },
     "provider.key.remove": {
-      "message": "Remove API key",
-      "context": "Accessible label for removing a stored API key in Settings > Providers",
+      "message": "Remove API key {label}",
+      "context": "Accessible label for removing a specific stored API key in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "provider.key.show_item": {
+      "message": "Show API key {label}",
+      "context": "Accessible label to reveal a specific stored API key row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string"
+        }
+      }
     },
     "provider.model_settings": {
       "message": "Model settings",
@@ -4020,17 +4134,77 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "Add an AI provider API key or local server to start chatting. Keys stay encrypted on this device.",
-      "context": "Onboarding card body explaining where to add API keys",
+      "message": "Choose a provider and paste an API key to start chatting. Keys stay encrypted on this device.",
+      "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Add API Key",
-      "context": "Primary onboarding CTA button opening Providers & Keys settings",
+      "message": "Connect and start chatting",
+      "context": "Primary onboarding CTA button saving the first provider inline",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.error_key": {
+      "message": "Paste an API key to continue.",
+      "context": "Inline validation error when saving a starter provider without an API key",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "provider.setup.error_save": {
+      "message": "Could not save provider settings. Check your details and try again.",
+      "context": "Inline error shown when saving the first provider fails",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.setup.error_url": {
+      "message": "Enter a valid server URL starting with http:// or https://.",
+      "context": "Inline validation error when saving a local or custom server with an invalid URL",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
+    "provider.setup.full_settings": {
+      "message": "Open full provider settings",
+      "context": "Footer link on inline provider setup card opening Settings > Providers & Keys",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "provider.setup.key_placeholder": {
+      "message": "Paste your {provider} API key",
+      "context": "Placeholder inside the inline API key input for the chosen starter provider",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        }
+      }
+    },
+    "provider.setup.local_option": {
+      "message": "Local or custom server",
+      "context": "Chip label on the inline setup card for connecting a local or custom OpenAI-compatible server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.setup.optional_api_key": {
+      "message": "API key (optional)",
+      "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.server_url_placeholder": {
+      "message": "http://127.0.0.1:11434/v1",
+      "context": "Example server URL placeholder for local or custom server inline setup",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "provider.setup.title": {
@@ -4255,9 +4429,30 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_key_label": {
+      "message": "Variable name",
+      "context": "Accessible label for the MCP stdio environment variable name field",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.agent.mcp_env_key_placeholder": {
       "message": "VARIABLE_NAME",
       "context": "Placeholder for an MCP stdio environment variable name",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_required": {
+      "message": "Enter a variable name and value.",
+      "context": "Inline validation error when adding an MCP environment variable with both fields empty",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_val_label": {
+      "message": "Variable value",
+      "context": "Accessible label for the MCP stdio environment variable value field",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -4267,6 +4462,41 @@
       "context": "Placeholder for an MCP stdio environment variable value",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_action": {
+      "message": "Import",
+      "context": "Primary action button in the MCP JSON import dialog",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_choose_file": {
+      "message": "Choose JSON file",
+      "context": "Secondary button in the MCP JSON import dialog to pick a local .json file",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_error": {
+      "message": "Enter valid MCP JSON with at least one server.",
+      "context": "Inline validation error in the MCP JSON import dialog when JSON is invalid, empty, or too large",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_hint": {
+      "message": "Paste an mcpServers JSON block or pick a local .json file.",
+      "context": "Helper text in the MCP JSON import dialog explaining paste and file import",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_import_placeholder": {
+      "message": "Paste mcpServers JSON here...",
+      "context": "Placeholder for the multiline JSON input in the MCP JSON import dialog",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.mcp_invalid_cmd": {
@@ -4852,6 +5082,13 @@
         }
       }
     },
+    "settings.appearance.custom_accent_hex": {
+      "message": "Custom accent color",
+      "context": "Accessible label for the custom accent hex color text input in Appearance settings",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.appearance.customize_surfaces": {
       "message": "Customize colors",
       "context": "Disclosure row expanding per-surface custom theme colors",
@@ -4927,6 +5164,20 @@
       "context": "Group header in font picker clarifying system fonts are read from the OS",
       "tone": "calm_editorial",
       "max_chars": 52,
+      "placeholders": {}
+    },
+    "settings.appearance.hex_color_label": {
+      "message": "Hex color",
+      "context": "Accessible label for the hex color text input inside the color picker",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.invalid_hex_color": {
+      "message": "Enter a 6-digit hex color like #8B5014",
+      "context": "Inline validation error when a user submits an invalid hex color string",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.appearance.layout": {
@@ -5510,6 +5761,85 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.budget.breakdown_empty": {
+      "message": "No settled spend in this range yet.",
+      "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_model": {
+      "message": "Model",
+      "context": "Spend breakdown grouping chip: group settled spend by model",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_provider": {
+      "message": "Provider",
+      "context": "Spend breakdown grouping chip: group settled spend by provider",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_group_purpose": {
+      "message": "Purpose",
+      "context": "Spend breakdown grouping chip: group settled spend by request purpose",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_heading": {
+      "message": "Spend breakdown",
+      "context": "Section heading for on-demand spend breakdown in Safety & Budget settings",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_30d": {
+      "message": "30 days",
+      "context": "Spend breakdown time range chip: last 30 days",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_7d": {
+      "message": "7 days",
+      "context": "Spend breakdown time range chip: last 7 days",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_all": {
+      "message": "All time",
+      "context": "Spend breakdown time range chip: all recorded history",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_range_today": {
+      "message": "Today",
+      "context": "Spend breakdown time range chip: today (since UTC midnight)",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.budget.breakdown_row_meta": {
+      "message": "{requests, plural, one{1 request} other{{requests} requests}} · {tokens} tokens",
+      "context": "Subtitle under each spend breakdown row showing request count and total token count",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {
+        "requests": {
+          "type": "int",
+          "example": "12"
+        },
+        "tokens": {
+          "type": "string",
+          "example": "12.4k"
+        }
+      }
     },
     "settings.budget.chat_limit": {
       "message": "Current chat spending limit (USD)",
@@ -6563,6 +6893,13 @@
       "max_chars": 29,
       "placeholders": {}
     },
+    "settings.prefs.syntax_theme_auto": {
+      "message": "Match theme preset",
+      "context": "Automatic code syntax theme option that matches the active color preset",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.prefs.syntax_theme_espresso_amber": {
       "message": "Espresso Amber",
       "context": "Code syntax highlighting theme option in Appearance settings.",
@@ -7138,6 +7475,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.providers.search_presets": {
+      "message": "Search presets",
+      "context": "Placeholder in add-provider preset fuzzy search box",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.providers.search_providers": {
       "message": "Search providers",
       "context": "Placeholder in provider sidebar fuzzy search box",
@@ -7158,6 +7502,37 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
+    },
+    "settings.search.revealed": {
+      "message": "Showing {label}",
+      "context": "Screen-reader live announcement when a settings search result scrolls into view",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "String",
+          "example": "Code block wrapping"
+        }
+      }
+    },
+    "settings.search.show_less": {
+      "message": "Show fewer",
+      "context": "Collapse extra settings search matches under a tab back to the top 3",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.search.show_more": {
+      "message": "Show {count} more",
+      "context": "Expand remaining settings search matches under a tab beyond the top 3",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "settings.sleep.android_battery": {
       "message": "Unrestricted battery (Android)",
@@ -7558,6 +7933,32 @@
       "max_chars": 140,
       "placeholders": {}
     },
+    "settings.storage.restore_db": {
+      "message": "Restore database",
+      "context": "Button label to pick and restore a local SQLite database backup file",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.storage.restore_db_cancel": {
+      "message": "Cancel",
+      "context": "Button label to cancel a pending local database restore confirmation",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.storage.restore_db_confirm": {
+      "message": "Confirm restore ({name})",
+      "context": "Second-step confirmation button label to restore the chosen SQLite backup file",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "bistre-backup.sqlite3"
+        }
+      }
+    },
     "settings.storage.section_title": {
       "message": "Local Storage & Backups",
       "context": "Storage section heading",
@@ -7634,6 +8035,233 @@
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.access_key": {
+      "message": "Access key ID",
+      "context": "Input label for S3 access key ID",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.backend": {
+      "message": "Sync backend",
+      "context": "Label for selecting the remote snapshot sync backend (Off, WebDAV, S3)",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.backend_off": {
+      "message": "Off",
+      "context": "Option label when remote snapshot sync is disabled",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.sync.backend_s3": {
+      "message": "S3-compatible",
+      "context": "Option label for S3-compatible object storage sync backend",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.backend_webdav": {
+      "message": "WebDAV",
+      "context": "Option label for WebDAV snapshot sync backend",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.sync.bucket": {
+      "message": "Bucket name",
+      "context": "Input label for S3 bucket name",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.conflict_banner": {
+      "message": "Remote snapshot (rev #{rev}) is newer than this device. Pull first or force overwrite.",
+      "context": "Warning banner when pushing from a stale device detects a newer remote revision",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.sync.endpoint": {
+      "message": "Server URL",
+      "context": "Input label for WebDAV server URL or S3 endpoint URL",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.endpoint_placeholder": {
+      "message": "https://dav.example.com/bistre",
+      "context": "Placeholder URL for WebDAV or S3 endpoint input",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.force_overwrite": {
+      "message": "Force overwrite remote",
+      "context": "Explicit confirmation button to overwrite a newer remote snapshot",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.sync.include_providers": {
+      "message": "Include encrypted provider API keys",
+      "context": "Opt-in toggle label to include provider API keys inside encrypted snapshots",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.include_providers_hint": {
+      "message": "Off by default. Enable only if you want API keys synced inside the encrypted archive.",
+      "context": "Description explaining provider API keys are excluded unless explicitly enabled",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "settings.sync.passphrase": {
+      "message": "Encryption passphrase",
+      "context": "Input label for client-side snapshot encryption passphrase",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.passphrase_placeholder": {
+      "message": "Enter passphrase to encrypt or decrypt snapshots",
+      "context": "Placeholder for snapshot encryption passphrase input",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.sync.password": {
+      "message": "Password (stored in OS vault)",
+      "context": "Input label for WebDAV password stored in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.sync.prefix": {
+      "message": "Remote folder prefix",
+      "context": "Input label for remote folder or key prefix",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.sync.prefix_placeholder": {
+      "message": "bistre-sync",
+      "context": "Placeholder for remote folder prefix",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.pull": {
+      "message": "Pull & restore",
+      "context": "Button label to download, decrypt, and restore the remote snapshot",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.pull_confirm": {
+      "message": "Confirm pull & replace local data",
+      "context": "Second-step confirmation label before pulling and replacing local data",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.push": {
+      "message": "Push snapshot",
+      "context": "Button label to encrypt and upload a workspace snapshot",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.region": {
+      "message": "Region",
+      "context": "Input label for S3 region",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.sync.remember_passphrase": {
+      "message": "Remember passphrase in OS vault",
+      "context": "Toggle label to optionally cache the sync passphrase in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.sync.save": {
+      "message": "Save sync settings",
+      "context": "Button label to save snapshot sync configuration",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.secret_key": {
+      "message": "Secret access key (stored in OS vault)",
+      "context": "Input label for S3 secret access key stored in the OS vault",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.sync.secret_saved_hint": {
+      "message": "Saved in vault — leave blank to keep current",
+      "context": "Placeholder hint when a secret is already stored in the OS vault",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "settings.sync.status_never": {
+      "message": "Not synced yet",
+      "context": "Status line when no snapshot has been synced yet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.sync.status_synced": {
+      "message": "Last synced revision #{rev}",
+      "context": "Status line showing the last synced snapshot revision number",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "settings.sync.subtitle": {
+      "message": "Sync chats, attachments, and settings across devices with client-side encryption.",
+      "context": "Section subtitle explaining client-side encrypted WebDAV and S3 snapshot sync",
+      "tone": "calm_editorial",
+      "max_chars": 160,
+      "placeholders": {}
+    },
+    "settings.sync.test": {
+      "message": "Test connection",
+      "context": "Button label to test connectivity to the configured WebDAV or S3 server",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.sync.title": {
+      "message": "Encrypted snapshot sync",
+      "context": "Section title for encrypted WebDAV and S3 snapshot sync in Storage settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.sync.username": {
+      "message": "Username",
+      "context": "Input label for WebDAV username",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.tab.agent": {
@@ -7907,6 +8535,20 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "shell.header.chat_actions": {
+      "message": "Chat actions",
+      "context": "Overflow menu button in the chat header opening conversation actions",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "shell.header.search_messages": {
+      "message": "Search messages",
+      "context": "Chat header and overflow menu action to search messages in the conversation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "shell.layout.bubbles": {
       "message": "Bubbles",
       "context": "Chat bubble message layout option",
@@ -8123,6 +8765,22 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "shell.tooltip_with_shortcut": {
+      "message": "{label} ({shortcut})",
+      "context": "Hover tooltip combining a header button label with its keyboard shortcut hint",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Search messages"
+        },
+        "shortcut": {
+          "type": "string",
+          "example": "Ctrl+Shift+F"
+        }
+      }
+    },
     "shortcut.escape": {
       "message": "Close overlay or stop reply",
       "context": "Shortcut description for Escape",
@@ -8257,7 +8915,7 @@
       "placeholders": {}
     },
     "shortcuts.record_hint": {
-      "message": "Press new shortcut...",
+      "message": "Press new shortcut or Esc to cancel",
       "context": "Prompt while recording a custom keyboard shortcut",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -8299,6 +8957,60 @@
     "sidebar.assistant.new": {
       "message": "New assistant",
       "context": "Action button inside Assistant sidebar tab",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.delete": {
+      "message": "Delete",
+      "context": "Bulk action bar button to delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.deselect_all": {
+      "message": "Deselect all",
+      "context": "Bulk action bar button to clear all selected visible chats",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.move": {
+      "message": "Move",
+      "context": "Bulk action bar button to move selected chats to a project",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.pin": {
+      "message": "Pin",
+      "context": "Bulk action bar button to pin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.select_all": {
+      "message": "Select all",
+      "context": "Bulk action bar button to select all visible chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.selected_count": {
+      "message": "{count} selected",
+      "context": "Label in sidebar bulk action bar showing how many chats are selected",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "sidebar.bulk.unpin": {
+      "message": "Unpin",
+      "context": "Bulk action bar button to unpin selected chats",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -8435,6 +9147,13 @@
       "context": "Spoken label of the small dot on a chat in the sidebar: this chat is replying right now",
       "tone": "calm_editorial",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.select_chats": {
+      "message": "Select chats",
+      "context": "Tooltip and button label to toggle sidebar multi-select mode",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "sidebar.settings": {
@@ -8699,11 +9418,25 @@
         }
       }
     },
+    "studio.goal.decrease_max_checks": {
+      "message": "Decrease max checks",
+      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "studio.goal.edit_objective": {
       "message": "Edit goal",
       "context": "Button to edit the active chat goal objective in Studio",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "studio.goal.increase_max_checks": {
+      "message": "Increase max checks",
+      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "studio.goal.max_checks": {
@@ -8935,6 +9668,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.move_to_project": {
+      "message": "Move to project",
+      "context": "Menu and row action to move a chat into or out of a project",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "thread.open_in_split_view": {
+      "message": "Open in split view",
+      "context": "Open chat in the side-by-side split view pane",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "thread.pin": {
       "message": "Pin chat",
       "context": "Pin chat to top of sidebar",
@@ -8968,6 +9715,13 @@
       "context": "Save action",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "thread.select_split_view": {
+      "message": "Switch split view chat",
+      "context": "Accessible label for the split view pane chat selector",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "thread.unpin": {
@@ -9047,11 +9801,66 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "toast.chats_deleted": {
+      "message": "{count, plural, one{1 chat deleted} other{{count} chats deleted}}",
+      "context": "Toast after bulk deleting selected chats with an Undo action",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_moved": {
+      "message": "{count, plural, one{1 chat moved} other{{count} chats moved}}",
+      "context": "Toast after bulk moving selected chats to a project",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_pinned": {
+      "message": "{count, plural, one{1 chat pinned} other{{count} chats pinned}}",
+      "context": "Toast after bulk pinning selected chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_unpinned": {
+      "message": "{count, plural, one{1 chat unpinned} other{{count} chats unpinned}}",
+      "context": "Toast after bulk unpinning selected chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "toast.copied": {
       "message": "Copied to clipboard",
       "context": "Toast after copying",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "toast.database_restored": {
+      "message": "Database restored. A safety backup was saved automatically.",
+      "context": "Toast confirmation after restoring a local SQLite database backup",
+      "tone": "calm_editorial",
+      "max_chars": 96,
       "placeholders": {}
     },
     "toast.deleted": {
@@ -9061,11 +9870,32 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "toast.expiry_warning": {
+      "message": "Undo expires soon",
+      "context": "Screen-reader warning announced shortly before an extendable Undo toast expires",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "toast.exported": {
       "message": "Conversation exported",
       "context": "Toast after exporting chat",
       "tone": "calm_editorial",
       "max_chars": 44,
+      "placeholders": {}
+    },
+    "toast.extend_time": {
+      "message": "+20s",
+      "context": "Compact button label on an Undo toast that adds 20 seconds to the countdown",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
+    },
+    "toast.extend_time_semantics": {
+      "message": "Extend undo time by 20 seconds",
+      "context": "Accessible label for the +20s button on an Undo toast",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "toast.font_loaded": {
@@ -9087,6 +9917,39 @@
       "context": "Toast after /goal set the chat goal",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "toast.image_attach_failed": {
+      "message": "Couldn't attach that image.",
+      "context": "Error toast when staging a keyboard-inserted image on disk fails",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_empty": {
+      "message": "That image was empty.",
+      "context": "Error toast when a keyboard-inserted image has no bytes",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.image_too_large": {
+      "message": "Image is too large (max {maxMb} MB).",
+      "context": "Error toast when a keyboard-inserted image exceeds the size limit",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "maxMb": {
+          "type": "int",
+          "example": "32"
+        }
+      }
+    },
+    "toast.image_unsupported": {
+      "message": "That image format isn't supported.",
+      "context": "Error toast when a keyboard-inserted image has an unsupported MIME type",
+      "tone": "calm_editorial",
+      "max_chars": 56,
       "placeholders": {}
     },
     "toast.imported": {
@@ -9266,6 +10129,44 @@
     "toast.summarizing": {
       "message": "Summarizing the chat",
       "context": "Toast while the chat is summarized into a new chat",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.sync_pulled": {
+      "message": "Encrypted snapshot restored (rev #{rev})",
+      "context": "Toast confirmation after pulling and restoring an encrypted snapshot",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "toast.sync_pushed": {
+      "message": "Encrypted snapshot uploaded (rev #{rev})",
+      "context": "Toast confirmation after pushing an encrypted snapshot",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "rev": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "toast.sync_saved": {
+      "message": "Sync settings saved",
+      "context": "Toast confirmation after saving WebDAV/S3 sync configuration",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "toast.sync_test_ok": {
+      "message": "Sync connection succeeded",
+      "context": "Toast confirmation when WebDAV/S3 connection test succeeds",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -9619,6 +10520,13 @@
       "context": "Copies the picture shown in the file viewer to the clipboard",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.image_fallback": {
+      "message": "Image attachment",
+      "context": "Screen reader fallback label for an image attachment without a filename",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "viewer.no_preview": {

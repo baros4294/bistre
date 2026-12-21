@@ -53,15 +53,17 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
 
   Widget _buildStoredKeyRow(BistreLocalizationController l10n, int index) {
     final revealed = revealedIndices.contains(index);
+    final keyLabel = index == 0
+        ? l10n.t(L10nKey.providerKeyPrimaryBadge)
+        : _keyIndexBadge(index + 1);
+    final keyArgs = <String, Object?>{'label': keyLabel};
     return FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 6, 6),
       child: Row(
         children: [
           WaxSealBadge(
-            label: index == 0
-                ? l10n.t(L10nKey.providerKeyPrimaryBadge)
-                : _keyIndexBadge(index + 1),
+            label: keyLabel,
             status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
           ),
           const SizedBox(width: 8),
@@ -80,8 +82,9 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             dimension: 28,
             semanticsLabel: l10n.t(
               revealed
-                  ? L10nKey.providerActionHideKey
-                  : L10nKey.providerActionShowKey,
+                  ? L10nKey.providerKeyHideItem
+                  : L10nKey.providerKeyShowItem,
+              keyArgs,
             ),
             onPressed: () => onToggleRevealIndex(index),
           ),
@@ -101,7 +104,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             icon: BistreUiIcon.trash,
             size: 13,
             dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.providerKeyRemove),
+            semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
             onPressed: () async {
               onClearRevealed();
               await controller.removeProviderApiKeyAt(provider.id, index);
@@ -186,6 +189,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
                       ? L10nKey.providerFieldApiKeyPlaceholder
                       : L10nKey.providerKeyAddPlaceholder,
                 ),
+                semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
                 maxLines: showKey ? 3 : 1,
                 obscureText: !showKey,
                 submitOnEnter: false,

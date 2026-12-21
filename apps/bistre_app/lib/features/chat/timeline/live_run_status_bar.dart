@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -37,11 +38,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   static const Duration _kPhaseAnnounceDebounce = Duration(milliseconds: 400);
 
   Timer? _secondTimer;
-  Timer? _phaseDebounce;
   bool _wasStreaming = false;
-  String? _pendingPhaseKey;
-  String? _announcedPhaseKey;
-  String _liveAnnouncement = '';
   String? _cachedToolId;
   String? _cachedToolArgsJson;
   Map<String, Object?> _cachedToolArgs = const <String, Object?>{};
@@ -90,35 +87,9 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
     return _cachedToolArgs = decodeToolArgsMap(rawJson);
   }
 
-  void _syncPhaseAnnouncement(
-    String phaseKey,
-    String announcement, {
-    bool immediate = false,
-  }) {
-    if (phaseKey == _announcedPhaseKey || phaseKey == _pendingPhaseKey) return;
-    _phaseDebounce?.cancel();
-    if (immediate) {
-      _pendingPhaseKey = null;
-      _announcedPhaseKey = phaseKey;
-      _liveAnnouncement = announcement;
-      return;
-    }
-    _pendingPhaseKey = phaseKey;
-    _phaseDebounce = Timer(_kPhaseAnnounceDebounce, () {
-      _phaseDebounce = null;
-      if (!mounted || _pendingPhaseKey != phaseKey) return;
-      _pendingPhaseKey = null;
-      setState(() {
-        _announcedPhaseKey = phaseKey;
-        _liveAnnouncement = announcement;
-      });
-    });
-  }
-
   @override
   void dispose() {
     _secondTimer?.cancel();
-    _phaseDebounce?.cancel();
     super.dispose();
   }
 
@@ -127,20 +98,11 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
     final ctrl = widget.controller;
     final l10n = BistreLocalizations.of(context);
     if (!ctrl.isStreaming) {
-      if (_wasStreaming) {
-        _wasStreaming = false;
-        _syncPhaseAnnouncement(
-          'completed',
-          l10n.t(L10nKey.studioRunStatusCompleted),
-          immediate: true,
-        );
-      }
-      if (_liveAnnouncement.isEmpty) return const SizedBox.shrink();
+      if (!_wasStreaming) return const SizedBox.shrink();
       return SizedBox.square(
         dimension: 1,
-        child: Semantics(
-          liveRegion: true,
-          label: _liveAnnouncement,
+        child: BistreLiveStatus(
+          announcement: l10n.t(L10nKey.studioRunStatusCompleted),
           child: const SizedBox.shrink(),
         ),
       );
@@ -174,17 +136,18 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
 
             final String message;
             final Color dotColor;
+            final String phaseAnnouncement;
+            var immediateAnnounce = false;
             if (awaiting != null) {
               message = l10n.t(
                 L10nKey.chatStatusWaitingApproval,
                 <String, Object?>{'elapsed': elapsedStr},
               );
               dotColor = theme.accentWax;
-              _syncPhaseAnnouncement(
-                'approval:${awaiting.id}',
-                l10n.t(L10nKey.studioRunStatusWaitingApproval),
-                immediate: true,
+              phaseAnnouncement = l10n.t(
+                L10nKey.studioRunStatusWaitingApproval,
               );
+              immediateAnnounce = true;
             } else if (runningTool != null) {
               final toolLabel = humanToolName(
                 runningTool.toolName,
@@ -199,24 +162,18 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 'elapsed': elapsedStr,
               });
               dotColor = theme.accentBrass;
-              _syncPhaseAnnouncement(
-                'tool:${runningTool.id}',
-                l10n.t(L10nKey.chatStatusRunningTool, <String, Object?>{
-                  'tool': toolLabel,
-                  'elapsed': '',
-                }),
+              phaseAnnouncement = l10n.t(
+                L10nKey.chatStatusRunningTool,
+                <String, Object?>{'tool': toolLabel, 'elapsed': ''},
               );
             } else {
               final textWords = turn?.resolvedTextWordCount ?? 0;
               final hasAnswer = textWords > 0;
-              _syncPhaseAnnouncement(
-                hasAnswer ? 'writing' : 'thinking',
-                l10n.t(
-                  hasAnswer
-                      ? L10nKey.chatStatusWritingLive
-                      : L10nKey.chatStatusThinkingLive,
-                  const <String, Object?>{'meta': ''},
-                ),
+              phaseAnnouncement = l10n.t(
+                hasAnswer
+                    ? L10nKey.chatStatusWritingLive
+                    : L10nKey.chatStatusThinkingLive,
+                const <String, Object?>{'meta': ''},
               );
               final words = hasAnswer
                   ? textWords
@@ -273,7 +230,8 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               dotColor,
               theme,
               widget.compactMetaOnly,
-              _liveAnnouncement,
+              phaseAnnouncement,
+              immediateAnnounce,
             );
             if (_cachedBody != null && _cachedBodyKey == bodyKey) {
               return _cachedBody!;
@@ -283,7 +241,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 ? InkText(
                     message,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   )
@@ -304,21 +261,20 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                         child: InkText(
                           message,
                           role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   );
-            return _cachedBody = _liveAnnouncement.isEmpty
-                ? inner
-                : Semantics(
-                    container: true,
-                    liveRegion: true,
-                    label: _liveAnnouncement,
-                    child: inner,
-                  );
+            return _cachedBody = BistreLiveStatus(
+              announcement: phaseAnnouncement,
+              debounce: immediateAnnounce
+                  ? Duration.zero
+                  : _kPhaseAnnounceDebounce,
+              excludeSemantics: false,
+              child: inner,
+            );
           },
         ),
       ),

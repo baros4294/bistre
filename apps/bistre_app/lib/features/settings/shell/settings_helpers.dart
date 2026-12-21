@@ -32,12 +32,10 @@ Widget settingsScrollPage(
   double bottom = 40,
 }) => embedded
     ? child
-    : ScrollEdgeFade(
+    : ScrollEdgeFade.singleChild(
         fadeColor: BistreTheme.of(context).bgCanvas,
-        child: SingleChildScrollView(
-          padding: settingsPagePadding(context, top: 22, bottom: bottom),
-          child: child,
-        ),
+        padding: settingsPagePadding(context, top: 22, bottom: bottom),
+        child: child,
       );
 
 /// Scrolls a Settings view to the target [sectionKey] (`GlobalKey`) when [pendingKey] matches,

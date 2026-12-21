@@ -1,46 +1,28 @@
-//! 2026 MCP Streamable HTTP OAuth 2.1 authorization flow (`D2-5`, `A-001`):
-//! PKCE `S256`, RFC 8707 resource binding, RFC 9207 `iss` mix-up validation, `127.0.0.1:0`
-//! loopback callback listener, `LocalSecretVault` token persistence, and per-server mutex-guarded
-//! single-flight token refresh.
+//! MCP Streamable HTTP OAuth 2.1 token persistence, RFC 8707 resource-bound token resolution,
+//! and per-server mutex-guarded single-flight token refresh (`D2-5`, `A-001`).
 
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
 
-use base64::Engine as _;
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{BistreResult, lock_or_recover};
-use reqwest::Url;
 use serde::Deserialize;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::mcp_vault::default_bearer_type;
 pub use super::mcp_vault::{
     OAuthTokenSet, delete_oauth_tokens, load_oauth_tokens, save_oauth_tokens,
 };
+use super::oauth_discovery::{MAX_OAUTH_HTTP_BYTES, oauth_err, validate_oauth_endpoint};
 pub use super::oauth_discovery::{
-    AuthorizationServerMetadata, DEFAULT_CIMD_CLIENT_ID, ProtectedResourceMetadata,
-    WwwAuthenticateHint, authorization_server_metadata_urls, build_cimd_document,
-    canonical_resource_uri, discover_authorization_server, discover_protected_resource,
-    parse_www_authenticate, protected_resource_metadata_urls, resolve_client_id,
-    validate_cimd_client_id,
-};
-use super::oauth_discovery::{
-    MAX_OAUTH_HTTP_BYTES, oauth_err, oauth_invalid, validate_oauth_endpoint,
+    WwwAuthenticateHint, canonical_resource_uri, parse_www_authenticate,
 };
 use crate::mcp::{McpHttpTransport, McpServerConfig, bearer_vault_key};
 
-/// Maximum loopback HTTP callback request size (`16 KiB`).
-const MAX_CALLBACK_REQ_BYTES: usize = 16 * 1024;
 /// Maximum number of per-server OAuth refresh locks retained at once.
 const MAX_OAUTH_REFRESH_LOCKS: usize = 64;
 /// Default safety skew before access-token expiry triggers refresh (`60 s`).
 pub const OAUTH_EXPIRY_SKEW_MS: i64 = 60_000;
-/// Maximum authorization code length accepted on loopback callback.
-const MAX_AUTH_CODE_BYTES: usize = 4096;
 
 static OAUTH_REFRESH_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -56,291 +38,6 @@ fn refresh_lock_for(server_id: &str) -> Arc<AsyncMutex<()>> {
     let lock = Arc::new(AsyncMutex::new(()));
     map.insert(server_id.to_owned(), Arc::clone(&lock));
     lock
-}
-
-/// PKCE `S256` verifier + challenge generated from 32 OS CSPRNG bytes (`getrandom`).
-#[derive(Clone, PartialEq, Eq)]
-pub struct PkceChallenge {
-    pub verifier: String,
-    pub challenge: String,
-    pub method: &'static str,
-}
-
-impl fmt::Debug for PkceChallenge {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PkceChallenge")
-            .field("verifier", &"[REDACTED]")
-            .field("challenge", &self.challenge)
-            .field("method", &self.method)
-            .finish()
-    }
-}
-
-/// Active OAuth 2.1 authorization request state held until the loopback callback completes.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PendingOAuthFlow {
-    pub server_id: String,
-    pub resource: String,
-    pub expected_issuer: String,
-    pub issuer_required: bool,
-    pub token_endpoint: String,
-    pub client_id: String,
-    pub redirect_uri: String,
-    pub state: String,
-    pub pkce_verifier: String,
-}
-
-impl fmt::Debug for PendingOAuthFlow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PendingOAuthFlow")
-            .field("server_id", &self.server_id)
-            .field("resource", &self.resource)
-            .field("expected_issuer", &self.expected_issuer)
-            .field("issuer_required", &self.issuer_required)
-            .field("token_endpoint", &self.token_endpoint)
-            .field("client_id", &self.client_id)
-            .field("redirect_uri", &self.redirect_uri)
-            .field("state", &"[REDACTED]")
-            .field("pkce_verifier", &"[REDACTED]")
-            .finish()
-    }
-}
-
-fn random_base64url_32() -> BistreResult<String> {
-    let key = bistre_crypto::VaultKey::generate()?;
-    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.as_bytes()))
-}
-
-fn sha256_bytes(input: &[u8]) -> BistreResult<[u8; 32]> {
-    let hex_str = bistre_crypto::sha256_hex(input);
-    let hex_bytes = hex_str.as_bytes();
-    let mut out = [0_u8; 32];
-    if hex_bytes.len() != 64 {
-        return Err(oauth_err("mcp_oauth_sha256"));
-    }
-    for (i, slot) in out.iter_mut().enumerate() {
-        let hi = hex_nibble(*hex_bytes.get(i * 2).unwrap_or(&0))?;
-        let lo = hex_nibble(*hex_bytes.get(i * 2 + 1).unwrap_or(&0))?;
-        *slot = (hi << 4) | lo;
-    }
-    Ok(out)
-}
-
-fn hex_nibble(b: u8) -> BistreResult<u8> {
-    match b {
-        b'0'..=b'9' => Ok(b - b'0'),
-        b'a'..=b'f' => Ok(b - b'a' + 10),
-        b'A'..=b'F' => Ok(b - b'A' + 10),
-        _ => Err(oauth_err("mcp_oauth_hex")),
-    }
-}
-
-/// Generates a fresh PKCE `S256` verifier (32 CSPRNG bytes -> 43 base64url chars) and challenge.
-pub fn generate_pkce_s256() -> BistreResult<PkceChallenge> {
-    let verifier = random_base64url_32()?;
-    let digest = sha256_bytes(verifier.as_bytes())?;
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
-    Ok(PkceChallenge {
-        verifier,
-        challenge,
-        method: "S256",
-    })
-}
-
-/// Starts an OAuth 2.1 PKCE `S256` + RFC 8707 + RFC 9207 authorization request and returns
-/// `(authorization_url, pending_flow)`.
-pub fn start_authorization_flow(
-    server_id: &str,
-    server_url: &str,
-    as_meta: &AuthorizationServerMetadata,
-    client_id: &str,
-    redirect_uri: &str,
-    scope: Option<&str>,
-) -> BistreResult<(String, PendingOAuthFlow)> {
-    let resource = canonical_resource_uri(server_url)?;
-    validate_loopback_redirect_uri(redirect_uri)?;
-    let pkce = generate_pkce_s256()?;
-    let state = random_base64url_32()?;
-    let mut auth_url = validate_oauth_endpoint(&as_meta.authorization_endpoint)?;
-    {
-        let mut q = auth_url.query_pairs_mut();
-        q.append_pair("response_type", "code");
-        q.append_pair("client_id", client_id.trim());
-        q.append_pair("redirect_uri", redirect_uri.trim());
-        q.append_pair("code_challenge", &pkce.challenge);
-        q.append_pair("code_challenge_method", pkce.method);
-        q.append_pair("state", &state);
-        q.append_pair("resource", &resource);
-        if let Some(sc) = scope.map(str::trim).filter(|s| !s.is_empty()) {
-            q.append_pair("scope", sc);
-        }
-    }
-    let flow = PendingOAuthFlow {
-        server_id: server_id.to_owned(),
-        resource,
-        expected_issuer: as_meta.issuer.clone(),
-        issuer_required: as_meta.authorization_response_iss_parameter_supported,
-        token_endpoint: as_meta.token_endpoint.clone(),
-        client_id: client_id.trim().to_owned(),
-        redirect_uri: redirect_uri.trim().to_owned(),
-        state,
-        pkce_verifier: pkce.verifier,
-    };
-    Ok((auth_url.to_string(), flow))
-}
-
-fn validate_loopback_redirect_uri(uri: &str) -> BistreResult<()> {
-    let parsed = Url::parse(uri.trim()).map_err(|_| oauth_invalid("mcp_oauth_redirect_uri"))?;
-    if parsed.scheme() == "http"
-        && parsed.host_str() == Some("127.0.0.1")
-        && parsed.port().is_some()
-    {
-        return Ok(());
-    }
-    Err(oauth_invalid("mcp_oauth_redirect_must_be_loopback"))
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0_u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-/// Validates an OAuth 2.1 authorization callback query against `flow`: enforces cryptographic
-/// `state` equality and RFC 9207 `iss` issuer identification to prevent AS mix-up attacks.
-pub fn validate_authorization_callback(
-    flow: &PendingOAuthFlow,
-    query_pairs: &[(String, String)],
-) -> BistreResult<String> {
-    let find = |k: &str| {
-        query_pairs
-            .iter()
-            .find(|(key, _)| key == k)
-            .map(|(_, v)| v.as_str())
-    };
-    if let Some(err) = find("error") {
-        let clean = crate::finish::sanitize_reason(err);
-        return Err(oauth_err(&format!("mcp_oauth_denied;reason={clean}")));
-    }
-    let Some(got_state) = find("state") else {
-        return Err(oauth_err("mcp_oauth_missing_state"));
-    };
-    if !constant_time_eq(got_state.as_bytes(), flow.state.as_bytes()) {
-        return Err(oauth_err("mcp_oauth_state_mismatch"));
-    }
-    match find("iss") {
-        Some(got_iss) if got_iss != flow.expected_issuer => {
-            return Err(oauth_err("mcp_oauth_issuer_mismatch"));
-        }
-        None if flow.issuer_required => {
-            return Err(oauth_err("mcp_oauth_missing_issuer"));
-        }
-        _ => {}
-    }
-    let Some(code) = find("code").filter(|c| !c.is_empty() && c.len() <= MAX_AUTH_CODE_BYTES)
-    else {
-        return Err(oauth_err("mcp_oauth_missing_code"));
-    };
-    Ok(code.to_owned())
-}
-
-/// Binds an ephemeral OAuth loopback callback listener strictly to `127.0.0.1:0` (`A-001`).
-pub async fn bind_loopback_oauth_callback() -> BistreResult<(TcpListener, String)> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|_| oauth_err("mcp_oauth_callback_bind"))?;
-    let addr = listener
-        .local_addr()
-        .map_err(|_| oauth_err("mcp_oauth_callback_bind"))?;
-    Ok((
-        listener,
-        format!("http://127.0.0.1:{}/oauth/callback", addr.port()),
-    ))
-}
-
-/// Waits for one OAuth callback hit on `listener` within `timeout`, validates `state` + RFC 9207
-/// `iss`, replies with a plain text receipt, and returns the verified authorization `code`.
-pub async fn await_loopback_oauth_callback(
-    listener: TcpListener,
-    flow: &PendingOAuthFlow,
-    timeout: Duration,
-) -> BistreResult<String> {
-    let (mut sock, _) = tokio::time::timeout(timeout, listener.accept())
-        .await
-        .map_err(|_| oauth_err("mcp_oauth_callback_timeout"))?
-        .map_err(|_| oauth_err("mcp_oauth_callback_accept"))?;
-    let mut buf = vec![0_u8; MAX_CALLBACK_REQ_BYTES];
-    let n = tokio::time::timeout(Duration::from_secs(5), sock.read(&mut buf))
-        .await
-        .map_err(|_| oauth_err("mcp_oauth_callback_read"))?
-        .map_err(|_| oauth_err("mcp_oauth_callback_read"))?;
-    let head = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
-    let target = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .unwrap_or("/");
-    let url = Url::parse(&format!("http://127.0.0.1{target}"))
-        .map_err(|_| oauth_err("mcp_oauth_callback_url"))?;
-    let pairs: Vec<(String, String)> = url
-        .query_pairs()
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    let result = validate_authorization_callback(flow, &pairs);
-    let (status, body) = if result.is_ok() {
-        (
-            "200 OK",
-            "Authorization complete. You may close this window.",
-        )
-    } else {
-        ("400 Bad Request", "Authorization verification failed.")
-    };
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    if let Err(err) = sock.write_all(reply.as_bytes()).await {
-        tracing::debug!(%err, "oauth callback reply write failed");
-    }
-    result
-}
-
-/// Exchanges a verified authorization `code` for an RFC 8707 resource-bound [`OAuthTokenSet`].
-pub async fn exchange_authorization_code(
-    transport: &McpHttpTransport,
-    flow: &PendingOAuthFlow,
-    code: &str,
-    now_unix_ms: i64,
-) -> BistreResult<OAuthTokenSet> {
-    let form = vec![
-        ("grant_type".to_owned(), "authorization_code".to_owned()),
-        ("code".to_owned(), code.to_owned()),
-        ("redirect_uri".to_owned(), flow.redirect_uri.clone()),
-        ("client_id".to_owned(), flow.client_id.clone()),
-        ("code_verifier".to_owned(), flow.pkce_verifier.clone()),
-        ("resource".to_owned(), flow.resource.clone()),
-    ];
-    let (status, body) = transport
-        .post_form_strict(&flow.token_endpoint, &form, MAX_OAUTH_HTTP_BYTES)
-        .await?;
-    if !status.is_success() {
-        return Err(oauth_err(&format!(
-            "mcp_oauth_token_http_{}",
-            status.as_u16()
-        )));
-    }
-    let binding = TokenBinding {
-        resource: &flow.resource,
-        issuer: &flow.expected_issuer,
-        token_endpoint: &flow.token_endpoint,
-        client_id: &flow.client_id,
-    };
-    parse_token_response(&body, &binding, None, now_unix_ms)
 }
 
 struct TokenBinding<'a> {
@@ -439,8 +136,18 @@ pub async fn get_valid_oauth_access_token(
         ("client_id".to_owned(), current.client_id.clone()),
         ("resource".to_owned(), current.resource.clone()),
     ];
+    let allow_loopback = crate::net::is_loopback_url(&current.resource);
+    drop(validate_oauth_endpoint(
+        &current.token_endpoint,
+        allow_loopback,
+    )?);
     let (status, body) = transport
-        .post_form_strict(&current.token_endpoint, &form, MAX_OAUTH_HTTP_BYTES)
+        .post_form_strict(
+            &current.token_endpoint,
+            &form,
+            MAX_OAUTH_HTTP_BYTES,
+            allow_loopback,
+        )
         .await?;
     if !status.is_success() {
         return Err(oauth_err(&format!(

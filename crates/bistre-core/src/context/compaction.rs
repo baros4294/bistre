@@ -17,18 +17,21 @@ use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::tokenizer::{count_node_tokens, count_tokens};
+use tool_compaction::read_header_path;
 pub use tool_compaction::{
     TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
 };
 #[cfg(test)]
 pub(crate) use tool_compaction::{cache_break_even_allows, compact_tool_outputs_quantized};
-use tool_compaction::{evict_superseded_reads_for_summary, read_header_path};
-#[cfg(test)]
-pub(crate) use turn_groups::enforce_role_alternation;
+pub(crate) use tool_compaction::{
+    compact_tool_outputs_for_turn_parsed, evict_superseded_reads_for_summary,
+};
 pub(crate) use turn_groups::{
-    CompactionPolicy, DEFAULT_MIN_RECENT_TURN_GROUPS, enforce_role_alternation_with,
+    CompactionPolicy, DEFAULT_MIN_RECENT_TURN_GROUPS, enforce_role_alternation_parsed,
     partition_atomic_turn_groups, split_branch_with_policy,
 };
+#[cfg(test)]
+pub(crate) use turn_groups::{enforce_role_alternation, enforce_role_alternation_with};
 
 /// Exact offline BPE token count (`o200k_base` default) for compaction and prompt budgets.
 pub(crate) fn estimate_tokens_for_text(text: &str) -> u64 {
@@ -59,42 +62,7 @@ pub(crate) fn estimate_branch_tokens_for_model(
 /// too). Over-counting an opaque payload only makes compaction start a little early.
 fn replayed_meta_tokens(node: &NodeRecord) -> u64 {
     let meta = crate::replay_policy::parse_turn_wire_meta(node.provider_meta_json.as_deref());
-    let count = count_tokens;
-    let mut total = 0_u64;
-    for call in &meta.tool_calls {
-        total = total
-            .saturating_add(count(&call.name))
-            .saturating_add(count(&call.arguments_json))
-            .saturating_add(8);
-    }
-    for block in &meta.reasoning_blocks {
-        use crate::replay_policy::ReasoningBlock as B;
-        let tokens = match block {
-            B::OpenAiReasoning {
-                summary,
-                encrypted_content,
-                ..
-            } => count(&Value::Array(summary.clone()).to_string())
-                .saturating_add(count(encrypted_content)),
-            B::AnthropicThinking {
-                thinking,
-                signature,
-            } => count(thinking).saturating_add(count(signature)),
-            B::AnthropicRedactedThinking { data } => count(data),
-            B::AnthropicCompaction { content } => count(content),
-            B::GeminiThought { text, signature } => {
-                count(text).saturating_add(signature.as_deref().map_or(0, count))
-            }
-            B::PlainReasoning { text } => count(text),
-            B::GeminiTextSignature { signature } => count(signature),
-            B::GeminiPictureSignatures { signatures } => signatures
-                .iter()
-                .fold(0, |sum: u64, s| sum.saturating_add(count(s))),
-            B::OpenRouterDetails { details } => count(&Value::Array(details.clone()).to_string()),
-        };
-        total = total.saturating_add(tokens);
-    }
-    total
+    tool_compaction::replayed_meta_tokens_from_parsed(&meta)
 }
 
 /// The lowest and highest fill (percent of the context window) the user may pick for auto
@@ -554,10 +522,9 @@ pub(crate) fn undo_compaction(
     thread_id: &str,
     compaction_node_id: &str,
 ) -> BistreResult<()> {
-    let nodes = storage.list_nodes(thread_id)?;
-    let is_summary = nodes
-        .iter()
-        .any(|n| n.id == compaction_node_id && n.role == NodeRole::CompactionSummary);
+    let is_summary = storage
+        .get_node(thread_id, compaction_node_id)?
+        .is_some_and(|n| n.role == NodeRole::CompactionSummary);
     if !is_summary {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageNotFound,

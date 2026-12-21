@@ -300,6 +300,214 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn targeted_node_lookups_reject_missing_wrong_thread_and_wrong_role() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
+    engine
+        .set_provider_api_key("openai".to_owned(), "sk-test-1234567890abcd".to_owned())
+        .await?;
+    engine
+        .update_provider(
+            "openai".to_owned(),
+            bistre_protocol::ProviderPatch {
+                default_model: Some("test-chat-model".to_owned()),
+                ..bistre_protocol::ProviderPatch::default()
+            },
+        )
+        .await?;
+    let storage = engine.storage();
+    let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
+    let u1 = storage.append_node(t1.id.clone(), None, NodeRole::User, "hi".to_owned(), None)?;
+    let u2 = storage.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "other".to_owned(),
+        None,
+    )?;
+    let comp_t2 = storage.append_node(
+        t2.id.clone(),
+        Some(u2.id.clone()),
+        NodeRole::CompactionSummary,
+        "summary".to_owned(),
+        None,
+    )?;
+
+    for err in [
+        crate::compaction::undo_compaction(&storage, &t1.id, "missing"),
+        crate::compaction::undo_compaction(&storage, &t1.id, &u1.id),
+        crate::compaction::undo_compaction(&storage, &t1.id, &comp_t2.id),
+    ] {
+        let e = err.err().ok_or("expected undo_compaction error")?;
+        assert_eq!(e.key, bistre_protocol::DiagnosticKey::StorageNotFound);
+        assert_eq!(e.detail_code.as_deref(), Some("not_a_compaction_node"));
+    }
+
+    let regen_err = engine
+        .regenerate_reply_guided(t1.id.clone(), u2.id.clone(), String::new())
+        .await
+        .err()
+        .ok_or("expected wrong-thread regenerate error")?;
+    assert_eq!(
+        regen_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+
+    let cont_err = engine
+        .continue_turn(t1.id.clone(), u1.id.clone())
+        .await
+        .err()
+        .ok_or("expected wrong-role continue_turn error")?;
+    assert_eq!(
+        cont_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+
+    let edit_err = engine
+        .edit_user_node_and_stream(t1.id.clone(), u2.id, "edited".to_owned())
+        .await
+        .err()
+        .ok_or("expected wrong-thread edit error")?;
+    assert_eq!(
+        edit_err.key,
+        bistre_protocol::DiagnosticKey::StorageNotFound
+    );
+    Ok(())
+}
+
+#[test]
+fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("forensic.sqlite"))?;
+    let t1 = storage.create_thread(None, "Delete Me", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Keep Me", ThreadMode::Act, None, None)?;
+
+    let shared_hex = "aabbccdd00112233";
+    let unique_hex = "9988776655443322";
+    let shared_meta = format!(
+        r#"{{"attachments":[{{"id":"s1","name":"shared.pdf","mime_type":"application/pdf","size_bytes":12,"blake3_hex":"{shared_hex}","blob_rel_path":"attachments/{shared_hex}.pdf","extracted_text":null,"inline_text":false}}]}}"#
+    );
+    let unique_meta = format!(
+        r#"{{"attachments":[{{"id":"u1","name":"unique.pdf","mime_type":"application/pdf","size_bytes":12,"blake3_hex":"{unique_hex}","blob_rel_path":"attachments/{unique_hex}.pdf","extracted_text":null,"inline_text":false}}]}}"#
+    );
+
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "shared + unique".to_owned(),
+        Some(shared_meta.clone()),
+    )?;
+    storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "unique".to_owned(),
+        Some(unique_meta),
+    )?;
+    storage.save_attachment(
+        t1.id.clone(),
+        None,
+        "document".to_owned(),
+        "unique.pdf".to_owned(),
+        "application/pdf".to_owned(),
+        12,
+        unique_hex.to_owned(),
+        format!("attachments/{unique_hex}.pdf"),
+        "huge extracted text ".repeat(4096),
+    )?;
+    storage.append_node(
+        t2.id,
+        None,
+        NodeRole::User,
+        "still references shared".to_owned(),
+        Some(shared_meta),
+    )?;
+
+    let att_dir = dir.path().join("attachments");
+    let shared_fb = att_dir.join(format!("fallback_{shared_hex}"));
+    let unique_fb = att_dir.join(format!("fallback_{unique_hex}"));
+    std::fs::create_dir_all(&shared_fb)?;
+    std::fs::create_dir_all(&unique_fb)?;
+    std::io::Write::write_all(
+        &mut std::fs::File::create(shared_fb.join("page1.png"))?,
+        b"png",
+    )?;
+    std::io::Write::write_all(
+        &mut std::fs::File::create(unique_fb.join("page1.png"))?,
+        b"png",
+    )?;
+
+    let plan = crate::forensic_cleanup::collect_thread_artifacts(&storage, &t1.id);
+    storage.delete_thread(t1.id)?;
+    crate::forensic_cleanup::purge_thread_artifacts(dir.path(), &storage, &plan);
+
+    assert!(
+        std::fs::metadata(&shared_fb).is_ok(),
+        "shared fallback dir must be preserved"
+    );
+    assert!(
+        matches!(
+            std::fs::metadata(&unique_fb),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ),
+        "unreferenced fallback dir must be purged"
+    );
+    Ok(())
+}
+
+#[test]
+fn mask_deduplicates_ids_and_rejects_wrong_thread_nodes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("mask_dedup.sqlite"))?;
+    let t1 = storage.create_thread(None, "Main", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "Other", ThreadMode::Act, None, None)?;
+    let tool = storage.append_node(t1.id.clone(), None, NodeRole::Tool, "out".to_owned(), None)?;
+    let summary = storage.append_node(
+        t1.id.clone(),
+        Some(tool.id.clone()),
+        NodeRole::CompactionSummary,
+        "summary".to_owned(),
+        None,
+    )?;
+    let other_tool = storage.append_node(t2.id, None, NodeRole::Tool, "other".to_owned(), None)?;
+
+    let out = crate::context_prune::dispatch(
+        &storage,
+        &t1.id,
+        &serde_json::json!({
+            "action": "mask",
+            "node_ids": [tool.id, tool.id, other_tool.id, summary.id, ""]
+        }),
+    )?;
+    assert!(out.ok);
+    let payload: serde_json::Value = serde_json::from_str(&out.output_text)?;
+    assert_eq!(
+        payload.get("masked_ids"),
+        Some(&serde_json::json!([tool.id]))
+    );
+    let rejected = payload
+        .get("rejected")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("missing rejected")?;
+    assert_eq!(rejected.len(), 3);
+    assert!(rejected.iter().any(|r| {
+        r.get("id") == Some(&serde_json::json!(other_tool.id))
+            && r.get("reason") == Some(&serde_json::json!("not_found"))
+    }));
+    assert!(rejected.iter().any(|r| {
+        r.get("id") == Some(&serde_json::json!(summary.id))
+            && r.get("reason") == Some(&serde_json::json!("unsupported_role"))
+    }));
+    assert!(rejected.iter().any(|r| {
+        r.get("id") == Some(&serde_json::json!(""))
+            && r.get("reason") == Some(&serde_json::json!("invalid_node_id"))
+    }));
+    Ok(())
+}
+
 fn run_stream_frames(dialect: ProviderDialect, frames: &[&str]) -> (StreamState, String, String) {
     let mut state = StreamState::default();
     let (mut out, mut think) = (String::new(), String::new());
@@ -348,4 +556,23 @@ fn typed_sse_fast_path_accumulates_text_and_thinking_across_dialects() {
         ),
         ("done", "step", Some("e2"))
     );
+}
+
+#[test]
+fn import_v2_rejects_unknown_top_level_fields_fail_closed() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let raw = serde_json::json!({
+        "version": 2,
+        "settings": bistre_protocol::AppSettings::default(),
+        "legacy_removed_section": {}
+    })
+    .to_string();
+    let err = crate::catalog::settings_bundle::import_settings_json(&storage, &raw, true)
+        .err()
+        .ok_or("expected unknown top-level field to fail closed")?;
+    assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
+    Ok(())
 }

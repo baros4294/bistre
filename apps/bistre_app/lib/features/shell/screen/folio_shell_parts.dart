@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/sidebar_dock_motion.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -59,6 +60,7 @@ class CompactTabBadge extends StatelessWidget {
         child: BistreInteractive(
           semanticsLabel: semanticsLabel,
           excludeSemantics: true,
+          showDefaultFocusRing: false,
           onTap: onPressed,
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -144,7 +146,6 @@ class BootFailedPage extends StatelessWidget {
                       InkText(
                         detail,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -183,29 +184,21 @@ class HeaderPressable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     return HoverHint(
       message: onPressed != null ? semanticsLabel : '',
       child: BistreInteractive(
         semanticsLabel: semanticsLabel,
         enabled: onPressed != null,
         cursor: onPressed != null ? cursor : MouseCursor.defer,
+        focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, _, focused) => DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BistreRadius.chip,
-            border: focused
-                ? Border.all(color: theme.accentBrass, width: 2)
-                : null,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              widthFactor: 1,
-              heightFactor: 1,
-              child: child,
-            ),
+        builder: (_, _, _) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 24),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: child,
           ),
         ),
       ),
@@ -261,7 +254,17 @@ class UpdateTopBanner extends StatelessWidget {
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
         final pending = ctrl.pendingUpdateVersion;
-        final visible = !suppressed && ctrl.showUpdateBanner;
+        final isStaging =
+            ctrl.stagingUpdate ||
+            (progress != null &&
+                (progress.isDownloading || progress.isVerifying));
+        final deferNonUrgent =
+            MediaQuery.viewInsetsOf(context).bottom > 0 &&
+            isCompactHeight(context);
+        final visible =
+            !suppressed &&
+            ctrl.showUpdateBanner &&
+            (!deferNonUrgent || ctrl.installingUpdate || isStaging);
 
         String message = '';
         String? actionLabel;
@@ -273,9 +276,7 @@ class UpdateTopBanner extends StatelessWidget {
         if (ctrl.installingUpdate) {
           message = l10n.t(L10nKey.settingsOtaInstalling);
           barProgress = -1;
-        } else if (ctrl.stagingUpdate ||
-            (progress != null &&
-                (progress.isDownloading || progress.isVerifying))) {
+        } else if (isStaging) {
           final sample =
               progress ??
               UpdateDownloadProgress(
@@ -339,7 +340,7 @@ class HeaderTitleRow extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final thread = active;
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
-    final phone = isPhoneWidth(context);
+    final compact = isCompactViewport(context);
     return Row(
       children: [
         InlineTitleEditor(
@@ -374,7 +375,7 @@ class HeaderTitleRow extends StatelessWidget {
             ),
           ),
         ),
-        if (!phone && thread != null && hasMessages) ...[
+        if (!compact && thread != null && hasMessages) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: BistreUiIcon.refresh,
@@ -390,7 +391,7 @@ class HeaderTitleRow extends StatelessWidget {
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
         ],
-        if (!phone && thread != null && (thread.isPinned || hasMessages)) ...[
+        if (!compact && thread != null && (thread.isPinned || hasMessages)) ...[
           const SizedBox(width: 2),
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
@@ -405,4 +406,42 @@ class HeaderTitleRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Primary feed + optional composer column inside the shell workspace.
+class ShellChatColumn extends StatelessWidget {
+  const ShellChatColumn({
+    super.key,
+    required this.centerEmpty,
+    required this.splitDocked,
+    required this.hideComposer,
+    required this.feed,
+    required this.composer,
+  });
+
+  final bool centerEmpty;
+  final bool splitDocked;
+  final bool hideComposer;
+  final Widget feed;
+  final Widget composer;
+
+  @override
+  Widget build(BuildContext context) => SidebarDockSlideFollower(
+    leadingFactor: splitDocked ? 0.75 : 0.5,
+    trailingFactor: splitDocked ? 0.25 : 0.5,
+    child: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: centerEmpty ? 2 : 1, child: feed),
+          if (!hideComposer)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+              child: SingleChildScrollView(reverse: true, child: composer),
+            ),
+          if (centerEmpty) const Spacer(flex: 3),
+        ],
+      ),
+    ),
+  );
 }

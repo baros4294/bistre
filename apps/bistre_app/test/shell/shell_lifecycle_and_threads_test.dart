@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -345,4 +349,261 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'exhausted event resubscribes set diag.daemon.disconnected and reconnect restores',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Resilience');
+      final controllers = <StreamController<BistreEvent>>[];
+      gw.onSync('subscribeEvents', (_) {
+        final ctrl = StreamController<BistreEvent>.broadcast();
+        controllers.add(ctrl);
+        return ctrl.stream;
+      });
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(thread.id);
+        await t.pump();
+        for (var i = 0; i < SessionStore.kMaxEventResubscribes; i++) {
+          await controllers.last.close();
+          await t.pump(Duration(milliseconds: (250 << i) + 50));
+        }
+        await controllers.last.close();
+        await t.pump();
+        expect(ctrl.session.eventStreamDisconnected, isTrue);
+        expect(ctrl.lastDiagnosticKey, 'diag.daemon.disconnected');
+        expect(ctrl.lastDiagnosticKey, isNot('diag.runtime.not_initialized'));
+        ctrl.session.liveRuns[thread.id] = 'stale-node';
+        final subsBefore = controllers.length;
+        await ctrl.reconnectEventStream();
+        await t.pump();
+        expect(gw.callsTo('reconnectEventStream'), hasLength(1));
+        expect(controllers.length, greaterThan(subsBefore));
+        expect(ctrl.session.eventStreamDisconnected, isFalse);
+        expect(ctrl.lastDiagnosticKey, isNull);
+        expect(ctrl.isThreadStreaming(thread.id), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'ToastNotifier pauses, resumes, extends 10x, warns before expiry, and fires onExpire on replace/dismiss',
+    (t) async {
+      final clock = _SteppableStopwatch();
+      final notifier = ToastNotifier(stopwatch: clock);
+      addTearDown(notifier.dispose);
+      Future<void> step(Duration d) async {
+        clock.advance(d);
+        await t.pump(d);
+      }
+
+      var expiredA = 0;
+      notifier.show(
+        ToastMessage(
+          L10nKey.toastDeleted,
+          extendable: true,
+          extensionDuration: const Duration(milliseconds: 500),
+          onExpire: () => expiredA++,
+        ),
+        const Duration(seconds: 6),
+      );
+      await step(const Duration(milliseconds: 500));
+      notifier.pause();
+      await step(const Duration(seconds: 1));
+      expect((notifier.isPaused, expiredA), (true, 0));
+      expect(notifier.remaining, const Duration(milliseconds: 5500));
+      notifier.resume();
+      await step(const Duration(milliseconds: 500));
+      expect(notifier.value?.expiryWarning, isTrue);
+      for (var i = 0; i < 10; i++) {
+        expect(notifier.extend(), isTrue);
+      }
+      expect((notifier.canExtend, notifier.extend()), (false, false));
+      expect(notifier.value?.expiryWarning, isFalse);
+      for (var i = 0; i < 10; i++) {
+        await step(const Duration(seconds: 1));
+      }
+      expect((expiredA, notifier.value), (1, null));
+
+      var expiredB = 0;
+      notifier.show(
+        ToastMessage(L10nKey.toastDeleted, onExpire: () => expiredB++),
+        const Duration(seconds: 1),
+      );
+      notifier.show(
+        const ToastMessage(L10nKey.toastCopied),
+        const Duration(seconds: 1),
+      );
+      expect(expiredB, 1);
+
+      var expiredC = 0;
+      notifier.show(
+        ToastMessage(L10nKey.toastDeleted, onExpire: () => expiredC++),
+        const Duration(seconds: 1),
+      );
+      notifier.dismiss(triggerExpire: true);
+      expect((expiredC, notifier.value), (1, null));
+    },
+  );
+
+  testWidgets(
+    'EventStreamRestoredEvent clears disconnect notice and cancelStreamingFor clears stuck liveRuns',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Auto Restore');
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(thread.id);
+        await t.pump();
+        ctrl.session.liveRuns[thread.id] = 'live-node-1';
+        gw.emit(
+          const DiagnosticRaisedEvent(
+            key: 'diag.daemon.disconnected',
+            detailCode: 'daemon_lost',
+          ),
+        );
+        await t.pump();
+        expect(ctrl.session.eventStreamDisconnected, isTrue);
+        expect(ctrl.lastDiagnosticKey, 'diag.daemon.disconnected');
+        gw.emit(const EventStreamRestoredEvent());
+        await t.pump();
+        expect(ctrl.session.eventStreamDisconnected, isFalse);
+        expect(ctrl.lastDiagnosticKey, isNull);
+        expect(ctrl.isThreadStreaming(thread.id), isFalse);
+
+        ctrl.session.liveRuns[thread.id] = 'node-a';
+        ctrl.session.eventStreamDisconnected = true;
+        await ctrl.cancelStreamingFor(thread.id);
+        expect(ctrl.isThreadStreaming(thread.id), isFalse);
+
+        ctrl.session.eventStreamDisconnected = false;
+        ctrl.session.liveRuns[thread.id] = 'node-b';
+        gw.on<bool>(
+          'cancelActiveRun',
+          (_) => Future<bool>.error(StateError('diag.daemon.unavailable')),
+        );
+        await ctrl.cancelStreamingFor(thread.id);
+        expect(ctrl.isThreadStreaming(thread.id), isFalse);
+        expect(ctrl.lastDiagnosticKey, 'diag.daemon.unavailable');
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerNotice renders declarative Reconnect, Review run, Settings, and Retry actions',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Notice Actions');
+      final userNode = gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'Hello',
+      );
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.selectThread(thread.id);
+        await t.pump();
+        Future<void> tapFixFor(
+          String? tid,
+          String diagKey,
+          L10nKey buttonKey,
+        ) async {
+          ctrl.session.setDiagnosticFor(tid, diagKey);
+          ctrl.notify();
+          await t.pump();
+          final btn = find.descendant(
+            of: find.byType(ComposerNotice),
+            matching: find.widgetWithText(EngravedButton, s.t(buttonKey)),
+          );
+          expect(btn, findsOneWidget);
+          await t.tap(btn);
+          await t.pump();
+        }
+
+        await tapFixFor(
+          null,
+          'diag.daemon.disconnected',
+          L10nKey.chatFixReconnect,
+        );
+        await tapFixFor(
+          null,
+          'diag.daemon.unavailable',
+          L10nKey.chatFixReconnect,
+        );
+        expect(gw.callsTo('reconnectEventStream'), hasLength(2));
+
+        await tapFixFor(
+          null,
+          'diag.run.indeterminate_halt',
+          L10nKey.chatFixReviewRun,
+        );
+        expect(ctrl.studioPaneOpen, isTrue);
+
+        for (final key in const <String>[
+          'diag.provider.body_invalid',
+          'diag.provider.headers_invalid',
+        ]) {
+          await tapFixFor(null, key, L10nKey.settingsTabProviders);
+          expect(ctrl.settingsOpen, isTrue);
+          expect(ctrl.settingsTab, SettingsTab.providers);
+          ctrl.closeSettings();
+          await t.pump();
+        }
+
+        await tapFixFor(
+          null,
+          'diag.wallet.check_unavailable',
+          L10nKey.chatFixSpendingLimit,
+        );
+        expect(ctrl.settingsTab, SettingsTab.trust);
+        ctrl.closeSettings();
+        await t.pump();
+
+        for (final key in const <String>[
+          'diag.network.captive_portal',
+          'diag.storage.io_error',
+        ]) {
+          final before = gw.callsTo('regenerateReply').length;
+          await tapFixFor(thread.id, key, L10nKey.chatActionRegenerate);
+          expect(gw.callsTo('regenerateReply').length, before + 1);
+          expect(
+            gw.callsTo('regenerateReply').last.args['userNodeId'],
+            userNode.id,
+          );
+          ctrl.session.startingRuns.remove(thread.id);
+          ctrl.notify();
+          await t.pump();
+        }
+      });
+    },
+  );
+}
+
+class _SteppableStopwatch implements Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  void advance(Duration d) {
+    if (_running) _elapsed += d;
+  }
+
+  @override
+  Duration get elapsed => _elapsed;
+  @override
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
+  @override
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
+  @override
+  int get elapsedTicks => _elapsed.inMicroseconds;
+  @override
+  int get frequency => 1000000;
+  @override
+  bool get isRunning => _running;
+  @override
+  void reset() => _elapsed = Duration.zero;
+  @override
+  void start() => _running = true;
+  @override
+  void stop() => _running = false;
 }

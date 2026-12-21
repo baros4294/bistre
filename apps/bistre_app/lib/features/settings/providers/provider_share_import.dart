@@ -17,7 +17,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
-import 'provider_presets.dart';
 import 'providers_settings_rows.dart';
 
 /// Sidebar list of providers with search and "+ Add provider" / "Import" actions.
@@ -32,7 +31,7 @@ Widget buildProviderSidebarList({
   required String? selectedId,
   required bool phone,
   required VoidCallback onSearchChanged,
-  required void Function(ProviderPreset tpl) onOpenCreate,
+  required void Function(EngineProviderPreset? tpl) onOpenCreate,
   required VoidCallback onOpenImport,
   required ValueChanged<EngineProvider> onSelectProvider,
 }) {
@@ -49,7 +48,7 @@ Widget buildProviderSidebarList({
           ? theme.onAccentWax
           : theme.accentBrass,
     ),
-    onPressed: () => onOpenCreate(kProviderPresets.first),
+    onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
   );
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),
@@ -96,7 +95,6 @@ Widget buildProviderSidebarList({
           child: InkText(
             l10n.t(L10nKey.commonNoMatches),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         )
       else if (shown.isNotEmpty)
@@ -157,6 +155,7 @@ class ProviderModelsList extends StatelessWidget {
           controller: filterCtrl,
           focusNode: filterFocus,
           placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
+          semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
           maxLines: 1,
           submitOnEnter: false,
           onSubmitted: () {},
@@ -210,6 +209,7 @@ class ProviderFieldRow extends StatelessWidget {
         controller: ctrl,
         focusNode: focus,
         placeholder: placeholder,
+        semanticsLabel: label,
         maxLines: 1,
         compact: true,
         submitOnEnter: false,
@@ -304,7 +304,6 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final hasKey = shareCodeIncludesApiKey(_code.text);
     return BistreSettingsSection(
@@ -350,7 +349,6 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                 InkText(
                   l10n.t(L10nKey.providerImportSecurityNote),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               if (_failed)
                 SettingsInlineError(

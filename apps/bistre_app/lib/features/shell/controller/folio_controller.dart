@@ -32,8 +32,10 @@ export '../chrome/shortcut_combo.dart'
 export 'assistant_tool_config.dart';
 export 'catalog_store.dart';
 export 'folio_controller_models.dart';
+export 'kv_persistence_helper.dart' show handleKeyboardImageInsertion;
 export 'media_voice_store.dart';
 export 'session_store.dart';
+export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_store.dart';
 export 'ui_display_prefs.dart';
 export 'ui_prefs_store.dart';
@@ -203,13 +205,13 @@ class FolioController extends FolioControllerBase
     session.pendingCrashReport = (clean == null || clean.isEmpty)
         ? null
         : clean;
-    notifyListeners();
+    notify(StoreMask.session);
   }
 
   void dismissCrashReport() {
     if (session.pendingCrashReport == null) return;
     session.pendingCrashReport = null;
-    notifyListeners();
+    notify(StoreMask.session);
   }
 
   Future<void> copyCrashReport() async {
@@ -218,14 +220,14 @@ class FolioController extends FolioControllerBase
     await Clipboard.setData(ClipboardData(text: report));
     session.pendingCrashReport = null;
     showToast(L10nKey.toastCopied);
-    notifyListeners();
+    notify(StoreMask.session);
   }
 
   @override
   void setLowMemoryMode(bool enabled) {
     session.lowMemoryMode = enabled;
     liveTurn.minInterval = enabled ? kLowMemoryFrameInterval : Duration.zero;
-    notifyListeners();
+    notify(StoreMask.session | StoreMask.appearance);
   }
 
   bool codeWrapFor(double width) => switch (prefs.settings.codeWrapMode) {
@@ -241,30 +243,21 @@ class FolioController extends FolioControllerBase
     final threadId = threadStore.activeThread?.id;
     if (threadId == null || !session.liveRuns.containsKey(threadId)) return;
     session.clearBackoffFor(threadId);
-    notifyListeners();
+    notify(StoreMask.sessionComposer);
     await guardVoid(() => gateway.retryRunNow(threadId));
   }
 
   void clearDiagnostic() {
     if (session.lastDiagnosticKey == null) return;
     session.clearDiagnosticFor(threadStore.activeThread?.id);
-    notifyListeners();
+    notify(StoreMask.sessionComposer);
   }
 
-  List<EngineThread> get filteredThreads {
-    final q = prefs.sidebarFilterQuery.value.trim().toLowerCase();
-    return threadStore.threads
-        .where(
-          (t) =>
-              q.isEmpty ||
-              t.title.toLowerCase().contains(q) ||
-              t.topic.toLowerCase().contains(q),
-        )
-        .toList(growable: false);
-  }
+  List<EngineThread> get filteredThreads =>
+      threadStore.filteredThreadsFor(prefs.sidebarFilterQuery.value);
 
   List<EngineThread> get pinnedThreads =>
-      filteredThreads.where((t) => t.isPinned).toList(growable: false);
+      threadStore.pinnedThreadsFor(prefs.sidebarFilterQuery.value);
 
   BranchSlotInfo? branchInfoFor(EngineNode node) {
     final parentKey = threadStore.parentKeyOf(node);
@@ -290,7 +283,7 @@ class FolioController extends FolioControllerBase
       siblings.length - 1,
     );
     threadStore.branchSelectionVersion++;
-    notifyListeners();
+    notify(StoreMask.thread);
   }
 
   void selectSiblingNodeById(String parentKey, String nodeId) {
@@ -301,7 +294,7 @@ class FolioController extends FolioControllerBase
     threadStore.selectedChildIndex[parentKey] = idx;
     threadStore.branchSelectionVersion++;
     threadStore.branchGeneration++;
-    notifyListeners();
+    notify(StoreMask.threadCtx);
   }
 
   int? get activeContextLimitOrFetch {
@@ -340,7 +333,7 @@ class FolioController extends FolioControllerBase
           .then((info) {
             if (catalog.contextLimitModel != key) return;
             catalog.modelInfo = info;
-            notifyListeners();
+            notify(StoreMask.provider);
           })
           .catchError((Object e) => noteNonFatal('model_info', e)),
     );
@@ -350,7 +343,7 @@ class FolioController extends FolioControllerBase
           .then((limit) {
             if (catalog.contextLimitModel != key) return;
             catalog.contextLimit = limit;
-            notifyListeners();
+            notify(StoreMask.provider);
           })
           .catchError((Object e) => noteNonFatal('context_limit', e)),
     );
@@ -410,7 +403,7 @@ class FolioController extends FolioControllerBase
       if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
       syncChatFolder();
       showToast(L10nKey.toastSettingsSaved);
-      notify();
+      notify(StoreMask.thread | StoreMask.catalog);
       return saved;
     } catch (e) {
       fail(e);
@@ -418,26 +411,18 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  Future<void> deleteProject(String projectId) async {
-    try {
-      await gateway.deleteProject(projectId);
-      if (catalog.editingProjectId == projectId)
-        catalog.editingProjectId = null;
-      await _reloadProjectsAndChats();
-      showToast(L10nKey.toastDeleted);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> deleteProject(String projectId) => guardVoid(() async {
+    await gateway.deleteProject(projectId);
+    if (catalog.editingProjectId == projectId) catalog.editingProjectId = null;
+    await _reloadProjectsAndChats();
+    showToast(L10nKey.toastDeleted);
+  });
 
-  Future<void> moveThreadToProject(String threadId, String? projectId) async {
-    try {
-      await gateway.moveThreadToProject(threadId, projectId);
-      await _reloadProjectsAndChats();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> moveThreadToProject(String threadId, String? projectId) =>
+      guardVoid(() async {
+        await gateway.moveThreadToProject(threadId, projectId);
+        await _reloadProjectsAndChats();
+      });
 
   EngineProject? get folderProject => switch (projectOf(activeThread)) {
     final p? when p.folderPath.trim().isNotEmpty => p,
@@ -454,14 +439,11 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  Future<void> approveProjectHooks(String folder, String digest) async {
-    try {
-      await gateway.approveWorkspaceHooks(folder.trim(), digest);
-      showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> approveProjectHooks(String folder, String digest) =>
+      guardVoid(() async {
+        await gateway.approveWorkspaceHooks(folder.trim(), digest);
+        showToast(L10nKey.toastSettingsSaved);
+      });
 
   Future<void> createChatInProject(String projectId) =>
       createNewFolio(projectId: projectId);
@@ -472,13 +454,11 @@ class FolioController extends FolioControllerBase
       gateway.listThreads(),
     ).wait;
     catalog.projects = projects;
-    threadStore.threads = withoutPendingDeletes(threads);
-    final activeId = threadStore.activeThread?.id;
-    threadStore.activeThread =
-        threadStore.threads.where((t) => t.id == activeId).firstOrNull ??
-        threadStore.activeThread;
+    threadStore
+      ..threads = withoutPendingDeletes(threads)
+      ..syncActiveThreadFromList();
     syncChatFolder();
-    notify();
+    notify(StoreMask.thread | StoreMask.catalog);
   }
 
   @override
@@ -518,7 +498,7 @@ class FolioController extends FolioControllerBase
         ? await gateway.getThreadSpendMicros(threadId)
         : null;
     if (threadStore.activeThread?.id != threadId) return;
-    threadStore.nodes = page.nodes;
+    threadStore.nodes = threadStore.visibleNodesFor(threadId, page.nodes);
     threadStore.hasEarlierNodes = page.earlier;
     threadStore.partialThreadSpendMicros = spend;
   }
@@ -551,7 +531,7 @@ class FolioController extends FolioControllerBase
       threadStore.selectedChildIndex.remove('__root__');
       threadStore.branchSelectionVersion++;
       if (!more) threadStore.partialThreadSpendMicros = null;
-      notify();
+      notify(StoreMask.thread);
       return page.isNotEmpty;
     } catch (e) {
       fail(e);
@@ -571,31 +551,40 @@ class FolioController extends FolioControllerBase
   @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
-  Future<void> _refreshActiveThreadMeta(
+  Future<int> _refreshActiveThreadMeta(
     String tag,
-    Future<bool> Function(String tid, bool Function() isAlive) loader,
-  ) async {
+    Future<bool> Function(String tid, bool Function() isAlive) loader, {
+    bool notifyOnComplete = true,
+  }) async {
     final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
+    if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
     try {
-      if (await loader(tid, () => isStillOn(tid, gen))) notify();
+      final changed = await loader(tid, () => isStillOn(tid, gen));
+      if (!changed) return 0;
+      if (notifyOnComplete) notify(StoreMask.thread);
+      return StoreMask.thread;
     } catch (e) {
       noteNonFatal(tag, e);
+      return 0;
     }
   }
 
   @override
-  Future<void> refreshThreadSummary() => _refreshActiveThreadMeta(
-    'thread_summary',
-    (tid, alive) => threadStore.loadThreadSummary(gateway, tid, alive),
-  );
+  Future<int> refreshThreadSummary({bool notifyOnComplete = true}) =>
+      _refreshActiveThreadMeta(
+        'thread_summary',
+        (tid, alive) => threadStore.loadThreadSummary(gateway, tid, alive),
+        notifyOnComplete: notifyOnComplete,
+      );
 
   @override
-  Future<void> refreshTreeOutline() => _refreshActiveThreadMeta(
-    'tree_outline',
-    (tid, alive) => threadStore.loadTreeOutline(gateway, tid, alive),
-  );
+  Future<int> refreshTreeOutline({bool notifyOnComplete = true}) =>
+      _refreshActiveThreadMeta(
+        'tree_outline',
+        (tid, alive) => threadStore.loadTreeOutline(gateway, tid, alive),
+        notifyOnComplete: notifyOnComplete,
+      );
 
   void _patchQuiet(EngineSettings Function(EngineSettings s) patch) =>
       unawaited(applySettingsPatch(patch, quiet: true));
@@ -624,8 +613,8 @@ class FolioController extends FolioControllerBase
   );
 
   @override
-  void dismissToast() {
+  void dismissToast({bool triggerExpire = false}) {
     if (session.disposed) return;
-    toast.dismiss();
+    toast.dismiss(triggerExpire: triggerExpire);
   }
 }

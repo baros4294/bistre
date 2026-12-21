@@ -16,6 +16,7 @@ pub(crate) mod media;
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
@@ -51,8 +52,8 @@ pub(crate) use context::{
 };
 pub(crate) use daemon::{ipc_pool, ipc_relaunch, off_worker};
 pub(crate) use engine::{
-    chat_extras, durability, engine_client, engine_extras, engine_grounding, engine_rpc,
-    engine_runs, events, run_commit, wallet,
+    chat_extras, durability, engine_client, engine_grounding, engine_rpc, engine_runs, events,
+    run_commit, wallet,
 };
 pub(crate) use mcp::{mcp_era, mcp_listen, mcp_refresh, mcp_registry, mcp_stdio, mcp_tasks};
 pub(crate) use media::{
@@ -114,7 +115,7 @@ pub use platform::diag_log::{
     record_slow_cold_start, record_slow_query,
 };
 #[doc(hidden)]
-pub use providers::sse::SseFramer;
+pub use providers::{sse::SseFramer, wire_stream::StreamState};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

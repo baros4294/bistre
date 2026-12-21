@@ -95,36 +95,48 @@ pub(crate) fn enforce_role_alternation(history: Vec<NodeRecord>) -> Vec<NodeReco
 
 /// [`enforce_role_alternation`], optionally keeping a trailing assistant turn: resuming a
 /// paused turn (Anthropic `pause_turn`) sends that turn back as-is so the model continues it.
+#[cfg(test)]
 pub(crate) fn enforce_role_alternation_with(
     history: Vec<NodeRecord>,
     keep_assistant_tail: bool,
 ) -> Vec<NodeRecord> {
-    let mut out: Vec<NodeRecord> = Vec::with_capacity(history.len());
-    for node in history {
+    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(history);
+    enforce_role_alternation_parsed(parsed, keep_assistant_tail)
+}
+
+/// [`enforce_role_alternation_with`] over pre-parsed history without re-parsing metadata.
+pub(crate) fn enforce_role_alternation_parsed(
+    history: crate::context::parsed_history::ParsedHistory<Vec<NodeRecord>>,
+    keep_assistant_tail: bool,
+) -> Vec<NodeRecord> {
+    let (nodes, metas) = history.into_parts();
+    let mut out: Vec<(NodeRecord, bool)> = Vec::with_capacity(nodes.len());
+    for (node, meta) in nodes.into_iter().zip(metas) {
+        let has_tool_calls = node.role == NodeRole::Assistant && !meta.tool_calls.is_empty();
         let Some(side) = replay_role(node.role) else {
-            out.push(node);
+            out.push((node, has_tool_calls));
             continue;
         };
-        if let Some(prev) = out.last_mut()
+        if let Some((prev, prev_has_tools)) = out.last_mut()
             && replay_role(prev.role) == Some(side)
             && !crate::goal::is_goal_reminder(prev)
             && !crate::goal::is_goal_reminder(&node)
-            && !(!side && (assistant_has_tool_calls(prev) || assistant_has_tool_calls(&node)))
+            && !(!side && (*prev_has_tools || has_tool_calls))
         {
             coalesce_same_side(prev, &node);
             merge_node_attachments(prev, &node);
             continue;
         }
-        out.push(node);
+        out.push((node, has_tool_calls));
     }
     while !keep_assistant_tail
         && out
             .last()
-            .is_some_and(|n| replay_role(n.role) == Some(false))
+            .is_some_and(|(n, _)| replay_role(n.role) == Some(false))
     {
         out.pop();
     }
-    out
+    out.into_iter().map(|(n, _)| n).collect()
 }
 
 fn coalesce_same_side(prev: &mut NodeRecord, node: &NodeRecord) {

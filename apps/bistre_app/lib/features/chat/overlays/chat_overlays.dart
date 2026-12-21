@@ -210,7 +210,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 620.0);
 
-    return _OverlayModalFrame(
+    return _overlayModalFrame(
+      theme,
       onClose: widget.onClose,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       maxWidth: maxW,
@@ -239,89 +240,87 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
           ),
         ],
       ),
-      body: ScrollEdgeFade(
+      body: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The plain summary first: model, tokens, time, cost.
-              if (widget.node.usageMeta case final usage?) ...[
-                InkText(
-                  usage.providerName.isEmpty
-                      ? l10n.isolate(usage.modelId)
-                      : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
-                          'model': l10n.isolate(usage.modelId),
-                          'provider': l10n.isolate(usage.providerName),
-                        }),
-                  role: InkTextRole.labelStrong,
-                ),
-                const SizedBox(height: BistreSpacing.s8),
-                UsageBreakdownRows(usage: usage),
-                const SizedBox(height: BistreSpacing.s16),
-              ],
-              if (sources.isNotEmpty) ...[
-                InkText(
-                  l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-                    'count': sources.length,
-                  }),
-                  role: InkTextRole.labelStrong,
-                  color: theme.accentBrass,
-                ),
-                const SizedBox(height: BistreSpacing.s8),
-                for (final source in sources) ...[
-                  GroundingSourceRow(
-                    source: source,
-                    onOpenLink: () => widget.controller.openLink(source.url),
-                    onCopyLink: () =>
-                        unawaited(widget.controller.copyText(source.url)),
-                  ),
-                  const SizedBox(height: BistreSpacing.s4),
-                ],
-                const SizedBox(height: BistreSpacing.s12),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.chatTurnRawMetadata),
-                      role: InkTextRole.labelStrong,
-                    ),
-                  ),
-                  BistreIconButton(
-                    icon: _showRaw
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    size: 14,
-                    semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
-                    onPressed: () => setState(() => _showRaw = !_showRaw),
-                  ),
-                ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The plain summary first: model, tokens, time, cost.
+            if (widget.node.usageMeta case final usage?) ...[
+              InkText(
+                usage.providerName.isEmpty
+                    ? l10n.isolate(usage.modelId)
+                    : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                        'model': l10n.isolate(usage.modelId),
+                        'provider': l10n.isolate(usage.providerName),
+                      }),
+                role: InkTextRole.labelStrong,
               ),
-              DisclosureReveal(
-                open: _showRaw,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s8,
-                  ),
-                  child: FolioSurface(
-                    borderRadius: 8,
-                    child: InkText(pretty, role: InkTextRole.codeBlock),
-                  ),
-                ),
-              ),
-              if (_exchange case final exchange?)
-                FutureBuilder<EngineRawExchange?>(
-                  future: exchange,
-                  builder: (context, snap) => _RawExchangeRows(
-                    loading: snap.connectionState != ConnectionState.done,
-                    exchange: snap.data,
-                    onCopy: (text) =>
-                        unawaited(widget.controller.copyText(text)),
-                  ),
-                ),
+              const SizedBox(height: BistreSpacing.s8),
+              UsageBreakdownRows(usage: usage),
+              const SizedBox(height: BistreSpacing.s16),
             ],
-          ),
+            if (sources.isNotEmpty) ...[
+              InkText(
+                l10n.t(L10nKey.chatTurnSources, <String, Object?>{
+                  'count': sources.length,
+                }),
+                role: InkTextRole.labelStrong,
+                color: theme.accentBrass,
+              ),
+              const SizedBox(height: BistreSpacing.s8),
+              for (final source in sources) ...[
+                GroundingSourceRow(
+                  source: source,
+                  onOpenLink: () => widget.controller.openLink(source.url),
+                  onCopyLink: () =>
+                      unawaited(widget.controller.copyText(source.url)),
+                ),
+                const SizedBox(height: BistreSpacing.s4),
+              ],
+              const SizedBox(height: BistreSpacing.s12),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.chatTurnRawMetadata),
+                    role: InkTextRole.labelStrong,
+                  ),
+                ),
+                BistreIconButton(
+                  icon: _showRaw
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  size: 14,
+                  expanded: _showRaw,
+                  semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
+                  onPressed: () => setState(() => _showRaw = !_showRaw),
+                ),
+              ],
+            ),
+            DisclosureReveal(
+              open: _showRaw,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  top: BistreSpacing.s8,
+                ),
+                child: FolioSurface(
+                  borderRadius: 8,
+                  child: InkText(pretty, role: InkTextRole.codeBlock),
+                ),
+              ),
+            ),
+            if (_exchange case final exchange?)
+              FutureBuilder<EngineRawExchange?>(
+                future: exchange,
+                builder: (context, snap) => _RawExchangeRows(
+                  loading: snap.connectionState != ConnectionState.done,
+                  exchange: snap.data,
+                  onCopy: (text) => unawaited(widget.controller.copyText(text)),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -392,7 +391,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
     return Padding(
@@ -403,7 +401,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           ? InkText(
               l10n.t(L10nKey.chatTurnRawGone),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -431,7 +428,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                     child: InkText(
                       l10n.t(L10nKey.chatTurnRawTruncated),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                     ),
                   ),
               ],
@@ -576,7 +572,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         ),
     ];
 
-    return _OverlayModalFrame(
+    return _overlayModalFrame(
+      theme,
       onClose: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
       maxWidth: maxW,
@@ -605,7 +602,6 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                     l10n.fileSize(att.sizeBytes),
                   ]),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               ],
             ),
@@ -659,6 +655,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               policy: ResizeImagePolicy.fit,
             ),
             fit: BoxFit.contain,
+            semanticLabel: att.name.trim().isNotEmpty
+                ? att.name.trim()
+                : l10n.t(L10nKey.viewerImageFallback),
             errorBuilder: (_, _, _) =>
                 _note(theme, l10n.t(L10nKey.viewerNoPreview)),
           ),
@@ -674,13 +673,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     return FutureBuilder<(String, bool)?>(
       future: text,
       builder: (context, snap) {
-        if (snap.hasError) {
-          return _note(theme, l10n.t(L10nKey.viewerNoPreview));
-        }
         if (snap.connectionState != ConnectionState.done) {
           return const SizedBox(height: 48);
         }
-        final data = snap.data;
+        final data = snap.hasError ? null : snap.data;
         if (data == null) {
           return _note(theme, l10n.t(L10nKey.viewerNoPreview));
         }
@@ -710,16 +706,14 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       Flexible(
         child: Stack(
           children: [
-            ScrollEdgeFade(
+            ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
-              child: SingleChildScrollView(
-                child: FolioSurface(
-                  borderRadius: 8,
-                  child: SelectableRegion(
-                    selectionControls: _selection,
-                    contextMenuBuilder: buildBistreSelectableContextMenu,
-                    child: InkText(text, role: InkTextRole.codeBlock),
-                  ),
+              child: FolioSurface(
+                borderRadius: 8,
+                child: SelectableRegion(
+                  selectionControls: _selection,
+                  contextMenuBuilder: buildBistreSelectableContextMenu,
+                  child: InkText(text, role: InkTextRole.codeBlock),
                 ),
               ),
             ),
@@ -747,7 +741,6 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         ),
     ],
@@ -757,58 +750,43 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 /// Longest side an attachment preview is decoded at.
 const int kMaxPreviewDecodePx = 2560;
 
-class _OverlayModalFrame extends StatelessWidget {
-  const _OverlayModalFrame({
-    required this.onClose,
-    required this.reduceMotionOverride,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.header,
-    required this.body,
-    this.footer,
-  });
-
-  final VoidCallback onClose;
-  final bool reduceMotionOverride;
-  final double maxWidth;
-  final double maxHeight;
-  final Widget header;
-  final Widget body;
-  final Widget? footer;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return FolioModalBackdrop(
-      onDismiss: onClose,
-      reduceMotionOverride: reduceMotionOverride,
-      child: GestureDetector(
-        onTap: () {},
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-          child: FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: 12,
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            boxShadow: theme.floatingShadow,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const SizedBox(height: BistreSpacing.s12),
-                const FolioDivider(),
-                const SizedBox(height: BistreSpacing.s12),
-                Flexible(child: body),
-                if (footer case final footerWidget?) ...[
-                  const SizedBox(height: BistreSpacing.s12),
-                  footerWidget,
-                ],
-              ],
-            ),
-          ),
+Widget _overlayModalFrame(
+  BistreThemeData theme, {
+  required VoidCallback onClose,
+  required bool reduceMotionOverride,
+  required double maxWidth,
+  required double maxHeight,
+  required Widget header,
+  required Widget body,
+  Widget? footer,
+}) => FolioModalBackdrop(
+  onDismiss: onClose,
+  reduceMotionOverride: reduceMotionOverride,
+  child: GestureDetector(
+    onTap: () {},
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+      child: FolioSurface(
+        tone: FolioTone.elevated,
+        borderRadius: 12,
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        boxShadow: theme.floatingShadow,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: BistreSpacing.s12),
+            const FolioDivider(),
+            const SizedBox(height: BistreSpacing.s12),
+            Flexible(child: body),
+            if (footer case final footerWidget?) ...[
+              const SizedBox(height: BistreSpacing.s12),
+              footerWidget,
+            ],
+          ],
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

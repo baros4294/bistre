@@ -1,13 +1,18 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../motion/bistre_motion_widgets.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'hover_hint.dart';
+import 'overlay_focus_trap.dart';
+
+export 'overlay_focus_trap.dart';
 
 /// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
 /// dismiss the topmost popover before closing panels or exiting the app.
@@ -28,8 +33,9 @@ abstract final class AnchoredPopoverRegistry {
   /// Whether at least one anchored popover is currently open.
   static bool get hasOpen => _stack.isNotEmpty;
 
-  /// Dismisses the topmost open popover and returns `true`, or `false` if none are open.
+  /// Dismisses any active hover hint or the topmost open popover and returns `true`.
   static bool dismissTop() {
+    if (HoverHint.dismissActive()) return true;
     if (_stack.isEmpty) return false;
     final top = _stack.removeLast();
     top();
@@ -66,9 +72,17 @@ Widget overlayDismissBackdrop(
 );
 
 /// Restores keyboard focus to [node] on the next frame if it is still mounted and focusable.
-void restoreFocusNextFrame(FocusNode? node) {
+/// When [onlyIfUnclaimed] is true, skips restoration if another focusable node has already
+/// claimed primary focus (for example, when an action opens a dialog or focuses an input).
+void restoreFocusNextFrame(FocusNode? node, {bool onlyIfUnclaimed = false}) {
   if (node == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (onlyIfUnclaimed) {
+      final current = FocusManager.instance.primaryFocus;
+      if (current != null && current != FocusManager.instance.rootScope) {
+        return;
+      }
+    }
     final ctx = node.context;
     if (ctx != null && ctx.mounted && node.canRequestFocus) {
       node.requestFocus();
@@ -83,12 +97,19 @@ abstract final class PopoverPlacement {
   /// Space kept between a popover and the window edge.
   static const double margin = 12;
 
-  /// [preferred] capped to the window width less the margins.
-  static double popoverWidthFor(BuildContext context, double preferred) =>
-      math.max(
-        0,
-        math.min(preferred, MediaQuery.sizeOf(context).width - 2 * margin),
-      );
+  /// [preferred] scaled for the current text size (up to [kMaxTextScaledWidthFactor])
+  /// when [scaleWithText] is true, then capped to the window width less the margins.
+  static double popoverWidthFor(
+    BuildContext context,
+    double preferred, {
+    bool scaleWithText = true,
+  }) => math.max(
+    0,
+    math.min(
+      scaleWithText ? textScaledWidth(context, preferred) : preferred,
+      MediaQuery.sizeOf(context).width - 2 * margin,
+    ),
+  );
 
   /// Horizontal offset for a popover of [width] whose start ([alignStart]) or end edge is
   /// aligned with the same edge of the trigger owning [anchor], so it stays fully on screen.
@@ -221,6 +242,7 @@ class BistreAnchoredPopover extends StatefulWidget {
     required this.preferredWidth,
     required this.child,
     this.minWidth,
+    this.scaleWidthWithText = true,
     this.preferredMaxHeight = 460,
     this.minAboveBeforeFlip = 360,
     this.alignStart = true,
@@ -228,9 +250,12 @@ class BistreAnchoredPopover extends StatefulWidget {
     this.preferBelow = false,
     this.reduceMotionOverride = false,
     this.padding = defaultPadding,
+    this.scrollable = false,
     this.surfaceKey,
     this.borderRadius = BistreRadius.r12,
     this.verticalGap = 8,
+    this.autofocus = true,
+    this.onSurfaceHoverChanged,
   });
 
   static const EdgeInsetsDirectional defaultPadding =
@@ -241,6 +266,7 @@ class BistreAnchoredPopover extends StatefulWidget {
   final VoidCallback onDismiss;
   final double preferredWidth;
   final double? minWidth;
+  final bool scaleWidthWithText;
   final double preferredMaxHeight;
   final double minAboveBeforeFlip;
   final bool alignStart;
@@ -248,9 +274,12 @@ class BistreAnchoredPopover extends StatefulWidget {
   final bool preferBelow;
   final bool reduceMotionOverride;
   final EdgeInsetsGeometry padding;
+  final bool scrollable;
   final Key? surfaceKey;
   final double borderRadius;
   final double verticalGap;
+  final bool autofocus;
+  final ValueChanged<bool>? onSurfaceHoverChanged;
   final Widget child;
 
   @override
@@ -261,14 +290,34 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   final FocusScopeNode _scope = FocusScopeNode(
     debugLabel: 'bistre_anchored_popover',
   );
+  late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard((_) {
+    _dismiss();
+    return true;
+  });
   FocusNode? _returnFocus;
   bool _restored = false;
 
   @override
   void initState() {
     super.initState();
-    _returnFocus = FocusManager.instance.primaryFocus;
+    if (widget.autofocus) {
+      _returnFocus = FocusManager.instance.primaryFocus;
+    } else {
+      _escapeGuard.setActive(true);
+    }
     AnchoredPopoverRegistry.register(_dismiss);
+  }
+
+  @override
+  void didUpdateWidget(BistreAnchoredPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.autofocus && widget.autofocus) {
+      _escapeGuard.setActive(false);
+      _returnFocus ??= FocusManager.instance.primaryFocus;
+      _scope.requestFocus();
+    } else if (oldWidget.autofocus && !widget.autofocus) {
+      _escapeGuard.setActive(true);
+    }
   }
 
   void _restoreFocus() {
@@ -276,10 +325,11 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     _restored = true;
     final back = _returnFocus;
     _returnFocus = null;
-    restoreFocusNextFrame(back);
+    if (back != null) restoreFocusNextFrame(back);
   }
 
   void _dismiss() {
+    _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus();
     widget.onDismiss();
@@ -287,39 +337,11 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
 
   @override
   void dispose() {
+    _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
     _restoreFocus();
     _scope.dispose();
     super.dispose();
-  }
-
-  void _cycleScopedFocus(bool backward) {
-    final nodes = _scope.traversalDescendants
-        .where((n) => n.canRequestFocus && !n.skipTraversal)
-        .toList(growable: false);
-    if (nodes.isEmpty) return;
-    final cur = FocusManager.instance.primaryFocus;
-    final idx = cur == null ? -1 : nodes.indexOf(cur);
-    final step = backward ? -1 : 1;
-    final next = idx < 0
-        ? (backward ? nodes.length - 1 : 0)
-        : (idx + step + nodes.length) % nodes.length;
-    nodes[next].requestFocus();
-  }
-
-  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      _dismiss();
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.tab) {
-      _cycleScopedFocus(HardwareKeyboard.instance.isShiftPressed);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
   }
 
   Widget _buildBackdrop(BistreThemeData theme, bool phone) => Positioned.fill(
@@ -343,81 +365,128 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
         : AlignmentDirectional.topEnd;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.of(context);
+  Widget _wrapSurface(Widget surface) {
+    final onHover = widget.onSurfaceHoverChanged;
+    if (onHover == null) return surface;
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => onHover(true),
+      onExit: (_) => onHover(false),
+      child: surface,
+    );
+  }
+
+  ({BoxConstraints box, double shift, bool openBelow}) _resolvePlacement(
+    BuildContext context,
+  ) {
     final maxW = PopoverPlacement.popoverWidthFor(
       context,
       widget.preferredWidth,
+      scaleWithText: widget.scaleWidthWithText,
     );
     final minW = widget.minWidth == null
         ? maxW
-        : math.min(maxW, widget.minWidth!);
-    final shift = PopoverPlacement.popoverShiftFor(
-      widget.anchorContext,
-      width: maxW,
-      alignStart: widget.alignStart,
-    );
+        : math.min(
+            maxW,
+            widget.scaleWidthWithText
+                ? textScaledWidth(context, widget.minWidth!)
+                : widget.minWidth!,
+          );
     final v = PopoverPlacement.verticalPlacementFor(
       widget.anchorContext,
-      preferredMaxHeight: widget.preferredMaxHeight,
+      preferredMaxHeight:
+          widget.preferredMaxHeight * math.max(1.0, textScaleOf(context)),
       minAboveBeforeFlip: widget.minAboveBeforeFlip,
       preferAbove: widget.preferAbove,
       preferBelow: widget.preferBelow,
     );
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            _buildBackdrop(theme, isPhoneWidth(context)),
-            CompositedTransformFollower(
-              link: widget.link,
-              showWhenUnlinked: false,
-              targetAnchor: _anchorEdge(v.openBelow, true).resolve(dir),
-              followerAnchor: _anchorEdge(v.openBelow, false).resolve(dir),
-              offset: Offset(
-                shift,
-                v.openBelow ? widget.verticalGap : -widget.verticalGap,
-              ),
-              child: FolioFadeSlide(
-                beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
-                fade: false,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                child: FocusScope(
-                  node: _scope,
-                  autofocus: true,
-                  child: FocusTraversalGroup(
-                    policy: OrderedTraversalPolicy(),
-                    child: Focus(
-                      autofocus: true,
-                      skipTraversal: true,
-                      onKeyEvent: _handleKey,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: minW,
-                          maxWidth: maxW,
-                          maxHeight: v.maxHeight,
-                        ),
-                        child: FolioSurface(
-                          key: widget.surfaceKey,
-                          tone: FolioTone.elevated,
-                          borderRadius: widget.borderRadius,
-                          padding: widget.padding,
-                          boxShadow: theme.floatingShadow,
-                          child: widget.child,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+    return (
+      box: BoxConstraints(
+        minWidth: minW,
+        maxWidth: maxW,
+        maxHeight: v.maxHeight,
+      ),
+      shift: PopoverPlacement.popoverShiftFor(
+        widget.anchorContext,
+        width: maxW,
+        alignStart: widget.alignStart,
+      ),
+      openBelow: v.openBelow,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final dir = Directionality.of(context);
+    final p = _resolvePlacement(context);
+    final follower = CompositedTransformFollower(
+      link: widget.link,
+      showWhenUnlinked: false,
+      targetAnchor: _anchorEdge(p.openBelow, true).resolve(dir),
+      followerAnchor: _anchorEdge(p.openBelow, false).resolve(dir),
+      offset: Offset(
+        p.shift,
+        p.openBelow ? widget.verticalGap : -widget.verticalGap,
+      ),
+      child: FolioFadeSlide(
+        beginOffset: Offset(0, p.openBelow ? -0.05 : 0.05),
+        fade: false,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        child: BistreOverlayFocusTrap(
+          focusScopeNode: _scope,
+          debugLabel: 'bistre_anchored_popover',
+          autofocus: widget.autofocus,
+          restoreFocus: false,
+          onDismiss: _dismiss,
+          child: _wrapSurface(
+            ConstrainedBox(
+              constraints: p.box,
+              child: FolioSurface(
+                key: widget.surfaceKey,
+                tone: FolioTone.elevated,
+                borderRadius: widget.borderRadius,
+                padding: widget.scrollable
+                    ? EdgeInsetsDirectional.zero
+                    : widget.padding,
+                boxShadow: theme.floatingShadow,
+                child: widget.scrollable
+                    ? ScrollEdgeFade.singleChild(
+                        padding: widget.padding,
+                        child: widget.child,
+                      )
+                    : widget.child,
               ),
             ),
-          ],
+          ),
         ),
+      ),
+    );
+    if (!widget.autofocus) {
+      return Stack(children: [follower]);
+    }
+    return modalRouteSemantics(
+      child: Stack(
+        children: [_buildBackdrop(theme, isPhoneWidth(context)), follower],
       ),
     );
   }
 }
+
+/// Anchors a [FolioOverlay] trigger with [CompositedTransformTarget] and exposes live open state.
+Widget anchoredPopoverTrigger({
+  required FolioOverlayController controller,
+  required LayerLink link,
+  required WidgetBuilder overlayBuilder,
+  required Widget Function(BuildContext context, bool isOpen) builder,
+}) => FolioOverlay(
+  controller: controller,
+  overlayBuilder: overlayBuilder,
+  child: CompositedTransformTarget(
+    link: link,
+    child: ValueListenableBuilder<bool>(
+      valueListenable: controller.openListenable,
+      builder: (context, isOpen, _) => builder(context, isOpen),
+    ),
+  ),
+);

@@ -18,11 +18,16 @@ pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
 };
+mod generation;
+pub use generation::{GenerationParams, ReasoningEffort};
+pub mod presets;
+pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
 mod queries;
 mod records;
 mod rpc_meta;
 mod settings;
 pub mod spend;
+mod sync;
 mod text_utils;
 pub use queries::{
     BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode,
@@ -38,7 +43,8 @@ pub use records::{
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
-pub use spend::{PurposeUsage, SpendPurpose};
+pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
+pub use sync::*;
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
     resolve_under_data_dir, rewrite_relocatable_kv,
@@ -136,6 +142,9 @@ pub enum DiagnosticKey {
     PowerGuardDegraded,
     #[serde(rename = "diag.daemon.unavailable")]
     DaemonUnavailable,
+    /// The desktop IPC event stream disconnected from `bistre-daemon` after reconnect exhaustion.
+    #[serde(rename = "diag.daemon.disconnected")]
+    DaemonDisconnected,
     #[serde(rename = "diag.network.destination_blocked")]
     NetworkDestinationBlocked,
     #[serde(rename = "diag.provider.rate_limited")]
@@ -222,6 +231,12 @@ pub enum DiagnosticKey {
     ProviderBodyInvalid,
     #[serde(rename = "diag.tool.tier_blocked")]
     ToolTierBlocked,
+    /// The remote sync snapshot is newer than the local revision; pull first or confirm overwrite.
+    #[serde(rename = "diag.sync.conflict")]
+    SyncConflict,
+    /// Snapshot sync transfer, authentication, or decryption failed.
+    #[serde(rename = "diag.sync.failed")]
+    SyncFailed,
     #[serde(rename = "diag.internal.error")]
     InternalError,
 }
@@ -265,6 +280,7 @@ impl DiagnosticKey {
             Self::RunBackoffWaiting => "diag.run.backoff_waiting",
             Self::PowerGuardDegraded => "diag.power.guard_degraded",
             Self::DaemonUnavailable => "diag.daemon.unavailable",
+            Self::DaemonDisconnected => "diag.daemon.disconnected",
             Self::NetworkDestinationBlocked => "diag.network.destination_blocked",
             Self::ProviderRateLimited => "diag.provider.rate_limited",
             Self::ProviderQuotaExhausted => "diag.provider.quota_exhausted",
@@ -297,6 +313,8 @@ impl DiagnosticKey {
             Self::ProviderBodyInvalid => "diag.provider.body_invalid",
             Self::ProviderHeadersCleared => "diag.provider.headers_cleared",
             Self::ToolTierBlocked => "diag.tool.tier_blocked",
+            Self::SyncConflict => "diag.sync.conflict",
+            Self::SyncFailed => "diag.sync.failed",
             Self::InternalError => "diag.internal.error",
         }
     }
@@ -432,133 +450,7 @@ pub struct ProjectRecord {
     pub created_at_ms: i64,
 }
 
-/// Trust preset governing automatic tool execution tiers (Spec 06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TrustPreset {
-    Off,
-    #[serde(alias = "parchment", alias = "parchment_safe")]
-    Strict,
-    GuidedCraft,
-    UnchainedSandbox,
-}
-
-impl TrustPreset {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Strict => "strict",
-            Self::GuidedCraft => "guided_craft",
-            Self::UnchainedSandbox => "unchained_sandbox",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "off" => Self::Off,
-            "unchained_sandbox" | "sandbox" => Self::UnchainedSandbox,
-            "guided_craft" | "guided" => Self::GuidedCraft,
-            // "strict", "parchment", "parchment_safe", and any unknown text: unknown text
-            // never loosens trust.
-            _ => Self::Strict,
-        }
-    }
-}
-
-/// Exact integer generation parameters forwarded cleanly to any LLM wire dialect (zero floats).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GenerationParams {
-    /// Fixed-point temperature in thousandths (`0..=2000`, e.g., `700` = `0.7`).
-    pub temperature_milli: Option<u32>,
-    /// Maximum output tokens (`1..=1_000_000`).
-    pub max_output_tokens: Option<u32>,
-    /// Fixed-point nucleus sampling top-p in thousandths (`0..=1000`, e.g., `950` = `0.95`).
-    pub top_p_milli: Option<u32>,
-    /// Thinking effort to request; [`ReasoningEffort::Adaptive`] lets the model decide dynamically,
-    /// and [`ReasoningEffort::Off`] omits thinking fields on the wire.
-    pub reasoning_effort: ReasoningEffort,
-}
-
-/// How hard a reasoning model should think. Parsed once from the stored setting; providers
-/// map it to their own wire field (`OpenAI` `reasoning.effort`, Anthropic `output_config.effort`
-/// or `thinking.budget_tokens`, Gemini `thinking_level` or `thinkingBudget`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ReasoningEffort {
-    /// Let the provider/model decide thinking depth dynamically (`"adaptive"`, legacy `"default"`).
-    #[default]
-    Adaptive,
-    /// Omit thinking parameters on the wire so always-thinking models never reject with HTTP 400.
-    Off,
-    Minimal,
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-    /// User-supplied custom level string (e.g. `"none"`, `"turbo"`) or positive token budget
-    /// (e.g. `"16384"`), forwarded without silent clamping.
-    Custom(String),
-}
-
-impl ReasoningEffort {
-    /// Maximum UTF-8 characters kept for a custom thinking effort or budget string.
-    const MAX_CUSTOM_CHARS: usize = 64;
-
-    /// Stable setting key (also the OpenAI/Anthropic wire value where one exists).
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Adaptive => "adaptive",
-            Self::Off => "off",
-            Self::Minimal => "minimal",
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-            Self::ExtraHigh => "xhigh",
-            Self::Max => "max",
-            Self::Custom(raw) => raw.as_str(),
-        }
-    }
-
-    /// Positive integer token budget when this is a numeric [`Self::Custom`] value (e.g. `"16384"`).
-    #[must_use]
-    pub fn budget_tokens(&self) -> Option<u32> {
-        let Self::Custom(raw) = self else {
-            return None;
-        };
-        match raw.parse::<u32>() {
-            Ok(n) if n > 0 => Some(n),
-            _ => None,
-        }
-    }
-
-    /// Lenient parse of a stored setting value. Legacy `"default"` and `"auto"` map to
-    /// [`Self::Adaptive`]; non-empty custom values are preserved verbatim in [`Self::Custom`].
-    #[must_use]
-    pub fn parse(raw: &str) -> Self {
-        let cleaned: String = raw
-            .trim()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(Self::MAX_CUSTOM_CHARS)
-            .collect();
-        if cleaned.is_empty() {
-            return Self::Adaptive;
-        }
-        let norm = cleaned.to_ascii_lowercase();
-        match norm.as_str() {
-            "adaptive" | "default" | "auto" => Self::Adaptive,
-            "off" => Self::Off,
-            "minimal" => Self::Minimal,
-            "low" => Self::Low,
-            "medium" => Self::Medium,
-            "high" => Self::High,
-            "xhigh" | "extra" | "extra_high" => Self::ExtraHigh,
-            "max" => Self::Max,
-            _ => Self::Custom(cleaned),
-        }
-    }
-}
+pub use settings::TrustPreset;
 
 pub mod events;
 pub use events::{

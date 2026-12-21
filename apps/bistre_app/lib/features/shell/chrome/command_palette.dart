@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -57,19 +58,18 @@ class _CommandPaletteState extends State<CommandPalette> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final ctx = _itemKeys[index]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration:
-              BistreMotion.shouldReduceMotion(
-                context,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-              )
-              ? Duration.zero
-              : BistreMotion.leaving,
-          alignment: 0.5,
-        );
-      }
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration:
+            BistreMotion.shouldReduceMotion(
+              context,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            )
+            ? Duration.zero
+            : BistreMotion.leaving,
+        alignment: 0.5,
+      );
     });
   }
 
@@ -210,6 +210,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         ? 0
         : _selectedIndex.clamp(0, entries.length - 1);
 
+    final placeholder = l10n.t(L10nKey.palettePlaceholder);
     return FolioModalBackdrop(
       onDismiss: ctrl.closeCommandPalette,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -283,14 +284,14 @@ class _CommandPaletteState extends State<CommandPalette> {
                               child: QuillInput(
                                 controller: _queryController,
                                 focusNode: _queryFocus,
-                                placeholder: l10n.t(L10nKey.palettePlaceholder),
+                                placeholder: placeholder,
+                                semanticsLabel: placeholder,
                                 maxLines: 1,
                                 submitOnEnter: false,
                                 frameless: true,
                                 onSubmitted: () {
-                                  if (entries.isNotEmpty) {
+                                  if (entries.isNotEmpty)
                                     _runEntry(entries[clampedIndex]);
-                                  }
                                 },
                                 onChanged: (q) => setState(() {
                                   _query = q;
@@ -304,45 +305,42 @@ class _CommandPaletteState extends State<CommandPalette> {
                       const FolioDivider(),
                       Flexible(
                         child: entries.isEmpty
-                            ? Padding(
+                            ? BistreLiveStatus.text(
+                                l10n.t(L10nKey.paletteEmpty),
+                                role: InkTextRole.bodyCompact,
+                                color: theme.inkMuted,
+                                textAlign: TextAlign.center,
                                 padding: const EdgeInsetsDirectional.all(
                                   BistreSpacing.s24,
                                 ),
-                                child: InkText(
-                                  l10n.t(L10nKey.paletteEmpty),
-                                  role: InkTextRole.bodyCompact,
-                                  color: theme.inkMuted,
-                                  textAlign: TextAlign.center,
-                                ),
+                                debounce: BistreLiveStatus.defaultDebounce,
                               )
-                            : ScrollEdgeFade(
+                            : ScrollEdgeFade.singleChild(
                                 fadeColor: theme.bgElevated,
-                                child: SingleChildScrollView(
-                                  controller: _scrollCtrl,
-                                  padding: const EdgeInsetsDirectional.fromSTEB(
-                                    8,
-                                    6,
-                                    8,
-                                    10,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      for (
-                                        var index = 0;
-                                        index < entries.length;
-                                        index++
-                                      )
-                                        _buildPaletteRow(
-                                          theme,
-                                          entries,
-                                          index,
-                                          clampedIndex,
-                                        ),
-                                    ],
-                                  ),
+                                controller: _scrollCtrl,
+                                padding: const EdgeInsetsDirectional.fromSTEB(
+                                  8,
+                                  6,
+                                  8,
+                                  10,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (
+                                      var index = 0;
+                                      index < entries.length;
+                                      index++
+                                    )
+                                      _buildPaletteRow(
+                                        theme,
+                                        entries,
+                                        index,
+                                        clampedIndex,
+                                      ),
+                                  ],
                                 ),
                               ),
                       ),
@@ -350,18 +348,18 @@ class _CommandPaletteState extends State<CommandPalette> {
                         const FolioDivider(),
                         ColoredBox(
                           color: theme.bgSurface,
-                          child: const Padding(
-                            padding: EdgeInsetsDirectional.symmetric(
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
                               horizontal: 14,
                               vertical: 7,
                             ),
                             child: Row(
                               children: [
-                                _PaletteKeycaps(combo: _kArrowsKey),
-                                SizedBox(width: 10),
-                                _PaletteKeycaps(combo: _kEnterKey),
-                                Spacer(),
-                                _PaletteKeycaps(combo: _kEscKey),
+                                _paletteKeycaps(theme, _kArrowsKey),
+                                const SizedBox(width: 10),
+                                _paletteKeycaps(theme, _kEnterKey),
+                                const Spacer(),
+                                _paletteKeycaps(theme, _kEscKey),
                               ],
                             ),
                           ),
@@ -404,11 +402,7 @@ class _CommandPaletteState extends State<CommandPalette> {
               10,
               4,
             ),
-            child: InkText(
-              entry.section,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: InkText(entry.section, role: InkTextRole.captionMeta),
           ),
         BistreInteractive(
           semanticsLabel: entry.label,
@@ -419,13 +413,11 @@ class _CommandPaletteState extends State<CommandPalette> {
             }
           },
           onTap: () => _runEntry(entry),
-          builder: (_, _, focused) => DecoratedBox(
+          builder: (_, _, _) => DecoratedBox(
             decoration: BoxDecoration(
               color: isSelected ? theme.bgSurface : null,
               borderRadius: BistreRadius.control,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 1.5)
-                  : isSelected
+              border: isSelected
                   ? Border.all(color: theme.borderControl)
                   : null,
             ),
@@ -458,13 +450,9 @@ class _CommandPaletteState extends State<CommandPalette> {
                     if (entry.isKeyCombo && isTouchPlatform)
                       const SizedBox.shrink()
                     else if (entry.isKeyCombo)
-                      _PaletteKeycaps(combo: entry.shortcut)
+                      _paletteKeycaps(theme, entry.shortcut)
                     else
-                      InkText(
-                        entry.shortcut,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
-                      ),
+                      InkText(entry.shortcut, role: InkTextRole.captionMeta),
                   ],
                 ],
               ),
@@ -476,47 +464,39 @@ class _CommandPaletteState extends State<CommandPalette> {
   }
 }
 
-class _PaletteKeycaps extends StatelessWidget {
-  const _PaletteKeycaps({required this.combo});
-
-  final String combo;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final keys = combo.split('+');
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < keys.length; i++) ...[
-            if (i > 0) const SizedBox(width: 3),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: theme.borderHairline),
+Widget _paletteKeycaps(BistreThemeData theme, String combo) {
+  final keys = combo.split('+');
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < keys.length; i++) ...[
+          if (i > 0) const SizedBox(width: 3),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.chip,
+              border: Border.all(color: theme.borderHairline),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 6,
+                vertical: 2,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
-                child: Text(
-                  keys[i],
-                  style: BistreTypography.codeBlock(
-                    theme.inkMuted,
-                    config: theme.typography,
-                  ).copyWith(fontSize: 11, height: 14 / 11),
-                ),
+              child: Text(
+                keys[i],
+                style: BistreTypography.codeBlock(
+                  theme.inkMuted,
+                  config: theme.typography,
+                ).copyWith(fontSize: 11, height: 14 / 11),
               ),
             ),
-          ],
+          ),
         ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class _PaletteEntry {

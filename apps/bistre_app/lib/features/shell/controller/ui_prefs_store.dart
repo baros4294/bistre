@@ -55,6 +55,55 @@ class UiPrefsStore extends ChangeNotifier {
   String profileAvatarPath = '';
   String? highlightedSettingKey;
   String? pendingSettingsSectionKey;
+  String? pendingSettingsAnchorKey;
+  String? pendingSettingsDisclosureId;
+  int settingsNavigationSeq = 0;
+
+  void openSettingsState({
+    required SettingsTab? tab,
+    String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
+    String? settingKey,
+    bool clearTarget = false,
+  }) {
+    if (clearTarget) {
+      clearSettingsTarget(clearHighlight: true);
+    } else {
+      setSettingsTarget(
+        anchorKey: anchorKey,
+        disclosureId: disclosureId,
+        settingKey: settingKey,
+      );
+    }
+    pendingSettingsSectionKey = sectionKey;
+    commandPaletteOpen = false;
+    settingsOpenedExplicitly = tab != null;
+    settingsTab = tab ?? SettingsTab.providers;
+    settingsOpen = true;
+  }
+
+  void setSettingsTarget({
+    String? anchorKey,
+    String? disclosureId,
+    String? settingKey,
+  }) {
+    final resolved = (anchorKey != null && anchorKey.isNotEmpty)
+        ? anchorKey
+        : ((settingKey != null && settingKey.isNotEmpty) ? settingKey : null);
+    highlightedSettingKey = resolved;
+    pendingSettingsAnchorKey = resolved;
+    pendingSettingsDisclosureId =
+        (disclosureId != null && disclosureId.isNotEmpty) ? disclosureId : null;
+    settingsNavigationSeq++;
+  }
+
+  void clearSettingsTarget({bool clearHighlight = false}) {
+    if (clearHighlight) highlightedSettingKey = null;
+    pendingSettingsAnchorKey = null;
+    pendingSettingsDisclosureId = null;
+  }
+
   String? lastWindowTitleKey;
   int historyMessageLimit = 0;
   MediaOptions mediaOptions = const MediaOptions();
@@ -82,9 +131,9 @@ class UiPrefsStore extends ChangeNotifier {
     appearance.value = _computeAppearance();
   }
 
-  void notify() {
+  void notify({bool syncAppearance = true}) {
     if (_disposed) return;
-    syncAppearance();
+    if (syncAppearance) this.syncAppearance();
     notifyListeners();
   }
 

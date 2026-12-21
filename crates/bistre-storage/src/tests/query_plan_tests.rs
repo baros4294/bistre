@@ -369,3 +369,180 @@ fn data_dir_relocation_preserves_internal_project_and_workspace_kv_paths() -> Te
     assert_eq!(folders_b.get(1).map(PathBuf::from), Some(external_ws));
     Ok(())
 }
+
+#[test]
+fn get_node_and_get_node_roles_use_unique_id_index_without_thread_scan() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_lookup.sqlite"))?;
+    seed_searchable_corpus(&storage, 6, 40)?;
+    let conn = storage.open_reader()?;
+
+    let get_node_sql =
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+         FROM nodes WHERE id = ?1 AND thread_id = ?2";
+    let node_plan = explain_plan(&conn, get_node_sql, params!["n-plan-000-015", "t-plan-000"])?;
+    assert!(
+        node_plan
+            .iter()
+            .any(|line| line.contains("sqlite_autoindex_nodes_1")),
+        "get_node missed unique id index: {node_plan:?}"
+    );
+    assert!(!has_full_table_scan(&node_plan, "nodes"));
+    let mut node_stmt = conn.prepare(get_node_sql)?;
+    assert_eq!(
+        node_stmt
+            .query_map(
+                params!["n-plan-000-015", "t-plan-000"],
+                thread_repo::map_node_row
+            )?
+            .count(),
+        1
+    );
+    assert_eq!(node_stmt.get_status(StatementStatus::FullscanStep), 0);
+
+    for batch_len in [1_usize, MAX_NODE_ROLE_LOOKUP_IDS] {
+        let roles_sql = node_lookup::node_roles_lookup_sql(batch_len);
+        let owned_ids: Vec<String> = (0..batch_len)
+            .map(|i| format!("n-plan-000-{:03}", i % 40))
+            .collect();
+        let mut args: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(batch_len + 1);
+        let tid = "t-plan-000";
+        args.push(&tid);
+        for id in &owned_ids {
+            args.push(id);
+        }
+        let plan = explain_plan(&conn, &roles_sql, &args)?;
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("sqlite_autoindex_nodes_1")),
+            "get_node_roles({batch_len}) missed unique id index: {plan:?}"
+        );
+        assert!(!has_full_table_scan(&plan, "nodes"));
+    }
+
+    assert!(storage.get_node("t-plan-000", "n-plan-000-015")?.is_some());
+    assert!(storage.get_node("t-plan-001", "n-plan-000-015")?.is_none());
+    assert!(storage.get_node("t-plan-000", "missing-id")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn get_node_roles_deduplicates_bounds_and_filters_by_thread() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("node_roles.sqlite"))?;
+    seed_searchable_corpus(&storage, 2, 4)?;
+
+    let roles = storage.get_node_roles(
+        "t-plan-000",
+        &[
+            "n-plan-000-000",
+            "n-plan-000-000",
+            "n-plan-000-001",
+            "n-plan-001-000",
+            "missing-id",
+            " ",
+        ],
+    )?;
+    assert_eq!(roles.len(), 2);
+    assert_eq!(roles.get("n-plan-000-000"), Some(&NodeRole::User));
+    assert_eq!(roles.get("n-plan-000-001"), Some(&NodeRole::Assistant));
+    assert!(storage.get_node_roles("t-plan-000", &[])?.is_empty());
+
+    let exact_max = vec!["n-plan-000-000"; MAX_NODE_ROLE_LOOKUP_IDS];
+    let exact_roles = storage.get_node_roles("t-plan-000", &exact_max)?;
+    assert_eq!(exact_roles.len(), 1);
+    assert_eq!(exact_roles.get("n-plan-000-000"), Some(&NodeRole::User));
+
+    let too_many = vec!["n-plan-000-000"; MAX_NODE_ROLE_LOOKUP_IDS + 1];
+    let err = storage
+        .get_node_roles("t-plan-000", &too_many)
+        .err()
+        .ok_or("expected node_ids_limit error")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("node_ids_limit"));
+
+    assert_eq!(
+        node_lookup::dedup_node_ids(&[" n-1 ", "n-1", "", "   ", "n-2", "n-2 "]),
+        vec!["n-1", "n-2"]
+    );
+    Ok(())
+}
+
+#[test]
+fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("proj.sqlite"))?;
+    let t1 = storage.create_thread(None, "T1", ThreadMode::Act, None, None)?;
+    let t2 = storage.create_thread(None, "T2", ThreadMode::Act, None, None)?;
+
+    let u1 = storage.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "plain body".to_owned(),
+        Some(r#"{"usage":{"input_tokens":10}}"#.to_owned()),
+    )?;
+    let att_meta_1 = r#"{"attachments":[{"id":"a1","blake3_hex":"aaaa1111","blob_rel_path":"attachments/aaaa1111.txt"}]}"#;
+    storage.append_node(
+        t1.id.clone(),
+        Some(u1.id),
+        NodeRole::User,
+        "with file".to_owned(),
+        Some(att_meta_1.to_owned()),
+    )?;
+    let att_meta_2 = r#"{"attachments":[{"id":"a2","blake3_hex":"bbbb2222","blob_rel_path":"attachments/bbbb2222.txt"}]}"#;
+    storage.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "other thread".to_owned(),
+        Some(att_meta_2.to_owned()),
+    )?;
+    storage.save_attachment(
+        t1.id.clone(),
+        None,
+        "document".to_owned(),
+        "big.pdf".to_owned(),
+        "application/pdf".to_owned(),
+        1024,
+        "sha-t1".to_owned(),
+        "attachments/aaaa1111.pdf".to_owned(),
+        "X".repeat(64 * 1024),
+    )?;
+    storage.enqueue_steering_message(
+        t2.id.clone(),
+        None,
+        "steer",
+        r#"[{"blob_rel_path":"attachments/steer.txt"}]"#.to_owned(),
+    )?;
+
+    let refs = storage.list_attachment_refs(&t1.id)?;
+    assert_eq!(
+        refs,
+        vec![AttachmentRef {
+            sha256: "sha-t1".to_owned(),
+            storage_rel_path: "attachments/aaaa1111.pdf".to_owned(),
+        }]
+    );
+    let t1_meta = storage.list_thread_attachment_meta_jsons(&t1.id)?;
+    assert_eq!(t1_meta, vec![att_meta_1.to_owned()]);
+
+    let live_att = storage.collect_live_attachment_refs()?;
+    assert!(
+        live_att
+            .attachment_rel_paths
+            .contains("attachments/aaaa1111.pdf")
+    );
+    assert_eq!(live_att.node_meta_jsons.len(), 2);
+    assert!(
+        live_att
+            .node_meta_jsons
+            .iter()
+            .all(|m| m.contains("\"attachments\""))
+    );
+
+    let full_snap = storage.collect_live_storage_refs()?;
+    assert_eq!(full_snap.node_meta_jsons.len(), 2);
+    assert_eq!(full_snap.steering_attachments_jsons.len(), 1);
+    Ok(())
+}

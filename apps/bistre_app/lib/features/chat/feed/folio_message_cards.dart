@@ -19,7 +19,6 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
     show PassageBranchPager, buildPassageMenuEntries;
-export 'feed_welcome_desk.dart' show ProviderSetupBanner;
 
 class PinnedContextBanner extends StatelessWidget {
   const PinnedContextBanner({super.key, required this.onClear});
@@ -198,11 +197,10 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 controller: _text,
                 focusNode: _focus,
                 placeholder: l10n.t(L10nKey.chatCompactedTitle),
+                semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
                 maxLines: 12,
                 submitOnEnter: false,
-                onSubmitted: () {
-                  if (canSave) unawaited(_save());
-                },
+                onSubmitted: canSave ? () => unawaited(_save()) : () {},
               )
             else
               InkText(
@@ -518,11 +516,7 @@ class _FeedSystemNote extends StatelessWidget {
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            child: InkText(l10n.t(labelKey), role: InkTextRole.captionMeta),
           ),
         ],
       ),

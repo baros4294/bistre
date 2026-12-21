@@ -70,7 +70,6 @@ pub(crate) struct ExportedAssistant {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,
-    pub(crate) web_tools_enabled: Option<String>,
     pub(crate) tool_permissions: Option<Value>,
     pub(crate) mcp_servers: Vec<McpServerConfig>,
 }
@@ -147,7 +146,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         .collect();
     let agent = ExportedAgentSettings {
         web_search: storage.get_kv_meta("agent.web_search")?,
-        web_tools_enabled: storage.get_kv_meta("agent.web_tools_enabled")?,
         tool_permissions: read_json_kv(storage, "agent.tool_permissions")?,
         mcp_servers,
     };
@@ -207,8 +205,11 @@ pub fn import_settings_json(
         return Err(invalid());
     };
     if obj.contains_key("version") {
-        // Older v2 bundles may carry removed worldbook/card keys; ignore them cleanly.
+        // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
         obj.remove("worldbook_and_cards");
+        if let Some(agent) = obj.get_mut("agent").and_then(Value::as_object_mut) {
+            agent.remove("web_tools_enabled");
+        }
         import_v2_bundle(storage, value, allow_loosening)
     } else {
         import_v1_flat(storage, value, allow_loosening)
@@ -387,9 +388,6 @@ fn collect_agent_kv(
     if let Some(ep) = agent.web_search {
         kv_sets.push(("agent.web_search".to_owned(), ep.trim().to_owned()));
     }
-    if let Some(legacy) = agent.web_tools_enabled {
-        kv_sets.push(("agent.web_tools_enabled".to_owned(), legacy));
-    }
     push_optional_json_kv(
         kv_sets,
         "agent.tool_permissions",
@@ -483,173 +481,5 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::*;
-    use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset};
-
-    #[test]
-    fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let src_dir = tempfile::tempdir()?;
-        let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
-        let mut s = src.load_settings()?;
-        s.user_display_name = "Alice".to_owned();
-        s.active_provider_id = "prov_secret".to_owned();
-        s.active_model_id = "secret-model".to_owned();
-        src.save_settings(s)?;
-
-        let asst = src.create_assistant(
-            "Coder",
-            "Rust helper",
-            "Write concise Rust.",
-            ThreadMode::Act,
-            "CD",
-        )?;
-        src.set_kv_meta(
-            format!("{GREETING_KEY_PREFIX}{}", asst.id),
-            "Ready to build.".to_owned(),
-        )?;
-        src.set_kv_meta(
-            format!("{ASSISTANT_TOOLS_KV_PREFIX}{}", asst.id),
-            serde_json::to_string(&AssistantToolOverrides {
-                trust_preset: Some(TrustPreset::GuidedCraft),
-                web_search_endpoint: Some("duckduckgo".to_owned()),
-                tool_permissions: HashMap::from([("read".to_owned(), "allow".to_owned())]),
-                workspace_root: Some("/local/only".to_owned()),
-            })?,
-        )?;
-        for (k, v) in [
-            ("settings.ui_prefs", r#"{"enterToSend":false}"#),
-            (
-                "settings.prompt_presets",
-                r#"[{"id":"p1","name":"Brief","body":"Be brief."}]"#,
-            ),
-            ("agent.web_search", "duckduckgo"),
-            ("provider.adv:prov_secret", r#"{"providerTools":true}"#),
-        ] {
-            src.set_kv_meta(k.to_owned(), v.to_owned())?;
-        }
-        let _proj = src.save_project(ProjectRecord {
-            id: String::new(),
-            name: "Bistre".to_owned(),
-            folder_path: "/local/repo".to_owned(),
-            instructions: "Keep files small.".to_owned(),
-            created_at_ms: 0,
-        })?;
-        let _mem = src.upsert_memory_entry(
-            None,
-            "global".to_owned(),
-            String::new(),
-            "style".to_owned(),
-            "Plain prose".to_owned(),
-            None,
-            true,
-        )?;
-        let _skill = crate::skill_install::install_skill_markdown(
-            src_dir.path(),
-            "audit",
-            "---\nname: audit\ndescription: Checks code\n---\nRun checks.",
-        )?;
-
-        let json = export_settings_json(&src)?;
-        assert!(
-            !json.contains("prov_secret"),
-            "provider ids and provider advanced configs must never be exported"
-        );
-        assert!(
-            !json.contains("/local/repo") && !json.contains("/local/only"),
-            "device-local workspace folders must not be exported"
-        );
-
-        let dst_dir = tempfile::tempdir()?;
-        let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
-        let mut dst_init = dst.load_settings()?;
-        dst_init.active_provider_id = "local_prov".to_owned();
-        dst_init.active_model_id = "local_model".to_owned();
-        dst.save_settings(dst_init)?;
-
-        let imported = import_settings_json(&dst, &json, true)?;
-        assert_eq!(imported.user_display_name, "Alice");
-        assert_eq!(imported.active_provider_id, "local_prov");
-        assert_eq!(imported.active_model_id, "local_model");
-
-        let dst_assts = dst.list_assistants()?;
-        let found = dst_assts
-            .iter()
-            .find(|a| a.id == asst.id)
-            .ok_or("missing")?;
-        assert_eq!(found.system_prompt, "Write concise Rust.");
-        assert_eq!(
-            dst.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", asst.id))?
-                .as_deref(),
-            Some("Ready to build.")
-        );
-        let ov = crate::assistant_tools::load_assistant_tool_overrides(&dst, &asst.id)?
-            .ok_or("assistant tool override missing")?;
-        assert_eq!(ov.web_search_endpoint.as_deref(), Some("duckduckgo"));
-        assert_eq!(ov.workspace_root, None);
-        let projects = dst.list_projects()?;
-        assert_eq!(projects.len(), 1);
-        let instr = projects.first().map(|p| p.instructions.as_str());
-        assert_eq!(instr, Some("Keep files small."));
-        assert_eq!(dst.list_memory_entries(None)?.len(), 1);
-        assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 1);
-
-        // Reset restores defaults while preserving local active provider selection.
-        let reset = reset_user_settings(&dst, dst_dir.path())?;
-        assert_eq!(reset.user_display_name, "");
-        assert_eq!(reset.active_provider_id, "local_prov");
-        assert_eq!(dst.list_projects()?.len(), 0);
-        assert_eq!(dst.list_memory_entries(None)?.len(), 0);
-        assert_eq!(crate::skill_install::list(dst_dir.path()).len(), 0);
-        Ok(())
-    }
-
-    #[test]
-    fn import_rejects_assistant_override_loosening_without_confirmation()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-        let mut cur = storage.load_settings()?;
-        cur.trust_preset = TrustPreset::Strict;
-        cur.wallet_daily_ceiling_micros = Some(MoneyMicros::from_micros(5_000_000));
-        storage.save_settings(cur.clone())?;
-
-        let bundle = SettingsBundleV2 {
-            version: BUNDLE_VERSION,
-            settings: cur,
-            assistants: vec![ExportedAssistant {
-                record: AssistantRecord {
-                    id: "custom_1".to_owned(),
-                    name: "Loose".to_owned(),
-                    role_subtitle: String::new(),
-                    system_prompt: String::new(),
-                    default_mode: ThreadMode::Act,
-                    badge_code: "LO".to_owned(),
-                    icon_slug: String::new(),
-                    default_provider_id: String::new(),
-                    default_model_id: String::new(),
-                    temperature_milli: None,
-                    max_output_tokens: None,
-                    top_p_milli: None,
-                    is_builtin: false,
-                    created_at_ms: 1,
-                },
-                opening_message: String::new(),
-                tool_overrides: Some(AssistantToolOverrides {
-                    trust_preset: Some(TrustPreset::UnchainedSandbox),
-                    ..AssistantToolOverrides::default()
-                }),
-            }],
-            ..SettingsBundleV2::default()
-        };
-        let raw = serde_json::to_string(&bundle)?;
-        let res = import_settings_json(&storage, &raw, false);
-        let err_key = res.err().map(|e| e.key);
-        assert_eq!(err_key, Some(DiagnosticKey::ImportLoosensSafety));
-        assert!(import_settings_json(&storage, &raw, true).is_ok());
-        Ok(())
-    }
-}
+#[path = "settings_bundle_tests.rs"]
+mod tests;

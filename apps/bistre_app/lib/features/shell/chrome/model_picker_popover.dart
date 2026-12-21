@@ -266,13 +266,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     controller: _queryCtrl,
                     focusNode: _queryFocus,
                     placeholder: l10n.t(L10nKey.chatModelSearch),
+                    semanticsLabel: l10n.t(L10nKey.chatModelSearch),
                     maxLines: 1,
                     compact: true,
                     submitOnEnter: false,
                     onSubmitted: () {
-                      if (filtered.isNotEmpty) {
-                        _selectOption(filtered.first);
-                      }
+                      if (filtered.isNotEmpty) _selectOption(filtered.first);
                     },
                     onChanged: (_) => setState(() {}),
                   ),
@@ -458,7 +457,7 @@ class _ModelOptionRow extends StatelessWidget {
             })
           : option.modelId,
       onTap: onSelect,
-      builder: (_, hovered, focused) => DecoratedBox(
+      builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected
               ? theme.accentBrass.withValues(alpha: 0.12)
@@ -466,9 +465,6 @@ class _ModelOptionRow extends StatelessWidget {
               ? theme.hoverTint
               : null,
           borderRadius: BistreRadius.control,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.8)
-              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/layout/line_selection.dart';
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -169,10 +169,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       final headerSurface = theme.bgSurface;
       const codePad = EdgeInsetsDirectional.fromSTEB(14, 12, 18, 12);
       // Chunk rows paint without their newline; copying puts it back.
-      const codeText = LineSelection(
-        appendOrder: true,
-        child: CodeChunkColumn(),
-      );
+      const codeText = CodeChunkColumn();
       // Source code is always left-to-right even inside RTL Arabic conversations.
       // Right-click menu exposes the same actions as the code card header.
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
@@ -270,6 +267,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                     : BistreUiIcon.chevronUp,
                                 size: 13,
                                 dimension: 26,
+                                expanded: !_folded,
                                 semanticsLabel: _folded
                                     ? l10n.t(L10nKey.chatCodeUnfold)
                                     : l10n.t(L10nKey.chatCodeFold),
@@ -334,9 +332,8 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                   thickness: 4,
                                   scrollbarOrientation:
                                       ScrollbarOrientation.bottom,
-                                  child: SingleChildScrollView(
+                                  child: FocusableHorizontalScroller(
                                     controller: _hScrollCtrl,
-                                    scrollDirection: Axis.horizontal,
                                     padding: codePad,
                                     child: codeText,
                                   ),

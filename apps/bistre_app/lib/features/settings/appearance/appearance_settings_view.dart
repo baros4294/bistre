@@ -3,10 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -21,6 +21,8 @@ import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
     show disposeNotifiers, scrollToPendingSettingsSection;
 import '../shell/settings_rows.dart';
+import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
+import 'appearance_font_picker_row.dart';
 import 'appearance_preferences_extra.dart';
 import 'appearance_settings_rows.dart';
 import 'appearance_theme_customizer.dart';
@@ -58,6 +60,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
   bool _moreDisplayOpen = false;
+  bool _hexInvalid = false;
   String _proseFilter = '';
   String _monoFilter = '';
   String _syncedName = '';
@@ -79,6 +82,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _applyCustomHex();
     });
+    _maybeExpandDisclosure(fromInit: true);
     _maybeScrollToPendingSection();
   }
 
@@ -90,6 +94,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
       widget.controller.addListener(_onControllerChanged);
       _syncFieldsFromSettings(force: true);
     }
+    _maybeExpandDisclosure();
     _maybeScrollToPendingSection();
   }
 
@@ -97,14 +102,31 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   void deactivate() {
     _commitName();
     _commitTypedFontSize();
-    if (_hexCtrl.text.trim().toUpperCase() != _syncedHex) _applyCustomHex();
+    if (_hexCtrl.text.trim().toUpperCase() != _syncedHex) {
+      _applyCustomHex(reportError: false);
+    }
     super.deactivate();
   }
 
   void _onControllerChanged() {
     if (!mounted) return;
     _syncFieldsFromSettings();
+    _maybeExpandDisclosure();
     _maybeScrollToPendingSection();
+  }
+
+  void _maybeExpandDisclosure({bool fromInit = false}) {
+    if (widget.controller.prefs.pendingSettingsDisclosureId !=
+        SettingsDisclosureIds.moreDisplay) {
+      return;
+    }
+    if (!_moreDisplayOpen) {
+      if (fromInit) {
+        _moreDisplayOpen = true;
+      } else {
+        setState(() => _moreDisplayOpen = true);
+      }
+    }
   }
 
   void _syncFieldsFromSettings({bool force = false}) {
@@ -130,16 +152,19 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }
   }
 
-  void _maybeScrollToPendingSection() => scrollToPendingSettingsSection(
-    contextOf: () => context,
-    isMounted: () => mounted,
-    pendingKey: () => widget.controller.pendingSettingsSectionKey,
-    expectedKey: 'shortcuts',
-    targetKey: _shortcutsKey,
-    scrollController: () => _scrollCtrl,
-    reduceMotionOverride: widget.controller.reduceMotionOverride,
-    clearPending: widget.controller.clearPendingSettingsSectionKey,
-  );
+  void _maybeScrollToPendingSection() {
+    if (widget.controller.prefs.pendingSettingsAnchorKey != null) return;
+    scrollToPendingSettingsSection(
+      contextOf: () => context,
+      isMounted: () => mounted,
+      pendingKey: () => widget.controller.pendingSettingsSectionKey,
+      expectedKey: 'shortcuts',
+      targetKey: _shortcutsKey,
+      scrollController: () => _scrollCtrl,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      clearPending: widget.controller.clearPendingSettingsSectionKey,
+    );
+  }
 
   void _commitName() {
     final name = _nameCtrl.text.trim();
@@ -206,9 +231,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }
   }
 
-  void _applyCustomHex() {
+  void _applyCustomHex({bool reportError = true}) {
     final parsed = BistreAccentOption.tryParseHex(_hexCtrl.text);
-    if (parsed == null) return;
+    if (parsed == null) {
+      if (reportError && mounted && !_hexInvalid) {
+        setState(() => _hexInvalid = true);
+      }
+      return;
+    }
+    if (_hexInvalid && mounted) setState(() => _hexInvalid = false);
     final normalized =
         '#${_hexCtrl.text.trim().replaceFirst('#', '').toUpperCase()}';
     _hexCtrl.text = normalized;
@@ -247,6 +278,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     await widget.controller.setProfileAvatarPath(chosen);
   }
 
+  void _patchSettings(EngineSettings next) =>
+      unawaited(widget.controller.updateSettings(next, quiet: true));
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -256,7 +290,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     final lineHeightVal = (s.lineHeightBps.clamp(13000, 20000)) / 10000.0;
     final pad = settingsPagePadding(context, top: 18, bottom: 36);
 
-    return ScrollEdgeFade(
+    final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
       child: CustomScrollView(
         controller: _scrollCtrl,
@@ -281,6 +315,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                     _buildFontRow(theme, l10n, ctrl, isMono: false),
                     _buildFontRow(theme, l10n, ctrl, isMono: true),
                     BistreSettingRow(
+                      anchorKey: 'appearance.font_size',
                       label: l10n.t(L10nKey.settingsAppearanceFontSize),
                       trailing: Wrap(
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -293,6 +328,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               controller: _fontSizeCtrl,
                               focusNode: _fontSizeFocus,
                               placeholder: '',
+                              semanticsLabel: l10n.t(
+                                L10nKey.settingsAppearanceFontSize,
+                              ),
                               maxLines: 1,
                               submitOnEnter: false,
                               onSubmitted: _commitTypedFontSize,
@@ -322,6 +360,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                     _sliderSettingRow(
                       theme: theme,
                       l10n: l10n,
+                      anchorKey: 'appearance.line_spacing',
                       label: l10n.t(L10nKey.settingsAppearanceLineSpacing),
                       valueText: lineHeightVal.toStringAsFixed(2),
                       value: lineHeightVal,
@@ -330,22 +369,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       step: 0.05,
                       onReset: s.lineHeightBps == 16000
                           ? null
-                          : () => unawaited(
-                              ctrl.updateSettings(
-                                s.copyWith(lineHeightBps: 16000),
-                                quiet: true,
-                              ),
+                          : () => _patchSettings(
+                              s.copyWith(lineHeightBps: 16000),
                             ),
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(lineHeightBps: (v * 10000).round()),
-                          quiet: true,
-                        ),
+                      onChanged: (v) => _patchSettings(
+                        s.copyWith(lineHeightBps: (v * 10000).round()),
                       ),
                     ),
                     _sliderSettingRow(
                       theme: theme,
                       l10n: l10n,
+                      anchorKey: 'appearance.reading_width',
                       label: l10n.t(
                         L10nKey.settingsAppearanceReadingWidthLabel,
                       ),
@@ -363,22 +397,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       onReset:
                           s.readingWidthPx == BistreSpacing.readingWidthDefault
                           ? null
-                          : () => unawaited(
-                              ctrl.updateSettings(
-                                s.copyWith(
-                                  readingWidthPx: BistreSpacing
-                                      .readingWidthDefault
-                                      .toInt(),
-                                ),
-                                quiet: true,
+                          : () => _patchSettings(
+                              s.copyWith(
+                                readingWidthPx: BistreSpacing
+                                    .readingWidthDefault
+                                    .toInt(),
                               ),
                             ),
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(readingWidthPx: v.round()),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(readingWidthPx: v.round())),
                     ),
                   ],
                 ),
@@ -392,6 +419,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           controller: _nameCtrl,
                           focusNode: _nameFocus,
                           placeholder: l10n.t(L10nKey.settingsProfileName),
+                          semanticsLabel: l10n.t(L10nKey.settingsProfileName),
                           maxLines: 1,
                           compact: true,
                           onSubmitted: _commitName,
@@ -400,6 +428,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                             (constraints.maxWidth / textScaleOf(context)) <
                             BistreBreakpoints.compactPane;
                         return BistreSettingRow(
+                          anchorKey: 'appearance.profile_name',
                           label: l10n.t(L10nKey.settingsProfileName),
                           description: l10n.t(L10nKey.settingsProfileNameHint),
                           trailing: stackField
@@ -413,6 +442,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       },
                     ),
                     BistreSettingRow(
+                      anchorKey: 'appearance.profile_avatar',
                       label: l10n.t(L10nKey.settingsProfileAvatar),
                       description: ctrl.profileAvatarPath.isNotEmpty
                           ? ctrl.profileAvatarPath
@@ -452,6 +482,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                   title: l10n.t(L10nKey.settingsAppearanceThemeSection),
                   children: [
                     SettingsDropdownRow<String>(
+                      anchorKey: 'appearance.theme',
                       dropdownKey: const ValueKey<String>(
                         'appearance_theme_dropdown',
                       ),
@@ -459,9 +490,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       selected: s.theme == 'system'
                           ? 'system'
                           : (ctrl.isDark ? 'night' : 'day'),
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(s.copyWith(theme: v), quiet: true),
-                      ),
+                      onSelected: (v) => _patchSettings(s.copyWith(theme: v)),
                       options: <BistreDropdownOption<String>>[
                         for (final (v, k, icon) in const [
                           (
@@ -480,6 +509,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ],
                     ),
                     BistreSettingRow(
+                      anchorKey: 'appearance.theme_presets',
                       label: l10n.t(L10nKey.settingsAppearanceThemePresets),
                       bottom: ThemePresetChoices(
                         activePresetId: BistreThemePreset.activePresetId(
@@ -487,15 +517,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           isDark: ctrl.isDark,
                         ),
                         l10n: l10n,
-                        onSelectPreset: (presetId) => unawaited(
-                          ctrl.updateSettings(
-                            s.copyWith(theme: presetId, accentPreset: 'preset'),
-                            quiet: true,
-                          ),
+                        onSelectPreset: (presetId) => _patchSettings(
+                          s.copyWith(theme: presetId, accentPreset: 'preset'),
                         ),
                       ),
                     ),
                     BistreSettingRow(
+                      anchorKey: 'appearance.accent',
                       label: l10n.t(L10nKey.settingsAppearanceAccent),
                       bottom: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -511,11 +539,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                       ? opt.nightPrimary
                                       : opt.dayPrimary,
                                   selected: s.accentPreset == opt.id,
-                                  onTap: () => unawaited(
-                                    ctrl.updateSettings(
-                                      s.copyWith(accentPreset: opt.id),
-                                      quiet: true,
-                                    ),
+                                  onTap: () => _patchSettings(
+                                    s.copyWith(accentPreset: opt.id),
                                   ),
                                 ),
                             ],
@@ -541,17 +566,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                 contrastAgainst: theme.bgCanvas,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onChanged: (hex) {
+                                  if (_hexInvalid) {
+                                    setState(() => _hexInvalid = false);
+                                  }
                                   if (!_hexFocus.hasFocus &&
                                       !isImeComposing(_hexCtrl.value)) {
                                     _hexCtrl.text = hex;
                                   }
-                                  unawaited(
-                                    ctrl.updateSettings(
-                                      s.copyWith(
-                                        accentPreset: 'custom',
-                                        customAccentHex: hex,
-                                      ),
-                                      quiet: true,
+                                  _patchSettings(
+                                    s.copyWith(
+                                      accentPreset: 'custom',
+                                      customAccentHex: hex,
                                     ),
                                   );
                                 },
@@ -566,9 +591,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                   placeholder: l10n.t(
                                     L10nKey.placeholderHexColor,
                                   ),
+                                  semanticsLabel: l10n.t(
+                                    L10nKey.settingsAppearanceCustomAccentHex,
+                                  ),
+                                  hasError: _hexInvalid,
                                   maxLines: 1,
                                   submitOnEnter: false,
-                                  onChanged: (_) => setState(() {}),
+                                  onChanged: (_) =>
+                                      setState(() => _hexInvalid = false),
                                   onSubmitted: _applyCustomHex,
                                 ),
                               ),
@@ -581,22 +611,25 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               ),
                             ],
                           ),
+                          if (_hexInvalid)
+                            SettingsInlineError(
+                              message: l10n.t(
+                                L10nKey.settingsAppearanceInvalidHexColor,
+                              ),
+                            ),
                         ],
                       ),
                     ),
                     AppearanceThemeCustomizer(controller: ctrl),
                     SettingsDropdownRow<String>(
+                      anchorKey: 'appearance.layout',
                       dropdownKey: const ValueKey<String>(
                         'appearance_layout_dropdown',
                       ),
                       label: l10n.t(L10nKey.settingsAppearanceLayout),
                       selected: s.layoutMode,
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(layoutMode: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onSelected: (v) =>
+                          _patchSettings(s.copyWith(layoutMode: v)),
                       options: <BistreDropdownOption<String>>[
                         for (final (v, k, icon) in const [
                           (
@@ -618,6 +651,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ],
                     ),
                     SettingsDropdownRow<String>(
+                      anchorKey: 'appearance.code_wrap',
                       dropdownKey: const ValueKey<String>(
                         'appearance_code_wrap_dropdown',
                       ),
@@ -637,28 +671,22 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                     ),
                     SettingsToggleRow(
+                      anchorKey: 'appearance.show_tokens',
                       label: l10n.t(L10nKey.settingsAppearanceShowTokens),
                       value: s.showTokenMetrics,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(showTokenMetrics: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(showTokenMetrics: v)),
                     ),
                     SettingsDropdownRow<bool>(
+                      anchorKey: 'appearance.motion',
                       dropdownKey: const ValueKey<String>(
                         'appearance_motion_dropdown',
                       ),
                       label: l10n.t(L10nKey.settingsAppearanceMotion),
                       selected: s.reduceMotionOverride,
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(reduceMotionOverride: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onSelected: (v) =>
+                          _patchSettings(s.copyWith(reduceMotionOverride: v)),
                       options: settingsDropdownOptions<bool>(
                         l10n,
                         const <(bool, L10nKey)>[
@@ -668,24 +696,22 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                     ),
                     SettingsToggleRow(
+                      anchorKey: 'appearance.enter_sends',
                       label: l10n.t(L10nKey.settingsAppearanceEnterSends),
                       description: s.sendOnEnter
                           ? null
                           : l10n.t(L10nKey.settingsAppearanceEnterSendsOff),
                       value: s.sendOnEnter,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(sendOnEnter: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(sendOnEnter: v)),
                     ),
                   ],
                 ),
                 const SizedBox(height: BistreSpacing.s16),
                 PressableArea(
                   label: l10n.t(L10nKey.settingsAppearanceMoreOptions),
+                  expanded: _moreDisplayOpen,
                   onPressed: () =>
                       setState(() => _moreDisplayOpen = !_moreDisplayOpen),
                   child: Padding(
@@ -743,6 +769,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
         ],
       ),
     );
+    return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
   }
 
   /// A slider setting row showing its formatted value and optional Reset button.
@@ -757,7 +784,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     required double step,
     required VoidCallback? onReset,
     required ValueChanged<double> onChanged,
+    String? anchorKey,
   }) => BistreSettingRow(
+    anchorKey: anchorKey,
     label: label,
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
@@ -792,77 +821,30 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     BistreLocalizationController l10n,
     FolioController ctrl, {
     required bool isMono,
-  }) {
-    final s = ctrl.settings;
-    final label = l10n.t(
-      isMono
-          ? L10nKey.settingsAppearanceMonoFont
-          : L10nKey.settingsAppearanceProseFont,
-    );
-    final selectedFamily = isMono ? s.monoFontFamily : s.proseFontFamily;
-    final defaultFamily = isMono
-        ? BistreTypography.fontMono
-        : BistreTypography.fontProse;
-    final open = isMono ? _monoPickerOpen : _prosePickerOpen;
-    return BistreSettingRow(
-      label: label,
-      // The picker names the font in use (state on the control); its list holds
-      // the bundled default, installed fonts, and Choose file.
-      trailing: EngravedButton(
-        label: selectedFamily.isNotEmpty ? selectedFamily : defaultFamily,
-        semanticsLabel: label,
-        compact: true,
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkSecondary,
-        ),
-        onPressed: () => setState(() {
-          if (isMono) {
-            _monoPickerOpen = !_monoPickerOpen;
-          } else {
-            _prosePickerOpen = !_prosePickerOpen;
-          }
-        }),
-      ),
-      bottom: open
-          ? AppearanceFontPickerList(
-              fonts: isMono
-                  ? ctrl.systemFonts
-                        .where((f) => f.isMonospaceHint)
-                        .toList(growable: false)
-                  : ctrl.systemFonts,
-              filterCtrl: isMono ? _monoFilterCtrl : _proseFilterCtrl,
-              filterFocus: isMono ? _monoFilterFocus : _proseFilterFocus,
-              filter: isMono ? _monoFilter : _proseFilter,
-              selectedFamily: selectedFamily,
-              onFilterChanged: (q) => setState(() {
-                final clean = q.trim().toLowerCase();
-                if (isMono) {
-                  _monoFilter = clean;
-                } else {
-                  _proseFilter = clean;
-                }
-              }),
-              onReset: () => unawaited(
-                isMono ? ctrl.resetMonoFont() : ctrl.resetProseFont(),
-              ),
-              onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
-              onPickFont: (f) => unawaited(
-                isMono
-                    ? ctrl.applyLocalMonoFont(
-                        familyLabel: f.familyName,
-                        filePath: f.filePath,
-                      )
-                    : ctrl.applyLocalProseFont(
-                        familyLabel: f.familyName,
-                        filePath: f.filePath,
-                      ),
-              ),
-            )
-          : null,
-    );
-  }
+  }) => AppearanceFontPickerRow(
+    controller: ctrl,
+    isMono: isMono,
+    open: isMono ? _monoPickerOpen : _prosePickerOpen,
+    filterCtrl: isMono ? _monoFilterCtrl : _proseFilterCtrl,
+    filterFocus: isMono ? _monoFilterFocus : _proseFilterFocus,
+    filter: isMono ? _monoFilter : _proseFilter,
+    onToggleOpen: () => setState(() {
+      if (isMono) {
+        _monoPickerOpen = !_monoPickerOpen;
+      } else {
+        _prosePickerOpen = !_prosePickerOpen;
+      }
+    }),
+    onFilterChanged: (q) => setState(() {
+      final clean = q.trim().toLowerCase();
+      if (isMono) {
+        _monoFilter = clean;
+      } else {
+        _proseFilter = clean;
+      }
+    }),
+    onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
+  );
 
   static String _accentLabel(BistreLocalizationController l10n, String id) =>
       switch (id) {

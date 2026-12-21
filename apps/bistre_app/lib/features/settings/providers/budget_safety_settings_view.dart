@@ -6,9 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -19,6 +17,7 @@ import '../../chat/composer/composer_tools_control.dart'
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
+import 'spend_breakdown_section.dart';
 
 /// Safety & Budget Studio:
 /// - Explicit Unlimited spending toggle (`walletDailyCeilingMicros == null`)
@@ -80,8 +79,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       _customAmountCtrl.text = '10.00';
     }
     _lastThreadId = widget.controller.activeThread?.id;
-    final chatCap = widget.controller.activeChatSpendLimitMicros;
-    _lastSyncedChatCap = chatCap;
+    final chatCap = _lastSyncedChatCap =
+        widget.controller.activeChatSpendLimitMicros;
     _chatLimitCtrl.text = chatCap != null
         ? formatMicrosUsd(chatCap, includeSymbol: false)
         : '';
@@ -107,8 +106,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   void _applyCustomAmount() {
     final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
     if (parsed == null || parsed <= 0) {
-      setState(() => _customAmountInvalid = true);
-      return;
+      return setState(() => _customAmountInvalid = true);
     }
     setState(() => _customAmountInvalid = false);
     _customAmountCtrl.text = formatMicrosUsd(parsed, includeSymbol: false);
@@ -122,6 +120,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget _buildLimitInput(
     BuildContext context,
     BistreLocalizationController l10n, {
+    required String semanticsLabel,
     required TextEditingController controller,
     required FocusNode focusNode,
     required bool compact,
@@ -147,6 +146,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               controller: controller,
               focusNode: focusNode,
               placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+              semanticsLabel: semanticsLabel,
+              hasError: invalid,
               maxLines: 1,
               compact: compact,
               submitOnEnter: false,
@@ -160,7 +161,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             compact: true,
             onPressed: onApply,
           ),
-          if (extraAction case final action?) action,
+          ?extraAction,
         ],
       ),
       if (invalid)
@@ -220,256 +221,236 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         : 0.0;
     final spendBadgeLabel = isUnlimited ? spentStr : '$spentStr / $capStr';
 
-    return ScrollEdgeFade(
+    final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
-      child: ListView(
+      child: SingleChildScrollView(
         controller: _scrollCtrl,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        children: [
-          FolioSurface(
-            tone: FolioTone.elevated,
-            padding: const EdgeInsetsDirectional.all(20),
-            borderRadius: 14,
-            boxShadow: theme.cardShadow,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BudgetTodaySpendCard(
+              spendBadgeLabel: spendBadgeLabel,
+              isUnlimited: isUnlimited,
+              ratio: ratio,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+            ),
+            const SizedBox(height: BistreSpacing.s24),
+            SpendBreakdownSection(controller: ctrl),
+            const SizedBox(height: BistreSpacing.s24),
+            BistreSettingsSection(
+              title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        BistreIcon(
-                          BistreUiIcon.shield,
-                          size: 16,
-                          color: theme.accentBrass,
+                SettingsToggleRow(
+                  anchorKey: 'trust.unlimited',
+                  label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
+                  value: isUnlimited,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (unlimited) {
+                    setState(() => _customAmountInvalid = false);
+                    if (unlimited) {
+                      unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(setWalletUnlimited: true),
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: InkText(
-                            l10n.t(L10nKey.settingsBudgetTodaySpend),
-                            role: InkTextRole.titleMedium,
+                      );
+                    } else {
+                      final parsed =
+                          FolioController.parseUsdToMicros(
+                            _customAmountCtrl.text,
+                          ) ??
+                          10000000;
+                      final safeCap = parsed > 0 ? parsed : 10000000;
+                      _customAmountCtrl.text = formatMicrosUsd(
+                        safeCap,
+                        includeSymbol: false,
+                      );
+                      unawaited(
+                        ctrl.updateSettings(
+                          s.copyWith(walletDailyCeilingMicros: safeCap),
+                        ),
+                      );
+                    }
+                  },
+                ),
+                if (!isUnlimited)
+                  BistreSettingRow(
+                    anchorKey: 'trust.custom_amount',
+                    label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                    bottom: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildLimitInput(
+                          context,
+                          l10n,
+                          semanticsLabel: l10n.t(
+                            L10nKey.settingsBudgetCustomAmount,
                           ),
+                          controller: _customAmountCtrl,
+                          focusNode: _customAmountFocus,
+                          compact: false,
+                          primaryApply: true,
+                          invalid: _customAmountInvalid,
+                          clearError: () {
+                            if (_customAmountInvalid) {
+                              setState(() => _customAmountInvalid = false);
+                            }
+                          },
+                          onApply: _applyCustomAmount,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final preset in _quickCaps)
+                              InkChip(
+                                label: rtl
+                                    ? l10n.isolateLtr(preset.$2)
+                                    : preset.$2,
+                                selected: capMicros == preset.$1,
+                                onSelected: () {
+                                  setState(() => _customAmountInvalid = false);
+                                  _customAmountCtrl.text = preset.$2
+                                      .replaceFirst(r'$', '');
+                                  unawaited(
+                                    ctrl.updateSettings(
+                                      s.copyWith(
+                                        walletDailyCeilingMicros: preset.$1,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                    WaxSealBadge(
-                      label: spendBadgeLabel,
-                      status: isUnlimited
-                          ? WaxSealStatus.ok
-                          : (ratio >= 0.9
-                                ? WaxSealStatus.error
-                                : WaxSealStatus.ok),
-                    ),
-                  ],
-                ),
-                if (!isUnlimited) ...[
-                  const SizedBox(height: 12),
-                  FolioProgressBar(
-                    progress: ratio,
-                    height: 6,
-                    color: ratio >= 0.9 ? theme.statusErr : theme.accentBrass,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
                   ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          BistreSettingsSection(
-            title: l10n.t(L10nKey.settingsTrustCeilingHeading),
-            children: [
-              SettingsToggleRow(
-                label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
-                value: isUnlimited,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (unlimited) {
-                  setState(() => _customAmountInvalid = false);
-                  if (unlimited) {
-                    unawaited(
-                      ctrl.updateSettings(s.copyWith(setWalletUnlimited: true)),
-                    );
-                  } else {
-                    final parsed =
-                        FolioController.parseUsdToMicros(
-                          _customAmountCtrl.text,
-                        ) ??
-                        10000000;
-                    final safeCap = parsed > 0 ? parsed : 10000000;
-                    _customAmountCtrl.text = formatMicrosUsd(
-                      safeCap,
-                      includeSymbol: false,
-                    );
-                    unawaited(
-                      ctrl.updateSettings(
-                        s.copyWith(walletDailyCeilingMicros: safeCap),
-                      ),
-                    );
-                  }
-                },
-              ),
-              if (!isUnlimited)
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                  bottom: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildLimitInput(
-                        context,
-                        l10n,
-                        controller: _customAmountCtrl,
-                        focusNode: _customAmountFocus,
-                        compact: false,
-                        primaryApply: true,
-                        invalid: _customAmountInvalid,
-                        clearError: () {
-                          if (_customAmountInvalid) {
-                            setState(() => _customAmountInvalid = false);
-                          }
-                        },
-                        onApply: _applyCustomAmount,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final preset in _quickCaps)
-                            InkChip(
-                              label: rtl
-                                  ? l10n.isolateLtr(preset.$2)
-                                  : preset.$2,
-                              selected: capMicros == preset.$1,
-                              onSelected: () {
-                                setState(() => _customAmountInvalid = false);
-                                _customAmountCtrl.text = preset.$2.replaceFirst(
-                                  r'$',
-                                  '',
-                                );
+                if (ctrl.activeThread != null)
+                  BistreSettingRow(
+                    label: l10n.t(L10nKey.settingsBudgetChatLimit),
+                    description: l10n.t(L10nKey.settingsBudgetChatLimitHint),
+                    bottom: _buildLimitInput(
+                      context,
+                      l10n,
+                      semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
+                      controller: _chatLimitCtrl,
+                      focusNode: _chatLimitFocus,
+                      compact: true,
+                      primaryApply: false,
+                      invalid: _chatLimitInvalid,
+                      clearError: () {
+                        if (_chatLimitInvalid) {
+                          setState(() => _chatLimitInvalid = false);
+                        }
+                      },
+                      onApply: _applyChatLimit,
+                      extraAction: ctrl.activeChatSpendLimitMicros != null
+                          ? EngravedButton(
+                              label: l10n.t(L10nKey.settingsProfileAvatarClear),
+                              compact: true,
+                              onPressed: () {
+                                setState(() => _chatLimitInvalid = false);
+                                _chatLimitCtrl.clear();
                                 unawaited(
-                                  ctrl.updateSettings(
-                                    s.copyWith(
-                                      walletDailyCeilingMicros: preset.$1,
-                                    ),
-                                  ),
+                                  ctrl.setActiveChatSpendLimitMicros(null),
                                 );
                               },
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              if (ctrl.activeThread != null)
-                BistreSettingRow(
-                  label: l10n.t(L10nKey.settingsBudgetChatLimit),
-                  description: l10n.t(L10nKey.settingsBudgetChatLimitHint),
-                  bottom: _buildLimitInput(
-                    context,
-                    l10n,
-                    controller: _chatLimitCtrl,
-                    focusNode: _chatLimitFocus,
-                    compact: true,
-                    primaryApply: false,
-                    invalid: _chatLimitInvalid,
-                    clearError: () {
-                      if (_chatLimitInvalid) {
-                        setState(() => _chatLimitInvalid = false);
-                      }
-                    },
-                    onApply: _applyChatLimit,
-                    extraAction: ctrl.activeChatSpendLimitMicros != null
-                        ? EngravedButton(
-                            label: l10n.t(L10nKey.settingsProfileAvatarClear),
-                            compact: true,
-                            onPressed: () {
-                              setState(() => _chatLimitInvalid = false);
-                              _chatLimitCtrl.clear();
-                              unawaited(
-                                ctrl.setActiveChatSpendLimitMicros(null),
-                              );
-                            },
-                          )
-                        : null,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          BistreSettingsSection(
-            title: l10n.t(L10nKey.settingsPricesHeading),
-            children: [
-              SettingsToggleRow(
-                label: l10n.t(L10nKey.settingsPricesAutoRefresh),
-                description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
-                value: s.pricingAutoRefresh,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (on) => unawaited(
-                  ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
-                ),
-                bottom: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                    compact: true,
-                    onPressed: () => unawaited(ctrl.refreshPrices()),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          BistreSettingsSection(
-            title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
-            children: [
-              for (final (labelKey, hintKey, val, patch)
-                  in <(L10nKey, L10nKey, bool, EngineSettings Function(bool))>[
-                    (
-                      L10nKey.settingsTrustStateless,
-                      L10nKey.settingsTrustStatelessHint,
-                      s.providerStatelessDefault,
-                      (v) => s.copyWith(providerStatelessDefault: v),
+                            )
+                          : null,
                     ),
-                    (
-                      L10nKey.settingsTrustMaskTitles,
-                      L10nKey.settingsTrustMaskTitlesHint,
-                      s.maskWindowTitleAndNotifications,
-                      (v) => s.copyWith(maskWindowTitleAndNotifications: v),
-                    ),
-                  ])
+                  ),
+              ],
+            ),
+            const SizedBox(height: BistreSpacing.s24),
+            BistreSettingsSection(
+              anchorKey: 'trust.prices',
+              title: l10n.t(L10nKey.settingsPricesHeading),
+              children: [
                 SettingsToggleRow(
-                  label: l10n.t(labelKey),
-                  description: l10n.t(hintKey),
-                  value: val,
+                  anchorKey: 'trust.prices_auto_refresh',
+                  label: l10n.t(L10nKey.settingsPricesAutoRefresh),
+                  description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
+                  value: s.pricingAutoRefresh,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (v) =>
-                      unawaited(ctrl.updateSettings(patch(v), quiet: true)),
+                  onChanged: (on) => unawaited(
+                    ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
+                  ),
+                  bottom: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                      compact: true,
+                      onPressed: () => unawaited(ctrl.refreshPrices()),
+                    ),
+                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s24),
-          BistreSettingsSection(
-            title: l10n.t(L10nKey.settingsTrustPresetHeading),
-            children: [
-              SettingsDropdownRow<String>(
-                dropdownKey: const ValueKey<String>(
-                  'safety_tool_access_dropdown',
+              ],
+            ),
+            const SizedBox(height: BistreSpacing.s24),
+            BistreSettingsSection(
+              title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
+              children: [
+                for (final (anchorKey, labelKey, hintKey, val, patch)
+                    in <
+                      (
+                        String,
+                        L10nKey,
+                        L10nKey,
+                        bool,
+                        EngineSettings Function(bool),
+                      )
+                    >[
+                      (
+                        'trust.stateless',
+                        L10nKey.settingsTrustStateless,
+                        L10nKey.settingsTrustStatelessHint,
+                        s.providerStatelessDefault,
+                        (v) => s.copyWith(providerStatelessDefault: v),
+                      ),
+                      (
+                        'trust.mask_titles',
+                        L10nKey.settingsTrustMaskTitles,
+                        L10nKey.settingsTrustMaskTitlesHint,
+                        s.maskWindowTitleAndNotifications,
+                        (v) => s.copyWith(maskWindowTitleAndNotifications: v),
+                      ),
+                    ])
+                  SettingsToggleRow(
+                    anchorKey: anchorKey,
+                    label: l10n.t(labelKey),
+                    description: l10n.t(hintKey),
+                    value: val,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (v) =>
+                        unawaited(ctrl.updateSettings(patch(v), quiet: true)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: BistreSpacing.s24),
+            BistreSettingsSection(
+              title: l10n.t(L10nKey.settingsTrustPresetHeading),
+              children: [
+                SettingsDropdownRow<String>(
+                  anchorKey: 'trust.preset',
+                  dropdownKey: const ValueKey<String>(
+                    'safety_tool_access_dropdown',
+                  ),
+                  label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
+                  description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
+                  selected: normalizeTrustPreset(s.trustPreset),
+                  onSelected: (v) => unawaited(
+                    ctrl.updateSettings(s.copyWith(trustPreset: v)),
+                  ),
+                  options: trustPresetOptions(l10n),
                 ),
-                label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
-                description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
-                selected: normalizeTrustPreset(s.trustPreset),
-                onSelected: (v) =>
-                    unawaited(ctrl.updateSettings(s.copyWith(trustPreset: v))),
-                options: trustPresetOptions(l10n),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
+    return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
   }
 }

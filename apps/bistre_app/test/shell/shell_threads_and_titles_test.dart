@@ -1,7 +1,15 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
+    show ProviderModelsList;
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -11,8 +19,19 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/settings_fixtures.dart' show sendKeyChord;
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapVisible;
+import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+
+Finder _headerSem(String label) => find.descendant(
+  of: find.byType(ChatHeaderActions),
+  matching: find.bySemanticsLabel(label),
+);
+
+BistreIconButton _headerIconBtn(WidgetTester t, String label) => t.widget(
+  find
+      .ancestor(of: _headerSem(label), matching: find.byType(BistreIconButton))
+      .first,
+);
 
 void main() {
   testWidgets(
@@ -143,9 +162,13 @@ void main() {
           matching: find.byType(EditableText),
         );
 
-        expect(find.bySemanticsLabel('Send'), findsOne);
-        has(const ['Connect an AI provider', 'Add API Key']);
-        await tapVisible(t, find.text('Add API Key'));
+        expect(find.bySemanticsLabel('Send'), findsNothing);
+        has(const [
+          'Connect an AI provider',
+          'Connect and start chatting',
+          'Open full provider settings',
+        ]);
+        await tapVisible(t, find.text('Open full provider settings'));
         expect(find.text('Back to chat'), findsOne);
         for (final n in 'OpenAI,Google Gemini,Anthropic,OpenRouter'.split(','))
           expect(find.text(n), findsWidgets);
@@ -153,7 +176,14 @@ void main() {
           edIn('provider_api_key_input'),
           'sk-test-demo-key-9988',
         );
-        await tapAll(const ['Save key', 'Load models', kTestChatModel]);
+        await tapAll(const ['Save key', 'Load models']);
+        await tapVisible(
+          t,
+          find.descendant(
+            of: find.byType(ProviderModelsList),
+            matching: find.text(kTestChatModel),
+          ),
+        );
         await pumpAct(t, c.dismissToast);
         await tapVisible(t, find.text('Anthropic').first);
         await tapAll(const ['Delete provider', 'Click again to delete']);
@@ -252,6 +282,287 @@ void main() {
         await pumpFrames(t);
         expect((c.splitViewOpen, c.splitSecondaryThreadId), (false, null));
         expect(c.isThreadStreaming(a.id), isFalse);
+      });
+    },
+  );
+
+  Finder editableIn(String key) => find.descendant(
+    of: find.byKey(Key(key)),
+    matching: find.byType(EditableText),
+  );
+
+  testWidgets(
+    'inline quick-setup connects starter provider, hides card, and focuses composer',
+    (t) async {
+      final gw = RecordingStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        expect(find.byType(FolioComposer), findsNothing);
+        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        for (final label in const [
+          'OpenAI',
+          'Google Gemini',
+          'Anthropic',
+          'OpenRouter',
+          'Local or custom server',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_chip_anthropic')),
+        );
+        expect(find.text('Paste your Anthropic API key'), findsOneWidget);
+        final editable = editableIn('quick_setup_api_key_input');
+        expect(t.widget<EditableText>(editable).obscureText, isTrue);
+        await tapVisible(t, find.byKey(const Key('quick_setup_toggle_key')));
+        expect(t.widget<EditableText>(editable).obscureText, isFalse);
+
+        await t.enterText(editable, 'sk-ant-inline-test-1234');
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(ProviderQuickSetupCard), findsNothing);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(
+          t
+              .widget<EditableText>(editableIn('composer_input'))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'inline quick-setup connects local server, preserves errors, and adapts to 200% RTL',
+    (t) async {
+      final gw = RecordingStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        expect(find.text('Paste an API key to continue.'), findsOneWidget);
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_chip_custom')),
+        );
+        await t.enterText(
+          editableIn('quick_setup_server_url_input'),
+          'not-a-url',
+        );
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        expect(
+          find.text(
+            'Enter a valid server URL starting with http:// or https://.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          t
+              .widget<EditableText>(editableIn('quick_setup_server_url_input'))
+              .controller
+              .text,
+          'not-a-url',
+        );
+        await t.enterText(
+          editableIn('quick_setup_server_url_input'),
+          'http://127.0.0.1:11434/v1',
+        );
+        await t.enterText(
+          editableIn('quick_setup_model_input'),
+          kTestLocalModel,
+        );
+        await t.pump();
+        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
+        await t.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(s.controller.providers.last.dialect, 'custom_openai');
+        expect(s.controller.providers.last.defaultModel, kTestLocalModel);
+        expect(
+          t
+              .widget<EditableText>(editableIn('composer_input'))
+              .focusNode
+              .hasFocus,
+          isTrue,
+        );
+      });
+
+      for (final (layout, locale) in const [
+        (ShellLayout.phone, 'en'),
+        (ShellLayout.phone, 'ar'),
+        (ShellLayout.desktop, 'ar'),
+      ]) {
+        await withShell(
+          t,
+          gw: RecordingStubGateway(),
+          layout: layout,
+          scale: 2.0,
+          locale: locale,
+          (s) async {
+            expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing omits bare 0 label when limit is null or zero and used is 0',
+    (t) async {
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(usage: EngineContextBreakdown.empty),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown.empty,
+          limitTokens: 0,
+        ),
+      );
+      expect(find.text('0'), findsNothing);
+      await pumpFresh(
+        t,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 240, count: 2),
+            ],
+            totalSent: 240,
+          ),
+        ),
+      );
+      expect(find.text('240'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Desktop header exposes search, inspector, split view, and shortcut tooltips',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
+        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        final splitLabel = s.t(L10nKey.paletteSplitView);
+        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+        final searchTooltip = formatHeaderTooltip(
+          s.l10n,
+          searchLabel,
+          c.shortcutFor('search'),
+        );
+        final actionsTooltip = formatHeaderTooltip(
+          s.l10n,
+          actionsLabel,
+          c.shortcutFor('palette'),
+        );
+
+        expect(_headerSem(searchLabel), findsOneWidget);
+        expect(_headerSem(inspectorLabel), findsOneWidget);
+        expect(_headerSem(splitLabel), findsOneWidget);
+        expect(_headerSem(actionsLabel), findsOneWidget);
+        expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
+        expect(searchTooltip, contains(c.shortcutFor('search')));
+        expect(
+          find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.byWidgetPredicate(
+              (w) => w is HoverHint && w.message == actionsTooltip,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(_headerIconBtn(t, searchLabel).active, isFalse);
+
+        await tapSettled(t, _headerSem(searchLabel));
+        expect(c.searchPanelOpen, isTrue);
+        expect(_headerIconBtn(t, searchLabel).active, isTrue);
+        await tapSettled(t, _headerSem(searchLabel));
+        expect(c.searchPanelOpen, isFalse);
+
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isTrue);
+        expect(_headerIconBtn(t, inspectorLabel).active, isTrue);
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isFalse);
+
+        await tapSettled(t, _headerSem(splitLabel));
+        expect(c.splitViewOpen, isTrue);
+        expect(_headerIconBtn(t, splitLabel).active, isTrue);
+        await tapSettled(t, _headerSem(splitLabel));
+        expect(c.splitViewOpen, isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'Narrow desktop (< 960 dp) hides split view while keeping search and inspector',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        t.view.physicalSize = const Size(840, 820);
+        if (c.sidebarOpen) c.toggleSidebar();
+        await t.pumpAndSettle();
+
+        final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
+        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        expect(_headerSem(s.t(L10nKey.paletteSplitView)), findsNothing);
+        expect(_headerSem(searchLabel), findsOneWidget);
+        expect(_headerSem(inspectorLabel), findsOneWidget);
+
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isTrue);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Phone header keeps compact controls and overflow menu triggers all chat actions',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+        final actions = find.byType(ChatHeaderActions);
+        expect(_headerSem(s.t(L10nKey.studioTitle)), findsNothing);
+        expect(_headerSem(s.t(L10nKey.sidebarSettings)), findsNothing);
+        expect(
+          find.descendant(of: actions, matching: find.byType(HoverHint)),
+          findsNWidgets(2),
+        );
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(
+          find.text(s.t(L10nKey.shellHeaderSearchMessages)),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsNothing);
+
+        await tapSettled(t, find.text(s.t(L10nKey.shortcutPalette)));
+        expect(c.commandPaletteOpen, isTrue);
+        await popRoute(t);
+        expect(c.commandPaletteOpen, isFalse);
+
+        await c.submitPassage('Hello from phone');
+        await t.pumpAndSettle();
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(find.text(s.t(L10nKey.threadPin)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsOneWidget);
+        await tapSettled(t, find.text(s.t(L10nKey.threadPin)));
+        expect(c.activeThread?.isPinned, isTrue);
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(find.text(s.t(L10nKey.threadUnpin)), findsOneWidget);
+        await tapSettled(t, find.text(s.t(L10nKey.chatInspectorTitle)));
+        expect(c.inspectorOpen, isTrue);
       });
     },
   );

@@ -101,11 +101,7 @@ class BistreAgentService : Service() {
             needsMediaPlayback = needsMediaPlayback,
         )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, fgsType)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, fgsType)
         } catch (err: Throwable) {
             Log.w("Bistre", "startForeground failed: ${err.javaClass.simpleName}: ${err.message}")
             isRunning = false
@@ -236,13 +232,10 @@ class BistreAgentService : Service() {
         }
         if (wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            wifiLock = wm?.createWifiLock(mode, "Bistre::ActiveAgentWifiLock")?.apply {
+            wifiLock = wm?.createWifiLock(
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+                "Bistre::ActiveAgentWifiLock",
+            )?.apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -287,18 +280,16 @@ class BistreAgentService : Service() {
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.agent_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = getString(R.string.agent_notif_running_single)
-                setShowBadge(false)
-            }
-            nm.createNotificationChannel(channel)
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.agent_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = getString(R.string.agent_notif_running_single)
+            setShowBadge(false)
         }
+        nm.createNotificationChannel(channel)
     }
 
     private fun buildNotification(activeCount: Int, summary: String, keepReady: Boolean): Notification {
@@ -436,11 +427,7 @@ class BistreAgentService : Service() {
                 putExtra(EXTRA_NEEDS_MEDIA_PLAYBACK, needsMediaPlayback)
             }
             return try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
                 true
             } catch (err: Throwable) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -140,10 +141,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   void _onControllerChanged() {
-    if (!mounted) return;
-    if (_syncFromController()) {
-      setState(() {});
-    }
+    if (mounted && _syncFromController()) setState(() {});
   }
 
   bool _syncFromController() {
@@ -152,6 +150,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return false;
     }
     final ctrl = widget.controller;
+    if (ctrl.prefs.pendingSettingsAnchorKey != null && !_mobileShowingDetail) {
+      _mobileShowingDetail = true;
+      return true;
+    }
     if (ctrl.editingProjectId != _followedRequest) {
       _flushDirtyExisting();
       _followRequest();
@@ -163,11 +165,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
           .firstOrNull;
       if (current == null) {
         final next = ctrl.projects.firstOrNull;
-        if (next != null) {
-          _load(next);
-        } else {
-          _startNew();
-        }
+        next != null ? _load(next) : _startNew();
         return true;
       }
       if (!_isDirty &&
@@ -191,7 +189,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     final shown = target ?? (request == '' ? null : ctrl.projects.firstOrNull);
     if (shown != null) {
       _load(shown);
-      if (request != null) _mobileShowingDetail = true;
+      if (request != null || ctrl.prefs.pendingSettingsAnchorKey != null) {
+        _mobileShowingDetail = true;
+      }
     } else {
       _startNew();
       _mobileShowingDetail = true;
@@ -217,18 +217,18 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     super.dispose();
   }
 
-  void _load(EngineProject p) {
+  void _resetForm([EngineProject? p]) {
     _hooks = null;
+    _selectedId = p?.id ?? '';
+    _folderPath = _syncedFolder = p?.folderPath ?? '';
+    _syncedName = _nameCtrl.text = p?.name ?? '';
+    _syncedInstructions = _instructionsCtrl.text = p?.instructions ?? '';
+    _nameRequiredError = _confirmDelete = false;
+  }
+
+  void _load(EngineProject p) {
+    _resetForm(p);
     unawaited(_loadHooks(p.id, p.folderPath));
-    _selectedId = p.id;
-    _folderPath = p.folderPath;
-    _syncedName = p.name;
-    _syncedInstructions = p.instructions;
-    _syncedFolder = p.folderPath;
-    _nameRequiredError = false;
-    _confirmDelete = false;
-    _nameCtrl.text = p.name;
-    _instructionsCtrl.text = p.instructions;
   }
 
   /// Reads the hooks of [folder] for [projectId], kept only while that project is shown.
@@ -238,19 +238,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   void _startNew() {
-    _hooks = null;
-    _selectedId = '';
-    _folderPath = '';
-    _syncedName = '';
-    _syncedInstructions = '';
-    _syncedFolder = '';
-    _nameRequiredError = false;
-    _confirmDelete = false;
-    _nameCtrl.clear();
-    _instructionsCtrl.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nameFocus.requestFocus();
-    });
+    _resetForm();
+    restoreFocusNextFrame(_nameFocus);
   }
 
   Future<void> _save() async {
@@ -404,11 +393,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          creating
+        SettingsPageHeader(
+          title: creating
               ? l10n.t(L10nKey.settingsProjectsNew)
               : l10n.t(L10nKey.settingsProjectsEditTitle),
-          role: InkTextRole.titleLarge,
         ),
         const SizedBox(height: BistreSpacing.s16),
         if (!creating && _isDirty)
@@ -419,6 +407,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         BistreSettingsSection(
           children: [
             SettingsInputRow(
+              anchorKey: 'projects.name',
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
               controller: _nameCtrl,
               focusNode: _nameFocus,
@@ -434,6 +423,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
               onSubmitted: () => unawaited(_save()),
             ),
             BistreSettingRow(
+              anchorKey: 'projects.folder',
               label: l10n.t(L10nKey.settingsProjectsFolder),
               description: l10n.t(L10nKey.settingsProjectsFolderHint),
               bottom: Column(
@@ -477,6 +467,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
               ),
             ),
             SettingsInputRow(
+              anchorKey: 'projects.instructions',
               label: l10n.t(L10nKey.settingsProjectsInstructions),
               description: l10n.t(L10nKey.settingsProjectsInstructionsHint),
               controller: _instructionsCtrl,
@@ -528,9 +519,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                 },
               ),
               EngravedButton(
-                label: _confirmDelete
-                    ? l10n.t(L10nKey.settingsProjectsDeleteConfirm)
-                    : l10n.t(L10nKey.settingsProjectsDelete),
+                label: l10n.t(
+                  _confirmDelete
+                      ? L10nKey.settingsProjectsDeleteConfirm
+                      : L10nKey.settingsProjectsDelete,
+                ),
                 leading: BistreIcon(
                   BistreUiIcon.trash,
                   size: 13,

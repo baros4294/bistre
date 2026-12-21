@@ -101,6 +101,36 @@ test-tools:
 [group('test')]
 test-dart: test-tools test-flutter
 
+# Run Android Kotlin/Robolectric unit tests (bootstraps Gradle wrapper if absent)
+[group('test')]
+[unix]
+[working-directory: 'apps/bistre_app']
+test-android:
+  @export BISTRE_ALLOW_DEBUG_SIGNING=1; \
+  mkdir -p .dart_tool; \
+  printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json; \
+  trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT; \
+  if [ ! -x android/gradlew ] || [ ! -f android/gradle/wrapper/gradle-wrapper.jar ] || [ ! -f android/local.properties ]; then \
+    flutter build apk --config-only; \
+  fi; \
+  cd android && ./gradlew testDebugUnitTest -Ptarget-platform=android-arm64
+
+# Run Android Kotlin/Robolectric unit tests (bootstraps Gradle wrapper if absent)
+[group('test')]
+[windows]
+[working-directory: 'apps/bistre_app']
+test-android:
+  @$env:BISTRE_ALLOW_DEBUG_SIGNING = "1"; \
+  New-Item -ItemType Directory -Force -Path '.dart_tool' | Out-Null; \
+  Set-Content -NoNewline -Encoding Ascii -Path '.dart_tool/bistre_hook_mode.json' -Value '{"skip_native":true}'; \
+  try { \
+    if (-not (Test-Path 'android/gradlew.bat') -or -not (Test-Path 'android/gradle/wrapper/gradle-wrapper.jar') -or -not (Test-Path 'android/local.properties')) { \
+      flutter build apk --config-only; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } \
+    }; \
+    Push-Location android; \
+    try { & .\gradlew.bat testDebugUnitTest -Ptarget-platform=android-arm64; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location } \
+  } finally { Remove-Item -Force -ErrorAction SilentlyContinue '.dart_tool/bistre_hook_mode.json' }
+
 # Compare committed 1:1 Linux golden baselines via the gallery preset
 [group('test')]
 [unix]
@@ -345,5 +375,11 @@ policy-verify *flags: _ensure-ast
 
 # Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
 [group('policy')]
-policy-rehash:
-  @just _guard policy-rehash
+[unix]
+policy-rehash: _ensure-ast
+  @target/release/bistre-lint-ast --policy-rehash
+
+[group('policy')]
+[windows]
+policy-rehash: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --policy-rehash

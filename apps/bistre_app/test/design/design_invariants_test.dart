@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
@@ -5,8 +7,11 @@ import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -238,7 +243,11 @@ void main() {
         );
         expect(pop, findsOneWidget);
         final rect = tester.getRect(pop);
-        expect(rect.width, lessThanOrEqualTo(268.5));
+        final expectedMaxW = math.min(
+          268.0 * scale.clamp(1.0, kMaxTextScaledWidthFactor),
+          size.width - 2 * PopoverPlacement.margin,
+        );
+        expect(rect.width, lessThanOrEqualTo(expectedMaxW + 0.5));
         expect(rect.left, greaterThanOrEqualTo(0));
         expect(rect.right, lessThanOrEqualTo(size.width + 0.5));
 
@@ -431,5 +440,267 @@ void main() {
       );
       expect(width, 300 - 2 * PopoverPlacement.margin);
     });
+
+    testWidgets('popoverWidthFor scales with textScaledWidth up to 1.6x', (
+      tester,
+    ) async {
+      late double desktop100;
+      late double desktop200;
+      late double phone200;
+      await tester.pumpWidget(
+        Column(
+          children: [
+            MediaQuery(
+              data: const MediaQueryData(size: Size(1280, 800)),
+              child: Builder(
+                builder: (context) {
+                  desktop100 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+            MediaQuery(
+              data: const MediaQueryData(
+                size: Size(1280, 800),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: Builder(
+                builder: (context) {
+                  desktop200 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+            MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 740),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: Builder(
+                builder: (context) {
+                  phone200 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(desktop100, 360);
+      expect(desktop200, 360 * kMaxTextScaledWidthFactor);
+      expect(phone200, 360 - 2 * PopoverPlacement.margin);
+    });
+  });
+
+  group('automatic syntax theme preset matching', () {
+    test(
+      'UiDisplayPrefs defaults to automatic and migrates legacy defaults',
+      () {
+        const fresh = UiDisplayPrefs();
+        expect(
+          (fresh.codeSyntaxThemeLight, fresh.codeSyntaxThemeDark),
+          ('', ''),
+        );
+
+        final emptyJson = UiDisplayPrefs.fromJson(const <String, Object?>{});
+        expect(
+          (emptyJson.codeSyntaxThemeLight, emptyJson.codeSyntaxThemeDark),
+          ('', ''),
+        );
+
+        final legacyUnmodified = UiDisplayPrefs.fromJson(
+          const <String, Object?>{
+            'codeSyntaxThemeLight': 'sepia_warm',
+            'codeSyntaxThemeDark': 'espresso_amber',
+            'showUserTimestamp': true,
+          },
+        );
+        expect(
+          (
+            legacyUnmodified.codeSyntaxThemeLight,
+            legacyUnmodified.codeSyntaxThemeDark,
+            legacyUnmodified.showUserTimestamp,
+          ),
+          ('', '', true),
+        );
+
+        final legacyCustom = UiDisplayPrefs.fromJson(const <String, Object?>{
+          'codeSyntaxThemeLight': 'github_light',
+          'codeSyntaxThemeDark': 'espresso_amber',
+        });
+        expect(
+          (legacyCustom.codeSyntaxThemeLight, legacyCustom.codeSyntaxThemeDark),
+          ('github_light', 'espresso_amber'),
+        );
+
+        const explicitWarm = UiDisplayPrefs(
+          codeSyntaxThemeLight: 'sepia_warm',
+          codeSyntaxThemeDark: 'espresso_amber',
+        );
+        final roundTrip = UiDisplayPrefs.fromJson(explicitWarm.toJson());
+        expect(
+          (roundTrip.codeSyntaxThemeLight, roundTrip.codeSyntaxThemeDark),
+          ('sepia_warm', 'espresso_amber'),
+        );
+      },
+    );
+
+    test(
+      'cool and warm presets resolve harmonized code surfaces and palettes',
+      () {
+        const cases = <(String, bool, String, int)>[
+          ('dark_slate', true, 'slate_dark', 0xFF151619),
+          ('night_blue', true, 'slate_dark', 0xFF151820),
+          ('clean_paper', false, 'github_light', 0xFFECECEA),
+          ('blue_cream', false, 'github_light', 0xFFE4E3D9),
+          ('day', false, '', 0xFFEBE4D8),
+          ('night', true, '', 0xFF201914),
+          ('pure_black', true, '', 0xFF11100F),
+        ];
+        for (final (id, isDark, expectedSyntax, expectedSurface) in cases) {
+          final resolved = BistreThemeData.resolve(isDark: isDark, themeId: id);
+          expect(
+            (
+              resolved.effectiveSyntaxThemeId,
+              resolved.codeCardSurface.toARGB32(),
+            ),
+            (expectedSyntax, expectedSurface),
+          );
+        }
+
+        final explicit = BistreThemeData.resolve(
+          isDark: true,
+          themeId: 'dark_slate',
+          syntaxThemeId: 'espresso_amber',
+        );
+        expect(
+          (explicit.effectiveSyntaxThemeId, explicit.codeCardSurface),
+          ('espresso_amber', BistreSyntaxPalette.espressoAmber.background),
+        );
+      },
+    );
+
+    test('highlightCodeSpans resolves empty override to preset palette on codeCardSurface', () {
+      final nightBlue = BistreThemeData.resolve(
+        isDark: true,
+        themeId: 'night_blue',
+      );
+      final autoSpan = highlightCodeSpans(
+        'fn main() {}',
+        nightBlue,
+        syntaxThemeIdOverride: '',
+        cacheResult: false,
+      );
+      final expectedAuto = BistreSyntaxPalette.slateDark.resolvedOn(
+        nightBlue.codeCardSurface,
+      );
+      expect(autoSpan.style?.color, expectedAuto.base);
+
+      final explicitSpan = highlightCodeSpans(
+        'fn main() {}',
+        nightBlue,
+        syntaxThemeIdOverride: 'espresso_amber',
+        cacheResult: false,
+      );
+      final expectedExplicit = BistreSyntaxPalette.espressoAmber.resolvedOn(
+        BistreSyntaxPalette.espressoAmber.background,
+      );
+      expect(explicitSpan.style?.color, expectedExplicit.base);
+    });
+  });
+
+  group('BistreLiveStatus', () {
+    testWidgets(
+      'coalesces debounced updates, deduplicates, and cancels bounce',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          Future<void> pumpStatus(String msg, {Duration? debounce}) =>
+              pumpThemed(
+                tester,
+                BistreLiveStatus.text(
+                  msg,
+                  debounce: debounce ?? BistreLiveStatus.defaultDebounce,
+                ),
+                withOverlay: false,
+              );
+          final finder = find.byType(BistreLiveStatus);
+          await pumpStatus('1 match');
+          expect(
+            tester
+                .getSemantics(finder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+          expect(tester.getSemantics(finder).label, '1 match');
+
+          // Rapid updates coalesce; only final value commits after 300ms.
+          await pumpStatus('2 matches');
+          await tester.pump(const Duration(milliseconds: 150));
+          expect(tester.getSemantics(finder).label, '1 match');
+          await pumpStatus('3 matches');
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(tester.getSemantics(finder).label, '1 match');
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(tester.getSemantics(finder).label, '3 matches');
+
+          // Identical announcement is a no-op; bounce-back cancels pending timer.
+          await pumpStatus('3 matches');
+          await pumpStatus('4 matches');
+          await tester.pump(const Duration(milliseconds: 100));
+          await pumpStatus('3 matches');
+          await tester.pump(BistreLiveStatus.defaultDebounce);
+          expect(tester.getSemantics(finder).label, '3 matches');
+        } finally {
+          sem.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'emits zero-debounce immediately and disposes pending timer cleanly',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          Future<void> pumpStatus(String msg, Duration debounce) => pumpThemed(
+            tester,
+            BistreLiveStatus.text(msg, debounce: debounce),
+            withOverlay: false,
+          );
+          final finder = find.byType(BistreLiveStatus);
+          await pumpStatus('', Duration.zero);
+          expect(
+            tester
+                .getSemantics(finder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+          expect(tester.getSemantics(finder).label, isEmpty);
+
+          // Zero-debounce updates commit immediately on the same frame.
+          await pumpStatus('Copied', Duration.zero);
+          expect(tester.getSemantics(finder).label, 'Copied');
+
+          // Transitioning from debounced to immediate preempts pending timer.
+          await pumpStatus('Listening', BistreLiveStatus.defaultDebounce);
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.getSemantics(finder).label, 'Copied');
+          await pumpStatus('Mic unavailable', Duration.zero);
+          expect(tester.getSemantics(finder).label, 'Mic unavailable');
+
+          // Unmounting with an active debounce timer leaves no pending timers.
+          await pumpStatus('Reconnecting', BistreLiveStatus.defaultDebounce);
+          await pumpThemed(tester, const SizedBox.shrink(), withOverlay: false);
+          await tester.pump(BistreLiveStatus.defaultDebounce);
+          expect(tester.takeException(), isNull);
+        } finally {
+          sem.dispose();
+        }
+      },
+    );
   });
 }

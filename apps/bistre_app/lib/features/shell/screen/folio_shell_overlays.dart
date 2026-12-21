@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/overlays/chat_overlays.dart';
@@ -12,6 +14,7 @@ import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
+import 'folio_shell_parts.dart';
 
 /// Leaf-scoped listener that rebuilds only when [selector] yields a different value.
 class ListenableSelector<T> extends StatefulWidget {
@@ -184,4 +187,51 @@ class FolioModalOverlays extends StatelessWidget {
     onStop: ctrl.canPlayOf(att) ? () => unawaited(ctrl.stopPlayback()) : null,
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
+}
+
+/// Leaf-scoped toast overlay that listens only to `controller.toast`.
+class FolioToastOverlay extends StatelessWidget {
+  const FolioToastOverlay({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return ValueListenableBuilder<ToastMessage?>(
+      valueListenable: controller.toast,
+      builder: (context, toast, _) => toast == null
+          ? const SizedBox.shrink()
+          : FolioToastBanner(
+              key: ValueKey<int>(toast.id),
+              message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
+              dotColor: switch (toast.tone) {
+                ToastTone.ok => theme.statusOk,
+                ToastTone.error => theme.statusErr,
+                ToastTone.info => theme.accentBrass,
+              },
+              reduceMotionOverride: controller.reduceMotionOverride,
+              actionLabel: toast.actionKey == null
+                  ? null
+                  : l10n.t(toast.actionKey!),
+              onAction: toast.onAction,
+              extendLabel: toast.canExtend
+                  ? l10n.t(L10nKey.toastExtendTime)
+                  : null,
+              extendSemanticsLabel: toast.canExtend
+                  ? l10n.t(L10nKey.toastExtendTimeSemantics)
+                  : null,
+              onExtend: toast.canExtend ? controller.toast.extend : null,
+              dismissLabel: l10n.t(L10nKey.shellDismiss),
+              onDismiss: () => controller.dismissToast(triggerExpire: true),
+              onPauseChanged: controller.toast.setPaused,
+              pauseForAccessibleNavigation: toast.extendable,
+              expiryWarning: toast.expiryWarning,
+              expiryWarningLabel: toast.extendable
+                  ? l10n.t(L10nKey.toastExpiryWarning)
+                  : null,
+            ),
+    );
+  }
 }

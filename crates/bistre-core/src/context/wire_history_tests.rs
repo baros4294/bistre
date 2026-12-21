@@ -1,9 +1,43 @@
 //! Unit tests for `wire_history.rs`.
 
 use super::*;
+use crate::providers::StreamRequestOptions;
 use crate::replay_policy::{TurnOriginMeta, blake3_short_hash};
+use crate::wire_history_gemini::{
+    build_gemini_generate_contents_with_opts, build_gemini_interactions_input_with_opts,
+};
 use bistre_protocol::ProviderDialect;
 use std::collections::HashMap;
+
+pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(
+    history: &[NodeRecord],
+    data_dir: Option<&Path>,
+    gemini_uris: &HashMap<String, String, S>,
+    replay_ctx: Option<&ReplayContext>,
+    chain_skip: usize,
+) -> Vec<Value> {
+    let opts = StreamRequestOptions {
+        replay_ctx,
+        ..Default::default()
+    };
+    build_gemini_interactions_input_with_opts(
+        history,
+        data_dir,
+        gemini_uris,
+        chain_skip,
+        true,
+        &opts,
+    )
+}
+
+pub(crate) fn build_gemini_generate_contents_with_ctx<S: std::hash::BuildHasher>(
+    history: &[NodeRecord],
+    data_dir: Option<&Path>,
+    gemini_uris: &HashMap<String, String, S>,
+    replay_ctx: Option<&ReplayContext>,
+) -> Vec<Value> {
+    build_gemini_generate_contents_with_opts(history, data_dir, gemini_uris, replay_ctx, None, true)
+}
 
 fn rec(id: &str, role: NodeRole, content: &str, meta: Option<Value>, at: i64) -> NodeRecord {
     NodeRecord {

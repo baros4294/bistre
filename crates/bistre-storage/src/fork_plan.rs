@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use bistre_protocol::{BistreResult, IdRefRewriter, NodeRecord};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 use crate::durability::map_sqlite_err;
@@ -107,15 +107,13 @@ fn load_and_remap_fork_attachments(
     source_thread_id: &str,
     node_id_map: &HashMap<&str, &str>,
 ) -> BistreResult<RemappedAttachments> {
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256,
-                    storage_rel_path, extracted_text, created_at_ms
-             FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
-        )
-        .map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map([source_thread_id], |row| {
+    let rows = crate::query_all(
+        conn,
+        "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256,
+                storage_rel_path, extracted_text, created_at_ms
+         FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
+        [source_thread_id],
+        |row| {
             Ok(ForkAttachmentRow {
                 id: row.get(0)?,
                 node_id: row.get(1)?,
@@ -128,13 +126,12 @@ fn load_and_remap_fork_attachments(
                 extracted_text: row.get(8)?,
                 created_at_ms: row.get(9)?,
             })
-        })
-        .map_err(map_sqlite_err)?;
+        },
+    )?;
 
     let mut out = Vec::new();
     let mut att_replacements = Vec::new();
-    for row in rows {
-        let mut att = row.map_err(map_sqlite_err)?;
+    for mut att in rows {
         let Some(&new_node_id) = node_id_map.get(att.node_id.as_str()) else {
             continue;
         };
@@ -154,20 +151,10 @@ fn load_and_remap_carried_kv(
     carried_kv: &[&str],
     rewriter: &IdRefRewriter<'_>,
 ) -> BistreResult<Vec<(String, String)>> {
-    if carried_kv.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn
-        .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?;
     let mut out = Vec::new();
     for prefix in carried_kv {
         let src_key = format!("{prefix}{source_thread_id}");
-        let raw: Option<String> = stmt
-            .query_row([&src_key], |row| row.get(0))
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if let Some(val) = raw {
+        if let Some(val) = crate::boot_snapshot::get_kv_meta_on(conn, &src_key)? {
             out.push((format!("{prefix}{new_thread_id}"), rewriter.rewrite(val)));
         }
     }
@@ -226,15 +213,8 @@ pub(crate) fn insert_fork_plan_rows(
                 .map_err(map_sqlite_err)?;
         }
     }
-    if !plan.carried_kv.is_empty() {
-        let mut ins_kv = tx
-            .prepare_cached("INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, ?2)")
-            .map_err(map_sqlite_err)?;
-        for (key, value) in &plan.carried_kv {
-            ins_kv
-                .execute(params![key, value])
-                .map_err(map_sqlite_err)?;
-        }
+    for (key, value) in &plan.carried_kv {
+        crate::boot_snapshot::set_kv_meta_on(tx, key, value)?;
     }
     Ok(())
 }

@@ -9,7 +9,56 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 export 'settings_master_detail.dart'
-    show SettingsOptionTile, SettingsSubpageHeader, buildSettingsEntityList;
+    show SettingsOptionTile, buildSettingsEntityList;
+
+/// Back button + title header shared by Settings sub-pages.
+class SettingsSubpageHeader extends StatelessWidget {
+  const SettingsSubpageHeader({
+    super.key,
+    required this.onBack,
+    this.title,
+    this.trailing,
+    this.headingFocusNode,
+  });
+
+  final VoidCallback onBack;
+  final String? title;
+  final Widget? trailing;
+  final FocusNode? headingFocusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Row(
+      children: [
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsBack),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.arrowBack,
+            size: 13,
+            color: theme.inkPrimary,
+          ),
+          onPressed: onBack,
+        ),
+        if (title case final heading?) ...[
+          const SizedBox(width: 12),
+          Expanded(
+            child: SettingsPageHeader(
+              title: heading,
+              role: InkTextRole.titleMedium,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              focusNode: headingFocusNode,
+            ),
+          ),
+        ],
+        if (trailing case final extra?) extra,
+      ],
+    );
+  }
+}
 
 /// Builds localized [BistreDropdownOption] items from `(value, labelKey)` pairs.
 List<BistreDropdownOption<T>> settingsDropdownOptions<T>(
@@ -40,6 +89,7 @@ class SettingsToggleRow extends StatelessWidget {
     this.description,
     this.enabled = true,
     this.bottom,
+    this.anchorKey,
   });
 
   final String label;
@@ -49,12 +99,14 @@ class SettingsToggleRow extends StatelessWidget {
   final bool reduceMotionOverride;
   final ValueChanged<bool> onChanged;
   final Widget? bottom;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
     label: label,
     description: description,
     bottom: bottom,
+    anchorKey: anchorKey,
     trailing: BistreSwitch(
       value: value,
       enabled: enabled,
@@ -76,6 +128,7 @@ class SettingsDropdownRow<T> extends StatelessWidget {
     this.dropdownKey,
     this.description,
     this.bottom,
+    this.anchorKey,
   });
 
   final String label;
@@ -85,12 +138,14 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   final List<BistreDropdownOption<T>> options;
   final ValueChanged<T> onSelected;
   final Widget? bottom;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) => BistreSettingRow(
     label: label,
     description: description,
     bottom: bottom,
+    anchorKey: anchorKey,
     trailing: BistreDropdown<T>(
       key: dropdownKey,
       semanticsLabel: label,
@@ -134,6 +189,7 @@ class SettingsLabeledInput extends StatelessWidget {
           controller: controller,
           focusNode: focusNode,
           placeholder: placeholder,
+          semanticsLabel: label,
           maxLines: maxLines,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
@@ -186,7 +242,7 @@ class SettingsInputActionBar extends StatelessWidget {
     controller: controller,
     focusNode: focusNode,
     placeholder: placeholder,
-    semanticsLabel: semanticsLabel,
+    semanticsLabel: semanticsLabel ?? placeholder,
     maxLines: maxLines,
     compact: compact,
     submitOnEnter: submitOnEnter,
@@ -243,27 +299,7 @@ class SettingsInputActionBar extends StatelessWidget {
 }
 
 /// Accessible live-region inline validation error for Settings inputs.
-class SettingsInlineError extends StatelessWidget {
-  const SettingsInlineError({super.key, required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: Semantics(
-        liveRegion: true,
-        child: InkText(
-          message,
-          role: InkTextRole.captionMeta,
-          color: theme.statusErr,
-        ),
-      ),
-    );
-  }
-}
+typedef SettingsInlineError = QuillInlineError;
 
 /// Highlighted warning or error callout box shared by Settings views.
 class SettingsNoticeBox extends StatelessWidget {
@@ -272,34 +308,34 @@ class SettingsNoticeBox extends StatelessWidget {
     this.message,
     this.child,
     this.isError = false,
-    this.liveRegion = true,
   }) : assert(message != null || child != null);
 
   final String? message;
   final Widget? child;
   final bool isError;
-  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = isError ? theme.statusErr : theme.statusWarn;
-    final box = DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.card,
-        border: Border.all(
-          color: accent.withValues(alpha: isError ? 0.45 : 0.55),
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgSurface,
+          borderRadius: BistreRadius.card,
+          border: Border.all(
+            color: accent.withValues(alpha: isError ? 0.45 : 0.55),
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
+          child:
+              child ??
+              InkText(message!, role: InkTextRole.captionMeta, color: accent),
         ),
       ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-        child:
-            child ??
-            InkText(message!, role: InkTextRole.captionMeta, color: accent),
-      ),
     );
-    return liveRegion ? Semantics(liveRegion: true, child: box) : box;
   }
 }
 
@@ -320,6 +356,7 @@ class SettingsInputRow extends StatelessWidget {
     this.bottomExtra,
     this.onChanged,
     this.onSubmitted,
+    this.anchorKey,
   });
 
   final String label;
@@ -335,6 +372,7 @@ class SettingsInputRow extends StatelessWidget {
   final Widget? bottomExtra;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
+  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
@@ -342,6 +380,8 @@ class SettingsInputRow extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       placeholder: placeholder,
+      semanticsLabel: label,
+      errorText: errorText,
       maxLines: maxLines,
       minLines: minLines,
       obscureText: obscureText,
@@ -353,18 +393,15 @@ class SettingsInputRow extends StatelessWidget {
       label: label,
       description: description,
       trailing: trailing,
-      bottom: errorText == null && bottomExtra == null
+      anchorKey: anchorKey,
+      bottom: bottomExtra == null
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 input,
-                if (errorText case final err?)
-                  SettingsInlineError(message: err),
-                if (bottomExtra case final extra?) ...[
-                  const SizedBox(height: BistreSpacing.s8),
-                  extra,
-                ],
+                const SizedBox(height: BistreSpacing.s8),
+                bottomExtra!,
               ],
             ),
     );
@@ -398,6 +435,7 @@ class SettingsSearchField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       placeholder: placeholder,
+      semanticsLabel: placeholder,
       maxLines: 1,
       compact: true,
       submitOnEnter: false,

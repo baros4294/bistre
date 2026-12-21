@@ -3,11 +3,97 @@ import 'dart:io';
 
 import 'package:bistre_i18n/cli_ui.dart';
 
-import '../bistre_guard.dart';
 import '../dead_code_audit.dart';
 import '../guard_violation.dart';
-import '../policy_lock.dart';
-import '../sloc_report.dart';
+
+/// Aggregated report from the native `bistre-lint-ast` repository guard engine.
+class GuardResult {
+  GuardResult(
+    this.errors, {
+    List<GuardViolation>? violations,
+    this.infos = const <String>[],
+  }) : violations =
+           violations ??
+           <GuardViolation>[
+             for (final err in errors) GuardViolation.fromLegacyError(err),
+           ];
+
+  final List<String> errors;
+  final List<GuardViolation> violations;
+  final List<String> infos;
+  bool get isValid => errors.isEmpty && violations.isEmpty;
+}
+
+/// Resolves the `bistre-lint-ast` native binary, building release on demand if missing or stale.
+File? resolveNativeGuardBinary(Directory repoRoot, {bool autoBuild = true}) {
+  final ext = Platform.isWindows ? '.exe' : '';
+  final releaseBin = File(
+    '${repoRoot.path}/target/release/bistre-lint-ast$ext',
+  );
+  final debugBin = File('${repoRoot.path}/target/debug/bistre-lint-ast$ext');
+  final crateDir = Directory('${repoRoot.path}/tools/bistre-lint-ast');
+  if (!crateDir.existsSync()) return null;
+
+  final newestSrcMtime = _newestGuardSourceMtime(crateDir);
+  for (final candidate in <File>[releaseBin, debugBin]) {
+    if (candidate.existsSync()) {
+      final binMtime = candidate.statSync().modified;
+      if (!binMtime.isBefore(newestSrcMtime)) {
+        return candidate;
+      }
+    }
+  }
+
+  if (!autoBuild) {
+    return null;
+  }
+
+  final build = Process.runSync(
+    'cargo',
+    const <String>['build', '--locked', '--release', '-p', 'bistre-lint-ast'],
+    workingDirectory: repoRoot.path,
+    runInShell: Platform.isWindows,
+  );
+  if (build.exitCode == 0 && releaseBin.existsSync()) {
+    return releaseBin;
+  }
+  return null;
+}
+
+DateTime _newestGuardSourceMtime(Directory dir) {
+  var newest = DateTime.fromMillisecondsSinceEpoch(0);
+  for (final entity in dir.listSync(recursive: true)) {
+    if (entity is! File) continue;
+    final p = entity.path;
+    if (!p.endsWith('.rs') && !p.endsWith('Cargo.toml')) continue;
+    final m = entity.statSync().modified;
+    if (m.isAfter(newest)) newest = m;
+  }
+  return newest;
+}
+
+/// Delegates a static guard command directly to the native `bistre-lint-ast` binary,
+/// inheriting stdio (preserving TTY interactivity for `--policy-rehash`).
+Future<int> runNativeGuardDelegated(
+  Directory repoRoot,
+  List<String> nativeArgs,
+) async {
+  final bin = resolveNativeGuardBinary(repoRoot);
+  if (bin == null) {
+    stderr.writeln(
+      'ERROR: native bistre-lint-ast binary is missing and could not be built; '
+      'run `cargo build --locked --release -p bistre-lint-ast`.',
+    );
+    return 1;
+  }
+  final proc = await Process.start(
+    bin.path,
+    nativeArgs,
+    workingDirectory: repoRoot.path,
+    mode: ProcessStartMode.inheritStdio,
+  );
+  return proc.exitCode;
+}
 
 /// Shared output and formatting flags parsed across `bistre_guard` CLI commands.
 class CliOutputOptions {
@@ -172,228 +258,6 @@ void emitViolationReport({
       nextHint: nextHint,
     ),
   );
-}
-
-/// Formatted CLI handler for `bistre_guard` (default repository guards).
-int runGuardsCli(Directory repoRoot, List<String> args) {
-  final options = CliOutputOptions.parse(args);
-  final checkFmt = args.contains('--with-fmt');
-  final sw = Stopwatch()..start();
-  final result = runRepoGuards(repoRoot);
-  final violations = <GuardViolation>[...result.violations];
-  if (checkFmt) {
-    appendFormatCheckViolations(repoRoot, violations);
-  }
-  sw.stop();
-
-  if (violations.isNotEmpty) {
-    emitViolationReport(
-      repoRoot: repoRoot,
-      title: 'guard',
-      subtitle:
-          'Policy lock, AST hygiene, ratchets, shard coverage, i18n, docs & CI',
-      violations: violations,
-      options: options,
-      elapsedMs: sw.elapsedMilliseconds,
-    );
-    return 1;
-  }
-
-  final reporter = options.createReporter();
-  final rows = <CheckRowItem>[
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'policy-lock',
-      detail: 'SHA-256 lockfile and numeric ratchets',
-    ),
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'ast & static hygiene',
-      detail: 'syn AST, error-handling, secrets, models',
-    ),
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'sloc & ratchets',
-      detail: 'file caps, subsystem totals, splinter floor',
-    ),
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'test hygiene & shard coverage',
-      detail: '4-shard coverage, density, bounds',
-    ),
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'i18n catalogs & keys',
-      detail: 'ICU catalogs, DiagnosticKey & assets',
-    ),
-    const CheckRowItem(
-      status: CheckStatus.pass,
-      label: 'docs, version & ci',
-      detail: 'links, anchors, budgets, pinned workflows',
-    ),
-    if (checkFmt)
-      const CheckRowItem(
-        status: CheckStatus.pass,
-        label: 'formatting',
-        detail: 'rustfmt & dart format',
-      ),
-  ];
-
-  if (options.summaryFile != null) {
-    writeMarkdownSummaryFile(
-      options.summaryFile,
-      reporter.renderSummaryMarkdown(
-        title: 'Bistre repository guards',
-        passed: true,
-        rows: rows,
-        reproCommand: 'just guard',
-      ),
-    );
-  }
-  if (options.jsonl) return 0;
-  if (options.json) {
-    stdout.writeln(
-      jsonEncode(<String, Object?>{
-        'passed': true,
-        'elapsed_ms': sw.elapsedMilliseconds,
-        'violations': const <Object?>[],
-        if (result.infos.isNotEmpty) 'infos': result.infos,
-      }),
-    );
-    return 0;
-  }
-
-  stdout.writeln(
-    reporter.renderBanner(
-      'repository guards',
-      meta: checkFmt ? 'with-fmt' : 'fast',
-    ),
-  );
-  stdout.writeln();
-  final labelWidth = rows.fold<int>(
-    0,
-    (maxLen, row) => row.label.length > maxLen ? row.label.length : maxLen,
-  );
-  for (final row in rows) {
-    stdout.writeln(
-      reporter.renderCheckRow(
-        row.status,
-        row.label,
-        detail: row.detail,
-        labelWidth: labelWidth,
-      ),
-    );
-  }
-  for (final info in result.infos) {
-    stdout.writeln(
-      reporter.style.paint(
-        '  ${reporter.glyphs.warn}  $info',
-        BistrePalette.muted,
-      ),
-    );
-  }
-  stdout.writeln();
-  stdout.writeln(
-    reporter.renderVerdict(
-      passed: true,
-      title: 'all repository guards passed',
-      elapsedMs: sw.elapsedMilliseconds,
-    ),
-  );
-  return 0;
-}
-
-/// Formatted CLI handler for `bistre_guard policy-verify`.
-int runPolicyVerifyCli(Directory repoRoot, List<String> args) {
-  final options = CliOutputOptions.parse(args);
-  final sw = Stopwatch()..start();
-  final errors = <String>[];
-  checkPolicyLock(repoRoot, workspaceFiles(repoRoot), errors);
-  sw.stop();
-  if (errors.isNotEmpty) {
-    final violations = <GuardViolation>[
-      for (final err in errors) GuardViolation.fromLegacyError(err),
-    ];
-    emitViolationReport(
-      repoRoot: repoRoot,
-      title: 'policy-verify',
-      subtitle: policyLockRelPath,
-      violations: violations,
-      options: options,
-      elapsedMs: sw.elapsedMilliseconds,
-      reproCommand: 'just policy-verify',
-      nextHint: 'Revert unauthorized policy edits or run interactive `just policy-rehash`.',
-    );
-    return 1;
-  }
-  final reporter = options.createReporter();
-  if (options.json) {
-    stdout.writeln(
-      jsonEncode(<String, Object?>{
-        'passed': true,
-        'elapsed_ms': sw.elapsedMilliseconds,
-      }),
-    );
-    return 0;
-  }
-  if (!options.jsonl) {
-    stdout.writeln(
-      reporter.renderCheckRow(
-        CheckStatus.pass,
-        'policy-verify',
-        detail: '$policyLockRelPath hashes and ratchets verified',
-        elapsedMs: sw.elapsedMilliseconds,
-      ),
-    );
-  }
-  return 0;
-}
-
-/// Formatted CLI handler for `bistre_guard i18n-check`.
-int runI18nCheckCli(Directory repoRoot, List<String> args) {
-  final options = CliOutputOptions.parse(args);
-  final sw = Stopwatch()..start();
-  final errors = <String>[];
-  checkI18nInGuard(repoRoot, errors);
-  sw.stop();
-  if (errors.isNotEmpty) {
-    final violations = <GuardViolation>[
-      for (final err in errors) GuardViolation.fromLegacyError(err),
-    ];
-    emitViolationReport(
-      repoRoot: repoRoot,
-      title: 'i18n-check',
-      subtitle: 'ICU catalogs, Rust DiagnosticKey & generated Dart assets',
-      violations: violations,
-      options: options,
-      elapsedMs: sw.elapsedMilliseconds,
-      reproCommand: 'just i18n-check',
-      nextHint:
-          'Update l10n/catalog/*.bistre-l10n.json and run `just i18n-gen`.',
-    );
-    return 1;
-  }
-  final reporter = options.createReporter();
-  if (options.json) {
-    stdout.writeln(
-      jsonEncode(<String, Object?>{
-        'passed': true,
-        'elapsed_ms': sw.elapsedMilliseconds,
-      }),
-    );
-    return 0;
-  }
-  if (!options.jsonl) {
-    stdout.writeln(
-      reporter.renderCheckRow(
-        CheckStatus.pass,
-        'i18n-check',
-        detail: 'ICU catalogs, DiagnosticKey & generated assets synced',
-        elapsedMs: sw.elapsedMilliseconds,
-      ),
-    );
-  }
-  return 0;
 }
 
 /// Formatted CLI handler for `bistre_guard dead-code [--strict]`.

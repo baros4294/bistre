@@ -1,0 +1,342 @@
+//! Verifies that blocking storage, settings, background-task, and request-inspection RPCs
+//! offload work via `off_worker` helpers without starving Tokio async workers.
+
+use std::future::Future;
+use std::io::Write as _;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
+
+use bistre_protocol::{
+    BistreResult, DiagnosticKey, NodeRole, ProviderDialect, ThreadMode, ToolRiskTier,
+    lock_or_recover,
+};
+use serde_json::json;
+
+use crate::tests::test_support::TEST_CHAT_MODEL;
+use crate::{InProcessEngine, VaultKey};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn open_test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>> {
+    InProcessEngine::open(dir, Some(VaultKey::generate()?))
+}
+
+/// Proves `fut` dispatches onto Tokio's blocking pool by occupying the sole blocking thread of
+/// a `current_thread` runtime and asserting the first poll returns `Poll::Pending` until the
+/// async side releases the blocking pool.
+fn assert_runs_on_blocking_pool<T, Fut>(
+    make_fut: impl FnOnce() -> Fut,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()?;
+    rt.block_on(async move {
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let sent = started_tx.send(());
+            assert!(sent.is_ok(), "blocker must signal start");
+            let released = release_rx.recv_timeout(Duration::from_secs(5));
+            assert!(released.is_ok(), "async side must release blocking pool");
+        });
+        started_rx.recv_timeout(Duration::from_secs(5))?;
+
+        let mut fut = Box::pin(make_fut());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        let first_poll = Pin::as_mut(&mut fut).poll(&mut cx);
+        release_tx.send(())?;
+        blocker.await?;
+
+        assert!(
+            matches!(first_poll, Poll::Pending),
+            "RPC completed inline on the async worker instead of offloading to the blocking pool"
+        );
+        Ok(fut.await)
+    })
+}
+
+#[test]
+fn storage_settings_and_bg_task_rpcs_offload_to_blocking_pool() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let root = cap_std::fs::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority())?;
+    root.create_dir_all("attachments")?;
+    root.write("attachments/sample.txt", b"hello")?;
+
+    let exported = assert_runs_on_blocking_pool(|| engine.export_settings_json())??;
+    let parsed: serde_json::Value = serde_json::from_str(&exported)?;
+    assert!(parsed.is_object());
+
+    let imported_threads = assert_runs_on_blocking_pool(|| {
+        engine.import_threads_json(
+            r#"{"format_version":2,"exported_at_ms":1,"threads":[]}"#.to_owned(),
+        )
+    })??;
+    assert_eq!(imported_threads, 0);
+
+    let imported_settings =
+        assert_runs_on_blocking_pool(|| engine.import_settings_json(exported.clone(), true))??;
+    assert_ne!(imported_settings.locale, "");
+
+    let reset = assert_runs_on_blocking_pool(|| engine.reset_user_settings())??;
+    assert_ne!(reset.locale, "");
+
+    let listed = assert_runs_on_blocking_pool(|| engine.list_storage_files())??;
+    assert!(
+        listed
+            .iter()
+            .any(|e| e.rel_path == "attachments/sample.txt")
+    );
+
+    let deleted = assert_runs_on_blocking_pool(|| {
+        engine.delete_storage_file("attachments/sample.txt".to_owned())
+    })??;
+    assert!(deleted);
+
+    root.write("attachments/orphan.txt", b"orphan-bytes")?;
+    let freed = assert_runs_on_blocking_pool(|| engine.clean_unused_storage_files())??;
+    assert!(freed >= 12);
+
+    let bg_out = assert_runs_on_blocking_pool(|| {
+        engine.get_background_task_output("nonexistent-task".to_owned())
+    })??;
+    assert!(bg_out.is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn settings_import_and_reset_revoke_approvals_only_on_success() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let args = json!({"path": "README.md"});
+
+    {
+        let mut mem = lock_or_recover(&engine.thread_auto_approvals, "test_grant");
+        assert!(mem.grant("t1", "read_file", &args, ToolRiskTier::Tier0ReadOnly, None));
+    }
+
+    // Invalid JSON must fail without revoking existing approvals.
+    let err = engine
+        .import_settings_json("{not valid json".to_owned(), false)
+        .await
+        .err()
+        .ok_or("invalid settings json must fail")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert!(
+        lock_or_recover(&engine.thread_auto_approvals, "test_check").is_granted(
+            "t1",
+            "read_file",
+            &args,
+            None
+        ),
+        "failed import_settings_json must not revoke approvals"
+    );
+
+    // Valid import must revoke approvals after persisting.
+    let exported = engine.export_settings_json().await?;
+    let _imported = engine.import_settings_json(exported, true).await?;
+    assert!(
+        !lock_or_recover(&engine.thread_auto_approvals, "test_check").is_granted(
+            "t1",
+            "read_file",
+            &args,
+            None
+        ),
+        "successful import_settings_json must revoke approvals"
+    );
+
+    // Re-grant and confirm reset_user_settings revokes approvals.
+    {
+        let mut mem = lock_or_recover(&engine.thread_auto_approvals, "test_regrant");
+        assert!(mem.grant("t1", "read_file", &args, ToolRiskTier::Tier0ReadOnly, None));
+    }
+    let _reset = engine.reset_user_settings().await?;
+    assert!(
+        !lock_or_recover(&engine.thread_auto_approvals, "test_check").is_granted(
+            "t1",
+            "read_file",
+            &args,
+            None
+        ),
+        "successful reset_user_settings must revoke approvals"
+    );
+    Ok(())
+}
+
+fn percentile_ms(samples_us: &[u128], pct: usize) -> f64 {
+    if samples_us.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = samples_us.to_vec();
+    sorted.sort_unstable();
+    let idx = sorted.len().saturating_sub(1).saturating_mul(pct) / 100;
+    let val = sorted.get(idx).copied().unwrap_or(0);
+    f64::from(u32::try_from(val).unwrap_or(u32::MAX)) / 1000.0
+}
+
+async fn measure_async_timer_lag<F, Fut>(
+    label: &str,
+    workload: F,
+) -> Result<(f64, Duration), Box<dyn std::error::Error>>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = TestResult>,
+{
+    let done = Arc::new(AtomicBool::new(false));
+    let done_ticker = Arc::clone(&done);
+    let ticker = tokio::spawn(async move {
+        let mut lags_us = Vec::new();
+        let interval = Duration::from_millis(2);
+        while !done_ticker.load(Ordering::Relaxed) {
+            let t0 = Instant::now();
+            tokio::time::sleep(interval).await;
+            let elapsed = t0.elapsed();
+            let lag = elapsed.saturating_sub(interval);
+            lags_us.push(lag.as_micros());
+        }
+        lags_us
+    });
+
+    let t_start = Instant::now();
+    workload().await?;
+    let total = t_start.elapsed();
+    done.store(true, Ordering::Relaxed);
+    let lags_us = ticker.await?;
+    let p50 = percentile_ms(&lags_us, 50);
+    let p95 = percentile_ms(&lags_us, 95);
+    let max_ms = percentile_ms(&lags_us, 100);
+    let mut out = std::io::stdout().lock();
+    if writeln!(
+        out,
+        "[OFF_WORKER_BENCH] {label}: wall={:.1}ms p50_lag={p50:.2}ms p95_lag={p95:.2}ms max_lag={max_ms:.2}ms (ticks={})",
+        total.as_secs_f64() * 1000.0,
+        lags_us.len()
+    )
+    .is_err()
+    {
+        tracing::debug!("bench stdout closed");
+    }
+    Ok((max_ms, total))
+}
+
+async fn seed_inspect_engine(
+    dir: &std::path::Path,
+) -> Result<(Arc<InProcessEngine>, String), Box<dyn std::error::Error>> {
+    let engine = open_test_engine(dir)?;
+    let prov = engine
+        .create_provider(
+            "BenchLocal".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            "http://127.0.0.1:9/v1".to_owned(),
+            TEST_CHAT_MODEL.to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("test-key".to_owned()),
+        )
+        .await?;
+    let thread = engine
+        .create_thread(None, "InspectBench".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    engine
+        .update_thread(
+            thread.id.clone(),
+            bistre_protocol::ThreadPatch {
+                provider_id_override: Some(Some(prov.id)),
+                model_id_override: Some(Some(TEST_CHAT_MODEL.to_owned())),
+                ..bistre_protocol::ThreadPatch::default()
+            },
+        )
+        .await?;
+    engine.storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Inspect seed".to_owned(),
+        None,
+    )?;
+    Ok((engine, thread.id))
+}
+
+#[test]
+fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> TestResult {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    rt.block_on(async {
+        // Part A: clean_unused_storage_files across two concurrent calls on a 2-worker runtime.
+        let gc_dir_one = tempfile::tempdir()?;
+        let gc_dir_two = tempfile::tempdir()?;
+        let gc_eng_one = open_test_engine(gc_dir_one.path())?;
+        let gc_eng_two = open_test_engine(gc_dir_two.path())?;
+        for dir in [gc_dir_one.path(), gc_dir_two.path()] {
+            let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())?;
+            root.create_dir_all("attachments")?;
+            for i in 0..2_500_u32 {
+                root.write(format!("attachments/orphan_{i:04}.tmp"), b"junk-data")?;
+            }
+        }
+        let (gc_max_lag_ms, gc_wall) = measure_async_timer_lag("clean_unused_storage_files", || async {
+            let first = tokio::spawn({
+                let e = Arc::clone(&gc_eng_one);
+                async move { e.clean_unused_storage_files().await }
+            });
+            let second = tokio::spawn({
+                let e = Arc::clone(&gc_eng_two);
+                async move { e.clean_unused_storage_files().await }
+            });
+            let (r1, r2) = tokio::join!(first, second);
+            assert!(r1?? > 0);
+            assert!(r2?? > 0);
+            Ok(())
+        })
+        .await?;
+
+        // Part B: inspect_next_request with a large draft on a 2-worker runtime.
+        let inspect_dir_one = tempfile::tempdir()?;
+        let inspect_dir_two = tempfile::tempdir()?;
+        let (inspect_eng_one, inspect_tid_one) = seed_inspect_engine(inspect_dir_one.path()).await?;
+        let (inspect_eng_two, inspect_tid_two) = seed_inspect_engine(inspect_dir_two.path()).await?;
+        let big_draft = "Draft line with \"quotes\" & escaping.\n".repeat(100_000);
+        let (inspect_max_lag_ms, inspect_wall) =
+            measure_async_timer_lag("inspect_next_request", || async {
+                let mut handles = Vec::new();
+                for (eng, tid) in [
+                    (Arc::clone(&inspect_eng_one), inspect_tid_one.clone()),
+                    (Arc::clone(&inspect_eng_two), inspect_tid_two.clone()),
+                    (Arc::clone(&inspect_eng_one), inspect_tid_one.clone()),
+                    (Arc::clone(&inspect_eng_two), inspect_tid_two.clone()),
+                ] {
+                    let draft = big_draft.clone();
+                    handles.push(tokio::spawn(async move {
+                        eng.inspect_next_request(tid, draft).await
+                    }));
+                }
+                for h in handles {
+                    assert_ne!(h.await??.body_json, "");
+                }
+                Ok(())
+            })
+            .await?;
+
+        let gc_wall_ms = gc_wall.as_secs_f64() * 1000.0;
+        let inspect_wall_ms = inspect_wall.as_secs_f64() * 1000.0;
+        assert!(
+            gc_max_lag_ms < (gc_wall_ms * 0.5).max(40.0),
+            "clean_unused_storage_files stalled async workers: max_lag={gc_max_lag_ms:.2}ms wall={gc_wall_ms:.1}ms"
+        );
+        assert!(
+            inspect_max_lag_ms < (inspect_wall_ms * 0.5).max(40.0),
+            "inspect_next_request stalled async workers: max_lag={inspect_max_lag_ms:.2}ms wall={inspect_wall_ms:.1}ms"
+        );
+        Ok(())
+    })
+}

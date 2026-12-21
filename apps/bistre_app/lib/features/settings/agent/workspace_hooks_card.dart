@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
@@ -22,7 +21,6 @@ class WorkspaceHooksCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsAgentHooksTitle),
@@ -32,7 +30,6 @@ class WorkspaceHooksCard extends StatelessWidget {
           child: InkText(
             l10n.t(L10nKey.settingsAgentHooksBody),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         ),
         for (final hook in hooks.hooks)

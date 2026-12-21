@@ -190,73 +190,11 @@ pub fn blake3_short_hash(input: &str) -> String {
     hex.as_str().get(..16).unwrap_or(hex.as_str()).to_owned()
 }
 
-fn decode_meta_field<T: serde::de::DeserializeOwned>(val: &Value, key: &str) -> Option<T> {
-    let Ok(v) = serde_json::from_value(val.get(key)?.clone()) else {
-        return None;
-    };
-    Some(v)
-}
-
 /// Parses wire replay metadata from `NodeRecord.provider_meta_json` leniently (backward compatible
 /// with legacy nodes that only stored `thinking_text` / `attachments`).
 #[must_use]
 pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
-    let Some(raw) = meta_json else {
-        return ParsedTurnWireMeta::default();
-    };
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return ParsedTurnWireMeta::default();
-    };
-    let origin = decode_meta_field(&val, "origin");
-    let server_state = decode_meta_field(&val, "server_state");
-    let reasoning_blocks = decode_meta_field(&val, "reasoning_blocks").unwrap_or_default();
-    let tool_calls = decode_meta_field(&val, "tool_calls").unwrap_or_default();
-    let tool_result = decode_meta_field(&val, "tool_result");
-    let thinking_text = val
-        .get("thinking_text")
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(ToOwned::to_owned);
-    let continuation_segments =
-        decode_meta_field(&val, "continuation_segments").unwrap_or_default();
-    let replay_reasoning_content = val
-        .get("replay_reasoning_content")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    ParsedTurnWireMeta {
-        origin,
-        server_state,
-        reasoning_blocks,
-        tool_calls,
-        tool_result,
-        thinking_text,
-        continuation_segments,
-        replay_reasoning_content,
-    }
-}
-
-/// Index of the most recent assistant turn in `history` that originated from a different
-/// dialect, provider, or model than `target`. Turns at or before this index cannot replay opaque
-/// signatures safely on an `A -> B -> A` mid-chat model switch.
-#[must_use]
-pub fn latest_foreign_turn_index(history: &[NodeRecord], target: &ReplayContext) -> Option<usize> {
-    history.iter().enumerate().rev().find_map(|(idx, node)| {
-        if node.role != NodeRole::Assistant {
-            return None;
-        }
-        let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
-        let orig = meta.origin.as_ref()?;
-        let same_provider_gemini = target.dialect == ProviderDialect::GoogleGemini
-            && orig.dialect == ProviderDialect::GoogleGemini
-            && orig.provider_id == target.provider_id;
-        if same_provider_gemini {
-            return None;
-        }
-        let foreign = orig.dialect != target.dialect
-            || orig.provider_id != target.provider_id
-            || orig.model_id != target.model_id;
-        foreign.then_some(idx)
-    })
+    crate::context::parsed_history::parse_turn_wire_meta_streaming(meta_json)
 }
 
 /// True when `origin` and `target` are on the same Google Gemini provider, allowing Gemini
@@ -381,48 +319,10 @@ pub const TOOL_CALL_DID_NOT_RUN: &str = "This tool call did not run (the reply w
 /// existing results, so the next request is valid and the model knows the call did not run.
 #[must_use]
 pub fn answer_dangling_tool_calls(history: Vec<NodeRecord>) -> Vec<NodeRecord> {
-    let mut out = Vec::with_capacity(history.len());
-    let mut pending: Vec<(NodeRecord, StoredToolCall)> = Vec::new();
-    let flush = |out: &mut Vec<NodeRecord>, pending: &mut Vec<(NodeRecord, StoredToolCall)>| {
-        for (turn, call) in pending.drain(..) {
-            let meta = serde_json::json!({ "tool_result": StoredToolResult {
-                call_id: call.call_id.clone(),
-                name: call.name,
-                is_error: true,
-                media_attachments: Vec::new(),
-            }});
-            out.push(NodeRecord {
-                id: format!("{}:did-not-run:{}", turn.id, call.call_id),
-                thread_id: turn.thread_id.clone(),
-                parent_id: Some(turn.id.clone()),
-                role: NodeRole::Tool,
-                content: TOOL_CALL_DID_NOT_RUN.to_owned(),
-                provider_meta_json: Some(meta.to_string()),
-                created_at_ms: turn.created_at_ms,
-            });
-        }
-    };
-    for node in history {
-        if node.role == NodeRole::Tool {
-            if let Some(res) = parse_turn_wire_meta(node.provider_meta_json.as_deref()).tool_result
-            {
-                pending.retain(|(_, call)| call.call_id != res.call_id);
-            }
-            out.push(node);
-            continue;
-        }
-        flush(&mut out, &mut pending);
-        if node.role == NodeRole::Assistant {
-            for call in parse_turn_wire_meta(node.provider_meta_json.as_deref()).tool_calls {
-                if !call.call_id.is_empty() {
-                    pending.push((node.clone(), call));
-                }
-            }
-        }
-        out.push(node);
-    }
-    flush(&mut out, &mut pending);
-    out
+    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(history);
+    crate::context::parsed_history::answer_dangling_tool_calls_parsed(parsed)
+        .into_parts()
+        .0
 }
 
 /// Drops `null` members from a stored provider item before it is sent back:

@@ -1,10 +1,14 @@
 import 'dart:convert';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -197,4 +201,299 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'SpendBreakdownSection switches ranges and groupings in Safety & Budget',
+    (tester) async {
+      final seenSince = <DateTime?>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (call) {
+          final since = call.arg(0) as DateTime?;
+          seenSince.add(since);
+          return since == null
+              ? EngineWalletSpendBreakdown.empty
+              : _kSampleBreakdown;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_breakdown_test');
+
+      final l10n = await pumpFresh(
+        tester,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      final section = find.byType(SpendBreakdownSection);
+      expect(section, findsOneWidget);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+      expect(find.text('test-chat-model'), findsOneWidget);
+      expect(_in(section, find.text(r'$1.25')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('test-reasoning-model')).dy,
+        lessThan(tester.getTopLeft(find.text('test-chat-model')).dy),
+      );
+
+      await _tapAndSettle(tester, _k('spend_group_provider'));
+      expect(find.text('OpenAI'), findsOneWidget);
+
+      await _tapAndSettle(tester, _k('spend_group_purpose'));
+      expect(
+        find.text(l10n.t(L10nKey.settingsDefaultModelsUsageChat)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(l10n.t(L10nKey.settingsDefaultModelsUsageTitle)),
+        findsOneWidget,
+      );
+
+      await _tapAndSettle(tester, _k('spend_range_today'));
+      await _tapAndSettle(tester, _k('spend_range_7d'));
+      await _tapAndSettle(tester, _k('spend_range_all'));
+      expect(seenSince.last, isNull);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('SpendBreakdownSection renders cleanly in RTL Arabic', (
+    tester,
+  ) async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineWalletSpendBreakdown>(
+        'getWalletSpendBreakdown',
+        (_) => _kSampleBreakdown,
+      );
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_breakdown_rtl');
+
+    final l10n = await pumpFresh(
+      tester,
+      BudgetSafetySettingsView(controller: ctrl),
+      size: const Size(390, 844),
+      locale: 'ar',
+      settle: true,
+    );
+
+    expect(
+      find.text(l10n.t(L10nKey.settingsBudgetBreakdownHeading)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'ComposerNotice daily cap block bumps walletDailyCeilingMicros and retries',
+    (tester) async {
+      final (gw, ctrl, userNodeId) = await _bootedBudgetChat(
+        dailyCapMicros: 2000000,
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      final l10n = await pumpFresh(
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ComposerNotice(controller: ctrl),
+        ),
+        size: const Size(900, 300),
+        settle: true,
+      );
+      gw.emit(const DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.tRawKey('diag.wallet.ceiling_exceeded')),
+        findsOneWidget,
+      );
+      await _tapAndSettle(tester, _k('wallet_bump_preset_1'));
+
+      expect(ctrl.settings.walletDailyCeilingMicros, 3000000);
+      expect(
+        gw.callsTo('regenerateReply').single.args['userNodeId'],
+        userNodeId,
+      );
+      expect(ctrl.lastDiagnosticKey, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ComposerNotice per-chat cap block bumps thread_spend_limit and retries',
+    (tester) async {
+      final (gw, ctrl, userNodeId) = await _bootedBudgetChat(
+        dailyCapMicros: 10000000,
+        chatCapMicros: 1000000,
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      final l10n = await pumpFresh(
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ComposerNotice(controller: ctrl),
+        ),
+        size: const Size(900, 300),
+        settle: true,
+      );
+      gw.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.wallet.ceiling_exceeded',
+          detailCode: 'thread_spend_limit',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.t(L10nKey.chatNoticeChatLimitExceeded)),
+        findsOneWidget,
+      );
+      await tester.enterText(_k('wallet_bump_custom_input'), '4.50');
+      await _tapAndSettle(tester, _k('wallet_bump_apply'));
+
+      expect(ctrl.activeChatSpendLimitMicros, 4500000);
+      expect(ctrl.settings.walletDailyCeilingMicros, 10000000);
+      expect(
+        gw.callsTo('regenerateReply').single.args['userNodeId'],
+        userNodeId,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'WalletCapBumpBar rejects invalid and non-positive amounts without saving',
+    (tester) async {
+      final (gw, ctrl, _) = await _bootedBudgetChat(dailyCapMicros: 2000000);
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      final l10n = await pumpFresh(
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => ComposerNotice(controller: ctrl),
+        ),
+        size: const Size(900, 300),
+        settle: true,
+      );
+      gw.emit(const DiagnosticRaisedEvent(key: 'diag.wallet.ceiling_exceeded'));
+      await tester.pumpAndSettle();
+      gw.calls.clear();
+
+      for (final bad in const <String>['abc', '0', '-5.00']) {
+        await tester.enterText(_k('wallet_bump_custom_input'), bad);
+        await _tapAndSettle(tester, _k('wallet_bump_apply'));
+        expect(
+          find.text(l10n.t(L10nKey.settingsBudgetInvalidAmount)),
+          findsOneWidget,
+        );
+      }
+
+      expect(ctrl.settings.walletDailyCeilingMicros, 2000000);
+      expect(gw.callsTo('saveSettings'), isEmpty);
+      expect(gw.callsTo('setKvMeta'), isEmpty);
+      expect(gw.callsTo('regenerateReply'), isEmpty);
+
+      await _tapAndSettle(tester, _k('wallet_bump_open_settings'));
+      expect(ctrl.settingsOpen, isTrue);
+      expect(ctrl.settingsTab, SettingsTab.trust);
+    },
+  );
+}
+
+const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
+  totalRequests: 4,
+  totalInputTokens: 1500,
+  totalOutputTokens: 500,
+  totalCostMicros: 1250000,
+  byModel: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'test-reasoning-model',
+      requests: 1,
+      inputTokens: 900,
+      outputTokens: 300,
+      costMicros: 900000,
+    ),
+    EngineSpendBreakdownRow(
+      key: 'test-chat-model',
+      requests: 3,
+      inputTokens: 600,
+      outputTokens: 200,
+      costMicros: 350000,
+    ),
+  ],
+  byProvider: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'openai',
+      requests: 4,
+      inputTokens: 1500,
+      outputTokens: 500,
+      costMicros: 1250000,
+    ),
+  ],
+  byPurpose: <EnginePurposeUsage>[
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.chat,
+      requests: 3,
+      costMicros: 1100000,
+      inputTokens: 1300,
+      outputTokens: 450,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.title,
+      requests: 1,
+      costMicros: 150000,
+      inputTokens: 200,
+      outputTokens: 50,
+    ),
+  ],
+);
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
+  int? dailyCapMicros = 5000000,
+  int? chatCapMicros,
+}) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  gw.settings = gw.settings.copyWith(
+    walletDailyCeilingMicros: dailyCapMicros,
+    setWalletUnlimited: dailyCapMicros == null,
+  );
+  final thread = gw.seedThread(title: 'Budget chat');
+  final user = gw.seedNode(
+    threadId: thread.id,
+    role: 'user',
+    content: 'Please continue my draft.',
+  );
+  if (chatCapMicros != null) {
+    gw.kvMeta['thread_spend_limit:${thread.id}'] = chatCapMicros.toString();
+  }
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  await ctrl.bootstrap('/tmp/bistre_budget_test');
+  await ctrl.selectThread(thread.id);
+  return (gw, ctrl, user.id);
 }

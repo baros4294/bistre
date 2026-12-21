@@ -2,10 +2,9 @@
 
 use serde_json::Value;
 
+use super::wire_stream_blocks::first_non_empty_str;
 use crate::replay_policy::ReasoningBlock;
-use crate::wire_stream::{
-    CallSlotKey, OpenAiToolAcc, StreamState, validate_and_normalize_tool_args,
-};
+use crate::wire_stream::{CallSlotKey, OpenAiToolAcc, StreamState};
 
 /// Extracts readable text from a Gemini Interactions `thought.summary`, which may be an array
 /// of `{"type": "text", "text": "..."}` content blocks (live schema) or a plain string.
@@ -162,16 +161,14 @@ impl StreamState {
     }
 
     fn promote_gemini_call_acc(&mut self, acc: OpenAiToolAcc) {
-        if !acc.name.trim().is_empty()
-            && let Some(valid_args) = validate_and_normalize_tool_args(&acc.arguments)
-        {
-            let sig = acc
-                .thought_signature
-                .or_else(|| self.gemini_latest_thought_sig.clone());
-            self.push_tool_call_ex(acc.call_id, acc.name, valid_args, sig, false);
-        } else {
+        if acc.name.trim().is_empty() {
             self.out.dropped_incomplete_tool_calls = true;
+            return;
         }
+        let sig = acc
+            .thought_signature
+            .or_else(|| self.gemini_latest_thought_sig.clone());
+        self.push_validated_tool_call(acc.call_id, acc.name, &acc.arguments, sig, false);
     }
 
     fn capture_gemini_step_stop(&mut self, val: &Value) {
@@ -198,13 +195,10 @@ impl StreamState {
                         self.gemini_thought_buf.push_str(&initial);
                     }
                 }
-                if let Some(sig) = step
-                    .get("signature")
-                    .or_else(|| step.get("thought_signature"))
-                    .or_else(|| step.get("thoughtSignature"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(sig) = first_non_empty_str(
+                    step,
+                    &["signature", "thought_signature", "thoughtSignature"],
+                ) {
                     self.gemini_thought_sig = Some(sig.to_owned());
                     self.gemini_latest_thought_sig = Some(sig.to_owned());
                 }
@@ -221,13 +215,10 @@ impl StreamState {
                 if let Some(initial_args) = non_empty_initial_arguments(step.get("arguments")) {
                     entry.arguments = initial_args;
                 }
-                if let Some(sig) = step
-                    .get("thought_signature")
-                    .or_else(|| step.get("thoughtSignature"))
-                    .or_else(|| step.get("signature"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(sig) = first_non_empty_str(
+                    step,
+                    &["thought_signature", "thoughtSignature", "signature"],
+                ) {
                     entry.thought_signature = Some(sig.to_owned());
                 }
                 self.gemini_streamed_calls = true;
@@ -243,13 +234,10 @@ impl StreamState {
         let Some(delta) = val.get("delta") else {
             return;
         };
-        if let Some(sig) = delta
-            .get("thought_signature")
-            .or_else(|| delta.get("thoughtSignature"))
-            .or_else(|| delta.get("signature"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(sig) = first_non_empty_str(
+            delta,
+            &["thought_signature", "thoughtSignature", "signature"],
+        ) {
             self.gemini_thought_sig = Some(sig.to_owned());
             self.gemini_latest_thought_sig = Some(sig.to_owned());
         }
@@ -292,20 +280,11 @@ impl StreamState {
                 let args = json_arguments_to_string(delta.get("arguments"));
                 self.mark_visible_token(&args);
                 self.gemini_streamed_calls = true;
-                let cid = delta
-                    .get("id")
-                    .and_then(Value::as_str)
+                let cid = first_non_empty_str(delta, &["id"]).unwrap_or("").to_owned();
+                let name = first_non_empty_str(delta, &["name"])
                     .unwrap_or("")
                     .to_owned();
-                let name = delta
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let sig = delta
-                    .get("thought_signature")
-                    .or_else(|| delta.get("thoughtSignature"))
-                    .and_then(Value::as_str)
+                let sig = first_non_empty_str(delta, &["thought_signature", "thoughtSignature"])
                     .map(ToOwned::to_owned)
                     .or_else(|| self.gemini_thought_sig.clone())
                     .or_else(|| self.gemini_latest_thought_sig.clone());
@@ -319,11 +298,7 @@ impl StreamState {
                 } else {
                     args
                 };
-                if let Some(valid) = validate_and_normalize_tool_args(&final_args) {
-                    self.push_tool_call_ex(cid, name, valid, sig, false);
-                } else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                }
+                self.push_validated_tool_call(cid, name, &final_args, sig, false);
             }
             _ => {}
         }
@@ -332,11 +307,8 @@ impl StreamState {
     fn capture_gemini_interaction_outputs(&mut self, outputs: &[Value]) {
         for out_item in outputs {
             if out_item.get("type").and_then(Value::as_str) == Some("thought")
-                && let Some(sig) = out_item
-                    .get("signature")
-                    .or_else(|| out_item.get("thought_signature"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
+                && let Some(sig) =
+                    first_non_empty_str(out_item, &["signature", "thought_signature"])
             {
                 let text = out_item
                     .get("summary")
@@ -362,25 +334,19 @@ impl StreamState {
                 }
             }
             if out_item.get("type").and_then(Value::as_str) == Some("function_call") {
-                let cid = out_item
-                    .get("id")
-                    .and_then(Value::as_str)
+                let cid = first_non_empty_str(out_item, &["id"])
                     .unwrap_or("")
                     .to_owned();
                 if cid.is_empty() && self.gemini_streamed_calls {
                     continue;
                 }
-                let name = out_item
-                    .get("name")
-                    .and_then(Value::as_str)
+                let name = first_non_empty_str(out_item, &["name"])
                     .unwrap_or("")
                     .to_owned();
                 let mut args = json_arguments_to_string(out_item.get("arguments"));
-                let mut sig = out_item
-                    .get("thought_signature")
-                    .or_else(|| out_item.get("thoughtSignature"))
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
+                let mut sig =
+                    first_non_empty_str(out_item, &["thought_signature", "thoughtSignature"])
+                        .map(ToOwned::to_owned);
                 if !cid.is_empty()
                     && let Some(matched_key) = self
                         .gemini_calls_by_slot
@@ -399,11 +365,7 @@ impl StreamState {
                 let sig = sig
                     .or_else(|| self.gemini_thought_sig.clone())
                     .or_else(|| self.gemini_latest_thought_sig.clone());
-                if let Some(valid) = validate_and_normalize_tool_args(&args) {
-                    self.push_tool_call_ex(cid, name, valid, sig, true);
-                } else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                }
+                self.push_validated_tool_call(cid, name, &args, sig, true);
             }
         }
     }

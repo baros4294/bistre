@@ -71,6 +71,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
     final ctrl = widget.controller;
     final busy = ctrl.installingSkill;
     return BistreSettingsSection(
+      anchorKey: 'agent.app_skills',
       title: l10n.t(L10nKey.skillsAppTitle),
       subtitle: l10n.t(L10nKey.skillsAppHint),
       children: [

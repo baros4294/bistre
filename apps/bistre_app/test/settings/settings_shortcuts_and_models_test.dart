@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
@@ -14,13 +15,13 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/default_model_slot_row.dart';
 import 'package:bistre_app/features/settings/providers/default_models_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -356,14 +357,8 @@ void main() {
   );
 
   testWidgets(
-    'Big 3+Custom presets and Budget/Assistants/DefaultModels settings views',
+    'Curated provider presets and Budget/Assistants/DefaultModels settings views',
     (t) async {
-      expect(kProviderPresets.map((p) => p.name), [
-        'OpenAI',
-        'Google Gemini',
-        'Anthropic',
-        'Custom',
-      ]);
       final gw0 = wireShareCodeGateway(seedConnectedOpenAi: false);
       final c0 = FolioController(gateway: gw0, defaultThreadTitle: 'New chat');
       addTearDown(() async {
@@ -371,6 +366,11 @@ void main() {
         await gw0.shutdown();
       });
       await c0.bootstrap('/tmp/bistre_test');
+      expect(c0.gateway.providerPresets(), hasLength(12));
+      expect(
+        c0.gateway.providerPresets().map((p) => p.name),
+        containsAll(const ['OpenAI', 'Ollama', 'LM Studio', 'DeepSeek']),
+      );
       final l = await pumpFresh(
         t,
         ProvidersSettingsView(controller: c0),
@@ -384,24 +384,21 @@ void main() {
         'OpenAI',
         'Google Gemini',
         'Anthropic',
-        'Custom',
+        'OpenRouter',
+        'Ollama',
       ]) {
         expect(
           find.descendant(of: panel, matching: find.text(n)),
           findsWidgets,
         );
       }
-      for (final no in const [
-        'Ollama',
-        'OpenRouter',
-        'DeepSeek',
-        'Detect local',
-      ]) {
-        expect(
-          find.descendant(of: panel, matching: find.textContaining(no)),
-          findsNothing,
-        );
-      }
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.textContaining('Detect local'),
+        ),
+        findsNothing,
+      );
 
       final gw = GalleryGateway(connected: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -524,6 +521,154 @@ void main() {
       );
       expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
       expect(popover, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Appearance syntax theme dropdown defaults to Match theme preset and updates live preview surface',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await c.updateSettings(
+          c.settings.copyWith(theme: 'dark_slate'),
+          quiet: true,
+        );
+        await t.pumpAndSettle();
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        await tapScrolled(
+          t,
+          find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
+        );
+        final syntaxDd = _k('prefs_syntax_theme_dropdown');
+        await scrollSettingsTo(t, syntaxDd);
+
+        final autoLabel = s.t(L10nKey.settingsPrefsSyntaxThemeAuto);
+        expect(
+          find.descendant(of: syntaxDd, matching: find.text(autoLabel)),
+          findsOneWidget,
+        );
+        expect(c.uiPrefs.codeSyntaxThemeDark, isEmpty);
+
+        final previewText = find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              w.textSpan?.toPlainText().contains('fn greet(') == true,
+        );
+        Color? previewBg() {
+          final boxes = t.widgetList<DecoratedBox>(
+            find.ancestor(of: previewText, matching: find.byType(DecoratedBox)),
+          );
+          for (final b in boxes) {
+            final d = b.decoration;
+            if (d is BoxDecoration && d.color != null) return d.color;
+          }
+          return null;
+        }
+
+        expect(previewBg(), const Color(0xFF151619));
+
+        await pickDropdownOption(
+          t,
+          syntaxDd,
+          s.t(L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+        );
+        expect(c.uiPrefs.codeSyntaxThemeDark, 'espresso_amber');
+        expect(previewBg(), BistreSyntaxPalette.espressoAmber.background);
+
+        await pickDropdownOption(t, syntaxDd, autoLabel);
+        expect(c.uiPrefs.codeSyntaxThemeDark, isEmpty);
+        expect(previewBg(), const Color(0xFF151619));
+      });
+    },
+  );
+
+  testWidgets(
+    'shortcut recorder releases nav keys, discloses Esc, and uses live regions',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        BistreDesktopHost.quickEntryRefused.value = false;
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.bootstrap('memory');
+      BistreDesktopHost.quickEntryRefused.value = true;
+      final l = await pumpFresh(
+        t,
+        Shortcuts(
+          shortcuts: WidgetsApp.defaultShortcuts,
+          child: Actions(
+            actions: WidgetsApp.defaultActions,
+            child: FocusTraversalGroup(
+              child: ShortcutsSettingsView(controller: c, showQuickEntry: true),
+            ),
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      final hint = l.t(L10nKey.shortcutsRecordHint);
+      expect(hint, contains('Esc'));
+
+      Finder liveRegionFor(Finder text) => find.ancestor(
+        of: text,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.liveRegion == true,
+        ),
+      );
+
+      final refusedText = find.text(l.t(L10nKey.shortcutsQuickEntryRefused));
+      expect(liveRegionFor(refusedText), findsOneWidget);
+
+      final paletteRow = _k('shortcut_row_palette');
+      final sidebarRow = _k('shortcut_row_sidebar');
+      await tapSettled(t, paletteRow);
+      expect(liveRegionFor(find.text(hint)), findsOneWidget);
+
+      await tapSettled(t, sidebarRow);
+      expect(liveRegionFor(_in(sidebarRow, find.text(hint))), findsOneWidget);
+
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.controlLeft,
+      ], LogicalKeyboardKey.tab);
+      expect(find.text(hint), findsOneWidget);
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.altLeft,
+      ], LogicalKeyboardKey.arrowLeft);
+      expect(find.text(hint), findsOneWidget);
+
+      final captureNode = FocusManager.instance.primaryFocus;
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.text(hint), findsNothing);
+      expect(FocusManager.instance.primaryFocus, isNot(captureNode));
+
+      await tapSettled(t, sidebarRow);
+      final shiftTabNode = FocusManager.instance.primaryFocus;
+      await sendKeyChord(t, const [
+        LogicalKeyboardKey.shiftLeft,
+      ], LogicalKeyboardKey.tab);
+      expect(find.text(hint), findsNothing);
+      expect(FocusManager.instance.primaryFocus, isNot(shiftTabNode));
+
+      for (final arrow in const [
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowRight,
+      ]) {
+        await tapSettled(t, sidebarRow);
+        await t.sendKeyEvent(arrow);
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(find.text(hint), findsNothing);
+      }
+
+      await tapSettled(t, sidebarRow);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.text(hint), findsNothing);
     },
   );
 }

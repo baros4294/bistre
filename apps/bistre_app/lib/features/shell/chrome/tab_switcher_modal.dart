@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -208,6 +210,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     controller: _filterCtrl,
                     focusNode: _filterFocus,
                     placeholder: l10n.t(L10nKey.shellTabsFilterPlaceholder),
+                    semanticsLabel: l10n.t(L10nKey.shellTabsFilterPlaceholder),
                     maxLines: 1,
                     compact: true,
                     submitOnEnter: false,
@@ -225,87 +228,83 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 const FolioDivider(),
                 const SizedBox(height: BistreSpacing.s12),
                 if (filtered.isEmpty)
-                  Padding(
+                  BistreLiveStatus.text(
+                    l10n.t(L10nKey.shellTabsNoMatches),
+                    role: InkTextRole.bodyCompact,
+                    color: theme.inkMuted,
+                    textAlign: TextAlign.center,
                     padding: const EdgeInsetsDirectional.symmetric(
                       vertical: BistreSpacing.s24,
                     ),
-                    child: Center(
-                      child: InkText(
-                        l10n.t(L10nKey.shellTabsNoMatches),
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    ),
+                    debounce: BistreLiveStatus.defaultDebounce,
                   )
                 else
                   Flexible(
-                    child: ScrollEdgeFade(
+                    child: ScrollEdgeFade.singleChild(
                       fadeColor: theme.bgElevated,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (
-                              var rowIndex = 0;
-                              rowIndex < rows.length;
-                              rowIndex++
-                            ) ...[
-                              if (rowIndex > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (
-                                    var c = 0;
-                                    c < rows[rowIndex].length;
-                                    c++
-                                  ) ...[
-                                    if (c > 0)
-                                      const SizedBox(width: BistreSpacing.s8),
-                                    Expanded(
-                                      child: _TabCard(
-                                        thread: rows[rowIndex][c],
-                                        assistantName:
-                                            ctrl.assistantNameFor(
-                                              rows[rowIndex][c].assistantId,
-                                            ) ??
-                                            l10n.t(L10nKey.shellRoleAssistant),
-                                        modelLabel: _modelLabelFor(
-                                          rows[rowIndex][c],
-                                          ctrl,
-                                        ),
-                                        selected:
-                                            rows[rowIndex][c].id == activeId,
-                                        streaming: ctrl.isThreadStreaming(
-                                          rows[rowIndex][c].id,
-                                        ),
-                                        reduceMotionOverride:
-                                            ctrl.reduceMotionOverride,
-                                        onSelect: () {
-                                          widget.onClose();
-                                          unawaited(
-                                            ctrl.selectThread(
-                                              rows[rowIndex][c].id,
-                                            ),
-                                          );
-                                        },
-                                        onClose: () => unawaited(
-                                          ctrl.closeTab(rows[rowIndex][c].id),
-                                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (
+                            var rowIndex = 0;
+                            rowIndex < rows.length;
+                            rowIndex++
+                          ) ...[
+                            if (rowIndex > 0)
+                              const SizedBox(height: BistreSpacing.s8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (
+                                  var c = 0;
+                                  c < rows[rowIndex].length;
+                                  c++
+                                ) ...[
+                                  if (c > 0)
+                                    const SizedBox(width: BistreSpacing.s8),
+                                  Expanded(
+                                    child: _TabCard(
+                                      thread: rows[rowIndex][c],
+                                      assistantName:
+                                          ctrl.assistantNameFor(
+                                            rows[rowIndex][c].assistantId,
+                                          ) ??
+                                          l10n.t(L10nKey.shellRoleAssistant),
+                                      modelLabel: _modelLabelFor(
+                                        rows[rowIndex][c],
+                                        ctrl,
+                                      ),
+                                      selected:
+                                          rows[rowIndex][c].id == activeId,
+                                      streaming: ctrl.isThreadStreaming(
+                                        rows[rowIndex][c].id,
+                                      ),
+                                      reduceMotionOverride:
+                                          ctrl.reduceMotionOverride,
+                                      onSelect: () {
+                                        widget.onClose();
+                                        unawaited(
+                                          ctrl.selectThread(
+                                            rows[rowIndex][c].id,
+                                          ),
+                                        );
+                                      },
+                                      onClose: () => unawaited(
+                                        ctrl.closeTab(rows[rowIndex][c].id),
                                       ),
                                     ),
-                                  ],
-                                  if (columns == 2 &&
-                                      rows[rowIndex].length == 1) ...[
-                                    const SizedBox(width: BistreSpacing.s8),
-                                    const Expanded(child: SizedBox.shrink()),
-                                  ],
+                                  ),
                                 ],
-                              ),
-                            ],
+                                if (columns == 2 &&
+                                    rows[rowIndex].length == 1) ...[
+                                  const SizedBox(width: BistreSpacing.s8),
+                                  const Expanded(child: SizedBox.shrink()),
+                                ],
+                              ],
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -355,12 +354,10 @@ class _TabCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return BistreInteractive(
+    return BistreActionRow(
       selected: selected,
-      semanticsLabel: thread.title,
-      onTap: onSelect,
-      builder: (_, hovered, focused) {
-        final borderColor = focused || selected || hovered
+      builder: (_, hovered, hasFocusWithin) {
+        final borderColor = hasFocusWithin || selected || hovered
             ? theme.accentBrass
             : theme.borderControl;
         return DecoratedBox(
@@ -371,79 +368,90 @@ class _TabCard extends StatelessWidget {
             borderRadius: BistreRadius.surface,
             border: Border.all(
               color: borderColor,
-              width: focused ? 2 : (selected ? 1.8 : 1),
+              width: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: InkText(
-                        thread.title,
-                        role: InkTextRole.labelStrong,
-                        color: selected ? theme.accentBrass : theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: BistreSpacing.s4),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 26,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
-                      onPressed: onClose,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: BistreSpacing.s4),
-                InkText(
-                  assistantName,
-                  role: InkTextRole.captionMeta,
-                  color: theme.accentBrass,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (modelLabel.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  InkText(
-                    modelLabel,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                if (streaming) ...[
-                  const SizedBox(height: BistreSpacing.s8),
-                  Row(
+          child: Stack(
+            children: [
+              BistreInteractive(
+                selected: selected,
+                showDefaultFocusRing: false,
+                semanticsLabel: thread.title,
+                onTap: onSelect,
+                builder: (_, _, _) => Padding(
+                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 30),
                         child: InkText(
-                          l10n.t(L10nKey.shellTabsReplyingBackground),
-                          role: InkTextRole.captionMeta,
-                          color: theme.accentBrass,
-                          maxLines: 1,
+                          thread.title,
+                          role: InkTextRole.labelStrong,
+                          color: selected
+                              ? theme.accentBrass
+                              : theme.inkPrimary,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      const SizedBox(height: BistreSpacing.s4),
+                      InkText(
+                        assistantName,
+                        role: InkTextRole.captionMeta,
+                        color: theme.accentBrass,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (modelLabel.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        InkText(
+                          modelLabel,
+                          role: InkTextRole.captionMeta,
+                          color: theme.inkMuted,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      if (streaming) ...[
+                        const SizedBox(height: BistreSpacing.s8),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StreamingPulseDot(
+                              color: theme.accentBrass,
+                              reduceMotionOverride: reduceMotionOverride,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: InkText(
+                                l10n.t(L10nKey.shellTabsReplyingBackground),
+                                role: InkTextRole.captionMeta,
+                                color: theme.accentBrass,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
-                ],
-              ],
-            ),
+                ),
+              ),
+              PositionedDirectional(
+                top: 8,
+                end: 8,
+                child: BistreIconButton(
+                  icon: BistreUiIcon.close,
+                  size: 12,
+                  dimension: 26,
+                  semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                  onPressed: onClose,
+                ),
+              ),
+            ],
           ),
         );
       },

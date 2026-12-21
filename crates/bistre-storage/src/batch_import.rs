@@ -4,15 +4,17 @@ use std::collections::{HashMap, VecDeque};
 
 use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
-    MemoryEntryRecord, MoneyMicros, NodeRole, ProjectRecord, ThreadMode,
+    MemoryEntryRecord, NodeRole, ProjectRecord, ThreadMode,
 };
 use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
-use crate::catalog_repo::normalize_topic;
+use crate::catalog_repo::{normalize_topic, upsert_assistant_on};
+use crate::harness::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
+use crate::project_repo::upsert_workspace_on;
 use crate::{
-    DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, map_sqlite_err,
-    now_unix_ms,
+    DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, clamp_settings,
+    map_sqlite_err, now_unix_ms, upsert_kv_meta_on,
 };
 
 /// One message node prepared for transactional archive import.
@@ -143,12 +145,7 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded_settings],
-            )
-            .map_err(map_sqlite_err)?;
+            upsert_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(&tx, &input.kv_sets, &input.kv_deletes)?;
             apply_assistants(&tx, &input.assistants, now)?;
             apply_projects(&tx, &input.projects, now)?;
@@ -157,17 +154,6 @@ impl StorageHandle {
             tx.commit().map_err(map_sqlite_err)?;
             Ok(input.settings)
         })
-    }
-}
-
-fn clamp_settings(settings: &mut AppSettings) {
-    settings.font_size_px = settings.font_size_px.clamp(12, 28);
-    settings.line_height_bps = settings.line_height_bps.clamp(13_000, 20_000);
-    settings.reading_width_px = settings.reading_width_px.clamp(600, 1120);
-    if let Some(ceiling) = settings.wallet_daily_ceiling_micros
-        && ceiling.as_micros() < 0
-    {
-        settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
     }
 }
 
@@ -264,12 +250,7 @@ fn apply_kv_mutations(
         if key.trim().is_empty() {
             return Err(BistreError::new(DiagnosticKey::InvalidInput));
         }
-        tx.execute(
-            "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )
-        .map_err(map_sqlite_err)?;
+        upsert_kv_meta_on(tx, key, value)?;
     }
     Ok(())
 }
@@ -280,55 +261,7 @@ fn apply_assistants(
     now: i64,
 ) -> BistreResult<()> {
     for asst in assistants {
-        let id = asst.id.trim();
-        let name = asst.name.trim();
-        if id.is_empty() || name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_assistant_name",
-            ));
-        }
-        let created = if asst.created_at_ms > 0 {
-            asst.created_at_ms
-        } else {
-            now
-        };
-        tx.execute(
-            "INSERT INTO assistants (
-                id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                icon_slug, default_provider_id, default_model_id,
-                temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-             ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                role_subtitle = excluded.role_subtitle,
-                system_prompt = excluded.system_prompt,
-                default_mode = excluded.default_mode,
-                badge_code = excluded.badge_code,
-                icon_slug = excluded.icon_slug,
-                default_provider_id = excluded.default_provider_id,
-                default_model_id = excluded.default_model_id,
-                temperature_milli = excluded.temperature_milli,
-                max_output_tokens = excluded.max_output_tokens,
-                top_p_milli = excluded.top_p_milli",
-            params![
-                id,
-                name,
-                asst.role_subtitle.trim(),
-                asst.system_prompt.trim(),
-                asst.default_mode.as_str(),
-                asst.badge_code.trim(),
-                asst.icon_slug.trim(),
-                asst.default_provider_id.trim(),
-                asst.default_model_id.trim(),
-                asst.temperature_milli.map(i64::from),
-                asst.max_output_tokens.map(i64::from),
-                asst.top_p_milli.map(i64::from),
-                i64::from(asst.is_builtin),
-                created,
-            ],
-        )
-        .map_err(map_sqlite_err)?;
+        upsert_assistant_on(tx, asst, now)?;
     }
     Ok(())
 }
@@ -348,14 +281,7 @@ fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) ->
         } else {
             now
         };
-        tx.execute(
-            "INSERT INTO workspaces (id, name, root_path, instructions, created_at_ms)
-             VALUES (?1, ?2, NULL, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name,
-                 root_path = NULL, instructions = excluded.instructions",
-            params![id, proj.name.trim(), proj.instructions, created],
-        )
-        .map_err(map_sqlite_err)?;
+        upsert_workspace_on(tx, &id, proj.name.trim(), None, &proj.instructions, created)?;
     }
     Ok(())
 }
@@ -374,23 +300,21 @@ fn apply_memories(
         } else {
             mem.id.trim().to_owned()
         };
-        tx.execute(
-            "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)
-             ON CONFLICT(id) DO UPDATE SET
-                 scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key,
-                 content = excluded.content, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms",
-            params![
-                id,
-                mem.scope.trim(),
-                mem.scope_id.trim(),
-                mem.key.trim(),
-                mem.content,
-                i64::from(mem.pinned),
-                now,
-            ],
-        )
-        .map_err(map_sqlite_err)?;
+        let normalized = MemoryEntryRecord {
+            id,
+            scope: mem.scope.trim().to_owned(),
+            scope_id: mem.scope_id.trim().to_owned(),
+            key: mem.key.trim().to_owned(),
+            content: mem.content.clone(),
+            source_thread_id: None,
+            pinned: mem.pinned,
+            updated_at_ms: now,
+        };
+        upsert_memory_entry_on(
+            tx,
+            &normalized,
+            MemorySourceThreadConflict::PreserveSourceThread,
+        )?;
     }
     Ok(())
 }
@@ -405,35 +329,10 @@ fn apply_cron_jobs(tx: &Transaction<'_>, jobs: &[CronJobRecord]) -> BistreResult
         } else {
             job.id.trim().to_owned()
         };
-        tx.execute(
-            "INSERT INTO cron_jobs (
-                id, name, workspace_id, assistant_id, schedule_expr, prompt,
-                mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-             ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name, workspace_id = excluded.workspace_id,
-                assistant_id = excluded.assistant_id, schedule_expr = excluded.schedule_expr,
-                prompt = excluded.prompt, mode = excluded.mode,
-                unattended_policy = excluded.unattended_policy, use_worktree = excluded.use_worktree,
-                enabled = excluded.enabled, next_run_ms = excluded.next_run_ms,
-                last_run_id = excluded.last_run_id, last_status = excluded.last_status",
-            params![
-                id,
-                job.name.trim(),
-                job.workspace_id,
-                job.assistant_id,
-                job.schedule_expr,
-                job.prompt,
-                job.mode.as_str(),
-                job.unattended_policy.as_str(),
-                i64::from(job.use_worktree),
-                i64::from(job.enabled),
-                job.next_run_ms,
-                job.last_run_id,
-                job.last_status,
-            ],
-        )
-        .map_err(map_sqlite_err)?;
+        let mut normalized = job.clone();
+        normalized.id = id;
+        job.name.trim().clone_into(&mut normalized.name);
+        upsert_cron_job_on(tx, &normalized)?;
     }
     Ok(())
 }

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, ProviderDialect,
-    StoredAttachment, ThreadMode, ToolRiskTier, TrustPreset,
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, ProviderDialect, ThreadMode,
+    ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
@@ -19,10 +19,9 @@ pub(crate) use crate::agent_approvals::{
 pub(crate) use crate::agent_approvals::{
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
-use crate::engine_runs::{StreamServices, utc_now_unix_ms};
-use crate::events::emit_logged;
+use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
-use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
 use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
@@ -822,80 +821,6 @@ async fn dispatch_workspace_builtin(
         )
     })
     .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Commits one structured paired NodeRole::Tool record with optional diff/checkpoint/media metadata."
-)]
-pub(crate) fn commit_tool_result_node(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: &str,
-    call: &StoredToolCall,
-    risk_tier: ToolRiskTier,
-    output_text: &str,
-    is_error: bool,
-    media_attachments: Vec<StoredAttachment>,
-    diff_text: Option<String>,
-    checkpoint_id: Option<String>,
-    duration_ms: i64,
-) -> String {
-    let attachments_val = if media_attachments.is_empty() {
-        None
-    } else {
-        match serde_json::to_value(&media_attachments) {
-            Ok(v) => Some(v),
-            Err(err) => {
-                tracing::warn!(%err, "tool result attachments not serialized");
-                None
-            }
-        }
-    };
-    let result_meta = StoredToolResult {
-        call_id: call.call_id.clone(),
-        name: call.name.clone(),
-        is_error,
-        media_attachments,
-    };
-    let mut meta = json!({
-        "run_id": run_id,
-        "tool_result": result_meta,
-        "risk_tier": risk_tier,
-        "duration_ms": duration_ms,
-        "recorded_at_ms": utc_now_unix_ms(),
-    });
-    if let Some(map) = meta.as_object_mut() {
-        if let Some(v) = attachments_val {
-            map.insert("attachments".to_owned(), v);
-        }
-        if let Some(diff) = diff_text {
-            map.insert("diff_text".to_owned(), Value::String(diff));
-        }
-        if let Some(cp) = checkpoint_id {
-            map.insert("checkpoint_id".to_owned(), Value::String(cp));
-        }
-    }
-    match storage.append_node(
-        thread_id.to_owned(),
-        Some(parent_id.to_owned()),
-        NodeRole::Tool,
-        output_text.to_owned(),
-        Some(meta.to_string()),
-    ) {
-        Ok(node) => {
-            let next_id = node.id.clone();
-            let ev = EngineEvent::NodeCommitted { node };
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-            next_id
-        }
-        Err(err) => {
-            tracing::error!(key = err.key.as_key(), "failed to commit NodeRole::Tool");
-            parent_id.to_owned()
-        }
-    }
 }
 
 #[cfg(test)]

@@ -56,12 +56,11 @@ const LF_TEXT_EXTS: &[&str] = &[
 const LF_EXACT_NAMES: &[&str] = &["justfile", ".gitignore", ".gitattributes", "LICENSE"];
 const EXTERNAL_MENTION_ALLOWLIST: &[&str] = &[
     "THIRD_PARTY_NOTICES.md",
-    "tools/bistre_guard/lib/writing_gates.dart",
-    "tools/bistre_guard/test/writing_gates_test.dart",
     "tools/bistre-lint-ast/src/workspace_scan.rs",
     "tools/bistre-lint-ast/src/workspace_text_rules.rs",
     "tools/bistre-lint-ast/src/tests.rs",
     "tools/bistre-lint-ast/src/guard/guard_tests.rs",
+    "tools/bistre-lint-ast/src/guard/guard_precommit_tests.rs",
 ];
 const EXTERNAL_MENTION_EXTS: &[&str] = &[
     ".rs", ".dart", ".kt", ".cpp", ".cc", ".h", ".sh", ".md", ".json", ".toml", ".yaml", ".yml",
@@ -325,10 +324,10 @@ fn check_code_hygiene_text(
 ) {
     let is_self = matches!(
         rel,
-        "tools/bistre_guard/lib/bistre_guard.dart"
-            | "tools/bistre-lint-ast/src/workspace_scan.rs"
+        "tools/bistre-lint-ast/src/workspace_scan.rs"
             | "tools/bistre-lint-ast/src/workspace_text_rules.rs"
             | "tools/bistre-lint-ast/src/guard/guard_tests.rs"
+            | "tools/bistre-lint-ast/src/guard/guard_precommit_tests.rs"
     ) || rel.starts_with("tools/bistre_guard/test/");
 
     if !is_self && text.contains(patterns.forbidden_env.as_str()) {

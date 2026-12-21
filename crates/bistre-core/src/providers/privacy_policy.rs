@@ -169,7 +169,7 @@ pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> Bist
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
-        "http" if crate::net::is_loopback_url(url) || allow_insecure_http => Ok(()),
+        "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
         "http" => Err(BistreError::with_detail(
             DiagnosticKey::NetworkDestinationBlocked,
             "provider_https_required",
@@ -260,20 +260,8 @@ pub fn enforce_privacy_invariants(
         obj.remove("prompt_cache_key");
         obj.remove("session_id");
     }
-    if dialect == ProviderDialect::CustomOpenAi && bistre_protocol::dialect::is_openrouter_base(url)
-    {
-        if !obj.get("provider").is_some_and(Value::is_object) {
-            obj.insert("provider".to_owned(), Value::Object(Map::new()));
-        }
-        if let Some(provider) = obj.get_mut("provider").and_then(Value::as_object_mut) {
-            provider.insert(
-                "data_collection".to_owned(),
-                Value::String("deny".to_owned()),
-            );
-            if private_requests {
-                provider.insert("zdr".to_owned(), Value::Bool(true));
-            }
-        }
+    if dialect == ProviderDialect::CustomOpenAi && is_canonical_openrouter_url(url) {
+        apply_openrouter_privacy_fields(obj, private_requests);
     }
 }
 
@@ -294,15 +282,12 @@ pub(crate) fn finalize_wire_body(
     enforce_privacy_invariants(body, dialect, url, options.private_requests);
 }
 
-/// Applies `OpenRouter` `provider.data_collection: "deny"` (and `provider.zdr: true` when
-/// `private_requests` is enabled) to non-chat media/TTS request bodies (`D4-04`).
-pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_requests: bool) {
-    if !bistre_protocol::dialect::is_openrouter_base(base_url) {
-        return;
-    }
-    let Some(obj) = body.as_object_mut() else {
-        return;
-    };
+fn is_canonical_openrouter_url(raw: &str) -> bool {
+    reqwest::Url::parse(raw.trim())
+        .is_ok_and(|parsed| bistre_protocol::dialect::is_openrouter_base(parsed.as_str()))
+}
+
+fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_requests: bool) {
     if !obj.get("provider").is_some_and(Value::is_object) {
         obj.insert("provider".to_owned(), Value::Object(Map::new()));
     }
@@ -314,6 +299,17 @@ pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_
         if private_requests {
             provider.insert("zdr".to_owned(), Value::Bool(true));
         }
+    }
+}
+
+/// Applies `OpenRouter` `provider.data_collection: "deny"` (and `provider.zdr: true` when
+/// `private_requests` is enabled) to non-chat media/TTS request bodies (`D4-04`).
+pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_requests: bool) {
+    if !is_canonical_openrouter_url(base_url) {
+        return;
+    }
+    if let Some(obj) = body.as_object_mut() {
+        apply_openrouter_privacy_fields(obj, private_requests);
     }
 }
 

@@ -150,6 +150,37 @@ pub(crate) fn run_cli_command(program: &str, args: &[&str], cwd: &Path) -> Resul
     }
 }
 
+/// Centralized subprocess invocation with piped stdin bytes (used for `git cat-file --batch`).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "standalone tools/bistre-lint-ast CLI intentionally does not depend on bistre-core"
+)]
+pub(crate) fn run_cli_command_with_stdin(
+    program: &str,
+    args: &[&str],
+    cwd: &Path,
+    stdin_bytes: &[u8],
+) -> Result<Output, String> {
+    use std::process::Stdio;
+
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("failed to spawn {program}: {e}"))?;
+    if let Some(mut child_stdin) = child.stdin.take() {
+        child_stdin
+            .write_all(stdin_bytes)
+            .map_err(|e| format!("failed writing stdin to {program}: {e}"))?;
+    }
+    child
+        .wait_with_output()
+        .map_err(|e| format!("failed waiting for {program}: {e}"))
+}
+
 /// Walks upward from `start` until a directory containing both `AGENTS.md` and `Cargo.toml` is found.
 pub(crate) fn find_repo_root(start: &Path) -> PathBuf {
     let abs = match fs::canonicalize(start) {

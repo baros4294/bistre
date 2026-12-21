@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_theme.dart';
 import 'press_feedback.dart';
 
 /// Single keyboard-, hover-, focus-, and press-accessible interactive surface.
@@ -18,6 +19,7 @@ class BistreInteractive extends StatefulWidget {
     this.toggled,
     this.expanded,
     this.inMutuallyExclusiveGroup,
+    this.link = false,
     this.excludeSemantics = false,
     this.enabled = true,
     this.autofocus = false,
@@ -27,6 +29,8 @@ class BistreInteractive extends StatefulWidget {
     this.pressScale = kRowPressScale,
     this.hoverScale = 1.0,
     this.cursor = SystemMouseCursors.click,
+    this.showDefaultFocusRing = true,
+    this.focusBorderRadius = 8,
   });
 
   static const Map<ShortcutActivator, Intent> defaultShortcuts =
@@ -46,6 +50,7 @@ class BistreInteractive extends StatefulWidget {
   final bool? toggled;
   final bool? expanded;
   final bool? inMutuallyExclusiveGroup;
+  final bool link;
   final bool excludeSemantics;
   final bool enabled;
   final bool autofocus;
@@ -55,6 +60,8 @@ class BistreInteractive extends StatefulWidget {
   final double pressScale;
   final double hoverScale;
   final MouseCursor cursor;
+  final bool showDefaultFocusRing;
+  final double focusBorderRadius;
 
   @override
   State<BistreInteractive> createState() => _BistreInteractiveState();
@@ -80,12 +87,25 @@ class _BistreInteractiveState extends State<BistreInteractive> {
   @override
   Widget build(BuildContext context) {
     final active = widget.enabled && widget.onTap != null;
+    final focused = _focused && active;
+    Widget content = widget.builder(context, _hovered && active, focused);
+    if (focused && widget.showDefaultFocusRing) {
+      final theme = BistreTheme.of(context);
+      content = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.focusBorderRadius),
+          border: Border.all(color: theme.accentBrass, width: 2),
+        ),
+        child: content,
+      );
+    }
     Widget child = DefaultSelectionStyle.merge(
       mouseCursor: MouseCursor.defer,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: active ? _activate : null,
-        child: widget.builder(context, _hovered && active, _focused && active),
+        child: content,
       ),
     );
     if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {
@@ -97,7 +117,8 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       );
     }
     return Semantics(
-      button: true,
+      button: !widget.link,
+      link: widget.link,
       enabled: active,
       selected: widget.selected,
       checked: widget.checked,
@@ -124,6 +145,58 @@ class _BistreInteractiveState extends State<BistreInteractive> {
             },
           ),
         },
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Tappable, keyboard-focusable area (Enter/Space) with a keyboard-only brass focus ring.
+class PressableArea extends StatelessWidget {
+  const PressableArea({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.expanded,
+    this.selected,
+    this.link = false,
+    this.excludeSemantics = false,
+    this.focusNode,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final Widget child;
+  final BorderRadius borderRadius;
+  final bool? expanded;
+  final bool? selected;
+  final bool link;
+  final bool excludeSemantics;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return BistreInteractive(
+      link: link,
+      focusNode: focusNode,
+      onTap: onPressed,
+      semanticsLabel: label,
+      expanded: expanded,
+      selected: selected,
+      excludeSemantics: excludeSemantics,
+      showDefaultFocusRing: false,
+      pressScale: 1.0,
+      builder: (_, _, focused) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 2)
+              : null,
+        ),
         child: child,
       ),
     );

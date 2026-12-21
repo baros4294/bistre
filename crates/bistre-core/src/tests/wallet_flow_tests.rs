@@ -264,37 +264,26 @@ async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
     Ok(())
 }
 
-/// Under a cap, an unpriced speech model is blocked until "Allow once".
+/// Under a cap, an unpriced speech model is blocked without sending a request.
 #[tokio::test]
-async fn unpriced_read_aloud_under_a_cap_needs_allow_once() -> TestResult {
-    let server = MockServer::start(vec![Scripted::status(200)]).await?;
+async fn unpriced_read_aloud_under_a_cap_is_blocked() -> TestResult {
+    let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "unpriced-tts").await?;
     set_daily_ceiling(&chat.engine, 5_000_000).await?;
-    let provider_id = chat.provider_id.clone();
-    let speak = || {
-        chat.engine.synthesize_speech(
-            provider_id.clone(),
+    let res = chat
+        .engine
+        .synthesize_speech(
+            chat.provider_id.clone(),
             "unpriced-tts".to_owned(),
             "hello".to_owned(),
             None,
         )
-    };
+        .await;
     assert_eq!(
-        speak().await.err().map(|e| e.key),
+        res.err().map(|e| e.key),
         Some(DiagnosticKey::WalletPriceUnknown)
     );
-    chat.engine.allow_unpriced_media_once().await?;
-    // The request is sent now; whatever the mock answers, the gate let it through.
-    let second = speak().await;
-    assert!(
-        !matches!(
-            second.as_ref().err().map(|e| e.key),
-            Some(DiagnosticKey::WalletPriceUnknown)
-        ),
-        "{second:?}"
-    );
-    let seen = server.finish().await;
-    assert_eq!(seen.len(), 1, "{second:?}");
+    assert!(server.finish().await.is_empty(), "nothing was sent");
     Ok(())
 }
 
@@ -364,5 +353,14 @@ async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResul
         vec![(SpendPurpose::Chat, 2), (SpendPurpose::Helper, 1)]
     );
     assert!(usage.iter().all(|u| u.cost.as_micros() > 0), "{usage:?}");
+    let breakdown = chat.engine.wallet_spend_breakdown(0).await?;
+    assert_eq!(breakdown.total_requests, 3);
+    assert_eq!(breakdown.by_model.len(), 1);
+    assert_eq!(
+        breakdown.by_model.first().map(|r| r.key.as_str()),
+        Some("priced-model")
+    );
+    assert_eq!(breakdown.by_provider.len(), 1);
+    assert_eq!(breakdown.by_purpose.len(), 2);
     Ok(())
 }

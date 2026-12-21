@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 379178084;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1354738306;
 
 // Section: executor
 
@@ -285,6 +285,70 @@ fn wire__crate__api__provider_dialect_descriptors_json_impl(
                 let output_ok = Ok::<_, ()>(crate::api::provider_dialect_descriptors_json())?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__provider_presets_json_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "provider_presets_json",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::provider_presets_json())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__reconnect_event_stream_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "reconnect_event_stream",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, String>(
+                    (move || async move {
+                        let output_ok = crate::api::reconnect_event_stream().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
         },
     )
 }
@@ -658,11 +722,12 @@ fn pde_ffi_dispatcher_primary_impl(
         4 => wire__crate__api__linux_clipboard_attachments_impl(port, ptr, rust_vec_len, data_len),
         5 => wire__crate__api__linux_host_call_impl(port, ptr, rust_vec_len, data_len),
         6 => wire__crate__api__linux_play_wav_bytes_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__rpc_call_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__shutdown_runtime_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__synthesize_speech_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__transcribe_dictation_audio_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__reconnect_event_stream_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__rpc_call_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__shutdown_runtime_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__synthesize_speech_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__transcribe_dictation_audio_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -677,7 +742,8 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         1 => wire__crate__api__default_title_prompt_impl(ptr, rust_vec_len, data_len),
         7 => wire__crate__api__provider_dialect_descriptors_json_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__resolve_provider_endpoint_json_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__provider_presets_json_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__resolve_provider_endpoint_json_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

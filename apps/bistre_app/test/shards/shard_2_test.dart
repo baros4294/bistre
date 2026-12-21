@@ -2,10 +2,13 @@ import '../chat/chat_composer_inputs_test.dart' as s05;
 import '../chat/chat_metrics_and_grounding_test.dart' as s04;
 import '../chat/chat_voice_and_media_test.dart' as s03;
 import '../design/design_invariants_test.dart' as s02;
+import '../design/primitive_semantics_test.dart' as s10;
+import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../search/search_and_fuzzy_test.dart' as s06;
-import '../settings/settings_mcp_registry_and_dirty_test.dart' as s10;
+import '../settings/settings_mcp_registry_and_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
+import '../settings/settings_providers_and_status_test.dart' as s12;
 import '../shell/shell_lifecycle_and_threads_test.dart' as s07;
 import 'shard_harness.dart';
 
@@ -19,7 +22,10 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('search/search_and_fuzzy_test.dart', s06.main),
   ShardSuite('shell/shell_lifecycle_and_threads_test.dart', s07.main),
   ShardSuite('settings/settings_ota_updates_test.dart', s08.main),
-  ShardSuite('settings/settings_mcp_registry_and_dirty_test.dart', s10.main),
+  ShardSuite('settings/settings_mcp_registry_and_dirty_test.dart', s09.main),
+  ShardSuite('design/primitive_semantics_test.dart', s10.main),
+  ShardSuite('design/sibling_action_row_semantics_test.dart', s11.main),
+  ShardSuite('settings/settings_providers_and_status_test.dart', s12.main),
 ];
 
 void main() => runShard(shard2Suites);

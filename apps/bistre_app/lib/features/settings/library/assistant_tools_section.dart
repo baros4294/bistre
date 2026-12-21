@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/composer_tools_control.dart'
@@ -40,7 +39,6 @@ class AssistantToolsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final enabled = value.hasCustomOverrides;
     final effectivePreset =
@@ -64,6 +62,7 @@ class AssistantToolsSection extends StatelessWidget {
       title: l10n.t(L10nKey.settingsAssistantToolsHeading),
       children: [
         SettingsToggleRow(
+          anchorKey: 'assistants.custom_tools',
           label: l10n.t(L10nKey.settingsAssistantToolsCustomToggle),
           description: l10n.t(L10nKey.settingsAssistantToolsCustomHint),
           value: enabled,
@@ -141,7 +140,6 @@ class AssistantToolsSection extends StatelessWidget {
             child: InkText(
               l10n.t(L10nKey.settingsAssistantToolsCustomHint),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           ),
         ],

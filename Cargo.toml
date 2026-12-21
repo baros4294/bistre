@@ -25,7 +25,7 @@ bistre-storage = { path = "crates/bistre-storage" }
 bistre-core = { path = "crates/bistre-core" }
 
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net", "io-util", "process"] }
 rusqlite = { version = "0.43", features = ["bundled", "modern_sqlite", "backup"] }
 parking_lot = "0.12"

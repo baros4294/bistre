@@ -99,11 +99,66 @@ class AudioAndMediaTest {
     @Test
     fun speechDictationForwardsActiveAppLocaleTag() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val dictation = AndroidSpeechDictation(activity, 42946)
+        val dictation = AndroidSpeechDictation(activity, requestAudioPermission = {})
         dictation.start(RecordingResult(), localeTag = "vi")
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals("vi", dictation.resolvedLanguageTag())
         dictation.destroy()
+    }
+
+    @Test
+    fun speechDictationRoutesPermissionCallbackAndDenial() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        var requestCount = 0
+        val dictation = AndroidSpeechDictation(
+            activity = activity,
+            requestAudioPermission = { requestCount++ },
+        )
+        val deniedResult = RecordingResult()
+        dictation.start(deniedResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, requestCount)
+        assertTrue(deniedResult.successValues.isEmpty())
+
+        dictation.onPermissionResult(granted = false)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("__bistre_status:mic_unavailable"), deniedResult.successValues)
+
+        val cancelledResult = RecordingResult()
+        dictation.start(cancelledResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, requestCount)
+
+        dictation.stop()
+        dictation.onPermissionResult(granted = true)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("__bistre_status:cancelled"), cancelledResult.successValues)
+        dictation.destroy()
+    }
+
+    @Test
+    fun micCaptureRoutesPermissionCallbackAndSupersedesPendingRequest() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        var requestCount = 0
+        val capture = AndroidMicCapture(
+            activity = activity,
+            requestAudioPermission = { requestCount++ },
+            onPcmChunk = {},
+        )
+        val firstResult = RecordingResult()
+        capture.start(firstResult)
+        assertEquals(1, requestCount)
+        assertTrue(firstResult.successValues.isEmpty())
+
+        val secondResult = RecordingResult()
+        capture.start(secondResult)
+        assertEquals(2, requestCount)
+        assertEquals(listOf(false), firstResult.successValues)
+        assertTrue(secondResult.successValues.isEmpty())
+
+        capture.onPermissionResult(granted = false)
+        assertEquals(listOf(false), secondResult.successValues)
+        capture.destroy()
     }
 
     private fun tempAudioFiles(): List<File> =

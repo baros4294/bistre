@@ -12,8 +12,10 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
+import '../../settings/agent/mcp_json_import.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 
@@ -47,21 +49,27 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.groundingByNode[nodeId] ?? const <EngineGroundingSource>[];
 
   /// Reloads the open chat's sources; a reply for a chat that is no longer open is dropped.
-  Future<void> refreshThreadGrounding() async {
+  @override
+  Future<int> refreshThreadGrounding({
+    bool notifyOnComplete = true,
+    int? generation,
+  }) async {
     final threadId = threadStore.activeThread?.id;
-    if (threadId == null) return;
+    if (threadId == null) return 0;
     try {
       final sources = await gateway.listThreadGrounding(threadId);
-      if (session.disposed || threadStore.activeThread?.id != threadId) return;
+      if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
       final byNode = <String, List<EngineGroundingSource>>{};
       for (final s in sources) {
         (byNode[s.nodeId] ??= <EngineGroundingSource>[]).add(s);
       }
       threadStore.groundingByNode = byNode;
-      notify();
+      if (notifyOnComplete) notify(StoreMask.thread);
+      return StoreMask.thread;
     } catch (e) {
       noteNonFatal('thread_grounding', e);
+      return 0;
     }
   }
 
@@ -71,16 +79,18 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (root.isEmpty) {
       if (threadStore.workspaceHooks == null) return;
       threadStore.workspaceHooks = null;
-      notify();
+      notify(StoreMask.thread);
       return;
     }
+    var mask = StoreMask.thread;
     try {
       threadStore.workspaceHooks = await gateway.workspaceHooksStatus(root);
     } catch (e) {
       threadStore.workspaceHooks = null;
       session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
+      mask |= StoreMask.sessionComposer;
     }
-    notify();
+    notify(mask);
   }
 
   /// Approves the hooks file exactly as shown; a file changed meanwhile is refused by core.
@@ -110,20 +120,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
     return provider == null ? null : (provider: provider, modelId: model);
   }
 
-  UiDisplayPrefs get uiPrefs => prefs.uiPrefs;
-
   /// The latest messages a request sends, 0 for every message.
   int get historyMessageLimit => prefs.historyMessageLimit;
 
   Future<void> setHistoryMessageLimit(int limit) async {
     if (!kHistoryLimits.contains(limit)) return;
-    prefs.historyMessageLimit = limit;
-    notify();
-    try {
-      await gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
-    } catch (e) {
-      noteNonFatal('history_limit_save', e);
-    }
+    await persistOptimistic<int>(
+      this,
+      limit,
+      () => prefs.historyMessageLimit,
+      (v) => prefs.historyMessageLimit = v,
+      () => persistControllerKv(this, kHistoryLimitKvKey, '$limit'),
+      notifyMask: StoreMask.prefs,
+    );
   }
 
   String get messageNavVisibility => prefs.uiPrefs.messageNavVisibility;
@@ -193,48 +202,49 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Saves the composer's format choice across image, video, and audio modalities.
-  Future<void> setMediaOptions(MediaOptions next) async {
-    prefs.mediaOptions = next;
-    notify();
-    await _saveKvJson(MediaOptions.kvKey, next.toJson(), 'media_options_save');
-  }
+  Future<void> setMediaOptions(MediaOptions next) => persistOptimistic(
+    this,
+    next,
+    () => prefs.mediaOptions,
+    (v) => prefs.mediaOptions = v,
+    () => _saveKvJson(MediaOptions.kvKey, next.toJson()),
+    notifyMask: StoreMask.prefs,
+  );
 
-  Future<void> _saveKvJson(String key, Object value, String where) async {
-    try {
-      await gateway.setKvMeta(key, jsonEncode(value));
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<bool> _saveKvJson(String key, Object value) =>
+      persistControllerKv(this, key, jsonEncode(value));
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
     final next = Set<String>.of(prefs.disabledThinkingLevels);
     if (!next.add(levelKey)) next.remove(levelKey);
     prefs.disabledThinkingLevels = next;
-    notify();
+    notify(StoreMask.prefs);
     await updateSettings(
       prefs.settings.copyWith(disabledThinkingLevels: next.toList()..sort()),
     );
   }
 
-  Future<void> saveDefaultModels(DefaultModelsConfig next) async {
-    catalog.defaultModels = next;
-    notify();
-    await _saveKvJson(
-      'settings.default_models',
-      next.toJson(),
-      'save_default_models',
-    );
-    showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> saveDefaultModels(DefaultModelsConfig next) => persistOptimistic(
+    this,
+    next,
+    () => catalog.defaultModels,
+    (v) => catalog.defaultModels = v,
+    () => _saveKvJson('settings.default_models', next.toJson()),
+    savedToastKey: L10nKey.toastSettingsSaved,
+    notifyMask: StoreMask.provider,
+  );
 
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) async {
-    prefs.uiPrefs = next;
-    notify();
-    await _saveKvJson(kUiPrefsKvKey, next.toJson(), 'save_ui_prefs');
-    if (!quiet) showToast(L10nKey.toastSettingsSaved);
-  }
+  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false}) =>
+      persistOptimistic(
+        this,
+        next,
+        () => prefs.uiPrefs,
+        (v) => prefs.uiPrefs = v,
+        () => _saveKvJson(kUiPrefsKvKey, next.toJson()),
+        savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
+        notifyMask: StoreMask.prefsAppearance,
+      );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
@@ -248,48 +258,31 @@ mixin FolioExtrasMixin on FolioControllerBase {
     return const ProviderAdvancedConfig();
   }
 
-  Future<void> saveProviderAdvanced(
+  Future<bool> saveProviderAdvanced(
     String providerId,
     ProviderAdvancedConfig cfg,
   ) async {
-    try {
-      await gateway.setKvMeta(
-        'provider.adv:$providerId',
-        jsonEncode(cfg.toJson()),
-      );
+    final ok = await _saveKvJson('provider.adv:$providerId', cfg.toJson());
+    if (ok && !session.disposed) {
       catalog.contextLimitModel = '';
-      notify();
-    } catch (e) {
-      noteNonFatal('save_provider_adv', e);
+      notify(StoreMask.provider);
     }
+    return ok;
   }
 
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId);
+    await fetchModelsForProvider(providerId, showErrorToast: true);
     sw.stop();
-    final models = modelsForProvider(providerId);
     if (session.lastDiagnosticKey == null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': models.length,
+          'count': modelsForProvider(providerId).length,
         },
         tone: ToastTone.ok,
-      );
-    } else {
-      // Name the URL that was tried; the typed reason shows with the provider.
-      final p = providers.where((x) => x.id == providerId).firstOrNull;
-      final url = p == null
-          ? ''
-          : gateway.resolveProviderEndpoint(p.dialect, p.baseUrl).modelsUrl;
-      showToast(
-        L10nKey.toastProviderConnectionFailed,
-        args: <String, Object?>{'url': url},
-        tone: ToastTone.error,
-        duration: const Duration(seconds: 6),
       );
     }
   }
@@ -299,17 +292,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
       'agent.workspace_folders',
       jsonEncode(threadStore.workspaceFolders),
     );
-    final first = threadStore.workspaceFolders.isEmpty
-        ? ''
-        : threadStore.workspaceFolders.first;
-    await setWorkspaceRootPath(first);
+    await setWorkspaceRootPath(threadStore.workspaceFolders.firstOrNull ?? '');
     unawaited(refreshGitBranch());
   }
 
   void _clearActiveGitBranch() {
     if (threadStore.activeGitBranch.isEmpty) return;
     threadStore.activeGitBranch = '';
-    notify();
+    notify(StoreMask.thread);
   }
 
   Future<void> addWorkspaceFolder(String path) async {
@@ -333,7 +323,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<void> clearWorkspaceFolders() async {
     threadStore.workspaceFolders = const <String>[];
-    threadStore.activeGitBranch = '';
     await _syncWorkspaceFolders();
   }
 
@@ -352,10 +341,33 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.activeGitBranch = raw.startsWith(prefix)
           ? raw.substring(prefix.length).trim()
           : (raw.length > 8 ? raw.substring(0, 8) : raw);
-      notify();
+      notify(StoreMask.thread);
     } on FileSystemException {
       if (session.disposed || threadStore.branchRoot != root) return;
       _clearActiveGitBranch();
+    }
+  }
+
+  /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
+  /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
+  Future<int> importMcpJsonText(String rawJson) async {
+    try {
+      final entries = parseMcpJsonEntries(rawJson);
+      if (entries.isEmpty) return 0;
+      for (final entry in entries) {
+        await addMcpServer(entry.server);
+        final token = entry.bearerToken;
+        if (token != null &&
+            token.isNotEmpty &&
+            catalog.mcpServers.any((s) => s.id == entry.server.id)) {
+          await setMcpToken(entry.server.id, token);
+        }
+      }
+      showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
+      return entries.length;
+    } catch (e) {
+      noteNonFatal('mcp_import', e);
+      return 0;
     }
   }
 
@@ -364,52 +376,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     try {
       final file = File(filePath);
       final raw = await readFileStringCapped(file, kMaxMcpConfigBytes);
-      final decoded = jsonDecode(raw);
-      final imported = <EngineMcpServerConfig>[];
-      void parseEntry(String name, Map<String, Object?> obj) {
-        final url = (obj['url'] as String? ?? '').trim();
-        final cmd = Platform.isAndroid
-            ? ''
-            : (obj['command'] as String? ?? '').trim();
-        final rawArgs = obj['args'];
-        final argList = rawArgs is List<Object?>
-            ? rawArgs.whereType<String>().toList(growable: false)
-            : const <String>[];
-        if (url.isEmpty && cmd.isEmpty) return;
-        imported.add(
-          EngineMcpServerConfig(
-            id: 'mcp_imp_${DateTime.now().microsecondsSinceEpoch}_${imported.length}',
-            name: name.trim().isEmpty ? 'Imported MCP' : name.trim(),
-            transport: url.isNotEmpty ? 'http' : 'stdio',
-            url: url,
-            command: cmd,
-            args: argList,
-            enabled: false,
-          ),
-        );
-      }
-
-      if (decoded is Map<String, Object?>) {
-        final servers = decoded['mcpServers'] ?? decoded['servers'];
-        if (servers is Map<String, Object?>) {
-          for (final e in servers.entries) {
-            if (e.value is Map<String, Object?>) {
-              parseEntry(e.key, e.value! as Map<String, Object?>);
-            }
-          }
-        }
-      } else if (decoded is List<Object?>) {
-        for (final item in decoded.whereType<Map<String, Object?>>()) {
-          parseEntry(item['name'] as String? ?? '', item);
-        }
-      }
-      for (final srv in imported) {
-        await addMcpServer(srv);
-      }
-      if (imported.isNotEmpty) {
-        showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-      }
-      return imported.length;
+      return await importMcpJsonText(raw);
     } catch (e) {
       noteNonFatal('mcp_import', e);
       return 0;
@@ -440,12 +407,27 @@ mixin FolioExtrasMixin on FolioControllerBase {
               ?.id ??
           threadStore.activeThread?.id;
     }
-    notify();
+    notify(StoreMask.prefs);
+  }
+
+  void setSplitSecondaryThread(String threadId) {
+    if (!threadStore.threads.any((t) => t.id == threadId)) return;
+    if (prefs.splitViewOpen && prefs.splitSecondaryThreadId == threadId) return;
+    prefs.splitViewOpen = true;
+    prefs.splitSecondaryThreadId = threadId;
+    notify(StoreMask.prefs);
   }
 
   @override
   Future<void> handleHostActionRequested(HostActionRequestedEvent event) async {
     if (event.requestId.isEmpty) return;
+    Future<void> reply(bool ok, String text, {String? image}) =>
+        gateway.respondHostAction(
+          requestId: event.requestId,
+          ok: ok,
+          outputText: text,
+          imageBase64: image,
+        );
     Map<String, Object?> parsed;
     try {
       final decoded = jsonDecode(event.actionJson);
@@ -453,11 +435,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
           ? decoded
           : const <String, Object?>{};
     } on FormatException {
-      await gateway.respondHostAction(
-        requestId: event.requestId,
-        ok: false,
-        outputText: 'Malformed host action payload.',
-      );
+      await reply(false, 'Malformed host action payload.');
       return;
     }
     if (parsed['action'] == 'termux_shell') {
@@ -466,88 +444,83 @@ mixin FolioExtrasMixin on FolioControllerBase {
         workDir: parsed['work_dir'] as String?,
         timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
       );
-      await gateway.respondHostAction(
-        requestId: event.requestId,
-        ok: res.ok,
-        outputText: res.outputText,
-      );
+      await reply(res.ok, res.outputText);
       return;
     }
     final res = await BistreDesktopHost.runComputerUseAction(parsed);
-    await gateway.respondHostAction(
-      requestId: event.requestId,
-      ok: res['ok'] as bool? ?? false,
-      outputText: res['outputText'] as String? ?? '',
-      imageBase64: res['imageBase64'] as String?,
+    await reply(
+      res['ok'] as bool? ?? false,
+      res['outputText'] as String? ?? '',
+      image: res['imageBase64'] as String?,
     );
   }
 
   /// Restores a chat deleted less than 8 s ago.
   @override
   Future<void> undoDeleteThread(String threadId) async {
-    final timer = threadStore.pendingThreadDeletes.remove(threadId);
-    threadStore.pendingDeleteTokens.remove(threadId);
-    if (timer == null || session.disposed) return;
-    timer.cancel();
+    if (!threadStore.pendingThreadDeletes.cancel(threadId) ||
+        session.disposed) {
+      return;
+    }
     dismissToast();
+    var mask = StoreMask.thread;
     try {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (!session.disposed) showToast(L10nKey.toastRestored);
     } catch (e) {
       session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
+      mask |= StoreMask.sessionComposer;
     }
-    if (!session.disposed) notify();
+    notify(mask);
   }
 
-  /// Commits every chat still inside its Undo window (app pause, close, or dispose).
+  /// Commits every chat and message still inside its Undo window (app pause, close, or dispose).
   @override
   Future<void> flushPendingDeletes() async {
-    final ids = threadStore.pendingThreadDeletes.keys.toList();
-    for (final id in ids) {
-      threadStore.pendingThreadDeletes.remove(id)?.cancel();
-      threadStore.pendingDeleteTokens.remove(id);
+    final ids = threadStore.pendingThreadDeletes.drain();
+    if (ids.isNotEmpty) {
       try {
-        await gateway.deleteThread(id);
+        if (ids.length == 1) {
+          await gateway.deleteThread(ids.first);
+        } else {
+          await gateway.deleteThreadsBatch(ids);
+        }
       } catch (e) {
         noteNonFatal('flush_pending_delete', e);
       }
+      if (!session.disposed) dismissToast();
     }
+    await flushPendingNodeDeletes();
   }
 
   Future<void> renameThread(String threadId, String newTitle) async {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     threadStore.manuallyRenamedThreads.add(threadId);
-    try {
+    await guardVoid(() async {
       final updated = await gateway.updateThread(
         threadId: threadId,
         title: trimmed,
       );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == updated.id) {
-        threadStore.activeThread = updated;
-      }
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      if (session.disposed) return;
+      threadStore.upsertThread(updated);
+      notify(StoreMask.thread);
+    });
   }
 
   Future<void> rewindCheckpoint(String checkpointId) async {
     final active = threadStore.activeThread;
     final root = workspaceRootPath;
     if (active == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.rewindCheckpoint(
         workspaceRoot: root,
         checkpointId: checkpointId,
       );
       threadStore.checkpoints = await gateway.listCheckpoints(active.id);
       showToast(L10nKey.toolRewoundToast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.thread);
+    });
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
@@ -564,15 +537,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final active = threadStore.activeThread;
     if (active == null) return;
     final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
-    try {
+    await guardVoid(() async {
       threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
         threadId: active.id,
         nodeId: nextPin,
       );
       showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
+      notify(StoreMask.threadCtx);
+    });
   }
 }

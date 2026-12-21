@@ -33,6 +33,69 @@ pub(crate) fn list_assistants_on(conn: &Connection) -> BistreResult<Vec<Assistan
     )
 }
 
+pub(crate) fn upsert_assistant_on(
+    conn: &Connection,
+    assistant: &AssistantRecord,
+    now: i64,
+) -> BistreResult<AssistantRecord> {
+    let mut normalized = assistant.clone();
+    normalized.id = trim_non_empty(&assistant.id, "empty_assistant_name")?;
+    normalized.name = trim_non_empty(&assistant.name, "empty_assistant_name")?;
+    normalized.badge_code = normalize_badge(&assistant.badge_code, &normalized.name);
+    normalized.icon_slug = normalize_assistant_icon(&assistant.icon_slug)?;
+    for field in [
+        &mut normalized.role_subtitle,
+        &mut normalized.system_prompt,
+        &mut normalized.default_provider_id,
+        &mut normalized.default_model_id,
+    ] {
+        field.truncate(field.trim_end().len());
+        let leading = field.len().saturating_sub(field.trim_start().len());
+        field.drain(..leading);
+    }
+    if normalized.created_at_ms <= 0 {
+        normalized.created_at_ms = now;
+    }
+    conn.execute(
+        "INSERT INTO assistants (
+            id, name, role_subtitle, system_prompt, default_mode, badge_code,
+            icon_slug, default_provider_id, default_model_id,
+            temperature_milli, max_output_tokens, top_p_milli,
+            is_builtin, created_at_ms
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            role_subtitle = excluded.role_subtitle,
+            system_prompt = excluded.system_prompt,
+            default_mode = excluded.default_mode,
+            badge_code = excluded.badge_code,
+            icon_slug = excluded.icon_slug,
+            default_provider_id = excluded.default_provider_id,
+            default_model_id = excluded.default_model_id,
+            temperature_milli = excluded.temperature_milli,
+            max_output_tokens = excluded.max_output_tokens,
+            top_p_milli = excluded.top_p_milli",
+        params![
+            normalized.id,
+            normalized.name,
+            normalized.role_subtitle,
+            normalized.system_prompt,
+            normalized.default_mode.as_str(),
+            normalized.badge_code,
+            normalized.icon_slug,
+            normalized.default_provider_id,
+            normalized.default_model_id,
+            normalized.temperature_milli.map(i64::from),
+            normalized.max_output_tokens.map(i64::from),
+            normalized.top_p_milli.map(i64::from),
+            i64::from(normalized.is_builtin),
+            normalized.created_at_ms,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(normalized)
+}
+
 impl StorageHandle {
     /// Lists all configured provider profiles (fully user-manageable & deletable).
     pub fn list_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
@@ -43,12 +106,12 @@ impl StorageHandle {
     /// Fetches a single provider profile by ID.
     pub fn get_provider(&self, provider_id: &str) -> BistreResult<Option<ProviderProfile>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{PROVIDER_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([provider_id], map_provider_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{PROVIDER_SELECT} WHERE id = ?1"),
+            [provider_id],
+            map_provider_row,
+        )
     }
 
     /// Creates a provider profile of any supported dialect (`OpenAi`, `GoogleGemini`, `Anthropic`, `CustomOpenAi`).
@@ -252,15 +315,13 @@ impl StorageHandle {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(map_sqlite_err)?;
-            let existing = tx
-                .query_row(
-                    &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
-                    [&assistant_id],
-                    map_assistant_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                &tx,
+                &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
+                [&assistant_id],
+                map_assistant_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let updated = apply_assistant_patch(existing, patch)?;
             tx.execute(
@@ -306,14 +367,12 @@ impl StorageHandle {
                 ));
             }
 
-            let fallback_id: Option<String> = tx
-                .query_row(
-                    "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
-                    [&assistant_id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?;
+            let fallback_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
+                [&assistant_id],
+                |r| r.get(0),
+            )?;
             let Some(fallback_id) = fallback_id else {
                 return Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
@@ -339,67 +398,9 @@ impl StorageHandle {
     /// Inserts or replaces an assistant by `id` (used by settings bundle import).
     pub fn upsert_assistant_record(
         &self,
-        mut assistant: AssistantRecord,
+        assistant: AssistantRecord,
     ) -> BistreResult<AssistantRecord> {
-        let clean_id = assistant.id.trim().to_owned();
-        let clean_name = assistant.name.trim().to_owned();
-        if clean_id.is_empty() || clean_name.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_assistant_name",
-            ));
-        }
-        assistant.id = clean_id;
-        assistant.name = clean_name;
-        assistant.role_subtitle = assistant.role_subtitle.trim().to_string();
-        assistant.system_prompt = assistant.system_prompt.trim().to_string();
-        assistant.badge_code = normalize_badge(&assistant.badge_code, &assistant.name);
-        assistant.icon_slug = normalize_assistant_icon(&assistant.icon_slug)?;
-        assistant.default_provider_id = assistant.default_provider_id.trim().to_string();
-        assistant.default_model_id = assistant.default_model_id.trim().to_string();
-        if assistant.created_at_ms <= 0 {
-            assistant.created_at_ms = now_unix_ms();
-        }
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO assistants (
-                    id, name, role_subtitle, system_prompt, default_mode, badge_code,
-                    icon_slug, default_provider_id, default_model_id,
-                    temperature_milli, max_output_tokens, top_p_milli,
-                    is_builtin, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(id) DO UPDATE SET
-                    name = excluded.name,
-                    role_subtitle = excluded.role_subtitle,
-                    system_prompt = excluded.system_prompt,
-                    default_mode = excluded.default_mode,
-                    badge_code = excluded.badge_code,
-                    icon_slug = excluded.icon_slug,
-                    default_provider_id = excluded.default_provider_id,
-                    default_model_id = excluded.default_model_id,
-                    temperature_milli = excluded.temperature_milli,
-                    max_output_tokens = excluded.max_output_tokens,
-                    top_p_milli = excluded.top_p_milli",
-                params![
-                    assistant.id,
-                    assistant.name,
-                    assistant.role_subtitle,
-                    assistant.system_prompt,
-                    assistant.default_mode.as_str(),
-                    assistant.badge_code,
-                    assistant.icon_slug,
-                    assistant.default_provider_id,
-                    assistant.default_model_id,
-                    assistant.temperature_milli.map(i64::from),
-                    assistant.max_output_tokens.map(i64::from),
-                    assistant.top_p_milli.map(i64::from),
-                    i64::from(assistant.is_builtin),
-                    assistant.created_at_ms,
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(assistant)
-        })
+        self.write(move |conn| upsert_assistant_on(conn, &assistant, now_unix_ms()))
     }
 
     /// Resets all non-provider user settings to factory defaults in one transaction while
@@ -429,7 +430,6 @@ impl StorageHandle {
                 "settings.media_options",
                 "settings.prompt_presets",
                 "agent.web_search",
-                "agent.web_tools_enabled",
                 "agent.tool_permissions",
                 "agent.mcp_servers",
                 "agent.workspace_root",
@@ -470,23 +470,11 @@ impl StorageHandle {
                 [DEFAULT_WORKSPACE_ID],
             )
             .map_err(map_sqlite_err)?;
-            for table in [
-                "memory_entries",
-                "cron_jobs",
-                "character_cards",
-                "user_personas",
-                "story_entries",
-                "regex_rules",
-            ] {
+            for table in ["memory_entries", "cron_jobs"] {
                 tx.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(map_sqlite_err)?;
             }
-            tx.execute(
-                "INSERT INTO kv_meta (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![KV_APP_SETTINGS_KEY, encoded],
-            )
-            .map_err(map_sqlite_err)?;
+            crate::upsert_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(defaults)
         })

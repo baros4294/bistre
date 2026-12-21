@@ -3,6 +3,27 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+/// Measures the single-line rendered width of [text] using [style], [textDirection], and [textScaler].
+double measureSingleLineWidth(
+  String text,
+  TextStyle style, {
+  required TextDirection textDirection,
+  required TextScaler textScaler,
+}) {
+  final tp = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: textDirection,
+    textScaler: textScaler,
+  );
+  try {
+    tp.layout();
+    return tp.width;
+  } finally {
+    tp.dispose();
+  }
+}
+
 /// A label and its control: side by side whenever the control's real width fits next to a
 /// readable label, otherwise the control drops below the label. Small controls (a switch, a
 /// compact picker, a short button) therefore stay on their label's row on a phone and at

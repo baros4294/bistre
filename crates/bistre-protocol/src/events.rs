@@ -278,6 +278,8 @@ pub enum EngineEvent {
         action: String,
         activation_token: Option<String>,
     },
+    /// Emitted by the IPC event-stream supervisor after re-attaching to `bistre-daemon`.
+    EventStreamRestored,
 }
 
 impl EngineEvent {
@@ -345,7 +347,8 @@ impl EngineEvent {
             | Self::DraftSaved { .. }
             | Self::DiagnosticRaised { .. }
             | Self::LiveVoiceState { .. }
-            | Self::UpdateDownloadProgress { .. } => {}
+            | Self::UpdateDownloadProgress { .. }
+            | Self::EventStreamRestored => {}
         }
         ev
     }

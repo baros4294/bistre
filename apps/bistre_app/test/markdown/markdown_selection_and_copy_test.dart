@@ -200,6 +200,126 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'live tail delta does not dirty frozen completed bucket semantics and preserves all text',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final md = ValueNotifier<String>('');
+        addTearDown(md.dispose);
+        try {
+          await _pumpSelectable(
+            tester,
+            SingleChildScrollView(
+              child: ValueListenableBuilder<String>(
+                valueListenable: md,
+                builder: (_, v, _) =>
+                    MarkdownFolioView(markdown: v, onCopyCode: (_) {}),
+              ),
+            ),
+          );
+          final lines = <String>[for (var i = 1; i <= 71; i++) 'line $i'];
+          md.value = '```rust\n${lines.take(70).join('\n')}\n';
+          await tester.pump();
+
+          final bucketZero = find.byKey(const ValueKey<int>(0));
+          expect(bucketZero, findsOneWidget);
+          final bucketSem = tester.renderObject<RenderSemanticsAnnotations>(
+            find
+                .descendant(of: bucketZero, matching: find.byType(Semantics))
+                .first,
+          );
+          final frozenNode = bucketSem.debugSemantics;
+          expect(frozenNode, isNotNull);
+          final frozenParagraphs = tester
+              .renderObjectList<RenderParagraph>(
+                find.descendant(
+                  of: bucketZero,
+                  matching: find.byType(RichText),
+                ),
+              )
+              .toList();
+          expect(frozenParagraphs.length, 8);
+
+          md.value = '```rust\n${lines.join('\n')}\n';
+          await tester.pump(null, EnginePhase.layout);
+
+          expect(bucketSem.debugNeedsSemanticsUpdate, isFalse);
+          for (final paragraph in frozenParagraphs) {
+            expect(paragraph.debugNeedsSemanticsUpdate, isFalse);
+          }
+
+          final owner = bucketSem.owner!;
+          owner
+            ..flushCompositingBits()
+            ..flushPaint()
+            ..flushSemantics();
+          expect(identical(bucketSem.debugSemantics, frozenNode), isTrue);
+
+          final labels = <String>[];
+          bool collect(SemanticsNode node) {
+            if (node.label.isNotEmpty) labels.add(node.label);
+            node.visitChildren(collect);
+            return true;
+          }
+
+          owner.semanticsOwner!.rootSemanticsNode!.visitChildren(collect);
+          final joined = labels.join('\n');
+          final idx1 = joined.indexOf('line 1');
+          final idx64 = joined.indexOf('line 64');
+          final idx65 = joined.indexOf('line 65');
+          final idx71 = joined.indexOf('line 71');
+          expect(idx1, greaterThanOrEqualTo(0));
+          expect(idx64, greaterThan(idx1));
+          expect(idx65, greaterThan(idx64));
+          expect(idx71, greaterThan(idx65));
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'CodeChunkColumn keeps live tail RenderParagraph mounted across 8-line commit and copies in order',
+      (tester) async {
+        final clip = _mockClipboard(tester);
+        final md = ValueNotifier<String>('');
+        addTearDown(md.dispose);
+        await _pumpSelectable(
+          tester,
+          SingleChildScrollView(
+            child: ValueListenableBuilder<String>(
+              valueListenable: md,
+              builder: (_, v, _) =>
+                  MarkdownFolioView(markdown: v, onCopyCode: (_) {}),
+            ),
+          ),
+        );
+        final lines = <String>[for (var i = 1; i <= 11; i++) 'line $i'];
+        md.value = '```rust\n${lines.take(5).join('\n')}\n';
+        await tester.pump();
+
+        final chunkTexts = find.descendant(
+          of: find.byType(CodeChunkColumn),
+          matching: find.byType(RichText),
+        );
+        expect(chunkTexts, findsOneWidget);
+        final tailBefore = tester.renderObject<RenderParagraph>(chunkTexts);
+
+        md.value = '```rust\n${lines.join('\n')}\n';
+        await tester.pump();
+        tester.binding.scheduleFrame();
+        await tester.pump();
+
+        expect(chunkTexts, findsNWidgets(2));
+        final tailAfter = tester.renderObject<RenderParagraph>(chunkTexts.last);
+        expect(identical(tailAfter, tailBefore), isTrue);
+        expect(
+          await _copyAll(tester, clip, find.byType(MarkdownFolioView)),
+          lines.join('\n'),
+        );
+      },
+    );
   });
 
   group('blockquote recursive markdown', () {

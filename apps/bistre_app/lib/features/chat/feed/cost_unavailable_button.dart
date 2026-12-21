@@ -86,7 +86,6 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
                   }),
               ]),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           ],
         ],

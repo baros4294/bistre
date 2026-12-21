@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -11,7 +12,10 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
+import 'support/studio_fixtures.dart' show tapVisible;
+import 'support/test_helpers.dart';
 
 (RecordingStubGateway, String) _longChat(int count) {
   final gateway = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -148,6 +152,51 @@ void main() {
       await shell.dispose();
     },
   );
+
+  testWidgets('MessageNavRail empty search exposes live-region semantics', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await pumpThemed(
+        t,
+        buildNavRail(const [
+          EngineNode(
+            id: 'n1',
+            threadId: 't1',
+            role: 'user',
+            content: 'Hello world',
+            createdAtMs: 1000,
+          ),
+          EngineNode(
+            id: 'n2',
+            threadId: 't1',
+            parentId: 'n1',
+            role: 'assistant',
+            content: 'Hi there',
+            createdAtMs: 1001,
+          ),
+        ], (_) {}),
+      );
+      final l10n = loadShellCatalogs();
+      await tapVisible(t, iconButtonByLabel(l10n.t(L10nKey.chatNavMap)));
+      await t.enterText(find.byType(EditableText).last, 'zzzz_no_match');
+      await t.pump(BistreLiveStatus.defaultDebounce);
+      final navEmpty = l10n.t(L10nKey.sidebarEmptyFiltered);
+      final node = t.getSemantics(
+        find.ancestor(
+          of: find.text(navEmpty),
+          matching: find.byType(BistreLiveStatus),
+        ),
+      );
+      expect(
+        (node.getSemanticsData().flagsCollection.isLiveRegion, node.label),
+        (true, navEmpty),
+      );
+    } finally {
+      sem.dispose();
+    }
+  });
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {

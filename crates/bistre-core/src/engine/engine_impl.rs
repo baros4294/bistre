@@ -10,19 +10,21 @@ use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
 use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
+use crate::storage_files;
 use crate::{
-    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
-    BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata, CronJobRecord, CursorEventRecord,
-    DiagnosticKey, DraftRecord, EngineClient, EngineEvent, InProcessEngine, MemoryEntryRecord,
-    MoneyMicros, NodeRecord, NodeRole, Ordering, Path, PowerGuardStatus, PowerLeasePolicy,
-    ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
-    RunStepRecord, SearchHit, SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode,
-    ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
-    UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
+    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
+    AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
+    CronJobRecord, CursorEventRecord, DiagnosticKey, DraftRecord, EngineClient, EngineEvent,
+    InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
+    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
+    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, credentials,
+    hooks, mcp, ota, ota_install, providers, skills,
 };
-use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -57,6 +59,7 @@ impl InProcessEngine {
         patch: ProviderPatch,
     ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
         Box::pin(async move {
+            let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
             // Saved custom headers belong to one server: a new origin clears them.
             if crate::provider_prefs::drop_headers_if_origin_changed(
@@ -72,8 +75,31 @@ impl InProcessEngine {
                     },
                 );
             }
+            if sets_default {
+                self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
+            }
             Ok(self.hydrate_provider(updated))
         })
+    }
+
+    fn store_provider_keys(
+        &self,
+        id: &str,
+        raw_key: &str,
+        enable: bool,
+    ) -> BistreResult<Option<ProviderProfile>> {
+        let keys = credentials::parse_api_keys(raw_key);
+        let clean = credentials::encode_api_keys(&keys);
+        if clean.is_empty() {
+            return Ok(None);
+        }
+        self.vault.put(&Self::vault_key(id), clean.as_bytes())?;
+        let patch = ProviderPatch {
+            key_hint: Some(credentials::key_hint_for(&keys)),
+            is_enabled: enable.then_some(true),
+            ..ProviderPatch::default()
+        };
+        self.storage.update_provider(id.to_owned(), patch).map(Some)
     }
 
     pub fn set_provider_api_key(
@@ -84,34 +110,18 @@ impl InProcessEngine {
         Box::pin(async move {
             // Several keys may be pasted at once (one per line); each is sanitized of
             // control/zero-width characters and they rotate round-robin per request.
-            let keys = credentials::parse_api_keys(&api_key);
-            let clean = credentials::encode_api_keys(&keys);
-            if clean.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "empty_api_key",
-                ));
-            }
-            let _existing = self
-                .storage
+            self.storage
                 .get_provider(&provider_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
-            self.vault
-                .put(&Self::vault_key(&provider_id), clean.as_bytes())?;
-            let hint = credentials::key_hint_for(&keys);
-            let updated = self.storage.update_provider(
-                provider_id.clone(),
-                ProviderPatch {
-                    key_hint: Some(hint),
-                    is_enabled: Some(true),
-                    ..ProviderPatch::default()
-                },
-            )?;
+            let updated = self
+                .store_provider_keys(&provider_id, &api_key, true)?
+                .ok_or_else(|| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
+                })?;
 
             // Auto-select this provider if none is currently active, and trigger pricing
             // refresh now that a real provider is configured.
-            self.activate_provider_if_unset(&provider_id, "", true)?;
+            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
 
             Ok(self.hydrate_provider(updated))
         })
@@ -123,13 +133,11 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
         Box::pin(async move {
             self.vault.delete(&Self::vault_key(&provider_id))?;
-            let updated = self.storage.update_provider(
-                provider_id,
-                ProviderPatch {
-                    key_hint: Some(String::new()),
-                    ..ProviderPatch::default()
-                },
-            )?;
+            let patch = ProviderPatch {
+                key_hint: Some(String::new()),
+                ..ProviderPatch::default()
+            };
+            let updated = self.storage.update_provider(provider_id, patch)?;
             Ok(self.hydrate_provider(updated))
         })
     }
@@ -175,21 +183,10 @@ impl InProcessEngine {
                 &icon_slug,
                 &custom_icon_path,
             )?;
-            if let Some(raw_key) = api_key {
-                let keys = credentials::parse_api_keys(&raw_key);
-                let clean = credentials::encode_api_keys(&keys);
-                if !clean.is_empty() {
-                    self.vault
-                        .put(&Self::vault_key(&created.id), clean.as_bytes())?;
-                    let hint = credentials::key_hint_for(&keys);
-                    created = self.storage.update_provider(
-                        created.id,
-                        ProviderPatch {
-                            key_hint: Some(hint),
-                            ..ProviderPatch::default()
-                        },
-                    )?;
-                }
+            if let Some(raw_key) = api_key
+                && let Some(updated) = self.store_provider_keys(&created.id, &raw_key, false)?
+            {
+                created = updated;
             }
             self.activate_provider_if_unset(&created.id, &created.default_model, false)?;
             Ok(self.hydrate_provider(created))
@@ -206,10 +203,15 @@ impl InProcessEngine {
         if refresh_pricing && settings.pricing_auto_refresh {
             self.pricing.ensure_fresh(&self.web);
         }
-        if settings.active_provider_id.trim().is_empty() {
-            provider_id.clone_into(&mut settings.active_provider_id);
-            if !default_model.is_empty() {
-                default_model.clone_into(&mut settings.active_model_id);
+        let model = default_model.trim();
+        let active = settings.active_provider_id.trim();
+        let backfill = active == provider_id && settings.active_model_id.trim().is_empty();
+        if active.is_empty() || (backfill && !model.is_empty()) {
+            if active.is_empty() {
+                provider_id.clone_into(&mut settings.active_provider_id);
+            }
+            if !model.is_empty() {
+                model.clone_into(&mut settings.active_model_id);
             }
             self.storage.save_settings(settings)?;
         }
@@ -305,14 +307,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn update_thread(
-        &self,
-        thread_id: String,
-        patch: ThreadPatch,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        Box::pin(async move { self.storage.update_thread(thread_id, patch) })
-    }
-
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move { self.delete_thread_inner(thread_id).await })
     }
@@ -380,11 +374,16 @@ impl InProcessEngine {
     }
 
     pub fn import_threads_json(&self, raw_json: String) -> BoxFuture<'_, BistreResult<u32>> {
-        Box::pin(async move { self.import_threads_json_inner(&raw_json) })
+        Box::pin(off_worker(&self.storage, move |s| {
+            storage_files::import_threads_json(s, &raw_json)
+        }))
     }
 
     pub fn export_settings_json(&self) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move { self.export_settings_json_inner() })
+        Box::pin(off_worker(
+            &self.storage,
+            storage_files::export_settings_json,
+        ))
     }
 
     pub fn import_settings_json(
@@ -392,23 +391,15 @@ impl InProcessEngine {
         raw_json: String,
         allow_loosening: bool,
     ) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.import_settings_json_inner(&raw_json, allow_loosening) })
-    }
-
-    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move { self.reset_user_settings_inner() })
-    }
-
-    pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
-        Box::pin(async move { Ok(self.list_storage_files_inner()) })
-    }
-
-    pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
-        Box::pin(async move { self.delete_storage_file_inner(&rel_path) })
-    }
-
-    pub fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>> {
-        Box::pin(async move { self.clean_unused_storage_files_inner() })
+        Box::pin(async move {
+            let imported = off_worker(&self.storage, move |s| {
+                storage_files::import_settings_json(s, &raw_json, allow_loosening)
+            })
+            .await?;
+            // Imported trust and tool settings revoke every outstanding permit and chat grant at once.
+            self.revoke_approvals();
+            Ok(imported)
+        })
     }
 
     pub fn synthesize_speech(
@@ -477,8 +468,7 @@ impl InProcessEngine {
                 ));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            if !nodes.iter().any(|n| n.id == user_node_id) {
+            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             if !guidance.is_empty() {
@@ -505,10 +495,10 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
             let turn = self.prepare_thread_turn(&thread_id)?;
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            let target = nodes
-                .into_iter()
-                .find(|n| n.id == assistant_node_id && n.role == NodeRole::Assistant)
+            let target = self
+                .storage
+                .get_node(&thread_id, &assistant_node_id)?
+                .filter(|n| n.role == NodeRole::Assistant)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             self.stop_previous_run(&thread_id).await;
@@ -528,10 +518,9 @@ impl InProcessEngine {
         new_content: String,
     ) -> BoxFuture<'_, BistreResult<NodeRecord>> {
         Box::pin(async move {
-            let nodes = self.storage.list_nodes(&thread_id)?;
-            let original = nodes
-                .into_iter()
-                .find(|n| n.id == node_id)
+            let original = self
+                .storage
+                .get_node(&thread_id, &node_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let preserved =
                 crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
@@ -654,6 +643,13 @@ impl InProcessEngine {
         since_unix_ms: i64,
     ) -> BoxFuture<'_, BistreResult<Vec<PurposeUsage>>> {
         Box::pin(async move { self.storage.wallet_usage_by_purpose(since_unix_ms) })
+    }
+
+    pub fn wallet_spend_breakdown(
+        &self,
+        since_unix_ms: i64,
+    ) -> BoxFuture<'_, BistreResult<WalletSpendBreakdown>> {
+        Box::pin(async move { self.storage.wallet_spend_breakdown(since_unix_ms) })
     }
 
     pub fn check_for_updates(

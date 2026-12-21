@@ -13,19 +13,23 @@ use std::time::Duration;
 use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, PurposeUsage, ToolApprovalDecision, lock_or_recover,
+    IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
+    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown,
+    lock_or_recover,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
+use crate::engine::engine_failover::{FailoverSlot, activate_failover};
 use crate::engine_grounding::NodeGrounding;
 use crate::goal::ThreadGoal;
 use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
 use crate::ipc_pool::{IpcMuxPool, MuxCallError};
 use crate::ipc_relaunch::{
-    FailoverHook, FollowConfig, RelaunchCoordinator, follow_events, subscribe_events,
+    FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
+    subscribe_events,
 };
 use crate::mcp_registry::McpRegistryPage;
 use crate::raw_exchange::RawExchange;
@@ -85,6 +89,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn save_project(project: ProjectRecord) -> ProjectRecord;
             Reply Mutating fn delete_project(project_id: String) -> ();
             Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
+            Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
             Reply Mutating fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
@@ -121,6 +126,8 @@ macro_rules! with_engine_rpc_table {
             ) -> ThreadSummary;
             Reply Mutating fn update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary;
             Reply Mutating fn delete_thread(thread_id: String) -> ();
+            Reply Mutating fn set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32;
+            Reply Mutating fn delete_threads_batch(thread_ids: Vec<String>) -> u32;
             Reply Idempotent fn list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary>;
             Reply Mutating fn append_node(
                 thread_id: String,
@@ -207,6 +214,7 @@ macro_rules! with_engine_rpc_table {
             Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent fn thread_spend_micros(thread_id: String) -> MoneyMicros;
             Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
+            Reply Idempotent fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
             Work Idempotent fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating fn stage_update(expected_version: String) -> String;
             Work Mutating fn reinstall_update(expected_version: String) -> String;
@@ -255,7 +263,6 @@ macro_rules! with_engine_rpc_table {
                 headers_json: String,
                 body_json: String,
             ) -> ();
-            Reply Mutating fn allow_unpriced_media_once() -> ();
             Reply Idempotent fn pending_tool_approvals() -> Vec<EngineEvent>;
             Reply Mutating fn respond_tool_approval(
                 thread_id: String,
@@ -404,6 +411,25 @@ macro_rules! rpc_dispatch {
                     let blob = engine.get_checkpoint_blob(checkpoint_id).await?;
                     to_payload(&blob.map(|bytes| to_base64(&bytes)))
                 }
+                _ => dispatch_sync_rpc(engine, method, params).await,
+            }
+        }
+    };
+}
+with_engine_rpc_table!(rpc_dispatch);
+
+macro_rules! sync_rpc_dispatch {
+    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        async fn dispatch_sync_rpc(
+            engine: &dyn EngineClient,
+            method: &str,
+            params: serde_json::Value,
+        ) -> BistreResult<serde_json::Value> {
+            match method {
+                $(stringify!($name) => {
+                    let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
+                    to_payload(&engine.$name($($arg),*).await?)
+                })*
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
                     "unknown_rpc_method",
@@ -412,16 +438,7 @@ macro_rules! rpc_dispatch {
         }
     };
 }
-with_engine_rpc_table!(rpc_dispatch);
-
-pub(crate) type FailoverSlot = Arc<
-    tokio::sync::RwLock<
-        Option<(
-            Arc<crate::InProcessEngine>,
-            crate::daemon_launch::WriterLock,
-        )>,
-    >,
->;
+crate::sync::engine_ops::with_sync_rpc_table!(sync_rpc_dispatch);
 
 enum RpcCallError {
     /// Failed before opening the pipe/socket: the daemon never saw the request.
@@ -522,10 +539,8 @@ impl LocalIpcEngine {
                 let lock = Arc::clone(&lock);
                 let tx = tx.clone();
                 Box::pin(async move {
-                    if slot.read().await.is_some() {
-                        return true;
-                    }
-                    activate_failover(&dir, &slot, &lock, &tx).await.is_some()
+                    let active = slot.read().await.is_some();
+                    active || activate_failover(&dir, &slot, &lock, &tx).await.is_some()
                 }) as std::pin::Pin<Box<dyn Future<Output = bool> + Send>>
             }) as FailoverHook
         });
@@ -539,6 +554,8 @@ impl LocalIpcEngine {
                 coordinator,
                 on_failover,
                 shutdown_rx,
+                reconnect_wake: None,
+                timings: SupervisorTimings::default(),
             },
         ));
         *lock_or_recover(&engine.follower, "ipc_follower") = Some(follower);
@@ -656,6 +673,10 @@ macro_rules! rpc_client_methods {
     };
 }
 
+impl crate::sync::engine_ops::EngineSyncClient for LocalIpcEngine {
+    crate::sync::engine_ops::with_sync_rpc_table!(rpc_client_methods);
+}
+
 impl EngineClient for LocalIpcEngine {
     with_engine_rpc_table!(rpc_client_methods);
 
@@ -733,57 +754,10 @@ impl EngineClient for LocalIpcEngine {
         self.stop_following();
         let failover = Arc::clone(&self.failover);
         Box::pin(async move {
-            let taken = failover.write().await.take();
-            if let Some((local, lock)) = taken {
-                let res = local.shutdown().await;
-                drop(lock);
-                return res;
+            if let Some((local, _lock)) = failover.write().await.take() {
+                return local.shutdown().await;
             }
             Ok(())
         })
     }
-}
-
-/// Acquires the folder's `WriterLock` and opens an in-process engine once when the daemon is
-/// permanently gone, bridging its events into `events_tx`.
-pub(crate) async fn activate_failover(
-    data_dir: &std::path::Path,
-    slot: &FailoverSlot,
-    lock: &tokio::sync::Mutex<()>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) -> Option<Arc<crate::InProcessEngine>> {
-    let _guard = lock.lock().await;
-    if let Some((existing, _)) = slot.read().await.as_ref() {
-        return Some(Arc::clone(existing));
-    }
-    let key = crate::vault_key::resolve_vault_key(data_dir).await;
-    let opened = match crate::daemon_launch::open_in_process(data_dir, key) {
-        Ok(engine) => engine,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "in-process failover unavailable while writer lock is held"
-            );
-            return None;
-        }
-    };
-    let crate::daemon_launch::DesktopEngine::InProcess(local, writer_lock) = opened else {
-        return None;
-    };
-    let mut rx = local.subscribe_events();
-    let tx = events_tx.clone();
-    tokio::spawn(async move {
-        loop {
-            match rx.recv().await {
-                Ok(event) => crate::events::emit(&tx, event),
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "failover event bridge lagged");
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-    tracing::warn!("daemon unreachable; failed over to in-process engine");
-    *slot.write().await = Some((Arc::clone(&local), writer_lock));
-    Some(local)
 }

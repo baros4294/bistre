@@ -6,12 +6,11 @@ use crate::checks::{find_banned_brand, is_hardcoded_model_literal};
 use crate::workspace_scan::{BANNED_ARTIFACT_EXTS, BINARY_ASSET_EXTS, EXACT_GENERATED_FILES};
 
 const PROSE_SELF_FILES: &[&str] = &[
-    "tools/bistre_guard/lib/writing_gates.dart",
-    "tools/bistre_guard/test/writing_gates_test.dart",
     "tools/bistre-lint-ast/src/workspace_scan.rs",
     "tools/bistre-lint-ast/src/workspace_text_rules.rs",
     "tools/bistre-lint-ast/src/tests.rs",
     "tools/bistre-lint-ast/src/guard/guard_tests.rs",
+    "tools/bistre-lint-ast/src/guard/guard_precommit_tests.rs",
 ];
 
 const SIMPLE_SLOP_WORDS: &[&str] = &[

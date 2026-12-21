@@ -11,6 +11,8 @@ use crate::guard::gates::i18n_catalog::check_i18n_in_guard;
 use crate::guard::policy_lock::{
     POLICY_LOCK_REL_PATH, check_policy_lock, load_policy_lock, run_sloc_report,
 };
+use crate::guard::policy_rehash::run_policy_rehash_mode;
+use crate::guard::pre_commit::run_pre_commit_mode;
 use crate::guard::terminal_cards::{format_github_annotation, render_diagnostic_card};
 use crate::guard::terminal_ui::{
     CheckRow, CheckStatus, DEFAULT_MAX_VIOLATIONS, PALETTE_MUTED, TerminalCapabilities,
@@ -18,8 +20,9 @@ use crate::guard::terminal_ui::{
 };
 use crate::guard::{
     FLAG_GH_ANNOTATIONS, FLAG_I18N, FLAG_I18N_ONLY, FLAG_JSON, FLAG_JSONL, FLAG_POLICY_LOCK,
-    FLAG_POLICY_VERIFY_ONLY, FLAG_RUST_AST, FLAG_TIMINGS, FLAG_USE_CACHE, FLAG_VERBOSE,
-    FLAG_WITH_FMT, GuardOptions, GuardReport, PhaseTimings, run_repo_guards,
+    FLAG_POLICY_REHASH, FLAG_POLICY_VERIFY_ONLY, FLAG_PRE_COMMIT, FLAG_RUST_AST, FLAG_TIMINGS,
+    FLAG_USE_CACHE, FLAG_VERBOSE, FLAG_WITH_FMT, GuardOptions, GuardReport, PhaseTimings,
+    run_repo_guards,
 };
 
 /// Parses `--guard` CLI arguments and runs the requested guard mode, returning process exit code.
@@ -35,6 +38,12 @@ pub fn run_guard_cli(args: &[String]) -> Result<usize, String> {
             writeln!(out, "{line}").map_err(|e| format!("stdout write failed: {e}"))?;
         }
         return Ok(usize::from(any_bad));
+    }
+    if opts.has(FLAG_POLICY_REHASH) {
+        return run_policy_rehash_mode(&opts.repo_root);
+    }
+    if opts.has(FLAG_PRE_COMMIT) {
+        return run_pre_commit_mode(&opts);
     }
     if opts.has(FLAG_POLICY_VERIFY_ONLY) {
         return run_policy_verify_mode(&opts);
@@ -139,6 +148,8 @@ fn bool_flag_for(arg: &str) -> Option<(u16, bool)> {
         "--no-i18n" => Some((FLAG_I18N, false)),
         "--policy-verify" | "policy-verify" => Some((FLAG_POLICY_VERIFY_ONLY, true)),
         "--i18n-check" | "i18n-check" => Some((FLAG_I18N_ONLY, true)),
+        "--pre-commit" | "pre-commit" => Some((FLAG_PRE_COMMIT, true)),
+        "--policy-rehash" | "policy-rehash" => Some((FLAG_POLICY_REHASH, true)),
         _ => None,
     }
 }

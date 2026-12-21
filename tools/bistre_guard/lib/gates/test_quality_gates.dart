@@ -3,29 +3,14 @@ import 'dart:io';
 
 import 'package:bistre_i18n/cli_ui.dart';
 
-import '../sloc_and_splinter_gates.dart'
-    show countAssertionsInTestSource, countExecutableSloc;
-import '../static_gates.dart' show readCachedTextOrNull;
+import '../dead_code_audit.dart' show isExactGeneratedFile;
+import '../guard_violation.dart';
 
 /// Maximum execution time permitted for any single logical Flutter test file (10.0s).
 const int maxFlutterTestSuiteRuntimeMs = 10000;
 
-/// Minimum assertions per 100 executable SLOC for Flutter domain `*_test.dart` files.
-const int minFlutterTestAssertionsPer100Sloc = 3;
-
-/// Minimum executable SLOC before file-level assertion density applies.
-const int minSlocForAssertionDensityCheck = 60;
-
-/// Single-isolate Flutter domain test entrypoint.
-const String allTestsRunnerRelPath =
-    'apps/bistre_app/test/all_tests_runner.dart';
-
-/// Specialized Flutter test files exempted from file-level assertion density checks
-/// because their assertions live in golden/perf harness helpers.
-const Set<String> _assertionDensityExemptTests = <String>{
-  'apps/bistre_app/test/gallery_test.dart',
-  'apps/bistre_app/test/perf/streaming_frame_probe_test.dart',
-};
+/// Maximum allowed net test assertion count drop across changed test files (10%).
+const double maxAssertionDropPercent = 10.0;
 
 /// Canonical 4 parallel Flutter test shard entrypoints.
 const List<String> flutterTestShardRelPaths = <String>[
@@ -35,142 +20,155 @@ const List<String> flutterTestShardRelPaths = <String>[
   'apps/bistre_app/test/shards/shard_4_test.dart',
 ];
 
-/// Only the gallery suite is excluded from the 4 parallel Flutter test shards.
-const Set<String> flutterShardExcludedSuites = <String>{
-  'apps/bistre_app/test/gallery_test.dart',
-};
-
-/// Returns true for Flutter parallel shard wrapper entrypoints under `test/shards/`.
-bool isFlutterShardEntrypoint(String rel) =>
-    rel.startsWith('apps/bistre_app/test/shards/') &&
-    rel.endsWith('_test.dart');
-
-/// Legacy alias kept for compatibility with callers inspecting excluded suites.
-const Set<String> allTestsRunnerExcludedSuites = flutterShardExcludedSuites;
-
-final RegExp _dartTestCallRe = RegExp(r'(?:^|[^\w.])(?:test|testWidgets)\s*\(');
-
-/// Enforces file-level assertion-bearing test density on Flutter `*_test.dart` suites
-/// so bloated assertion-starved test files cannot slip past per-file SLOC bounds.
-void checkFlutterTestAssertionDensity(
-  String rel,
-  String content,
-  void Function(String rel, String rule, String msg) record,
-) {
-  if (!rel.startsWith('apps/bistre_app/test/') ||
-      !rel.endsWith('_test.dart') ||
-      isFlutterShardEntrypoint(rel) ||
-      _assertionDensityExemptTests.contains(rel)) {
-    return;
+/// Counts static test assertion calls (`expect*`, `verify`, `assert*!`, `prop_assert*!`).
+int countAssertionsInTestSource(String content, {required bool isRust}) {
+  if (isRust) {
+    return RegExp(r'\b(?:prop_)?assert(?:_eq|_ne|_matches)?\s*!')
+        .allMatches(content)
+        .length;
   }
-  final sloc = countExecutableSloc(content, isRust: false);
-  if (sloc < minSlocForAssertionDensityCheck) return;
-  if (!_dartTestCallRe.hasMatch(content)) return;
+  return RegExp(r'\b(?:expect|expectLater|verify|expectMatchesGoldenFile)\s*\(')
+      .allMatches(content)
+      .length;
+}
 
-  final asserts = countAssertionsInTestSource(content, isRust: false);
-  if (asserts * 100 < sloc * minFlutterTestAssertionsPer100Sloc) {
-    final density = (asserts * 100.0) / sloc;
-    record(
-      rel,
-      'test-density',
-      '[test-density] $rel:1 has $asserts assertion(s) across $sloc SLOC '
-          '(${density.toStringAsFixed(1)}/100 SLOC < $minFlutterTestAssertionsPer100Sloc/100 SLOC floor).',
+/// Result of comparing total test assertion counts between two git commits.
+class AssertionDeltaReport {
+  const AssertionDeltaReport({
+    required this.baseCount,
+    required this.headCount,
+    required this.changedTestFiles,
+  });
+
+  final int baseCount;
+  final int headCount;
+  final int changedTestFiles;
+
+  double get dropPercent => baseCount == 0 || headCount >= baseCount
+      ? 0.0
+      : ((baseCount - headCount) * 100.0) / baseCount;
+
+  bool get exceedsDropBudget => dropPercent > maxAssertionDropPercent;
+}
+
+/// Computes net assertion count delta across test files changed between [baseSha] and [headSha].
+AssertionDeltaReport computeGitAssertionDelta(
+  Directory repoRoot, {
+  required String baseSha,
+  required String headSha,
+}) {
+  final diffRes = Process.runSync('git', <String>[
+    'diff',
+    '--name-only',
+    '-z',
+    '$baseSha...$headSha',
+  ], workingDirectory: repoRoot.path);
+  if (diffRes.exitCode != 0) {
+    throw StateError('git diff failed: ${diffRes.stderr}');
+  }
+  final changed =
+      (diffRes.stdout as String)
+          .split('\u0000')
+          .where((p) => p.isNotEmpty && _isCountedTestFile(p))
+          .toList()
+        ..sort();
+  var baseTotal = 0;
+  var headTotal = 0;
+  for (final rel in changed) {
+    final isRust = rel.endsWith('.rs');
+    final baseText = _gitShowText(repoRoot, baseSha, rel);
+    final headText = _gitShowText(repoRoot, headSha, rel);
+    if (baseText != null) {
+      baseTotal += countAssertionsInTestSource(baseText, isRust: isRust);
+    }
+    if (headText != null) {
+      headTotal += countAssertionsInTestSource(headText, isRust: isRust);
+    }
+  }
+  return AssertionDeltaReport(
+    baseCount: baseTotal,
+    headCount: headTotal,
+    changedTestFiles: changed.length,
+  );
+}
+
+/// CLI handler for `bistre_guard assertion-delta`.
+int runAssertionDeltaCli(
+  Directory repoRoot,
+  List<String> args, {
+  required bool jsonl,
+}) {
+  String flagValue(String name) {
+    final idx = args.indexOf(name);
+    if (idx != -1 && idx + 1 < args.length) return args[idx + 1];
+    final prefix = '$name=';
+    for (final a in args) {
+      if (a.startsWith(prefix)) return a.substring(prefix.length);
+    }
+    return '';
+  }
+
+  final baseSha = flagValue('--base-sha');
+  final headSha = flagValue('--head-sha');
+  final allowReduction = args.contains('--allow-reduction');
+  if (baseSha.isEmpty || headSha.isEmpty) {
+    stderr.writeln(
+      'ERROR: assertion-delta requires --base-sha <sha> and --head-sha <sha>.',
+    );
+    return 64;
+  }
+  final report = computeGitAssertionDelta(
+    repoRoot,
+    baseSha: baseSha,
+    headSha: headSha,
+  );
+  if (report.exceedsDropBudget && !allowReduction) {
+    final v = GuardViolation(
+      file: '',
+      line: 0,
+      rule: 'assertion-delta',
+      severity: 'error',
+      message:
+          'Net test assertions dropped by ${report.dropPercent.toStringAsFixed(1)}% '
+          '(${report.baseCount} -> ${report.headCount} across ${report.changedTestFiles} changed test file(s); cap ${maxAssertionDropPercent.toStringAsFixed(0)}%).',
+      fixHint: fixHintForRule('assertion-delta'),
+    );
+    if (jsonl) {
+      stdout.writeln(v.toJsonLine());
+    } else {
+      stderr.writeln('GUARD ERROR: ${v.formatHuman()}');
+    }
+    return 1;
+  }
+  if (!jsonl) {
+    stdout.writeln(
+      'OK: assertion-delta (${report.baseCount} -> ${report.headCount} across '
+      '${report.changedTestFiles} changed test file(s), drop ${report.dropPercent.toStringAsFixed(1)}%).',
     );
   }
+  return 0;
 }
 
-final RegExp _shardSuiteEntryRe = RegExp(
-  r'''ShardSuite\s*\(\s*['"]([^'"]+_test\.dart)['"]\s*,([^)]*)\)''',
-);
-final RegExp _ffiTagArgRe = RegExp(
-  r'''tags\s*:\s*(?:const\s+)?(?:<String>\s*)?\[[^\]]*['"]ffi['"][^\]]*\]''',
-);
-
-/// Verifies 100% recursive parity between every non-gallery `apps/bistre_app/test/**/*_test.dart`
-/// suite and the 4 parallel shard files (`shard_{1..4}_test.dart`): zero missing suites,
-/// zero duplicate registrations, zero orphan entries, and required `'ffi'` tag on `ffi_roundtrip_test.dart`.
-void checkFlutterTestShardsCoverage(
-  Directory root,
-  List<String> files,
-  List<String> errors,
-) {
-  final hasShardsOrRunner = files.any(
-    (rel) =>
-        rel == allTestsRunnerRelPath ||
-        rel.startsWith('apps/bistre_app/test/shards/'),
-  );
-  if (!hasShardsOrRunner) return;
-
-  const prefix = 'apps/bistre_app/test/';
-  final trackedSet = files.toSet();
-  final firstShardBySuite = <String, String>{};
-
-  for (final shardRel in flutterTestShardRelPaths) {
-    final text = trackedSet.contains(shardRel)
-        ? readCachedTextOrNull(root, shardRel)
-        : null;
-    if (text == null || text.trim().isEmpty) {
-      errors.add(
-        '[test-shard-parity] $shardRel:1 missing or empty required Flutter test shard entrypoint.',
-      );
-      continue;
-    }
-    final matches = _shardSuiteEntryRe.allMatches(text).toList();
-    if (matches.isEmpty) {
-      errors.add(
-        '[test-shard-parity] $shardRel:1 registers 0 suites; distribute non-gallery suites across all 4 shards.',
-      );
-      continue;
-    }
-    for (final m in matches) {
-      final suiteRel = m.group(1)!;
-      final restArgs = m.group(2)!;
-      final fullRel = '$prefix$suiteRel';
-      final previousShard = firstShardBySuite[suiteRel];
-      if (previousShard != null) {
-        errors.add(
-          '[test-shard-parity] $shardRel:1 registers duplicate suite `$suiteRel` (already in $previousShard).',
-        );
-      } else {
-        firstShardBySuite[suiteRel] = shardRel;
-      }
-      if (!trackedSet.contains(fullRel) ||
-          flutterShardExcludedSuites.contains(fullRel) ||
-          isFlutterShardEntrypoint(fullRel)) {
-        errors.add(
-          '[test-shard-parity] $shardRel:1 registers nonexistent or excluded suite `$suiteRel`; prune stale shard entry.',
-        );
-      }
-      if (suiteRel == 'ffi_roundtrip_test.dart' &&
-          !_ffiTagArgRe.hasMatch(restArgs)) {
-        errors.add(
-          "[test-shard-parity] $shardRel:1 registers `ffi_roundtrip_test.dart` without required `tags: <String>['ffi']`.",
-        );
-      }
-    }
+bool _isCountedTestFile(String rel) {
+  if (isExactGeneratedFile(rel)) return false;
+  if (rel.startsWith('apps/bistre_app/test/') && rel.endsWith('_test.dart')) {
+    return true;
   }
-
-  for (final rel in files) {
-    if (!rel.startsWith(prefix) || !rel.endsWith('_test.dart')) continue;
-    if (flutterShardExcludedSuites.contains(rel) ||
-        isFlutterShardEntrypoint(rel)) {
-      continue;
-    }
-    final suiteRel = rel.substring(prefix.length);
-    if (!firstShardBySuite.containsKey(suiteRel)) {
-      errors.add(
-        '[test-shard-parity] apps/bistre_app/test/shards:1 does not register `$suiteRel` in any shard_{1..4}_test.dart.',
-      );
-    }
+  if (rel.startsWith('tools/') &&
+      (rel.endsWith('_test.dart') || rel.endsWith('.rs'))) {
+    return true;
   }
+  return rel.startsWith('crates/') && rel.endsWith('.rs');
 }
 
-/// Forwarding alias retained for callers invoking the legacy runner-coverage helper.
-void checkAllTestsRunnerCoverage(
-  Directory root,
-  List<String> files,
-  List<String> errors,
-) => checkFlutterTestShardsCoverage(root, files, errors);
+String? _gitShowText(Directory repoRoot, String sha, String rel) {
+  final res = Process.runSync('git', <String>[
+    'show',
+    '$sha:$rel',
+  ], workingDirectory: repoRoot.path);
+  if (res.exitCode != 0) return null;
+  return res.stdout as String;
+}
 
 /// Measured per-suite execution runtimes and violations from `flutter test --reporter json`.
 class FlutterTestRuntimeReport {

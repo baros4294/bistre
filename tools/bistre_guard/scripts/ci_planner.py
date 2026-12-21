@@ -108,6 +108,49 @@ ALL_JOBS: List[str] = [
     "android-arm64-16kb",
 ]
 
+GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
+    ".github/scripts/provision-android-sdk.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/verify-android-apk.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/ensure-windows-unzip.sh": {
+        "rust-windows",
+        "flutter-desktop-windows",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/install-rust.sh": {
+        "rust-linux",
+        "rust-windows",
+        "ffi-roundtrip",
+        "flutter-desktop-linux",
+        "flutter-desktop-windows",
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/with-download-retry.sh": set(ALL_JOBS),
+    ".github/scripts/ci_summary.py": set(ALL_JOBS),
+    ".github/scripts/install-actionlint.sh": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/render_release_notes.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_ci_scripts.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+}
+
 
 def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, Any]]:
     """Derives crate membership, workspace dependencies, and platform-cfg files dynamically
@@ -200,10 +243,14 @@ def is_guarded_doc(path: str) -> bool:
 
 def is_non_guarded_doc(path: str) -> bool:
     return (
-        path.endswith(".md")
-        or path.endswith(".txt")
-        or path in ("LICENSE", "NOTICE", "AUTHORS")
-    ) and not is_guarded_doc(path)
+        (
+            path.endswith(".md")
+            or path.endswith(".txt")
+            or path in ("LICENSE", "NOTICE", "AUTHORS")
+        )
+        and not is_guarded_doc(path)
+        and not path.startswith((".github/", ".config/"))
+    )
 
 
 def inspect_git_diff_flags(
@@ -301,12 +348,21 @@ def plan_single_pr(
     has_android = False
     has_guard_lint = False
     has_ffi_boundary = flags["touches_ffi_abi"]
+    extra_jobs: Set[str] = set()
 
     for f in files:
         if is_guarded_doc(f):
             has_guard_lint = True
         if f.startswith(".github/"):
             has_github = True
+            has_guard_lint = True
+            if f == ".github/workflows/ci.yml":
+                extra_jobs.update(ALL_JOBS)
+            elif f.startswith(".github/scripts/"):
+                extra_jobs.update(GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS))
+        if f.startswith(".config/"):
+            has_rust_linux = True
+            has_rust_windows = True
             has_guard_lint = True
         if f.startswith("packaging/"):
             has_packaging = True
@@ -398,29 +454,30 @@ def plan_single_pr(
         ):
             has_rust_windows = True
 
-    selected_jobs: List[str] = []
+    selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
-        selected_jobs.append("guard-and-lint")
+        selected_jobs_set.add("guard-and-lint")
     if has_github or has_supply_chain:
-        selected_jobs.append("workflow-security")
+        selected_jobs_set.add("workflow-security")
     if has_packaging:
-        selected_jobs.append("packaging-validate")
+        selected_jobs_set.add("packaging-validate")
     if has_rust_linux:
-        selected_jobs.append("rust-linux")
+        selected_jobs_set.add("rust-linux")
     if has_rust_windows:
-        selected_jobs.append("rust-windows")
+        selected_jobs_set.add("rust-windows")
     if has_ffi_boundary:
-        selected_jobs.append("ffi-roundtrip")
+        selected_jobs_set.add("ffi-roundtrip")
     if has_flutter_ui or has_ffi_boundary:
-        selected_jobs.append("flutter-test-linux")
+        selected_jobs_set.add("flutter-test-linux")
     if has_desktop_linux:
-        selected_jobs.append("flutter-desktop-linux")
+        selected_jobs_set.add("flutter-desktop-linux")
     if has_desktop_windows:
-        selected_jobs.append("flutter-desktop-windows")
+        selected_jobs_set.add("flutter-desktop-windows")
     if has_android:
-        selected_jobs.append("android-arm64-16kb")
-    if not selected_jobs and files:
-        selected_jobs.append("guard-and-lint")
+        selected_jobs_set.add("android-arm64-16kb")
+    if not selected_jobs_set and files:
+        selected_jobs_set.add("guard-and-lint")
+    selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
 
     return {
         "selected_jobs": selected_jobs,

@@ -3,10 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/l10n_keys.g.dart';
+import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
@@ -127,54 +127,41 @@ class BistreIconButton extends StatefulWidget {
     required this.icon,
     required this.semanticsLabel,
     required this.onPressed,
+    this.tooltip,
     this.size = 17,
     this.dimension = 34,
     this.color,
     this.active = false,
+    this.expanded,
+    this.selected,
   });
 
   final BistreUiIcon icon;
   final String semanticsLabel;
+  final String? tooltip;
   final VoidCallback? onPressed;
   final double size;
   final double dimension;
   final Color? color;
   final bool active;
+  final bool? expanded;
+  final bool? selected;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
 }
 
 class _BistreIconButtonState extends State<BistreIconButton> {
-  bool _hovered = false;
-  bool _focused = false;
   bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed != v) setState(() => _pressed = v);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final enabled = widget.onPressed != null;
-    final baseFg =
-        widget.color ??
-        (widget.active
-            ? theme.accentBrass
-            : _hovered
-            ? theme.inkPrimary
-            : theme.inkSecondary);
-    final alphaFactor = !enabled
-        ? 0.40
-        : _pressed
-        ? 0.72
-        : 1.0;
-    final fg = alphaFactor == 1.0
-        ? baseFg
-        : baseFg.withValues(alpha: baseFg.a * alphaFactor);
-    final rawBg = widget.active
-        ? theme.hoverTint
-        : (_hovered ? theme.hoverTint : null);
-    final bg = rawBg == null || alphaFactor == 1.0
-        ? rawBg
-        : rawBg.withValues(alpha: rawBg.a * alphaFactor);
 
     // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
     // Every icon button names itself on hover via `HoverHint`.
@@ -185,63 +172,58 @@ class _BistreIconButtonState extends State<BistreIconButton> {
       child: SizedBox.square(
         dimension: widget.dimension * iconScaleOf(context),
         child: HoverHint(
-          message: widget.semanticsLabel,
-          child: PressFeedback(
+          message: widget.tooltip ?? widget.semanticsLabel,
+          child: BistreInteractive(
             enabled: enabled,
-            child: Semantics(
-              button: true,
-              enabled: enabled,
-              label: widget.semanticsLabel,
-              child: FocusableActionDetector(
-                enabled: enabled,
-                mouseCursor: enabled
-                    ? SystemMouseCursors.click
-                    : SystemMouseCursors.basic,
-                onShowHoverHighlight: (v) => setState(() => _hovered = v),
-                onShowFocusHighlight: (v) => setState(() => _focused = v),
-                shortcuts: const <ShortcutActivator, Intent>{
-                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-                },
-                actions: <Type, Action<Intent>>{
-                  ActivateIntent: CallbackAction<ActivateIntent>(
-                    onInvoke: (_) {
-                      widget.onPressed?.call();
-                      return null;
-                    },
+            showDefaultFocusRing: false,
+            onTap: widget.onPressed,
+            semanticsLabel: widget.semanticsLabel,
+            expanded: widget.expanded,
+            selected: widget.selected,
+            pressScale: 0.96,
+            hoverScale: 1.012,
+            builder: (context, hovered, focused) {
+              final baseFg =
+                  widget.color ??
+                  (widget.active
+                      ? theme.accentBrass
+                      : hovered
+                      ? theme.inkPrimary
+                      : theme.inkSecondary);
+              final alphaFactor = !enabled
+                  ? 0.40
+                  : _pressed
+                  ? 0.72
+                  : 1.0;
+              final fg = alphaFactor == 1.0
+                  ? baseFg
+                  : baseFg.withValues(alpha: baseFg.a * alphaFactor);
+              final rawBg = widget.active || hovered ? theme.hoverTint : null;
+              final bg = rawBg == null || alphaFactor == 1.0
+                  ? rawBg
+                  : rawBg.withValues(alpha: rawBg.a * alphaFactor);
+              return Listener(
+                onPointerDown: enabled ? (_) => _setPressed(true) : null,
+                onPointerUp: (_) => _setPressed(false),
+                onPointerCancel: (_) => _setPressed(false),
+                child: EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: focused
+                        ? Border.all(color: theme.accentBrass, width: 1.6)
+                        : null,
                   ),
-                },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: enabled
-                      ? (_) => setState(() => _pressed = true)
-                      : null,
-                  onTapUp: enabled
-                      ? (_) {
-                          setState(() => _pressed = false);
-                          widget.onPressed?.call();
-                        }
-                      : null,
-                  onTapCancel: () => setState(() => _pressed = false),
-                  child: EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(8),
-                      border: _focused
-                          ? Border.all(color: theme.accentBrass, width: 1.6)
-                          : null,
-                    ),
-                    child: Center(
-                      child: BistreIcon(
-                        widget.icon,
-                        size: widget.size,
-                        color: fg,
-                      ),
+                  child: Center(
+                    child: BistreIcon(
+                      widget.icon,
+                      size: widget.size,
+                      color: fg,
                     ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -597,21 +579,19 @@ class LabIcon extends StatelessWidget {
         providerName: providerName,
         modelId: modelId,
       );
-      if (entry != null) {
-        mark = EngravedIcon(
-          assetPath: entry.assetPath,
-          semanticsLabel: entry.displayName,
-          size: size,
-          // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
-          color: entry.isMonochromeBrand ? theme.inkPrimary : null,
-        );
-      } else {
-        mark = BistreIcon(
-          BistreUiIcon.server,
-          size: size,
-          color: theme.inkSecondary,
-        );
-      }
+      mark = entry != null
+          ? EngravedIcon(
+              assetPath: entry.assetPath,
+              semanticsLabel: entry.displayName,
+              size: size,
+              // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
+              color: entry.isMonochromeBrand ? theme.inkPrimary : null,
+            )
+          : BistreIcon(
+              BistreUiIcon.server,
+              size: size,
+              color: theme.inkSecondary,
+            );
     }
 
     if (!framed) return mark;

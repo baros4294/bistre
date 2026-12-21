@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `buffer_deltas`, `delta`, `flush_pending`, `json`, `lagged`, `project_agent_run_json`, `project_array`, `project_node_json`, `project_provider_json`, `project_ui_response`, `send_event`, `thinking`
+// These functions are ignored because they are not marked as `pub`: `buffer_deltas_with`, `buffer_deltas`, `delta`, `flush_pending_with`, `flush_pending`, `json`, `lagged`, `send_event`, `thinking`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
@@ -53,6 +53,11 @@ Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
       wavBytes: wavBytes,
     );
 
+/// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor
+/// immediately without tearing down the active engine.
+Future<void> reconnectEventStream() =>
+    BistreRustLib.instance.api.crateApiReconnectEventStream();
+
 /// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
 Stream<EventFrame> subscribeEvents() =>
     BistreRustLib.instance.api.crateApiSubscribeEvents();
@@ -60,6 +65,10 @@ Stream<EventFrame> subscribeEvents() =>
 /// Every API format with its default server URL and chat endpoint path (JSON array).
 String providerDialectDescriptorsJson() =>
     BistreRustLib.instance.api.crateApiProviderDialectDescriptorsJson();
+
+/// Curated static provider presets with canonical URLs, API-key flags, and offline icon slugs.
+String providerPresetsJson() =>
+    BistreRustLib.instance.api.crateApiProviderPresetsJson();
 
 /// Resolves a provider's chat and models URLs exactly as outbound requests build them (JSON).
 String resolveProviderEndpointJson({

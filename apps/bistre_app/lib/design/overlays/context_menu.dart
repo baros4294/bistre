@@ -10,6 +10,7 @@ import '../motion/bistre_motion_widgets.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'popover_placement.dart';
 
@@ -52,15 +53,25 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   static const double _menuMaxWidth = 320;
 
   final FolioOverlayController _menu = FolioOverlayController();
+  final FocusScopeNode _menuScope = FocusScopeNode();
   Offset _at = Offset.zero;
+  bool _openedByKeyboard = false;
   FocusNode? _returnFocus;
 
-  void _open(Offset global) {
+  void _open(Offset global, {bool byKeyboard = false}) {
     if (widget.entries.isEmpty) return;
     _returnFocus = FocusManager.instance.primaryFocus;
     AnchoredPopoverRegistry.register(_dismiss);
-    setState(() => _at = global);
+    setState(() {
+      _at = global;
+      _openedByKeyboard = byKeyboard;
+    });
     _menu.show();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _menu.isShowing && !_menuScope.hasFocus) {
+        _menuScope.requestFocus();
+      }
+    });
   }
 
   void _dismiss() {
@@ -74,7 +85,38 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   void dispose() {
     AnchoredPopoverRegistry.unregister(_dismiss);
+    _menuScope.dispose();
     super.dispose();
+  }
+
+  Offset _keyboardAnchorOffset() {
+    final obj = (FocusManager.instance.primaryFocus?.context ?? context)
+        .findRenderObject();
+    if (obj is RenderBox && obj.hasSize && obj.attached) {
+      return obj.localToGlobal(Offset(obj.size.width / 2, obj.size.height));
+    }
+    return Offset.zero;
+  }
+
+  KeyEventResult _handleRegionKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        _menu.isShowing ||
+        widget.entries.isEmpty ||
+        isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final kb = HardwareKeyboard.instance;
+    final trigger =
+        key == LogicalKeyboardKey.contextMenu ||
+        (key == LogicalKeyboardKey.f10 &&
+            kb.isShiftPressed &&
+            !kb.isControlPressed &&
+            !kb.isAltPressed &&
+            !kb.isMetaPressed);
+    if (!trigger) return KeyEventResult.ignored;
+    _open(_keyboardAnchorOffset(), byKeyboard: true);
+    return KeyEventResult.handled;
   }
 
   @override
@@ -82,10 +124,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     return FolioOverlay(
       controller: _menu,
       overlayBuilder: _buildMenu,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTapUp: (d) => _open(d.globalPosition),
-        child: widget.child,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleRegionKey,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onSecondaryTapUp: (d) => _open(d.globalPosition),
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -93,8 +140,28 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   void _chooseEntry(ContextMenuEntry entry) {
     if (entry.destructive) BistreHaptics.destructive();
     AnchoredPopoverRegistry.unregister(_dismiss);
+    final prev = _returnFocus;
+    _returnFocus = null;
     _menu.hideNow();
     entry.onSelected();
+    restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
+  }
+
+  KeyEventResult _handleMenuArrowKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    final items = _menuScope.traversalDescendants;
+    if (items.isEmpty) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      items.first.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      items.last.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
@@ -108,12 +175,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           child: FolioFadeSlide(
             beginOffset: const Offset(0, -0.02),
             fade: false,
-            child: FocusScope(
-              autofocus: true,
-              child: CallbackShortcuts(
-                bindings: <ShortcutActivator, VoidCallback>{
-                  const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
-                },
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleMenuArrowKey,
+              child: BistreOverlayFocusTrap(
+                focusScopeNode: _menuScope,
+                debugLabel: 'context_menu',
+                onDismiss: _dismiss,
+                restoreFocus: false,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
                   padding: const EdgeInsetsDirectional.all(6),
@@ -126,10 +196,12 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final (i, e) in widget.entries.indexed)
-                            _MenuRow(
-                              entry: e,
-                              autofocus: i == 0,
-                              onChosen: () => _chooseEntry(e),
+                            ContextMenuRow(
+                              icon: e.icon,
+                              label: e.label,
+                              destructive: e.destructive,
+                              autofocus: _openedByKeyboard && i == 0,
+                              onSelected: () => _chooseEntry(e),
                             ),
                         ],
                       ),
@@ -149,28 +221,24 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       0.0,
       mq.size.height - mq.padding.vertical - mq.viewInsets.bottom - 16,
     );
-    return BlockSemantics(
-      child: Semantics(
-        scopesRoute: true,
-        explicitChildNodes: true,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: overlayDismissBackdrop(
-                context,
-                onDismiss: _dismiss,
-                behavior: HitTestBehavior.translucent,
-                dismissOnSecondaryTap: true,
-              ),
+    return modalRouteSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: _dismiss,
+              behavior: HitTestBehavior.translucent,
+              dismissOnSecondaryTap: true,
             ),
-            // Window coordinates are physical by nature: the menu opens where the pointer is,
-            // measured, so rows can grow with the text and it still stays inside the window.
-            CustomSingleChildLayout(
-              delegate: _MenuAt(_at),
-              child: _buildMenuSurface(theme, maxH),
-            ),
-          ],
-        ),
+          ),
+          // Window coordinates are physical by nature: the menu opens where the pointer is,
+          // measured, so rows can grow with the text and it still stays inside the window.
+          CustomSingleChildLayout(
+            delegate: _MenuAt(_at),
+            child: _buildMenuSurface(theme, maxH),
+          ),
+        ],
       ),
     );
   }
@@ -205,15 +273,25 @@ class _MenuAt extends SingleChildLayoutDelegate {
   bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;
 }
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({
-    required this.entry,
-    required this.onChosen,
-    required this.autofocus,
+/// Reusable keyboard-navigable menu row shared by context menus and anchored action popovers.
+class ContextMenuRow extends StatelessWidget {
+  const ContextMenuRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onSelected,
+    this.shortcut = '',
+    this.active = false,
+    this.destructive = false,
+    this.autofocus = false,
   });
 
-  final ContextMenuEntry entry;
-  final VoidCallback onChosen;
+  final BistreUiIcon icon;
+  final String label;
+  final VoidCallback? onSelected;
+  final String shortcut;
+  final bool active;
+  final bool destructive;
   final bool autofocus;
 
   static const Map<ShortcutActivator, Intent> _shortcuts =
@@ -227,19 +305,28 @@ class _MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final color = entry.destructive ? theme.statusErr : theme.inkPrimary;
+    final enabled = onSelected != null;
+    final base = destructive
+        ? theme.statusErr
+        : active
+        ? theme.accentBrass
+        : theme.inkPrimary;
+    final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
     return BistreInteractive(
-      onTap: onChosen,
+      onTap: onSelected,
+      enabled: enabled,
       autofocus: autofocus,
       excludeSemantics: true,
-      semanticsLabel: entry.label,
+      semanticsLabel: label,
       shortcuts: _shortcuts,
+      focusBorderRadius: 6,
       builder: (_, hovered, focused) => EaseDecoration(
         decoration: BoxDecoration(
-          color: hovered || focused
+          color: enabled && (hovered || focused)
               ? theme.hoverTint
               : theme.hoverTint.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(6),
+          border: menuFocusBorder(theme, focused: focused),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),
@@ -250,17 +337,27 @@ class _MenuRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                BistreIcon(entry.icon, size: 14, color: color),
+                BistreIcon(icon, size: 14, color: color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: InkText(
-                    entry.label,
+                    label,
                     role: InkTextRole.bodyCompact,
                     color: color,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (shortcut.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  InkText(
+                    shortcut,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ],
               ],
             ),
           ),

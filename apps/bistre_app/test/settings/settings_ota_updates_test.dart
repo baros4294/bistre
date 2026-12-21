@@ -1,8 +1,12 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
-import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/settings/shell/settings_rows.dart';
+import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
+import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -24,8 +28,10 @@ void main() {
       Finder f(L10nKey k) => find.text(s.t(k));
       expect(gw.callsTo('checkForUpdates'), isEmpty);
       expect(
-        (settingsSearchPrefixes[SettingsTab.updates] ?? const []).any(
-          'settings.storage.app_log_title'.startsWith,
+        kSettingsSearchRegistry.any(
+          (e) =>
+              e.tab == SettingsTab.updates &&
+              e.labelKey == L10nKey.settingsStorageAppLogTitle,
         ),
         isTrue,
       );
@@ -297,47 +303,170 @@ void main() {
     },
   );
 
-  test('settingsSearchPrefixes covers all 7 Settings tabs and subsections', () {
-    final l10n = loadShellCatalogs();
-    expect(kSettingsTabs, hasLength(7));
-    final probes = <SettingsTab, List<L10nKey>>{
-      SettingsTab.providers: [
-        L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-        L10nKey.settingsHistoryLimit,
-      ],
-      SettingsTab.assistants: [
-        L10nKey.settingsPresetsLabel,
-        L10nKey.settingsAssistantsGreeting,
-      ],
-      SettingsTab.projects: [L10nKey.settingsProjectsInstructions],
-      SettingsTab.appearance: [
-        L10nKey.settingsTabShortcuts,
-        L10nKey.settingsLanguageHeading,
-      ],
-      SettingsTab.trust: [
-        L10nKey.settingsTrustMaskTitles,
-        L10nKey.settingsPricesHeading,
-      ],
-      SettingsTab.agent: [
-        L10nKey.automationsTitle,
-        L10nKey.memoryTitle,
-        L10nKey.skillsTitle,
-      ],
-      SettingsTab.updates: [
-        L10nKey.settingsStorageAppLogTitle,
-        L10nKey.settingsOtaFeedUrl,
-      ],
-    };
-    for (final entry in kSettingsTabs) {
-      expect(settingsSearchPrefixes[entry.$1], isNotEmpty);
-      for (final key in probes[entry.$1]!) {
-        final q = l10n.t(key).toLowerCase();
-        expect(
-          settingsTabMatches(l10n, entry, q),
-          isTrue,
-          reason: '${entry.$1.name} should match ${key.key}',
+  testWidgets('WebDAV/S3 snapshot sync config save and test connection', (
+    t,
+  ) async {
+    var saved = const EngineSyncConfig();
+    final gw = RecordingStubGateway();
+    gw.on<EngineSyncConfig>('getSyncConfig', (_) => saved);
+    gw.on<EngineSyncConfig>('saveSyncConfig', (c) {
+      final i = c.arg(0)! as EngineSyncConfigInput;
+      return saved = EngineSyncConfig(
+        backend: i.backend,
+        endpoint: i.endpoint,
+        remotePrefix: i.remotePrefix,
+        username: i.username,
+        bucket: i.bucket,
+        region: i.region,
+        hasCredentials: (i.secret ?? '').isNotEmpty,
+        deviceId: 'dev-local',
+      );
+    });
+    gw.on<EngineSyncTestResult>(
+      'testSyncConnection',
+      (_) =>
+          const EngineSyncTestResult(reachable: true, hasRemoteSnapshot: false),
+    );
+    await withShell(t, gw: gw, (s) async {
+      await openSettingsTab(t, s.controller, SettingsTab.updates);
+      final scroller = find
+          .descendant(
+            of: find.byType(UpdatesStorageSettingsView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await t.scrollUntilVisible(
+        find.text(s.t(L10nKey.settingsSyncBackendS3)),
+        300,
+        scrollable: scroller,
+      );
+      await tapVisible(t, find.text(s.t(L10nKey.settingsSyncBackendS3)));
+      expect(find.byKey(const Key('sync.bucket')), findsOneWidget);
+      await tapVisible(t, find.text(s.t(L10nKey.settingsSyncBackendWebdav)));
+      expect(find.byKey(const Key('sync.bucket')), findsNothing);
+      await t.enterText(
+        find.byKey(const Key('sync.endpoint')),
+        'https://dav.example.com/remote',
+      );
+      await t.enterText(find.byKey(const Key('sync.secret')), 'dav-secret');
+      await t.scrollUntilVisible(
+        find.byKey(const Key('sync.test')),
+        250,
+        scrollable: scroller,
+      );
+      await tapVisible(t, find.byKey(const Key('sync.save')));
+      expect(s.controller.toastKey, L10nKey.toastSyncSaved);
+      await tapVisible(t, find.byKey(const Key('sync.test')));
+      expect(s.controller.toastKey, L10nKey.toastSyncTestOk);
+    });
+  });
+
+  testWidgets(
+    'Snapshot sync conflict force-overwrite, pull confirm, and local restore',
+    (t) async {
+      const remote = EngineRemoteSyncManifest(
+        formatVersion: 1,
+        revision: 4,
+        deviceId: 'dev-other',
+        timestampMs: 1700000000000,
+        schemaVersion: 18,
+        snapshotObject: 'snapshot-r4.bistre-sync',
+        contentHash: 'abc123',
+        ciphertextBytes: 1024,
+        includesProviders: false,
+      );
+      final gw = RecordingStubGateway();
+      gw.on<EngineSyncConfig>(
+        'getSyncConfig',
+        (_) => const EngineSyncConfig(
+          backend: 'webdav',
+          endpoint: 'https://dav.example.com/remote',
+          hasCredentials: true,
+          hasCachedPassphrase: true,
+          deviceId: 'dev-local',
+        ),
+      );
+      gw.on<EngineSyncPushResult>('pushSyncSnapshot', (c) {
+        final force = (c.named['forceOverwrite'] as bool?) ?? false;
+        return force
+            ? const EngineSyncPushResult(status: 'pushed', manifest: remote)
+            : const EngineSyncPushResult(
+                status: 'conflict',
+                remoteManifest: remote,
+              );
+      });
+      gw.on<EngineSyncPullResult>(
+        'pullSyncSnapshot',
+        (_) => const EngineSyncPullResult(
+          manifest: remote,
+          restore: EngineRestoreDatabaseResult(
+            safetyBackupPath: '/tmp/pre.bak',
+            schemaVersion: 18,
+            threadCount: 1,
+            nodeCount: 2,
+          ),
+        ),
+      );
+      gw.on<EngineRestoreDatabaseResult>(
+        'restoreDatabase',
+        (_) => const EngineRestoreDatabaseResult(
+          safetyBackupPath: '/tmp/pre.bak',
+          schemaVersion: 18,
+          threadCount: 1,
+          nodeCount: 2,
+        ),
+      );
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        final scroller = find
+            .descendant(
+              of: find.byType(UpdatesStorageSettingsView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await t.scrollUntilVisible(
+          find.byKey(const Key('sync.pull')),
+          300,
+          scrollable: scroller,
         );
-      }
+        await tapVisible(t, find.byKey(const Key('sync.push')));
+        expect(find.byKey(const Key('sync.conflict.force')), findsOneWidget);
+        await tapVisible(t, find.byKey(const Key('sync.conflict.force')));
+        expect(s.controller.toastKey, L10nKey.toastSyncPushed);
+        await tapVisible(t, find.byKey(const Key('sync.pull')));
+        expect(gw.callsTo('pullSyncSnapshot'), isEmpty);
+        await tapVisible(t, find.byKey(const Key('sync.pull')));
+        expect(gw.callsTo('pullSyncSnapshot'), hasLength(1));
+        expect(s.controller.toastKey, L10nKey.toastSyncPulled);
+        final syncCtrl = SnapshotSyncController(s.controller);
+        addTearDown(syncCtrl.dispose);
+        expect(
+          await syncCtrl.restoreDatabaseFrom('/tmp/backup.sqlite3'),
+          isTrue,
+        );
+        expect(s.controller.toastKey, L10nKey.toastDatabaseRestored);
+      });
+    },
+  );
+
+  testWidgets('OTA failure SettingsNoticeBox exposes live-region semantics', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      final gw = wireOtaCheckGateway(
+        error: 'diag.ota.integrity_failed:asset_mismatch',
+      );
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.checkForUpdates();
+        await t.pump();
+        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        final node = t.getSemantics(find.byType(SettingsNoticeBox));
+        expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+        expect(node.label, contains(s.t(L10nKey.settingsOtaCheckErrorTitle)));
+      });
+    } finally {
+      sem.dispose();
     }
   });
 }

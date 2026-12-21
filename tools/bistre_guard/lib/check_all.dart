@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:bistre_i18n/cli_ui.dart';
 
-import 'bistre_guard.dart';
 import 'dead_code_audit.dart';
 import 'gates/clippy_gate.dart';
 import 'git_hooks.dart'
@@ -12,9 +11,9 @@ import 'guard_violation.dart';
 import 'ledger.dart';
 import 'runner/cli_runner.dart';
 import 'runner/flutter_test_runner.dart';
-import 'runner/guard_cli_report.dart' show violationToCard;
+import 'runner/guard_cli_report.dart'
+    show GuardResult, resolveNativeGuardBinary, violationToCard;
 import 'runner/workspace_cli_report.dart' show runSmokeCli;
-import 'rust_ast_gate.dart' show resolveAstLinterBinary;
 import 'storage_qc.dart';
 
 class _CheckTask {
@@ -262,7 +261,7 @@ Future<bool> _runPhase1(
   final outcomesFuture = Future.wait<_CheckOutcome>(
     tasks.map((t) => _runBuffered(repoRoot, t)),
   );
-  final nativeGuardFuture = _runNativeOrDartGuard(repoRoot);
+  final nativeGuardFuture = _runNativeGuard(repoRoot);
   final deadSymbols = scanDeadPublicSymbols(repoRoot);
   final (guardResult, guardElapsedMs) = await nativeGuardFuture;
   final outcomes = await outcomesFuture;
@@ -367,45 +366,66 @@ Future<bool> _runPhase1(
   return !failed;
 }
 
-Future<(GuardResult, int)> _runNativeOrDartGuard(Directory repoRoot) async {
+Future<(GuardResult, int)> _runNativeGuard(Directory repoRoot) async {
   final sw = Stopwatch()..start();
-  final nativeBin = resolveAstLinterBinary(repoRoot, autoBuild: false);
-  if (nativeBin != null) {
-    final res = await Process.run(nativeBin.path, <String>[
-      '--guard',
-      '--format',
-      'jsonl',
-      '--root',
-      repoRoot.path,
-    ], workingDirectory: repoRoot.path);
-    if (res.exitCode == 0 || res.exitCode == 1) {
-      sw.stop();
-      final violations = <GuardViolation>[];
-      final errors = <String>[];
-      for (final raw in (res.stdout as String).split('\n')) {
-        final trimmed = raw.trim();
-        if (trimmed.isEmpty) continue;
-        final decoded = jsonDecode(trimmed) as Map<String, dynamic>;
-        final v = GuardViolation(
-          file: decoded['file'] as String? ?? '',
-          line: decoded['line'] as int? ?? 0,
-          rule: decoded['rule'] as String? ?? 'guard',
-          severity: decoded['severity'] as String? ?? 'error',
-          message: decoded['message'] as String? ?? '',
-          fixHint: decoded['fix_hint'] as String? ?? '',
-        );
-        violations.add(v);
-        errors.add(v.formatHuman());
-      }
-      return (
-        GuardResult(errors, violations: violations),
-        sw.elapsedMilliseconds,
-      );
-    }
+  final nativeBin = resolveNativeGuardBinary(repoRoot);
+  if (nativeBin == null) {
+    sw.stop();
+    const v = GuardViolation(
+      file: 'tools/bistre-lint-ast/Cargo.toml',
+      line: 1,
+      rule: 'native-guard',
+      severity: 'error',
+      message:
+          'Native bistre-lint-ast binary is missing and could not be built.',
+      fixHint: 'Run `cargo build --locked --release -p bistre-lint-ast`.',
+    );
+    return (
+      GuardResult(<String>[v.formatHuman()], violations: <GuardViolation>[v]),
+      sw.elapsedMilliseconds,
+    );
   }
-  final res = runRepoGuards(repoRoot);
+  final res = await Process.run(nativeBin.path, <String>[
+    '--guard',
+    '--format',
+    'jsonl',
+    '--root',
+    repoRoot.path,
+  ], workingDirectory: repoRoot.path);
   sw.stop();
-  return (res, sw.elapsedMilliseconds);
+  if (res.exitCode != 0 && res.exitCode != 1) {
+    final v = GuardViolation(
+      file: 'tools/bistre-lint-ast',
+      line: 1,
+      rule: 'native-guard',
+      severity: 'error',
+      message:
+          'Native bistre-lint-ast exited with code ${res.exitCode}: ${(res.stderr as String).trim()}',
+      fixHint: 'Run `cargo test --locked -p bistre-lint-ast` to diagnose.',
+    );
+    return (
+      GuardResult(<String>[v.formatHuman()], violations: <GuardViolation>[v]),
+      sw.elapsedMilliseconds,
+    );
+  }
+  final violations = <GuardViolation>[];
+  final errors = <String>[];
+  for (final raw in (res.stdout as String).split('\n')) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) continue;
+    final decoded = jsonDecode(trimmed) as Map<String, dynamic>;
+    final v = GuardViolation(
+      file: decoded['file'] as String? ?? '',
+      line: decoded['line'] as int? ?? 0,
+      rule: decoded['rule'] as String? ?? 'guard',
+      severity: decoded['severity'] as String? ?? 'error',
+      message: decoded['message'] as String? ?? '',
+      fixHint: decoded['fix_hint'] as String? ?? '',
+    );
+    violations.add(v);
+    errors.add(v.formatHuman());
+  }
+  return (GuardResult(errors, violations: violations), sw.elapsedMilliseconds);
 }
 
 Future<_CheckOutcome> _runBuffered(Directory repoRoot, _CheckTask task) async {

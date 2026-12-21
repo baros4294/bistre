@@ -1,6 +1,8 @@
 //! Tool-call id sanitizing and healing of malformed or duplicate calls (split out of `tools.rs`).
 
-use crate::replay_policy::{blake3_short_hash, parse_turn_wire_meta};
+#[cfg(test)]
+use crate::context::parsed_history::ParsedHistory;
+use crate::replay_policy::{ParsedTurnWireMeta, blake3_short_hash};
 use crate::tools::ParsedToolCall;
 use bistre_protocol::{NodeRecord, NodeRole};
 use regex::Regex;
@@ -42,6 +44,7 @@ pub(crate) struct ToolIdPlan {
 }
 
 impl ToolIdPlan {
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn new(history: &[NodeRecord]) -> Self {
         Self::new_with_max_len(history, MAX_TOOL_CALL_ID_LEN)
@@ -50,26 +53,37 @@ impl ToolIdPlan {
     /// Builds a paired wire ID plan enforcing `max_len` (e.g. `40` for `OpenAI` Chat Completions).
     /// Any ID exceeding `max_len`, containing unsafe characters, or reused across turns is
     /// deterministically remapped to a collision-free `<= max_len` token for both call and result.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn new_with_max_len(history: &[NodeRecord], max_len: usize) -> Self {
+        let parsed = ParsedHistory::from_slice(history);
+        Self::new_with_metas_and_max_len(parsed.nodes(), parsed.metas(), max_len)
+    }
+
+    /// [`Self::new_with_max_len`] reusing pre-parsed `metas` aligned 1:1 with `history`.
+    #[must_use]
+    pub(crate) fn new_with_metas_and_max_len(
+        history: &[NodeRecord],
+        metas: &[ParsedTurnWireMeta],
+        max_len: usize,
+    ) -> Self {
         let cap = max_len.clamp(8, MAX_TOOL_CALL_ID_LEN);
         let mut open: HashMap<String, usize> = HashMap::new();
         let mut pairs: Vec<(usize, String, usize)> = Vec::new();
-        for (idx, node) in history.iter().enumerate() {
-            let meta = parse_turn_wire_meta(node.provider_meta_json.as_deref());
+        for (idx, (node, meta)) in history.iter().zip(metas).enumerate() {
             match node.role {
                 NodeRole::Assistant => {
-                    for call in meta.tool_calls {
+                    for call in &meta.tool_calls {
                         if !call.call_id.is_empty() {
-                            open.insert(call.call_id, idx);
+                            open.insert(call.call_id.clone(), idx);
                         }
                     }
                 }
                 NodeRole::Tool => {
-                    if let Some(res) = meta.tool_result
+                    if let Some(res) = meta.tool_result.as_ref()
                         && let Some(asst) = open.remove(&res.call_id)
                     {
-                        pairs.push((asst, res.call_id, idx));
+                        pairs.push((asst, res.call_id.clone(), idx));
                     }
                 }
                 NodeRole::System | NodeRole::User | NodeRole::CompactionSummary => {}

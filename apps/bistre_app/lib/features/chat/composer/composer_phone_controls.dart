@@ -58,6 +58,7 @@ class ComposerCircleAction extends StatelessWidget {
           semanticsLabel: semanticsLabel,
           pressScale: 0.96,
           hoverScale: 1.012,
+          showDefaultFocusRing: false,
           builder: (_, hovered, focused) {
             final bg = primary && enabled
                 ? theme.accentWax
@@ -116,6 +117,7 @@ class ComposerGhostChip extends StatelessWidget {
     required this.semanticsLabel,
     required this.onPressed,
     this.active = false,
+    this.expanded,
   });
 
   final Widget leading;
@@ -123,6 +125,7 @@ class ComposerGhostChip extends StatelessWidget {
   final String semanticsLabel;
   final VoidCallback onPressed;
   final bool active;
+  final bool? expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -136,8 +139,10 @@ class ComposerGhostChip extends StatelessWidget {
         child: BistreInteractive(
           onTap: onPressed,
           semanticsLabel: semanticsLabel,
+          expanded: expanded,
           pressScale: 0.96,
           hoverScale: 1.012,
+          showDefaultFocusRing: false,
           builder: (_, hovered, focused) => ConstrainedBox(
             constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
             child: EaseDecoration(
@@ -218,6 +223,7 @@ class ComposerTrayToggle extends StatelessWidget {
           size: 16,
           dimension: 36,
           active: open,
+          expanded: open,
           semanticsLabel: l10n.t(
             open ? L10nKey.composerToolsHide : L10nKey.composerToolsShow,
           ),

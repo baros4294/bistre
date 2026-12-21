@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
 use serde_json::Value;
 
+use super::wire_stream_blocks::{first_non_empty_str, record_first_chunk};
 use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 use crate::sse::StreamingTextBuffer;
 use crate::tool_call_ids::heal_and_dedup_tool_calls_filtered;
@@ -122,7 +123,7 @@ pub(crate) struct OpenAiToolAcc {
     reason = "Independent per-dialect streaming and protocol ordering flags."
 )]
 #[derive(Debug, Default)]
-pub(crate) struct StreamState {
+pub struct StreamState {
     pub(crate) out: StreamOutcome,
     pub(crate) text_norm: StreamingTextBuffer,
     pub(crate) started_at: Option<std::time::Instant>,
@@ -148,8 +149,8 @@ pub(crate) struct StreamState {
     /// One per picture part of a Gemini reply, empty when it carried no signature.
     pub(crate) gemini_picture_sigs: Vec<String>,
     /// Streamed Gemini text/thinking tracked to suppress duplicate terminal summary re-emission.
-    gemini_streamed_text: String,
-    gemini_streamed_thinking: String,
+    pub(super) gemini_streamed_text: String,
+    pub(super) gemini_streamed_thinking: String,
     /// `OpenRouter` `reasoning_details` fragments of this reply.
     reasoning_details: crate::reasoning_details::DetailsAssembler,
     media: crate::media_wire::MediaCollector,
@@ -159,8 +160,8 @@ pub(crate) struct StreamState {
     pub(super) anthropic_message_delta_seen: bool,
     pub(super) anthropic_message_stop_seen: bool,
     pub(crate) is_resumed_stream: bool,
-    highest_sequence_number: Option<u64>,
-    seen_gemini_event_ids: std::collections::HashSet<String>,
+    pub(super) highest_sequence_number: Option<u64>,
+    pub(super) seen_gemini_event_ids: std::collections::HashSet<String>,
     pub(crate) last_semantic_phase: Option<crate::providers::idle_timeout::IdlePhase>,
     pub(crate) semantic_delta_count: u64,
     pub(crate) allowed_tool_names: Option<std::collections::HashSet<String>>,
@@ -200,38 +201,25 @@ impl StreamState {
             crate::providers::idle_timeout::IdlePhase::InThinking
         });
         self.output_chunks = self.output_chunks.saturating_add(1);
-        if self.first_token_at.is_none() {
-            self.first_token_at = Some(now);
-            if let Some(txt) = chunk_text {
-                self.out.first_chunk_tokens =
-                    u32::try_from(crate::tokenizer::count_tokens(txt).max(1)).unwrap_or(u32::MAX);
-            }
-            if self.out.usage.first_token_ms == 0
-                && let Some(t0) = self.started_at
-            {
-                self.out.usage.first_token_ms =
-                    u64::try_from(now.saturating_duration_since(t0).as_millis())
-                        .unwrap_or(u64::MAX);
-            }
-        }
+        record_first_chunk(
+            &mut self.first_token_at,
+            &mut self.out.first_chunk_tokens,
+            &mut self.out.usage.first_token_ms,
+            self.started_at,
+            now,
+            chunk_text,
+        );
         self.last_token_at = Some(now);
         if is_visible {
             self.visible_chunks = self.visible_chunks.saturating_add(1);
-            if self.first_visible_at.is_none() {
-                self.first_visible_at = Some(now);
-                if let Some(txt) = chunk_text {
-                    self.out.first_visible_chunk_tokens =
-                        u32::try_from(crate::tokenizer::count_tokens(txt).max(1))
-                            .unwrap_or(u32::MAX);
-                }
-                if self.out.usage.first_visible_ms == 0
-                    && let Some(t0) = self.started_at
-                {
-                    self.out.usage.first_visible_ms =
-                        u64::try_from(now.saturating_duration_since(t0).as_millis())
-                            .unwrap_or(u64::MAX);
-                }
-            }
+            record_first_chunk(
+                &mut self.first_visible_at,
+                &mut self.out.first_visible_chunk_tokens,
+                &mut self.out.usage.first_visible_ms,
+                self.started_at,
+                now,
+                chunk_text,
+            );
             self.last_visible_at = Some(now);
         }
     }
@@ -277,40 +265,43 @@ impl StreamState {
         }
     }
 
-    fn is_duplicate_stream_event(&mut self, dialect: ProviderDialect, val: &Value) -> bool {
-        match dialect {
-            ProviderDialect::OpenAi => {
-                if let Some(seq) = val.get("sequence_number").and_then(Value::as_u64) {
-                    if self.highest_sequence_number.is_some_and(|hi| seq <= hi) {
-                        return true;
-                    }
-                    self.highest_sequence_number = Some(seq);
-                    self.out.last_sequence_number = Some(seq);
-                }
-            }
-            ProviderDialect::GoogleGemini => {
-                if val.get("event_type").is_some()
-                    && let Some(ev_id) = val
-                        .get("event_id")
-                        .or_else(|| val.get("id"))
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                {
-                    if self.seen_gemini_event_ids.contains(ev_id) {
-                        return true;
-                    }
-                    if self.seen_gemini_event_ids.len() < 8_192 {
-                        self.seen_gemini_event_ids.insert(ev_id.to_owned());
-                    }
-                    self.out.last_event_id = Some(ev_id.to_owned());
-                }
-            }
-            ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {}
+    pub(super) fn record_openai_seq(&mut self, seq: u64) -> bool {
+        if self.highest_sequence_number.is_some_and(|hi| seq <= hi) {
+            return true;
         }
+        self.highest_sequence_number = Some(seq);
+        self.out.last_sequence_number = Some(seq);
         false
     }
 
-    pub(crate) fn handle_payload<F, T>(
+    pub(super) fn record_gemini_event_id(&mut self, ev_id: &str) -> bool {
+        if self.seen_gemini_event_ids.contains(ev_id) {
+            return true;
+        }
+        if self.seen_gemini_event_ids.len() < 8_192 {
+            self.seen_gemini_event_ids.insert(ev_id.to_owned());
+        }
+        self.out.last_event_id = Some(ev_id.to_owned());
+        false
+    }
+
+    fn is_duplicate_stream_event(&mut self, dialect: ProviderDialect, val: &Value) -> bool {
+        match dialect {
+            ProviderDialect::OpenAi => val
+                .get("sequence_number")
+                .and_then(Value::as_u64)
+                .is_some_and(|seq| self.record_openai_seq(seq)),
+            ProviderDialect::GoogleGemini => val
+                .get("event_type")
+                .and_then(|_| val.get("event_id").or_else(|| val.get("id")))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .is_some_and(|ev_id| self.record_gemini_event_id(ev_id)),
+            ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => false,
+        }
+    }
+
+    pub fn handle_payload<F, T>(
         &mut self,
         dialect: ProviderDialect,
         payload: &str,
@@ -325,8 +316,6 @@ impl StreamState {
             return;
         }
         if !self.is_resumed_stream
-            && dialect != ProviderDialect::GoogleGemini
-            && !(dialect == ProviderDialect::OpenAi && payload.contains("\"sequence_number\""))
             && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking)
         {
             return;
@@ -393,7 +382,7 @@ impl StreamState {
     /// Chat Completions (`CustomOpenAi` / Chat fallback) does not emit per-call completion frames
     /// (`output_item.done` / `content_block_stop`), so `chat_calls_by_index` promotes ONLY on a
     /// clean terminal finish with valid JSON arguments; interrupted streams drop partial calls.
-    pub(crate) fn finalize(&mut self, dialect: ProviderDialect) {
+    pub fn finalize(&mut self, dialect: ProviderDialect) {
         self.out.grounding = core::mem::take(&mut self.grounding).into_sources();
         if dialect == ProviderDialect::Anthropic
             && self.anthropic_message_stop_seen
@@ -452,11 +441,8 @@ impl StreamState {
                 || self.terminal.is_seen()
                 || self.out.plain_json_response);
         for (_, acc) in chat_items {
-            if chat_clean
-                && !acc.name.trim().is_empty()
-                && let Some(valid_args) = validate_and_normalize_tool_args(&acc.arguments)
-            {
-                self.push_tool_call_ex(acc.call_id, acc.name, valid_args, None, false);
+            if chat_clean && !acc.name.trim().is_empty() {
+                self.push_validated_tool_call(acc.call_id, acc.name, &acc.arguments, None, false);
             } else {
                 self.out.dropped_incomplete_tool_calls = true;
             }
@@ -698,40 +684,32 @@ impl StreamState {
                     self.out.dropped_incomplete_tool_calls = true;
                     return;
                 }
-                let call_id = item
-                    .get("call_id")
-                    .or_else(|| item.get("id"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
+                let call_id = first_non_empty_str(item, &["call_id", "id"])
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.call_id.clone())
+                            .map(|a| a.call_id.as_str())
                             .filter(|s| !s.is_empty())
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_owned();
                 if from_completed && call_id.is_empty() && self.openai_streamed_calls {
                     return;
                 }
-                let name = item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
+                let name = first_non_empty_str(item, &["name"])
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.name.clone())
+                            .map(|a| a.name.as_str())
                             .filter(|s| !s.is_empty())
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+                    .to_owned();
                 let raw_arguments = item
                     .get("arguments")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
-                    .map(ToOwned::to_owned)
                     .or_else(|| {
                         streamed_acc
-                            .map(|a| a.arguments.clone())
+                            .map(|a| a.arguments.as_str())
                             .filter(|s| !s.trim().is_empty())
                     })
                     .unwrap_or_default();
@@ -743,11 +721,7 @@ impl StreamState {
                     self.out.dropped_incomplete_tool_calls = true;
                     return;
                 }
-                let Some(arguments) = validate_and_normalize_tool_args(&raw_arguments) else {
-                    self.out.dropped_incomplete_tool_calls = true;
-                    return;
-                };
-                self.push_tool_call_ex(call_id, name, arguments, None, from_completed);
+                self.push_validated_tool_call(call_id, name, raw_arguments, None, from_completed);
             }
             _ => {}
         }

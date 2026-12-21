@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'engine_settings_record.dart';
 
 class EngineStorageFileEntry {
@@ -52,19 +54,12 @@ class EngineWorkspaceHooksStatus {
   final String digest;
   final bool approved;
 
-  static EngineWorkspaceHooksStatus fromJson(Map<String, Object?> m) {
-    final raw = m['hooks'];
-    return EngineWorkspaceHooksStatus(
-      hooks: raw is List<Object?>
-          ? [
-              for (final h in raw.whereType<Map<String, Object?>>())
-                EngineWorkspaceHook.fromJson(h),
-            ]
-          : const <EngineWorkspaceHook>[],
-      digest: jsonStr(m, 'digest'),
-      approved: jsonBool(m, 'approved'),
-    );
-  }
+  static EngineWorkspaceHooksStatus fromJson(Map<String, Object?> m) =>
+      EngineWorkspaceHooksStatus(
+        hooks: _decodeMapList(m['hooks'], EngineWorkspaceHook.fromJson),
+        digest: jsonStr(m, 'digest'),
+        approved: jsonBool(m, 'approved'),
+      );
 }
 
 class EngineGroundingSource {
@@ -80,6 +75,14 @@ class EngineGroundingSource {
 
   String get host => Uri.tryParse(url)?.host ?? url;
 }
+
+List<T> _decodeMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
+    raw is List<Object?>
+    ? [for (final e in raw.whereType<Map<String, Object?>>()) fn(e)]
+    : List<T>.empty();
+
+List<T> _decodeJsonList<T>(String raw, T Function(Map<String, Object?>) fn) =>
+    _decodeMapList(jsonDecode(raw), fn);
 
 class EngineDialectDescriptor {
   const EngineDialectDescriptor({
@@ -99,6 +102,34 @@ class EngineDialectDescriptor {
         endpointPath: jsonStr(m, 'endpoint_path'),
         requiresApiKey: jsonBool(m, 'requires_api_key', true),
       );
+
+  static List<EngineDialectDescriptor> listFromJson(String raw) =>
+      _decodeJsonList(raw, fromJson);
+}
+
+class EngineProviderPreset {
+  const EngineProviderPreset({
+    required this.name,
+    required this.dialect,
+    required this.defaultBaseUrl,
+    required this.requiresApiKey,
+    required this.iconSlug,
+  });
+
+  final String name, dialect, defaultBaseUrl, iconSlug;
+  final bool requiresApiKey;
+
+  static EngineProviderPreset fromJson(Map<String, Object?> m) =>
+      EngineProviderPreset(
+        name: jsonStr(m, 'name'),
+        dialect: jsonStr(m, 'dialect'),
+        defaultBaseUrl: jsonStr(m, 'default_base_url'),
+        requiresApiKey: jsonBool(m, 'requires_api_key', true),
+        iconSlug: jsonStr(m, 'icon_slug'),
+      );
+
+  static List<EngineProviderPreset> listFromJson(String raw) =>
+      _decodeJsonList(raw, fromJson);
 }
 
 class EngineResolvedEndpoint {
@@ -190,19 +221,12 @@ class EngineMcpServerUsage {
 
   int get tokens => tools.fold(0, (sum, t) => sum + t.tokens);
 
-  static EngineMcpServerUsage fromJson(Map<String, Object?> m) {
-    final raw = m['tools'];
-    return EngineMcpServerUsage(
-      serverId: jsonStr(m, 'server_id'),
-      label: jsonStr(m, 'label'),
-      tools: raw is List<Object?>
-          ? [
-              for (final t in raw.whereType<Map<String, Object?>>())
-                EngineMcpToolUsage.fromJson(t),
-            ]
-          : const <EngineMcpToolUsage>[],
-    );
-  }
+  static EngineMcpServerUsage fromJson(Map<String, Object?> m) =>
+      EngineMcpServerUsage(
+        serverId: jsonStr(m, 'server_id'),
+        label: jsonStr(m, 'label'),
+        tools: _decodeMapList(m['tools'], EngineMcpToolUsage.fromJson),
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -240,25 +264,16 @@ class EngineContextBreakdown {
       categories.where((c) => c.kind == kind).firstOrNull?.count;
 
   static EngineContextBreakdown fromJson(Map<String, Object?> m) {
-    final rawCats = m['categories'];
-    final cats = rawCats is List<Object?>
-        ? [
-            for (final c in rawCats.whereType<Map<String, Object?>>())
-              EngineContextCategory.fromJson(c),
-          ]
-        : const <EngineContextCategory>[];
-    final rawMcp = m['mcp'];
+    final cats = _decodeMapList(
+      m['categories'],
+      EngineContextCategory.fromJson,
+    );
     return EngineContextBreakdown(
       categories: cats,
       totalSent: cats.where((c) => c.sent).fold(0, (s, c) => s + c.tokens),
       limitTokens: jsonOptInt(m, 'limit_tokens'),
       reserveTokens: jsonInt(m, 'reserve_tokens'),
-      mcp: rawMcp is List<Object?>
-          ? [
-              for (final s in rawMcp.whereType<Map<String, Object?>>())
-                EngineMcpServerUsage.fromJson(s),
-            ]
-          : const <EngineMcpServerUsage>[],
+      mcp: _decodeMapList(m['mcp'], EngineMcpServerUsage.fromJson),
       mcpTruncated: jsonBool(m, 'mcp_truncated'),
     );
   }

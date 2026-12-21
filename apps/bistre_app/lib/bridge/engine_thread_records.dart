@@ -36,24 +36,28 @@ class EngineThread {
       maxOutputTokens != null ||
       topPMilli != null;
 
-  EngineThread withWorkspace(String workspace) => EngineThread(
-    id: id,
-    workspaceId: workspace,
-    title: title,
-    mode: mode,
-    topic: topic,
-    assistantId: assistantId,
-    isPinned: isPinned,
-    activeHeadNodeId: activeHeadNodeId,
-    providerIdOverride: providerIdOverride,
-    modelIdOverride: modelIdOverride,
-    systemPromptOverride: systemPromptOverride,
-    temperatureMilli: temperatureMilli,
-    maxOutputTokens: maxOutputTokens,
-    topPMilli: topPMilli,
-    createdAtMs: createdAtMs,
-    updatedAtMs: updatedAtMs,
-  );
+  EngineThread copyWith({String? workspaceId, int? updatedAtMs}) =>
+      EngineThread(
+        id: id,
+        workspaceId: workspaceId ?? this.workspaceId,
+        title: title,
+        mode: mode,
+        topic: topic,
+        assistantId: assistantId,
+        isPinned: isPinned,
+        activeHeadNodeId: activeHeadNodeId,
+        providerIdOverride: providerIdOverride,
+        modelIdOverride: modelIdOverride,
+        systemPromptOverride: systemPromptOverride,
+        temperatureMilli: temperatureMilli,
+        maxOutputTokens: maxOutputTokens,
+        topPMilli: topPMilli,
+        createdAtMs: createdAtMs,
+        updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      );
+
+  EngineThread withWorkspace(String workspace) =>
+      copyWith(workspaceId: workspace);
 
   static EngineThread fromJson(Map<String, Object?> m) => EngineThread(
     id: jsonStr(m, 'id'),

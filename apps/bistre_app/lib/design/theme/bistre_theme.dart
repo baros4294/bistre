@@ -141,25 +141,31 @@ class BistreAccentOption {
     ),
   ];
 
-  static BistreAccentOption byId(String id) {
-    for (final p in presets) {
-      if (p.id == id) return p;
-    }
-    return presets.first;
-  }
+  static BistreAccentOption byId(String id) =>
+      presets.firstWhere((p) => p.id == id, orElse: () => presets.first);
 
   /// Parses `#RRGGBB` or `RRGGBB` into a `Color`, returning `null` when invalid.
   static Color? tryParseHex(String raw) {
-    final cleaned = raw.trim().replaceFirst('#', '');
-    if (cleaned.length != 6) return null;
-    final parsed = int.tryParse(cleaned, radix: 16);
-    if (parsed == null) return null;
-    return Color(0xFF000000 | parsed);
+    final argb = BistreContrast.tryParseHexArgb(raw);
+    return argb == null ? null : Color(argb);
   }
 
   /// `onFillInk`: selects warm ivory or dark ink on filled accent pills enforcing WCAG >= 4.5.
   static Color highContrastInkOn(Color bg) =>
       Color(BistreContrast.bestOnFill(bg.toARGB32()));
+
+  /// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
+  static Color opaqueStateFill(
+    Color fill, {
+    required Color onFill,
+    double amount = 0.14,
+  }) => Color(
+    BistreContrast.opaqueStateFill(
+      fill.toARGB32(),
+      onFillArgb: onFill.toARGB32(),
+      amount: amount,
+    ),
+  );
 
   /// WCAG 2.1 contrast ratio between two opaque colors.
   static double contrastRatio(Color a, Color b) =>
@@ -214,27 +220,16 @@ class BistreThemeData {
   }) : _borderControl = borderControl;
 
   final bool isDark;
-  final Color bgCanvas;
-  final Color bgSurface;
-  final Color bgElevated;
-  final Color inkPrimary;
-  final Color inkSecondary;
-  final Color inkMuted;
-  final Color accentWax;
-  final Color onAccentWax;
-  final Color accentBrass;
-  final Color statusOk;
-  final Color statusWarn;
-  final Color statusErr;
+  final Color bgCanvas, bgSurface, bgElevated;
+  final Color inkPrimary, inkSecondary, inkMuted;
+  final Color accentWax, onAccentWax, accentBrass;
+  final Color statusOk, statusWarn, statusErr;
   final Color borderHairline;
   final Color? _borderControl;
 
   /// Interactive control outline meeting WCAG 1.4.11 (`>= 3.0:1`, `>= 3.5:1` in high contrast).
   Color get borderControl => _borderControl ?? borderHairline;
-  final Color selectionFill;
-  final Color hoverTint;
-  final Color scrim;
-  final Color windowBorder;
+  final Color selectionFill, hoverTint, scrim, windowBorder;
   final BistreTypographyConfig typography;
 
   /// Low-memory mode: overlay drop shadows are skipped (`docs/DESIGN.md` §8).
@@ -329,7 +324,13 @@ class BistreThemeData {
       borderHairline = borderHairline.withValues(alpha: 0.65);
     }
 
-    final defaultSyntaxId = preset?.id == 'dark_slate' ? 'slate_dark' : '';
+    final defaultSyntaxId = customCanvas != null && effectiveDark != base.isDark
+        ? ''
+        : switch (preset?.id) {
+            'dark_slate' || 'night_blue' => 'slate_dark',
+            'clean_paper' || 'blue_cream' => 'github_light',
+            _ => '',
+          };
     final effectiveReducedEffects = reducedEffects || highContrast;
     final hasCustomSurface =
         customCanvas != null || customTheme.inkPrimary != null;
@@ -772,24 +773,16 @@ class BistreThemePreset {
     ),
   ];
 
-  static BistreThemePreset? tryById(String id) {
-    for (final preset in presets) {
-      if (preset.id == id) return preset;
-    }
-    return null;
-  }
+  static BistreThemePreset? tryById(String id) =>
+      presets.where((p) => p.id == id).firstOrNull;
 
-  static bool isDarkFor(String themeId, {required bool systemIsDark}) {
-    if (themeId == 'system') return systemIsDark;
-    if (themeId == 'night') return true;
-    if (themeId == 'day') return false;
-    return tryById(themeId)?.theme.isDark ?? systemIsDark;
-  }
+  static bool isDarkFor(String themeId, {required bool systemIsDark}) =>
+      themeId == 'system'
+      ? systemIsDark
+      : (tryById(themeId)?.theme.isDark ?? systemIsDark);
 
-  static String activePresetId(String themeId, {required bool isDark}) {
-    if (themeId == 'system') return isDark ? 'night' : 'day';
-    return tryById(themeId)?.id ?? (isDark ? 'night' : 'day');
-  }
+  static String activePresetId(String themeId, {required bool isDark}) =>
+      tryById(themeId)?.id ?? (isDark ? 'night' : 'day');
 }
 
 /// Distinct WCAG-checked syntax highlighting token palettes (`sepia_warm`, `github_light`,
