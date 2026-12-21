@@ -38,7 +38,12 @@ Future<void> _tap(WidgetTester t, Finder f, [bool st = true]) async {
 
 String _txt(WidgetTester t) => t
     .widgetList<Text>(find.byType(Text))
-    .map((x) => x.textSpan?.toPlainText() ?? x.data ?? '')
+    .map(
+      (x) =>
+          x.textSpan?.toPlainText(includeSemanticsLabels: false) ??
+          x.data ??
+          '',
+    )
     .join('\n');
 
 Finder _fc(String s) => find.textContaining(s, findRichText: true);
