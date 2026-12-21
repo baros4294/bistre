@@ -10,6 +10,7 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_interactive.dart';
+import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
 
 /// One choice inside a [BistreDropdown].
@@ -68,16 +69,30 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
   final FocusNode _triggerFocus = FocusNode();
-  final FocusNode _menuFocus = FocusNode();
+  final BistreRovingFocusList _roving = BistreRovingFocusList(
+    debugLabelPrefix: 'bistre_dropdown_option',
+  );
 
   bool _open = false;
   int _highlightedIndex = 0;
   bool _keyboardFocus = false;
 
   @override
+  void initState() {
+    super.initState();
+    _roving.syncCount(widget.options.length);
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreDropdown<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _roving.syncCount(widget.options.length);
+  }
+
+  @override
   void dispose() {
     _triggerFocus.dispose();
-    _menuFocus.dispose();
+    _roving.dispose();
     super.dispose();
   }
 
@@ -88,29 +103,21 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   void _openMenu({bool keyboard = false}) {
     if (widget.options.isEmpty) return;
+    _roving.syncCount(widget.options.length);
+    final initialIndex = _selectedIndex();
     setState(() {
       _open = true;
-      _highlightedIndex = _selectedIndex();
+      _highlightedIndex = initialIndex;
       _keyboardFocus = keyboard;
     });
     _popover.show();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _open) _menuFocus.requestFocus();
-    });
+    _roving.focusAndReveal(context, initialIndex);
   }
 
   void _closeMenu({bool restoreFocus = false, bool immediate = false}) {
-    if (_open) {
-      setState(() => _open = false);
-    }
-    if (immediate) {
-      _popover.hideNow();
-    } else {
-      _popover.hide();
-    }
-    if (restoreFocus && mounted) {
-      _triggerFocus.requestFocus();
-    }
+    if (_open) setState(() => _open = false);
+    immediate ? _popover.hideNow() : _popover.hide();
+    if (restoreFocus && mounted) _triggerFocus.requestFocus();
   }
 
   void _toggleMenu() {
@@ -175,18 +182,18 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       _closeMenu(restoreFocus: true);
       return KeyEventResult.handled;
     }
-    final next = switch (key) {
-      LogicalKeyboardKey.arrowDown => (_highlightedIndex + 1) % count,
-      LogicalKeyboardKey.arrowUp => (_highlightedIndex - 1 + count) % count,
-      LogicalKeyboardKey.home => 0,
-      LogicalKeyboardKey.end => count - 1,
-      _ => null,
-    };
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _highlightedIndex,
+      itemCount: count,
+      allowHomeEnd: true,
+    );
     if (next != null) {
       setState(() {
         _highlightedIndex = next;
         _keyboardFocus = true;
       });
+      _roving.focusAndReveal(context, next);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
@@ -251,28 +258,17 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                       current!.leading!,
                       const SizedBox(width: 6),
                     ],
-                    if (widget.expand)
-                      Expanded(
-                        child: InkText(
-                          currentLabel,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: InkText(
-                          currentLabel,
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    Flexible(
+                      fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+                      child: InkText(
+                        currentLabel,
+                        role: InkTextRole.captionMeta,
+                        color: theme.inkPrimary,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                    ),
                     const SizedBox(width: 6),
                     BistreIcon(
                       _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
@@ -307,8 +303,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       borderRadius: 10,
       verticalGap: 4,
       child: Focus(
-        focusNode: _menuFocus,
-        autofocus: true,
+        canRequestFocus: false,
+        skipTraversal: true,
         onKeyEvent: _handleMenuKey,
         child: ScrollEdgeFade(
           child: SingleChildScrollView(
@@ -318,6 +314,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               children: [
                 for (var i = 0; i < widget.options.length; i++)
                   _DropdownOptionRow<T>(
+                    key: _roving.keyFor(i),
+                    focusNode: _roving.focusNodeFor(i),
+                    autofocus: i == _highlightedIndex,
                     option: widget.options[i],
                     selected: widget.options[i].value == widget.selected,
                     highlighted: i == _highlightedIndex,
@@ -340,6 +339,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
 class _DropdownOptionRow<T> extends StatelessWidget {
   const _DropdownOptionRow({
+    super.key,
+    required this.focusNode,
+    required this.autofocus,
     required this.option,
     required this.selected,
     required this.highlighted,
@@ -348,6 +350,8 @@ class _DropdownOptionRow<T> extends StatelessWidget {
     required this.onTap,
   });
 
+  final FocusNode focusNode;
+  final bool autofocus;
   final BistreDropdownOption<T> option;
   final bool selected;
   final bool highlighted;
@@ -359,6 +363,8 @@ class _DropdownOptionRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return BistreInteractive(
+      focusNode: focusNode,
+      autofocus: autofocus,
       onTap: onTap,
       selected: selected,
       inMutuallyExclusiveGroup: true,

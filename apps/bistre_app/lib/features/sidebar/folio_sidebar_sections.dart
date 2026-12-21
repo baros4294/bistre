@@ -60,176 +60,160 @@ class SidebarEmptyListState extends StatelessWidget {
 }
 
 /// Combined list of pinned chats and pinned replies for the sidebar Pinned tab.
-class SidebarPinnedList extends StatelessWidget {
-  const SidebarPinnedList({
-    super.key,
-    required this.ctrl,
-    required this.buildThreadRow,
-    required this.onCloseThen,
-  });
-
-  final FolioController ctrl;
-  final Widget Function(EngineThread thread) buildThreadRow;
-  final void Function(VoidCallback action) onCloseThen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final pinnedThreads = ctrl.pinnedThreads;
-    final pinnedNodes = ctrl.pinnedNodes;
-    if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
-      return SidebarEmptyListState(
-        icon: BistreUiIcon.pin,
-        emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
-      );
-    }
-    final items = <PinnedSidebarEntry>[
-      if (pinnedThreads.isNotEmpty) ...[
-        const PinnedSidebarHeader(isReplies: false, isFirst: true),
-        for (final t in pinnedThreads) PinnedSidebarThread(t),
-      ],
-      if (pinnedNodes.isNotEmpty) ...[
-        PinnedSidebarHeader(isReplies: true, isFirst: pinnedThreads.isEmpty),
-        for (final n in pinnedNodes) PinnedSidebarNode(n),
-      ],
-    ];
-    return ListView.builder(
-      padding: kSidebarListPadding,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-      addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
-      itemCount: items.length,
-      itemBuilder: (context, index) => switch (items[index]) {
-        PinnedSidebarHeader(isReplies: false) => Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-          child: InkText(
-            l10n.t(L10nKey.sidebarTabChat),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
-        ),
-        PinnedSidebarHeader(isReplies: true, :final isFirst) => Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(10, isFirst ? 4 : 12, 10, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                ),
-              ),
-              EngravedButton(
-                label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                compact: true,
-                onPressed: ctrl.togglePinnedPanel,
-              ),
-            ],
-          ),
-        ),
-        PinnedSidebarThread(:final thread) => buildThreadRow(thread),
-        PinnedSidebarNode(:final node) => _buildPinnedNodeTile(theme, node),
-      },
+Widget sidebarPinnedList(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required FolioController ctrl,
+  required Widget Function(EngineThread thread) buildThreadRow,
+  required void Function(VoidCallback action) onCloseThen,
+}) {
+  final pinnedThreads = ctrl.pinnedThreads;
+  final pinnedNodes = ctrl.pinnedNodes;
+  if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
+    return SidebarEmptyListState(
+      icon: BistreUiIcon.pin,
+      emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
     );
   }
-
-  Widget _buildPinnedNodeTile(BistreThemeData theme, EngineNode node) =>
+  final items = <Widget>[
+    if (pinnedThreads.isNotEmpty) ...[
       Padding(
-        padding: const EdgeInsetsDirectional.only(bottom: 4),
-        // A pinned reply opens at that exact message.
-        child: BistreInteractive(
-          semanticsLabel: plainPreview(node.content),
-          onTap: () => onCloseThen(
-            () => unawaited(ctrl.revealNode(node.threadId, node.id)),
-          ),
-          builder: (_, hovered, focused) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered ? theme.hoverTint : theme.bgCanvas,
-              borderRadius: BistreRadius.control,
-              border: Border.all(
-                color: focused ? theme.accentBrass : theme.borderHairline,
-                width: focused ? 1.5 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
-              child: Row(
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: InkText(
-                      node.content.replaceAll('\n', ' ').trim(),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkPrimary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
+        child: InkText(
+          l10n.t(L10nKey.sidebarTabChat),
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
         ),
-      );
+      ),
+      for (final t in pinnedThreads) buildThreadRow(t),
+    ],
+    if (pinnedNodes.isNotEmpty) ...[
+      Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          10,
+          pinnedThreads.isEmpty ? 4 : 12,
+          10,
+          4,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkText(
+                l10n.t(L10nKey.chatPinnedRepliesTitle),
+                role: InkTextRole.captionMeta,
+                color: theme.inkMuted,
+              ),
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+              compact: true,
+              onPressed: ctrl.togglePinnedPanel,
+            ),
+          ],
+        ),
+      ),
+      for (final n in pinnedNodes)
+        _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
+    ],
+  ];
+  return ListView.builder(
+    padding: kSidebarListPadding,
+    scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+    addAutomaticKeepAlives: false,
+    addRepaintBoundaries: false,
+    itemCount: items.length,
+    itemBuilder: (_, index) => items[index],
+  );
 }
+
+Widget _buildPinnedNodeTile(
+  BistreThemeData theme,
+  FolioController ctrl,
+  void Function(VoidCallback action) onCloseThen,
+  EngineNode node,
+) => Padding(
+  padding: const EdgeInsetsDirectional.only(bottom: 4),
+  // A pinned reply opens at that exact message.
+  child: BistreInteractive(
+    semanticsLabel: plainPreview(node.content),
+    onTap: () =>
+        onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id))),
+    builder: (_, hovered, focused) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: hovered ? theme.hoverTint : theme.bgCanvas,
+        borderRadius: BistreRadius.control,
+        border: Border.all(
+          color: focused ? theme.accentBrass : theme.borderHairline,
+          width: focused ? 1.5 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
+        child: Row(
+          children: [
+            const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
+            const SizedBox(width: 7),
+            Expanded(
+              child: InkText(
+                node.content.replaceAll('\n', ' ').trim(),
+                role: InkTextRole.captionMeta,
+                color: theme.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
+);
 
 /// Minimal, calm single-row footer: zero repeated `Add API Key` clutter.
-class SidebarQuietFooter extends StatelessWidget {
-  const SidebarQuietFooter({
-    super.key,
-    required this.ctrl,
-    required this.showStudioButton,
-    required this.onCloseThen,
-  });
-
-  final FolioController ctrl;
-  final bool showStudioButton;
-  final void Function(VoidCallback action) onCloseThen;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
-      child: Row(
-        children: [
-          if (ctrl.profileAvatarPath.isNotEmpty) ...[
-            UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: QuietSidebarAction(
-              icon: BistreUiIcon.settings,
-              label: l10n.t(L10nKey.sidebarSettings),
-              selected: ctrl.settingsOpen,
-              onTap: () => onCloseThen(ctrl.openSettings),
-            ),
-          ),
-          if (showStudioButton) ...[
-            const SizedBox(width: 4),
-            BistreIconButton(
-              icon: BistreUiIcon.server,
-              size: 15,
-              dimension: 32,
-              active: ctrl.studioPaneOpen,
-              semanticsLabel: l10n.t(L10nKey.studioTitle),
-              onPressed: () => onCloseThen(ctrl.toggleStudioPane),
-            ),
-          ],
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-            size: 15,
-            dimension: 32,
-            semanticsLabel: ctrl.isDark
-                ? l10n.t(L10nKey.shellThemeDay)
-                : l10n.t(L10nKey.shellThemeNight),
-            onPressed: ctrl.toggleTheme,
-          ),
-        ],
+Widget sidebarQuietFooter(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required FolioController ctrl,
+  required bool showStudioButton,
+  required void Function(VoidCallback action) onCloseThen,
+}) => Padding(
+  padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
+  child: Row(
+    children: [
+      if (ctrl.profileAvatarPath.isNotEmpty) ...[
+        UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
+        const SizedBox(width: 8),
+      ],
+      Expanded(
+        child: quietSidebarAction(
+          theme,
+          icon: BistreUiIcon.settings,
+          label: l10n.t(L10nKey.sidebarSettings),
+          selected: ctrl.settingsOpen,
+          onTap: () => onCloseThen(ctrl.openSettings),
+        ),
       ),
-    );
-  }
-}
+      if (showStudioButton) ...[
+        const SizedBox(width: 4),
+        BistreIconButton(
+          icon: BistreUiIcon.server,
+          size: 15,
+          dimension: 32,
+          active: ctrl.studioPaneOpen,
+          semanticsLabel: l10n.t(L10nKey.studioTitle),
+          onPressed: () => onCloseThen(ctrl.toggleStudioPane),
+        ),
+      ],
+      const SizedBox(width: 4),
+      BistreIconButton(
+        icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+        size: 15,
+        dimension: 32,
+        semanticsLabel: l10n.t(
+          ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+        ),
+        onPressed: ctrl.toggleTheme,
+      ),
+    ],
+  ),
+);

@@ -6,7 +6,7 @@
 //! attachment-bearing rows without full-table scans or temp B-tree sorts.
 
 use bistre_protocol::BistreResult;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use crate::{
     LiveAttachmentRefs, durability::map_sqlite_err, thread_queries::collect_non_empty_strings,
@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_nodes_attachments_thread_rowid
 "#;
 
 /// Runs the idempotent `v19 -> v20` migration step inside the unified migration transaction.
-pub(crate) fn apply_v19_to_v20_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
+pub(crate) fn apply_v19_to_v20_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     tx.execute_batch(SCHEMA_V20_NODES_ATTACHMENTS_INDEX_SQL)
         .map_err(map_sqlite_err)
 }

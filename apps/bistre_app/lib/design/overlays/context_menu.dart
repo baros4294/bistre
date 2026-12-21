@@ -155,15 +155,14 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     }
     final items = _menuScope.traversalDescendants;
     if (items.isEmpty) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      items.first.requestFocus();
-      return KeyEventResult.handled;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      items.last.requestFocus();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+    final target = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => items.first,
+      LogicalKeyboardKey.arrowUp => items.last,
+      _ => null,
+    };
+    if (target == null) return KeyEventResult.ignored;
+    target.requestFocus();
+    return KeyEventResult.handled;
   }
 
   Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
@@ -206,11 +205,13 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       );
 
   Widget _buildMenu(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final height = MediaQuery.sizeOf(context).height;
-    final padV = MediaQuery.paddingOf(context).vertical;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final maxH = math.max(0.0, height - padV - insetB - 16);
+    final maxH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.paddingOf(context).vertical -
+          MediaQuery.viewInsetsOf(context).bottom -
+          16,
+    );
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -226,7 +227,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           // measured, so rows can grow with the text and it still stays inside the window.
           CustomSingleChildLayout(
             delegate: _MenuAt(_at),
-            child: _buildMenuSurface(theme, maxH),
+            child: _buildMenuSurface(BistreTheme.of(context), maxH),
           ),
         ],
       ),
@@ -248,16 +249,14 @@ class _MenuAt extends SingleChildLayoutDelegate {
           .deflate(const EdgeInsets.all(_margin));
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(
-    at.dx.clamp(
-      _margin,
-      math.max(_margin, size.width - childSize.width - _margin),
-    ),
-    at.dy.clamp(
-      _margin,
-      math.max(_margin, size.height - childSize.height - _margin),
-    ),
-  );
+  Offset getPositionForChild(Size size, Size childSize) {
+    double clamp(double v, double max) =>
+        v.clamp(_margin, math.max(_margin, max - _margin));
+    return Offset(
+      clamp(at.dx, size.width - childSize.width),
+      clamp(at.dy, size.height - childSize.height),
+    );
+  }
 
   @override
   bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;

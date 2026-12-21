@@ -87,16 +87,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _syncFromController();
   }
 
-  bool get _isDirty {
-    if (_selectedId.isEmpty) {
-      return _nameCtrl.text.isNotEmpty ||
-          _instructionsCtrl.text.isNotEmpty ||
-          _folderPath.isNotEmpty;
-    }
-    return _nameCtrl.text != _syncedName ||
-        _instructionsCtrl.text != _syncedInstructions ||
-        _folderPath != _syncedFolder;
-  }
+  bool get _isDirty => _selectedId.isEmpty
+      ? _nameCtrl.text.isNotEmpty ||
+            _instructionsCtrl.text.isNotEmpty ||
+            _folderPath.isNotEmpty
+      : _nameCtrl.text != _syncedName ||
+            _instructionsCtrl.text != _syncedInstructions ||
+            _folderPath != _syncedFolder;
 
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
@@ -109,15 +106,18 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     createdAtMs: _selectedProject(ctrl)?.createdAtMs ?? 0,
   );
 
+  String _editorTitle(BistreLocalizationController l10n) => _selectedId.isEmpty
+      ? l10n.t(L10nKey.settingsProjectsNew)
+      : l10n.t(L10nKey.settingsProjectsEditTitle);
+
   void _flushDirtyExisting() {
     if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
       return;
     }
-    final ctrl = widget.controller;
     _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
     _syncedFolder = _folderPath;
-    unawaited(ctrl.saveProject(_draftProject(ctrl)));
+    unawaited(widget.controller.saveProject(_draftProject(widget.controller)));
   }
 
   void _discardDirty() {
@@ -133,12 +133,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _flushDirtyExisting();
     setState(() => _mobileShowingDetail = false);
   }
-
-  String _editorTitle(BistreLocalizationController l10n) => l10n.t(
-    _selectedId.isEmpty
-        ? L10nKey.settingsProjectsNew
-        : L10nKey.settingsProjectsEditTitle,
-  );
 
   bool _handleMobileBack() {
     if (!mounted ||

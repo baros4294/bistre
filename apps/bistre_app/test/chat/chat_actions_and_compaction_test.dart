@@ -1,12 +1,19 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +21,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart' show seedProjectGateway;
+import '../support/shell_fixtures.dart' show pumpAct;
 import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
@@ -568,6 +578,131 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
+    (tester) async {
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
+        ),
+        settle: true,
+      );
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
+    },
+  );
+
+  testWidgets(
+    'sidebar row overflow popover lists 6 actions, supports keys, Escape focus restore, and delete confirm',
+    (t) async {
+      final (gw, _) = seedProjectGateway();
+      final target = gw.seedThread(
+        title: 'WAL Actor Design',
+        updatedAtMs: 5000,
+      );
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.saveUiPrefs(
+          const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+          quiet: true,
+        );
+        await s.controller.selectThread(target.id);
+        await t.pumpAndSettle();
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(target.title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        final trigger = find.descendant(
+          of: row,
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        );
+        final triggerFocus = Focus.of(
+          t.element(
+            find.descendant(of: trigger, matching: find.byType(Center)),
+          ),
+        )..requestFocus();
+        await t.pumpAndSettle();
+        await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter));
+        final pop = find.byType(BistreAnchoredPopover);
+        expect(pop, findsOneWidget);
+        expect(
+          find.descendant(of: pop, matching: find.byType(ContextMenuRow)),
+          findsNWidgets(6),
+        );
+        final firstFocus = FocusManager.instance.primaryFocus;
+        await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.arrowDown));
+        expect(FocusManager.instance.primaryFocus, isNot(firstFocus));
+        await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.arrowUp));
+        expect(FocusManager.instance.primaryFocus, firstFocus);
+        await tapSettled(t, find.text(s.t(L10nKey.threadDelete)));
+        expect(find.text(s.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+        await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
+        expect(pop, findsNothing);
+        expect(triggerFocus.hasFocus, isTrue);
+        expect(s.controller.threads.any((x) => x.id == target.id), isTrue);
+        await tapSettled(t, trigger);
+        await tapSettled(t, find.text(s.t(L10nKey.threadDelete)));
+        await tapSettled(t, find.text(s.t(L10nKey.threadConfirmDelete)));
+        expect(s.controller.threads.any((x) => x.id == target.id), isFalse);
+      });
     },
   );
 }

@@ -371,7 +371,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                           l10n,
                           ctrl,
                         ),
-                        SidebarTab.pinned => SidebarPinnedList(
+                        SidebarTab.pinned => sidebarPinnedList(
+                          theme,
+                          l10n,
                           ctrl: ctrl,
                           buildThreadRow: (thread) => _buildThreadRow(
                             theme,
@@ -387,7 +389,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   ),
                 ),
                 const FolioDivider(),
-                SidebarQuietFooter(
+                sidebarQuietFooter(
+                  theme,
+                  l10n,
                   ctrl: ctrl,
                   showStudioButton: widget.onCloseSidebar != null,
                   onCloseThen: _closeThen,

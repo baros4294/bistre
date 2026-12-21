@@ -326,7 +326,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   ),
                 ),
                 if (widget.runState != ThreadRunState.idle)
-                  _RunStateMark(state: widget.runState),
+                  _runStateMark(theme, l10n, widget.runState),
               ],
             ),
             actions: [
@@ -364,109 +364,89 @@ class _ThreadListTileState extends State<ThreadListTile> {
   }
 }
 
-class QuietSidebarAction extends StatelessWidget {
-  const QuietSidebarAction({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.selected = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      selected: selected,
-      semanticsLabel: label,
-      excludeSemantics: true,
-      onTap: onTap,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
-          child: Row(
-            children: [
-              BistreIcon(
-                icon,
-                size: 15,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: InkText(
-                  label,
-                  role: InkTextRole.bodyCompact,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
+Widget quietSidebarAction(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  required VoidCallback onTap,
+  bool selected = false,
+}) => BistreInteractive(
+  selected: selected,
+  semanticsLabel: label,
+  excludeSemantics: true,
+  onTap: onTap,
+  builder: (_, hovered, _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      borderRadius: BistreRadius.control,
+    ),
+    child: Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 10,
+        vertical: 8,
       ),
-    );
-  }
-}
+      child: Row(
+        children: [
+          BistreIcon(
+            icon,
+            size: 15,
+            color: selected ? theme.accentBrass : theme.inkSecondary,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: InkText(
+              label,
+              role: InkTextRole.bodyCompact,
+              color: theme.inkPrimary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
 
 /// The sidebar's run mark: a distinct geometric glyph and spoken label saying whether the
 /// chat is replying, waiting for an approval, has a new reply, or stopped with a problem.
-class _RunStateMark extends StatelessWidget {
-  const _RunStateMark({required this.state});
-
-  final ThreadRunState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final (shape, color, label) = switch (state) {
-      ThreadRunState.running => (
-        BistreStatusShape.ring,
-        theme.accentBrass,
-        l10n.t(L10nKey.sidebarRunRunning),
-      ),
-      ThreadRunState.awaitingApproval => (
-        BistreStatusShape.triangle,
-        theme.statusWarn,
-        l10n.t(L10nKey.sidebarRunAwaiting),
-      ),
-      ThreadRunState.doneUnread => (
-        BistreStatusShape.dot,
-        theme.accentWax,
-        l10n.t(L10nKey.sidebarRunDoneUnread),
-      ),
-      ThreadRunState.failed => (
-        BistreStatusShape.cross,
-        theme.statusErr,
-        l10n.t(L10nKey.sidebarRunFailed),
-      ),
-      ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, ''),
-    };
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-      child: BistreStatusMark(
-        shape: shape,
-        color: color,
-        size: 9,
-        semanticsLabel: label,
-      ),
-    );
-  }
+Widget _runStateMark(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  ThreadRunState state,
+) {
+  final (shape, color, key) = switch (state) {
+    ThreadRunState.running => (
+      BistreStatusShape.ring,
+      theme.accentBrass,
+      L10nKey.sidebarRunRunning,
+    ),
+    ThreadRunState.awaitingApproval => (
+      BistreStatusShape.triangle,
+      theme.statusWarn,
+      L10nKey.sidebarRunAwaiting,
+    ),
+    ThreadRunState.doneUnread => (
+      BistreStatusShape.dot,
+      theme.accentWax,
+      L10nKey.sidebarRunDoneUnread,
+    ),
+    ThreadRunState.failed => (
+      BistreStatusShape.cross,
+      theme.statusErr,
+      L10nKey.sidebarRunFailed,
+    ),
+    ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, null),
+  };
+  return Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+    child: BistreStatusMark(
+      shape: shape,
+      color: color,
+      size: 9,
+      semanticsLabel: key == null ? '' : l10n.t(key),
+    ),
+  );
 }
 
 /// The assistant under a chat's title, only when it is not the default one (a subtitle that
