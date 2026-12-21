@@ -9,11 +9,12 @@ use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, NodeRole, Thre
 use tempfile::tempdir;
 
 use crate::durability::{
-    StorageErrorKind, classify_storage_error, enable_fts5_secure_delete, open_writer_connection,
+    STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, classify_storage_error,
+    enable_fts5_secure_delete, open_writer_connection,
 };
 use crate::maintenance::post_boot::{
     KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
-    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY,
+    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, is_wal_absent_or_empty,
 };
 use crate::{StartupIntegrityMode, StorageHandle};
 
@@ -111,6 +112,13 @@ fn unclean_recovery_deferred_check_emits_storage_corrupt_on_fk_violation() -> Te
         StorageErrorKind::StorageCorrupt
     );
     assert_eq!(listener_hits.load(Ordering::Acquire), 1);
+    let events = storage.replay_live_events_after(0, 10)?;
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events.first().map(|ev| ev.cursor),
+        Some(1),
+        "integrity fault event must be emitted at cursor 1"
+    );
     storage.shutdown()?;
     Ok(())
 }
@@ -173,6 +181,10 @@ fn deferred_post_boot_pass_prunes_orphaned_task_logs_without_blocking_open() -> 
         std::fs::symlink_metadata(&orphan_a).is_err()
             && std::fs::symlink_metadata(&orphan_b).is_err(),
         "deferred post-boot pass must remove orphaned task logs"
+    );
+    assert!(
+        !storage.bootstrap_integrity_verified(),
+        "clean restart with fresh timestamp must not run deferred verify_db_integrity"
     );
     storage.shutdown()?;
     Ok(())
@@ -282,12 +294,75 @@ fn dropping_storage_handle_cancels_pending_post_boot_maintenance() -> TestResult
     bistre_protocol::atomic_write_bytes(&orphan, b"stale")?;
 
     let storage = StorageHandle::open(&db_path)?;
+    // Allow the post-boot worker thread to enter wait_timeout_while before cancelling;
+    // if the settle wait predicate were inverted, cleanup would run immediately here.
+    std::thread::park_timeout(Duration::from_millis(50));
     drop(storage);
 
     std::thread::park_timeout(POST_BOOT_SETTLE_DELAY + Duration::from_millis(150));
     assert!(
         std::fs::symlink_metadata(&orphan).is_ok(),
         "dropping StorageHandle must cancel pending post-boot cleanup"
+    );
+    Ok(())
+}
+
+/// `is_wal_absent_or_empty` returns `true` when `<db>-wal` is absent or 0 bytes, and `false`
+/// when `<db>-wal` has non-zero length.
+#[test]
+fn is_wal_absent_or_empty_distinguishes_absent_empty_and_nonempty_wal() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("wal_check.sqlite");
+    let wal_path = append_os_suffix(&db_path, "-wal");
+
+    assert!(is_wal_absent_or_empty(&db_path));
+
+    bistre_protocol::atomic_write_bytes(&wal_path, b"")?;
+    assert!(is_wal_absent_or_empty(&db_path));
+
+    bistre_protocol::atomic_write_bytes(&wal_path, b"uncheckpointed")?;
+    assert!(!is_wal_absent_or_empty(&db_path));
+    Ok(())
+}
+
+/// Clean restarts fail closed with `sqlite_corrupt_truncated` when the database file on disk
+/// is shorter than `page_count * page_size`.
+#[test]
+fn clean_fast_path_rejects_truncated_database_file() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("truncated_clean.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let thread = storage.create_thread(None, "Truncate", ThreadMode::Act, None, None)?;
+        let payload = "x".repeat(1024);
+        for _ in 0..32 {
+            storage.append_node(
+                thread.id.clone(),
+                None,
+                NodeRole::User,
+                payload.clone(),
+                None,
+            )?;
+        }
+        storage.shutdown()?;
+    }
+
+    let original_len = std::fs::metadata(&db_path)?.len();
+    assert!(original_len > 8192);
+    let file = std::fs::OpenOptions::new().write(true).open(&db_path)?;
+    file.set_len(original_len - 512)?;
+    drop(file);
+
+    let Err(err) = StorageHandle::open(&db_path) else {
+        return Err("expected truncated clean DB open to fail closed".into());
+    };
+    assert_eq!(
+        classify_storage_error(&err),
+        StorageErrorKind::StorageCorrupt
+    );
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some(format!("{STORAGE_DETAIL_CORRUPT}_truncated").as_str())
     );
     Ok(())
 }

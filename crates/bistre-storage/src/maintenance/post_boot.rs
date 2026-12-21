@@ -318,7 +318,7 @@ fn run_post_boot_pass(signal: &(Mutex<PostBootSignal>, Condvar), worker: &PostBo
             return;
         }
     };
-    if has_task_logs && !is_cancelled(signal) {
+    if has_task_logs {
         cleanup_orphaned_logs(&ro_conn, &worker.db_path);
     }
     if worker.need_deferred_integrity && !is_cancelled(signal) {
