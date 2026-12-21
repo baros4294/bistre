@@ -16,7 +16,7 @@ import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart'
-    show ToolResultImages, TopPeekFadePainter, takeCompletedToolGroup;
+    show ToolResultImages, TopPeekFadePainter;
 import 'turn_timeline.dart';
 
 export 'disclosure_activity_rows.dart' show ToolResultImages;

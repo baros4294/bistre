@@ -53,20 +53,6 @@ pub(crate) fn build_harness_prompt(
     out.trim_end().to_owned()
 }
 
-/// Appends the built-in harness runtime block to `prompt` when at least one workspace root is bound.
-pub(crate) fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut String) {
-    if roots.is_empty() {
-        return;
-    }
-    let harness = build_harness_prompt(mode, roots, crate::process_util::preferred_shell());
-    if !harness.is_empty() {
-        if !prompt.trim().is_empty() {
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str(&harness);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

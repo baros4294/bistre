@@ -229,17 +229,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
 
-  static String _formatTermuxBadge(
-    BistreLocalizationController l10n,
-    AndroidTermuxStatus status,
-  ) {
-    if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
-    if (!status.permissionGranted) {
-      return l10n.t(L10nKey.settingsAgentTermuxPermission);
-    }
-    return l10n.t(L10nKey.settingsAgentTermuxReady);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -768,8 +757,65 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         )
                       : null,
                 ),
-              if (BistrePowerGuardHost.isAndroid)
-                ...buildAndroidPowerSettingsRows(context, ctrl),
+              if (BistrePowerGuardHost.isAndroid) ...[
+                SettingsToggleRow(
+                  anchorKey: 'agent.android_keep_ready',
+                  label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
+                  description: l10n.t(
+                    L10nKey.settingsSleepAndroidKeepReadyDesc,
+                  ),
+                  value: ctrl.androidKeepReadyInBackground,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (v) =>
+                      unawaited(ctrl.setAndroidKeepReadyInBackground(v)),
+                ),
+                BistreSettingRow(
+                  anchorKey: 'agent.android_battery',
+                  label: l10n.t(L10nKey.settingsSleepAndroidBattery),
+                  trailing: ctrl.powerStatus.androidBatteryUnrestricted
+                      ? BistreStatusNote(
+                          label: l10n.t(L10nKey.settingsSleepAndroidBatteryOk),
+                        )
+                      : EngravedButton(
+                          label: l10n.t(
+                            L10nKey.settingsSleepAndroidBatteryAllow,
+                          ),
+                          compact: true,
+                          onPressed: () => unawaited(
+                            ctrl.requestAndroidBatteryUnrestricted(),
+                          ),
+                        ),
+                ),
+                for (final (show, labelKey, btnKey, onTap)
+                    in <(bool, L10nKey, L10nKey, VoidCallback)>[
+                      (
+                        !ctrl.androidPowerState.notificationsEnabled,
+                        L10nKey.settingsSleepAndroidNotifications,
+                        L10nKey.settingsSleepAndroidNotificationsAllow,
+                        () => unawaited(
+                          ctrl.requestAndroidNotificationPermission(),
+                        ),
+                      ),
+                      (
+                        ctrl.androidPowerState.backgroundRestricted ||
+                            ctrl.androidPowerState.isStandbyRestricted,
+                        L10nKey.settingsSleepAndroidBgRestricted,
+                        L10nKey.settingsSleepAndroidOpenAppInfo,
+                        () => unawaited(
+                          BistrePowerGuardHost.openAndroidAppSettings(),
+                        ),
+                      ),
+                    ])
+                  if (show)
+                    BistreSettingRow(
+                      label: l10n.t(labelKey),
+                      trailing: EngravedButton(
+                        label: l10n.t(btnKey),
+                        compact: true,
+                        onPressed: onTap,
+                      ),
+                    ),
+              ],
             ],
           ),
           // 5. Optional Android Termux Bridge (hidden on Windows/Linux desktops)
@@ -777,7 +823,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,
-              statusLabel: _formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
               onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
               onRequestGrant: () => unawaited(_requestTermuxGrant()),
             ),

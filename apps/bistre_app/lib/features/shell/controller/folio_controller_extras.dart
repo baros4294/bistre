@@ -151,7 +151,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = decodeControllerKvMap(rawDm);
+      final dmMap = decodeKvJsonMap(rawDm);
       if (dmMap != null) {
         catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
@@ -168,21 +168,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = decodeControllerKvMap(rawMedia);
+      final mediaMap = decodeKvJsonMap(rawMedia);
       if (mediaMap != null) {
         prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
-      if (rawFolders != null && rawFolders.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawFolders);
-        if (decoded is List<Object?>) {
-          threadStore.workspaceFolders = decoded
-              .whereType<String>()
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-        }
+      final decodedFolders = decodeKvStringList(rawFolders);
+      if (decodedFolders != null) {
+        threadStore.workspaceFolders = decodedFolders;
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
@@ -201,9 +195,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
     next,
     () => prefs.mediaOptions,
     (v) => prefs.mediaOptions = v,
-    () => saveControllerKvJson(this, MediaOptions.kvKey, next.toJson()),
+    () => _saveKvJson(MediaOptions.kvKey, next.toJson()),
     notifyMask: StoreMask.prefs,
   );
+
+  Future<bool> _saveKvJson(String key, Object value) =>
+      persistControllerKv(this, key, jsonEncode(value));
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
@@ -221,7 +218,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     next,
     () => catalog.defaultModels,
     (v) => catalog.defaultModels = v,
-    () => saveControllerKvJson(this, 'settings.default_models', next.toJson()),
+    () => _saveKvJson('settings.default_models', next.toJson()),
     savedToastKey: L10nKey.toastSettingsSaved,
     notifyMask: StoreMask.provider,
   );
@@ -232,14 +229,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         next,
         () => prefs.uiPrefs,
         (v) => prefs.uiPrefs = v,
-        () => saveControllerKvJson(this, kUiPrefsKvKey, next.toJson()),
+        () => _saveKvJson(kUiPrefsKvKey, next.toJson()),
         savedToastKey: quiet ? null : L10nKey.toastSettingsSaved,
         notifyMask: StoreMask.prefsAppearance,
       );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
-      final decoded = decodeControllerKvMap(
+      final decoded = decodeKvJsonMap(
         await gateway.getKvMeta('provider.adv:$providerId'),
       );
       if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
@@ -253,11 +250,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
     String providerId,
     ProviderAdvancedConfig cfg,
   ) async {
-    final ok = await saveControllerKvJson(
-      this,
-      'provider.adv:$providerId',
-      cfg.toJson(),
-    );
+    final ok = await _saveKvJson('provider.adv:$providerId', cfg.toJson());
     if (ok && !session.disposed) {
       catalog.contextLimitModel = '';
       notify(StoreMask.provider);

@@ -34,7 +34,7 @@ Widget buildAppearancePreferencesExtraSliver(
       _renderingRowBuilders(theme, l10n, ctrl, p),
     ),
     (L10nKey.settingsPrefsBehaviorHeading, _behaviorRowBuilders(l10n, ctrl, p)),
-    if (Platform.isWindows || Platform.isLinux)
+    if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
       (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, p)),
   ];
 
@@ -327,63 +327,21 @@ List<WidgetBuilder> _desktopRowBuilders(
         ),
       ),
     ),
-    toggle(
-      'appearance.desktop.run_startup',
-      L10nKey.settingsDesktopRunStartup,
-      p.runOnStartup,
-      (v) => p.copyWith(runOnStartup: v),
-      sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
-    ),
-    toggle(
-      'appearance.desktop.system_tray',
-      L10nKey.settingsDesktopSystemTray,
-      p.systemTrayEnabled,
-      (v) => p.copyWith(systemTrayEnabled: v),
-      sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
-    ),
+    if (Platform.isWindows || Platform.isLinux) ...[
+      toggle(
+        'appearance.desktop.run_startup',
+        L10nKey.settingsDesktopRunStartup,
+        p.runOnStartup,
+        (v) => p.copyWith(runOnStartup: v),
+        sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
+      ),
+      toggle(
+        'appearance.desktop.system_tray',
+        L10nKey.settingsDesktopSystemTray,
+        p.systemTrayEnabled,
+        (v) => p.copyWith(systemTrayEnabled: v),
+        sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
+      ),
+    ],
   ];
 }
-
-/// A slider setting row showing its formatted value and optional Reset button.
-Widget buildAppearanceSliderRow({
-  required BistreThemeData theme,
-  required BistreLocalizationController l10n,
-  required String label,
-  required String valueText,
-  required double value,
-  required double min,
-  required double max,
-  required double step,
-  required VoidCallback? onReset,
-  required ValueChanged<double> onChanged,
-  String? anchorKey,
-}) => BistreSettingRow(
-  anchorKey: anchorKey,
-  label: label,
-  trailing: Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      InkText(
-        valueText,
-        role: InkTextRole.captionMeta,
-        color: theme.inkSecondary,
-      ),
-      if (onReset != null) ...[
-        const SizedBox(width: 8),
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAppearanceFontReset),
-          compact: true,
-          onPressed: onReset,
-        ),
-      ],
-    ],
-  ),
-  bottom: BistreSlider(
-    value: value,
-    min: min,
-    max: max,
-    step: step,
-    semanticsLabel: label,
-    onChanged: onChanged,
-  ),
-);

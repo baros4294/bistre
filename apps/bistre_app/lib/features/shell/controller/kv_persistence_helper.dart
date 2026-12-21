@@ -12,6 +12,23 @@ import 'folio_controller_base.dart';
 
 /// Shared KV-persistence rollback, error-toast reporting, and keyboard-image
 /// validation helpers used across `FolioController` mixins and the composer.
+Map<String, Object?>? decodeKvJsonMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, Object?> ? decoded : null;
+}
+
+List<String>? decodeKvStringList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return null;
+  return decoded
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
 void failControllerWithToast(
   FolioControllerBase ctrl,
   Object error, {
@@ -179,17 +196,3 @@ Future<void> handleKeyboardImageInsertion(
     if (isMounted() && !controller.disposed) controller.fail(e);
   }
 }
-
-/// Decodes a JSON object stored in `kv_meta`, returning `null` when absent or not a map.
-Map<String, Object?>? decodeControllerKvMap(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return null;
-  final decoded = jsonDecode(raw);
-  return decoded is Map<String, Object?> ? decoded : null;
-}
-
-/// Encodes [value] as JSON and persists it to `kv_meta` under [key].
-Future<bool> saveControllerKvJson(
-  FolioControllerBase ctrl,
-  String key,
-  Object value,
-) => persistControllerKv(ctrl, key, jsonEncode(value));
