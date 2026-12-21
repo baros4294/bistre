@@ -104,16 +104,13 @@ mixin FolioSessionMixin on FolioControllerBase {
                         .firstOrNull
                         ?.title ??
                     threadStore.defaultThreadTitle);
-          unawaited(() async {
-            if (await BistreDesktopHost.isWindowFocused() || session.disposed) {
-              return;
-            }
-            await BistreDesktopHost.showNotification(
-              title: 'Bistre',
+          unawaited(
+            BistreQuickAskHost.notifyIfUnfocused(
               body: body,
               playSound: prefs.uiPrefs.desktopNotifySound,
-            );
-          }());
+              shouldSkip: () => session.disposed,
+            ),
+          );
         }
         unawaited(_refreshAfterRun(event.threadId));
         notify(StoreMask.run);
@@ -184,21 +181,12 @@ mixin FolioSessionMixin on FolioControllerBase {
         recordUiLog('warn', 'event_bus', 'events_lagged');
         unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
-        if (event.action == 'open') {
-          unawaited(
-            BistreDesktopHost.presentWindow(
-              activationToken: event.activationToken,
-            ),
-          );
-        } else if (event.action == 'quick_ask') {
-          unawaited(
-            BistreQuickAskHost.showQuickAskWindow(
-              activationToken: event.activationToken,
-            ),
-          );
-        } else if (event.action == 'quit') {
-          unawaited(BistreDesktopHost.quitWindow());
-        }
+        unawaited(
+          BistreQuickAskHost.dispatchWindowAction(
+            event.action,
+            activationToken: event.activationToken,
+          ),
+        );
       case EventStreamRestoredEvent():
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
@@ -484,6 +472,9 @@ mixin FolioSessionMixin on FolioControllerBase {
         .where((t) => t.id == threadId)
         .firstOrNull;
     if (target == null) return;
+    if (threadStore.activeThread?.id != target.id) {
+      session.chatState.dictationSeq++;
+    }
     await guardVoid(() async {
       await activateThread(target);
       notify(StoreMask.threadSwitch);

@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
-import 'desktop_window_bounds.dart';
+import 'desktop_host.dart';
 
 /// Native desktop host bridge for the dedicated floating Quick Ask mini-window
 /// and Linux global hotkey status polling (`bistre/desktop_host`).
@@ -234,5 +234,79 @@ class BistreQuickAskHost {
     } on FormatException {
       return null;
     }
+  }
+
+  /// Syncs the Linux quick entry hotkey conflict/unsupported status into [refused].
+  static Future<void> syncLinuxQuickEntryHotkey(
+    String combo,
+    ValueNotifier<bool> refused,
+  ) async {
+    final status = await readLinuxHotkeyStatus(combo);
+    if (combo.isEmpty) {
+      refused.value = false;
+    } else if (status != null) {
+      refused.value = status.refused;
+    }
+  }
+
+  /// Persists localized Linux tray menu labels via `kv_meta`.
+  static Future<void> setLinuxTrayLabels({
+    required String quickAsk,
+    required String open,
+    required String quit,
+  }) async {
+    try {
+      await core.rpcCall(
+        method: 'set_kv_meta',
+        paramsJson: jsonEncode(<Object?>[
+          'settings.tray_labels',
+          jsonEncode(<String, String>{
+            'quickAsk': quickAsk,
+            'open': open,
+            'quit': quit,
+          }),
+        ]),
+      );
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal linux_tray_labels: $e');
+    }
+  }
+
+  /// Dispatches daemon-requested window actions (`open`, `quick_ask`, `quit`).
+  static Future<void> dispatchWindowAction(
+    String action, {
+    String? activationToken,
+  }) async {
+    if (action == 'open') {
+      if (!Platform.isLinux) return;
+      await _invoke<bool>(
+        'presentWindow',
+        args: <String, Object?>{
+          if (activationToken != null && activationToken.isNotEmpty)
+            'activationToken': activationToken,
+        },
+        fallback: false,
+      );
+    } else if (action == 'quick_ask') {
+      await showQuickAskWindow(activationToken: activationToken);
+    } else if (action == 'quit') {
+      if (!Platform.isLinux) return;
+      await BistreDesktopHost.cleanupChimeTempFiles();
+      await _invoke<bool>('quitWindow', fallback: false);
+    }
+  }
+
+  /// Shows a desktop completion notification only when unfocused and [shouldSkip] is false.
+  static Future<void> notifyIfUnfocused({
+    required String body,
+    required bool playSound,
+    required bool Function() shouldSkip,
+  }) async {
+    if (await BistreDesktopHost.isWindowFocused() || shouldSkip()) return;
+    await BistreDesktopHost.showNotification(
+      title: 'Bistre',
+      body: body,
+      playSound: playSound,
+    );
   }
 }

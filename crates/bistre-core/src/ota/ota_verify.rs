@@ -15,7 +15,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::ota::linux_pkg::sha256_open_file;
 use crate::ota::semver_util::{is_same_semver, is_semver_newer};
-use crate::ota::{StagedUpdateReceipt, normalize_sha256, now_unix_ms};
+use crate::ota::{StagedUpdateReceipt, normalize_sha256};
 use crate::ota_manifest::{OtaManifestV2, OtaTarget};
 
 pub(super) const RECEIPT_FILE: &str = "staged.json";
@@ -131,7 +131,7 @@ pub(super) fn verify_staged_artifact(
         &receipt.manifest_sig,
     )?;
     let manifest = OtaManifestV2::parse(receipt.manifest_json.as_bytes())?;
-    manifest.validate_freshness(now_unix_ms(), true)?;
+    manifest.validate_freshness(crate::turn_context::utc_now_unix_ms(), true)?;
     if !is_same_semver(&manifest.semver, &receipt.version) {
         return Err(integrity("ota_manifest_version_mismatch"));
     }

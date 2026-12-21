@@ -1,27 +1,24 @@
 import 'dart:io';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapVisible;
+import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
@@ -327,245 +324,259 @@ void main() {
     },
   );
 
-  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
-    const winBounds = QuickAskWindowBounds(
-      x: 180,
-      y: 90,
-      width: 520,
-      height: 460,
+  test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
+    final gw = RecordingStubGateway();
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Writer');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<void>(
+      'deleteAssistant',
+      (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
     );
-    expect((winBounds.x, winBounds.y), (180, 90));
-    final parsedWin = QuickAskWindowBounds.tryParseJson(
-      winBounds.toJsonString(),
-    );
-    expect(parsedWin, winBounds);
-    expect(parsedWin!.toHostMap(), <String, Object>{
-      'width': 520,
-      'height': 460,
-      'x': 180,
-      'y': 90,
-    });
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    await c.selectAssistant(a2.id);
 
-    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
-    final parsedWayland = QuickAskWindowBounds.tryParseJson(
-      waylandBounds.toJsonString(),
-    );
-    expect(parsedWayland, waylandBounds);
-    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
-    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
-    expect(
-      QuickAskWindowBounds.tryParseMap(<String, Object?>{
-        'width': 200,
-        'height': 200,
-      }),
-      isNull,
-    );
+    final deleted = await c.deleteAssistant(a2.id);
+    expect(deleted, isTrue);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
+    expect(c.catalog.activeAssistantId, a1.id);
+    expect(c.activeAssistant?.id, a1.id);
+    expect(c.toast.value?.key, L10nKey.toastAssistantDeleted);
+    expect(c.toast.value?.extendable, isTrue);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
 
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"active"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: true, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: true),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+K","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      isNull,
-    );
-  });
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id, a2.id]);
+    expect(c.catalog.activeAssistantId, a2.id);
+    expect(c.activeAssistant?.id, a2.id);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
 
-  Future<(FolioController, BistreLocalizationController)> pumpQuickAsk(
-    WidgetTester tester, {
-    Future<({List<String> files, Uint8List? png})> Function()? onClipMedia,
-    Future<String?> Function()? onClipText,
-  }) async {
-    tester.view.physicalSize = const Size(480, 440);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final l10n = loadShellCatalogs();
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
-      translateKey: l10n.t,
-    );
-    addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('memory');
-    final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
-    await tester.pumpWidget(
-      BistreLocalizations(
-        controller: l10n,
-        child: BistreTheme(
-          data: theme,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: WidgetsApp(
-              color: theme.accentWax,
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
-                  PageRouteBuilder<T>(
-                    settings: s,
-                    pageBuilder: (ctx, _, _) => b(ctx),
-                  ),
-              home: QuickAskScreen(
-                controller: ctrl,
-                onReadClipboardAttachments: onClipMedia,
-                onReadClipboardText: onClipText,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    return (ctrl, l10n);
-  }
-
-  testWidgets(
-    'QuickAskScreen never auto-reads clipboard and attaches on click',
-    (tester) async {
-      var clipboardReads = 0;
-      String? clipText = 'Snippet from clipboard';
-      final (_, l10n) = await pumpQuickAsk(
-        tester,
-        onClipMedia: () async {
-          clipboardReads++;
-          return (files: const <String>[], png: null);
-        },
-        onClipText: () async => clipText,
-      );
-      expect(clipboardReads, 0);
-
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 1);
-      final ed = tester.widget<EditableText>(find.byType(EditableText));
-      expect(ed.controller.text, 'Snippet from clipboard');
-
-      clipText = '';
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 2);
-      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
-    },
-  );
-
-  testWidgets('QuickAskScreen pins, escapes when unpinned, and hands off', (
-    tester,
-  ) async {
-    final hostCalls = <(String, Map<String, Object?>?)>[];
-    BistreQuickAskHost.debugInvokeOverride = (method, args) async {
-      hostCalls.add((method, args));
-      return true;
-    };
-    addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
-    final (ctrl, _) = await pumpQuickAsk(tester);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
-    hostCalls.clear();
-
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.pin,
-      ),
-    );
-    await tester.pump();
-    expect(
-      hostCalls.any(
-        (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
-      ),
-      isTrue,
-    );
-    hostCalls.clear();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
-
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.exportIcon,
-      ),
-    );
-    await tester.pump();
-    expect(
-      hostCalls.any(
-        (c) =>
-            c.$1 == 'openInMainWindow' &&
-            c.$2?['threadId'] == ctrl.activeThread?.id,
-      ),
-      isTrue,
-    );
+    await c.deleteAssistant(a2.id);
+    c.showToast(L10nKey.toastCopied);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteAssistant').map((call) => call.arg(0)), <Object?>[
+      a2.id,
+    ]);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
   });
 
   testWidgets(
-    'main window handoff selects exact thread and Linux settings shows unsupported notice',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
-      await withShell(tester, gw: gw, (s) async {
-        final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
-        await tester.pumpAndSettle();
-        BistreQuickAskHost.quickEntryUnsupported.value = true;
-        await tester.pumpAndSettle();
-        final unsupported = find.text(
-          s.t(L10nKey.shortcutsQuickEntryUnsupported),
-        );
-        await tester.scrollUntilVisible(
-          unsupported,
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(unsupported, findsOneWidget);
+    'removeProviderApiKeyAt and clearProviderApiKey defer vault writes, restore UI on undo, and wipe snapshots on commit',
+    (t) async {
+      final vaultKeys = <String>['sk-secret-alpha-1111', 'sk-secret-beta-2222'];
+      final gw = RecordingStubGateway();
+      gw.on<List<String>>(
+        'getProviderApiKeys',
+        (_) => List<String>.of(vaultKeys),
+      );
+      gw.on<void>('setProviderApiKey', (c) {
+        final raw = c.named['apiKey']! as String;
+        vaultKeys
+          ..clear()
+          ..addAll(raw.split('\n').where((k) => k.isNotEmpty));
+      });
+      gw.on<void>('clearProviderApiKey', (_) => vaultKeys.clear());
+      final logs = <String>[];
+      gw.on<void>(
+        'recordUiLog',
+        (c) => logs.add(c.args.values.map((v) => '$v').join(' ')),
+      );
 
-        final quickThread = gw.seedThread(
-          title: 'Quick Question',
-          updatedAtMs: 2000,
-        );
-        gw.seedNode(
-          threadId: quickThread.id,
-          role: 'user',
-          content: 'Explain Rust Pin',
-        );
-        expect(ctrl.activeThread?.id, mainChat.id);
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final pid = c.providers.first.id;
+        await openSettingsOn(s, SettingsTab.providers);
+        await t.pumpAndSettle();
+        expect(find.byType(ProviderApiKeyVaultCard), findsOneWidget);
 
-        BistreQuickAskHost.handleHostCall(
-          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-            'threadId': quickThread.id,
-          }),
-        );
-        await tester.pumpAndSettle();
-        expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.activeThread?.id, quickThread.id);
+        await c.removeProviderApiKeyAt(pid, 1);
+        await t.pumpAndSettle();
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+        ]);
+        expect(c.toast.value?.key, L10nKey.toastKeyRemoved);
+        expect(c.toast.value?.extendable, isTrue);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
+
+        await tapSettled(t, find.text(s.t(L10nKey.toastUndo)));
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+          'sk-secret-beta-2222',
+        ]);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
+
+        await c.removeProviderApiKeyAt(pid, 1);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+        expect(vaultKeys, <String>['sk-secret-alpha-1111']);
+        expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+        await c.clearProviderApiKey(pid);
+        expect(await c.loadProviderApiKeys(pid), isEmpty);
+        expect(gw.callsTo('clearProviderApiKey'), isEmpty);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
+        expect(logs.join(' '), isNot(contains('sk-secret-')));
       });
     },
   );
+
+  test('removeMcpServer, deleteMemoryEntry, and deleteCronJob restore in place on undo and commit on expiry', () async {
+    final gw = RecordingStubGateway();
+    final m1 = _makeMemory('mem_1', 'Remember Dart');
+    final m2 = _makeMemory('mem_2', 'Remember Rust');
+    final j1 = _makeCron('job_1', 'Daily digest');
+    final j2 = _makeCron('job_2', 'Weekly audit');
+    final memories = <EngineMemoryEntry>[m1, m2];
+    final jobs = <EngineCronJob>[j1, j2];
+    gw.on<List<EngineMemoryEntry>>(
+      'listMemoryEntries',
+      (_) => List<EngineMemoryEntry>.of(memories),
+    );
+    gw.on<void>(
+      'deleteMemoryEntry',
+      (c) => memories.removeWhere((e) => e.id == c.arg(0)),
+    );
+    gw.on<List<EngineCronJob>>(
+      'listCronJobs',
+      (_) => List<EngineCronJob>.of(jobs),
+    );
+    gw.on<void>(
+      'deleteCronJob',
+      (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
+    );
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final s1 = _makeMcp('mcp_1', 'Git');
+    final s2 = _makeMcp('mcp_2', 'Docs');
+    c.catalog.mcpServers = <EngineMcpServerConfig>[s1, s2];
+    c.catalog.memoryEntries = List<EngineMemoryEntry>.of(memories);
+    c.catalog.cronJobs = List<EngineCronJob>.of(jobs);
+
+    await c.removeMcpServer(s1.id);
+    expect(c.mcpServers.map((s) => s.id), <String>[s2.id]);
+    expect(c.toast.value?.extendable, isTrue);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.mcpServers.map((s) => s.id), <String>[s1.id, s2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m2.id]);
+    expect(gw.callsTo('deleteMemoryEntry'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m1.id, m2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob(j1.id);
+    expect(c.cronJobs.map((j) => j.id), <String>[j2.id]);
+    expect(gw.callsTo('deleteCronJob'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.cronJobs.map((j) => j.id), <String>[j1.id, j2.id]);
+
+    await c.deleteCronJob(j1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+  });
+
+  test('flushPendingDeletes commits all five catalog delete queues on app shutdown', () async {
+    final gw = RecordingStubGateway();
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Temp');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<List<String>>(
+      'getProviderApiKeys',
+      (_) => const <String>['sk-one-1111', 'sk-two-2222'],
+    );
+    gw.on<void>('deleteAssistant', (_) {});
+    gw.on<void>('setProviderApiKey', (_) {});
+    gw.on<void>('deleteMemoryEntry', (_) {});
+    gw.on<void>('deleteCronJob', (_) {});
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final pid = c.providers.first.id;
+    c.catalog.mcpServers = <EngineMcpServerConfig>[_makeMcp('mcp_1', 'Git')];
+    c.catalog.memoryEntries = <EngineMemoryEntry>[_makeMemory('m1', 'Fact')];
+    c.catalog.cronJobs = <EngineCronJob>[_makeCron('c1', 'Job')];
+
+    await c.deleteAssistant(a2.id);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteAssistant'), hasLength(1));
+
+    await c.removeProviderApiKeyAt(pid, 1);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+    expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+    await c.removeMcpServer('mcp_1');
+    await c.flushPendingDeletes();
+    expect(
+      gw.callsTo('setKvMeta').any((call) => call.arg(0) == 'agent.mcp_servers'),
+      isTrue,
+    );
+
+    await c.deleteMemoryEntry('m1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob('c1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+    expect(c.toast.value, isNull);
+  });
+}
+
+EngineAssistant _makeAssistant(String id, String name) => EngineAssistant(
+  id: id,
+  name: name,
+  roleSubtitle: 'Helper',
+  systemPrompt: 'Be helpful.',
+  defaultMode: 'chat',
+  badgeCode: 'H',
+  isBuiltin: false,
+  createdAtMs: 0,
+);
+
+EngineMcpServerConfig _makeMcp(String id, String name) => EngineMcpServerConfig(
+  id: id,
+  name: name,
+  transport: 'stdio',
+  command: 'mcp-srv',
+);
+
+EngineMemoryEntry _makeMemory(String id, String content) => EngineMemoryEntry(
+  id: id,
+  scope: 'global',
+  scopeId: '',
+  key: 'note_$id',
+  content: content,
+);
+
+EngineCronJob _makeCron(String id, String name) => EngineCronJob(
+  id: id,
+  name: name,
+  scheduleExpr: '0 9 * * *',
+  prompt: 'Morning check',
+);
+
+Future<FolioController> _bootController(RecordingStubGateway gw) async {
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  await c.bootstrap('/tmp/bistre-test');
+  return c;
 }

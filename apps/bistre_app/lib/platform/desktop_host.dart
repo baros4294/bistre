@@ -219,12 +219,10 @@ class BistreDesktopHost {
   /// nothing is registered.
   static Future<void> setQuickEntryHotkey(String combo) async {
     if (Platform.isLinux) {
-      final status = await BistreQuickAskHost.readLinuxHotkeyStatus(combo);
-      if (combo.isEmpty) {
-        quickEntryRefused.value = false;
-      } else if (status != null) {
-        quickEntryRefused.value = status.refused;
-      }
+      await BistreQuickAskHost.syncLinuxQuickEntryHotkey(
+        combo,
+        quickEntryRefused,
+      );
       return;
     }
     if (!Platform.isWindows) return;
@@ -374,19 +372,26 @@ class BistreDesktopHost {
     return _invoke<bool>('isWindowFocused', fallback: true);
   }
 
-  /// Sends a native OS desktop notification (Windows tray balloon / Linux `notify-send`).
-  /// OS notification sounds stay suppressed so Bistre plays its own custom calm chime.
+  /// Sends a native OS notification (Windows tray balloon / Android notification / Linux `notify-send`).
   static Future<void> showNotification({
     required String title,
     required String body,
     bool playSound = false,
   }) async {
     if (Platform.isWindows) {
-      final shown = await _invokeBool('showNotification', {
+      await _invokeBool('showNotification', {
         'title': title,
         'body': body,
+        'playSound': playSound,
       });
-      if (shown && playSound) unawaited(playNotificationSound());
+      return;
+    }
+    if (Platform.isAndroid) {
+      await _invokeBool('showNotification', {
+        'title': title,
+        'body': body,
+        'playSound': playSound,
+      });
       return;
     }
     if (Platform.isLinux) {
@@ -470,21 +475,11 @@ class BistreDesktopHost {
     required String quit,
   }) async {
     if (Platform.isLinux) {
-      try {
-        await core.rpcCall(
-          method: 'set_kv_meta',
-          paramsJson: jsonEncode(<Object?>[
-            'settings.tray_labels',
-            jsonEncode(<String, String>{
-              'quickAsk': quickAsk,
-              'open': open,
-              'quit': quit,
-            }),
-          ]),
-        );
-      } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_tray_labels: $e');
-      }
+      await BistreQuickAskHost.setLinuxTrayLabels(
+        quickAsk: quickAsk,
+        open: open,
+        quit: quit,
+      );
       return;
     }
     if (!Platform.isWindows) return;
@@ -493,22 +488,6 @@ class BistreDesktopHost {
       'open': open,
       'quit': quit,
     });
-  }
-
-  /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).
-  static Future<void> presentWindow({String? activationToken}) async {
-    if (!Platform.isLinux) return;
-    await _invokeBool('presentWindow', {
-      if (activationToken != null && activationToken.isNotEmpty)
-        'activationToken': activationToken,
-    });
-  }
-
-  /// Requests a clean exit of the Linux GTK application window (triggered by tray Quit).
-  static Future<void> quitWindow() async {
-    if (!Platform.isLinux) return;
-    await cleanupChimeTempFiles();
-    await _invokeBool('quitWindow');
   }
 
   /// Enables or disables the native system tray icon.
@@ -873,12 +852,14 @@ class BistreDesktopHost {
   }
 
   /// Plays WAV audio bytes natively (Win32 `waveOut` / Android `MediaPlayer`).
-  static Future<void> playWavBytes(
+  static Future<bool> playWavBytes(
     List<int> wavBytes, {
     bool waitForCompletion = false,
   }) async {
-    if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) return;
-    await _invokeBool('playWavBytes', {
+    if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) {
+      return false;
+    }
+    return _invokeBool('playWavBytes', {
       'bytes': Uint8List.fromList(wavBytes),
       'waitForCompletion': waitForCompletion,
     });
@@ -903,8 +884,9 @@ class BistreDesktopHost {
     }
   }
 
-  /// Live Voice needs the host's microphone stream (Windows and Linux desktop runners).
-  static bool get canCaptureMic => Platform.isWindows || Platform.isLinux;
+  /// Live Voice and dictation fallback need the host's microphone stream (Windows, Linux, Android).
+  static bool get canCaptureMic =>
+      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
 
   /// Whether the host platform implements OS speech-to-text dictation.
   static bool get canDictate => Platform.isWindows || Platform.isAndroid;

@@ -14,7 +14,6 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
@@ -121,11 +120,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.addListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
-    _detachQuickAskOpen =
-        BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
-          _onOpenThreadFromQuickAsk,
-        );
+    _detachQuickAskOpen = attachShellQuickAskListeners(
+      widget.controller,
+      _composerFocus,
+      () => mounted,
+    );
   }
 
   @override
@@ -175,29 +174,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         appTitle: l10n.t(L10nKey.appTitle),
       );
     }
-  }
-
-  /// The quick entry shortcut: opens the dedicated floating Quick Ask mini-window on
-  /// desktop (fallback to focusing the main composer when unavailable).
-  Future<void> _onQuickEntry() async {
-    if (await BistreQuickAskHost.showQuickAskWindow()) return;
-    final ctrl = widget.controller;
-    ctrl.closeSettings();
-    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
-    if (mounted) _composerFocus.requestFocus();
-  }
-
-  Future<void> _onOpenThreadFromQuickAsk(String threadId) async {
-    final ctrl = widget.controller;
-    ctrl.closeSettings();
-    if (threadId.isNotEmpty) {
-      final threads = await ctrl.gateway.listThreads();
-      if (!mounted || ctrl.disposed) return;
-      ctrl.threadStore.threads = threads;
-      final target = threads.where((t) => t.id == threadId).firstOrNull;
-      if (target != null) await ctrl.activateThread(target);
-    }
-    if (mounted) _composerFocus.requestFocus();
   }
 
   void _registerSettingsBackHandler(bool Function()? handler) =>
@@ -270,7 +246,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.removeListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
     _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
@@ -846,11 +821,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchThreadScope),
+                            tooltip: l10n.t(L10nKey.chatSearchThreadScopeHint),
                             selected: !ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(false),
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchAllScope),
+                            tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
                             selected: ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(true),
                           ),
@@ -866,14 +843,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       BistreLiveStatus.text(
                         ctrl.searchQuery.isEmpty
                             ? ''
-                            : l10n.t(
-                                L10nKey.shellSearchResults,
-                                <String, Object?>{
-                                  'count': ctrl.searchHits.length,
-                                },
-                              ),
+                            : l10n.t(L10nKey.shellSearchResults, {
+                                'count': ctrl.searchHits.length,
+                              }),
                         padding: const EdgeInsetsDirectional.only(top: 6),
-                        debounce: BistreLiveStatus.defaultDebounce,
                       ),
                     ],
                   ),
