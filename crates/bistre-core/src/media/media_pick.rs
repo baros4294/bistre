@@ -25,7 +25,11 @@ pub(crate) const MAX_AUDIO_SPEED_MILLI: u32 = 4_000;
 pub(crate) const MIN_AUDIO_DURATION_S: u32 = 1;
 pub(crate) const MAX_AUDIO_DURATION_S: u32 = 300;
 
-fn push_str(fields: &mut Vec<(&'static str, Value)>, key: &'static str, val: Option<&str>) {
+fn push_opt<T: Serialize>(
+    fields: &mut Vec<(&'static str, Value)>,
+    key: &'static str,
+    val: Option<T>,
+) {
     if let Some(v) = val {
         fields.push((key, json!(v)));
     }
@@ -287,170 +291,110 @@ impl MediaPick {
     }
 
     fn image_fields(&self, wire: PickWire) -> Vec<(&'static str, Value)> {
-        match wire {
-            PickWire::OpenAiImages => self.openai_image_fields(),
-            PickWire::CompatImages => self.compat_image_fields(),
-            PickWire::Images => self.openrouter_image_fields(),
-            PickWire::ChatImage => self.chat_image_fields(),
-            PickWire::GeminiImage => self.gemini_image_fields(),
-            PickWire::GeminiContentImage => self.gemini_content_image_fields(),
-            PickWire::Videos | PickWire::Tasks | PickWire::GeminiVideo => Vec::new(),
-        }
-    }
-
-    fn openai_image_fields(&self) -> Vec<(&'static str, Value)> {
         let img = &self.image;
         let mut fields = Vec::new();
-        push_str(&mut fields, "size", img.openai_size());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        push_str(&mut fields, "background", img.background.as_deref());
-        push_str(&mut fields, "moderation", img.moderation.as_deref());
-        if let Some(n) = img.count {
-            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
+        let (ratio_key, size_key, size_val) = match wire {
+            PickWire::OpenAiImages => (None, "size", img.openai_size()),
+            PickWire::CompatImages => (Some("aspect_ratio"), "size", img.resolution.as_deref()),
+            PickWire::Images => (
+                Some("aspect_ratio"),
+                "resolution",
+                img.resolution.as_deref(),
+            ),
+            PickWire::ChatImage | PickWire::GeminiImage => (
+                Some("aspect_ratio"),
+                "image_size",
+                img.resolution.as_deref(),
+            ),
+            PickWire::GeminiContentImage => {
+                (Some("aspectRatio"), "imageSize", img.resolution.as_deref())
+            }
+            PickWire::Videos | PickWire::Tasks | PickWire::GeminiVideo => return fields,
+        };
+        if let Some(k) = ratio_key {
+            push_opt(&mut fields, k, img.aspect_ratio.as_deref());
         }
-        fields
-    }
-
-    fn compat_image_fields(&self) -> Vec<(&'static str, Value)> {
-        let img = &self.image;
-        let mut fields = Vec::new();
-        push_str(&mut fields, "size", img.resolution.as_deref());
-        push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        push_str(&mut fields, "background", img.background.as_deref());
-        if let Some(n) = img.count {
-            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
+        push_opt(&mut fields, size_key, size_val);
+        if matches!(
+            wire,
+            PickWire::OpenAiImages
+                | PickWire::CompatImages
+                | PickWire::Images
+                | PickWire::ChatImage
+        ) {
+            push_opt(&mut fields, "quality", img.quality.as_deref());
+            push_opt(&mut fields, "output_format", img.effective_output_format());
         }
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
+        if matches!(
+            wire,
+            PickWire::OpenAiImages | PickWire::CompatImages | PickWire::Images
+        ) {
+            push_opt(&mut fields, "background", img.background.as_deref());
+            push_opt(
+                &mut fields,
+                "n",
+                img.count.map(|n| n.clamp(1, MAX_IMAGE_COUNT)),
+            );
         }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
-        if let Some(wm) = img.watermark {
-            fields.push(("watermark", json!(wm)));
+        if matches!(
+            wire,
+            PickWire::CompatImages | PickWire::Images | PickWire::ChatImage | PickWire::GeminiImage
+        ) {
+            push_opt(&mut fields, "seed", img.seed);
+            push_opt(
+                &mut fields,
+                "negative_prompt",
+                img.negative_prompt.as_deref(),
+            );
         }
-        push_str(&mut fields, "moderation", img.moderation.as_deref());
-        fields
-    }
-
-    fn openrouter_image_fields(&self) -> Vec<(&'static str, Value)> {
-        let img = &self.image;
-        let mut fields = Vec::new();
-        push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "resolution", img.resolution.as_deref());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        push_str(&mut fields, "background", img.background.as_deref());
-        if let Some(n) = img.count {
-            fields.push(("n", json!(n.clamp(1, MAX_IMAGE_COUNT))));
+        if matches!(wire, PickWire::CompatImages | PickWire::Images) {
+            push_opt(&mut fields, "watermark", img.watermark);
         }
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
+        if matches!(wire, PickWire::OpenAiImages | PickWire::CompatImages) {
+            push_opt(&mut fields, "moderation", img.moderation.as_deref());
         }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
-        if let Some(wm) = img.watermark {
-            fields.push(("watermark", json!(wm)));
-        }
-        fields
-    }
-
-    fn chat_image_fields(&self) -> Vec<(&'static str, Value)> {
-        let img = &self.image;
-        let mut fields = Vec::new();
-        push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "image_size", img.resolution.as_deref());
-        push_str(&mut fields, "quality", img.quality.as_deref());
-        push_str(&mut fields, "output_format", img.effective_output_format());
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
-        fields
-    }
-
-    fn gemini_image_fields(&self) -> Vec<(&'static str, Value)> {
-        let img = &self.image;
-        let mut fields = Vec::new();
-        push_str(&mut fields, "aspect_ratio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "image_size", img.resolution.as_deref());
-        if let Some(seed) = img.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        push_str(
-            &mut fields,
-            "negative_prompt",
-            img.negative_prompt.as_deref(),
-        );
-        if !fields.is_empty() {
+        if wire == PickWire::GeminiImage && !fields.is_empty() {
             fields.push(("type", json!("image")));
         }
         fields
     }
 
-    fn gemini_content_image_fields(&self) -> Vec<(&'static str, Value)> {
-        let img = &self.image;
-        let mut fields = Vec::new();
-        push_str(&mut fields, "aspectRatio", img.aspect_ratio.as_deref());
-        push_str(&mut fields, "imageSize", img.resolution.as_deref());
-        fields
-    }
-
     fn video_fields(&self, wire: PickWire) -> Vec<(&'static str, Value)> {
         let vid = &self.video;
-        let mut fields: Vec<(&'static str, Value)> = Vec::new();
+        let mut fields = Vec::new();
         let ratio_key = if wire == PickWire::Tasks {
             "ratio"
         } else {
             "aspect_ratio"
         };
-        if let Some(ar) = vid.aspect_ratio.as_deref() {
-            fields.push((ratio_key, json!(ar)));
-        }
-        if let Some(res) = vid.resolution.as_deref() {
-            fields.push(("resolution", json!(res)));
-        }
+        push_opt(&mut fields, ratio_key, vid.aspect_ratio.as_deref());
+        push_opt(&mut fields, "resolution", vid.resolution.as_deref());
         if let Some(d) = vid.duration_s {
             let clamped = d.clamp(MIN_VIDEO_DURATION_S, MAX_VIDEO_DURATION_S);
-            if wire == PickWire::GeminiVideo {
-                fields.push(("duration", json!(format!("{clamped}s"))));
+            let val = if wire == PickWire::GeminiVideo {
+                json!(format!("{clamped}s"))
             } else {
-                fields.push(("duration", json!(clamped)));
-            }
+                json!(clamped)
+            };
+            fields.push(("duration", val));
         }
-        if let Some(audio) = vid.generate_audio {
-            fields.push(("generate_audio", json!(audio)));
+        push_opt(&mut fields, "generate_audio", vid.generate_audio);
+        if wire != PickWire::GeminiVideo {
+            push_opt(&mut fields, "camera_fixed", vid.camera_fixed);
         }
-        if let Some(cam) = vid.camera_fixed
-            && wire != PickWire::GeminiVideo
-        {
-            fields.push(("camera_fixed", json!(cam)));
-        }
-        if let Some(fps) = vid.fps {
-            fields.push(("fps", json!(fps.clamp(MIN_VIDEO_FPS, MAX_VIDEO_FPS))));
-        }
-        if let Some(seed) = vid.seed {
-            fields.push(("seed", json!(seed)));
-        }
-        if let Some(neg) = vid.negative_prompt.as_deref() {
-            fields.push(("negative_prompt", json!(neg)));
-        }
-        if let Some(wm) = vid.watermark
-            && wire != PickWire::GeminiVideo
-        {
-            fields.push(("watermark", json!(wm)));
+        push_opt(
+            &mut fields,
+            "fps",
+            vid.fps.map(|f| f.clamp(MIN_VIDEO_FPS, MAX_VIDEO_FPS)),
+        );
+        push_opt(&mut fields, "seed", vid.seed);
+        push_opt(
+            &mut fields,
+            "negative_prompt",
+            vid.negative_prompt.as_deref(),
+        );
+        if wire != PickWire::GeminiVideo {
+            push_opt(&mut fields, "watermark", vid.watermark);
         }
         fields
     }
