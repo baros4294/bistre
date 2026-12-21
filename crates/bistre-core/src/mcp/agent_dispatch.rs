@@ -112,8 +112,12 @@ pub(crate) async fn dispatch_mcp_call(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let (exposed, srv, remote_name) = resolve_mcp_call_target(catalog, args)?;
-    if catalog.permissions.get("mcp") == Some(&ToolPermission::Off)
-        || catalog.permissions.get(exposed) == Some(&ToolPermission::Off)
+    if crate::agent_tools::resolve_mcp_tool_permission(
+        &catalog.permissions,
+        &srv.id,
+        remote_name,
+        exposed,
+    ) == Some(ToolPermission::Off)
     {
         return Err(BistreError::with_detail(
             DiagnosticKey::ToolTierBlocked,
@@ -179,7 +183,7 @@ fn find_exposed_by_server_and_tool<'a>(
     matches.first().copied()
 }
 
-fn resolve_mcp_call_target<'a>(
+pub(crate) fn resolve_mcp_call_target<'a>(
     catalog: &'a ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<(&'a str, &'a McpServerConfig, &'a str)> {
@@ -219,4 +223,83 @@ fn resolve_mcp_call_target<'a>(
         DiagnosticKey::InvalidInput,
         "mcp_call_target_missing",
     ))
+}
+
+/// Inserts one MCP tool row into `servers` (respecting `max_servers` / `max_tools`).
+pub(crate) fn append_mcp_usage_row(
+    servers: &mut Vec<crate::context_breakdown::McpServerUsage>,
+    truncated: &mut bool,
+    listed: &mut usize,
+    max_servers: usize,
+    max_tools: usize,
+    srv: &McpServerConfig,
+    tool: crate::context_breakdown::McpToolUsage,
+) -> bool {
+    if *listed >= max_tools {
+        *truncated = true;
+        return false;
+    }
+    let pos = if let Some(p) = servers.iter().position(|s| s.server_id == srv.id) {
+        p
+    } else {
+        if servers.len() >= max_servers {
+            *truncated = true;
+            return false;
+        }
+        servers.push(crate::context_breakdown::McpServerUsage {
+            server_id: srv.id.clone(),
+            label: srv.name.clone(),
+            tools: Vec::new(),
+        });
+        servers.len() - 1
+    };
+    if let Some(server) = servers.get_mut(pos) {
+        server.tools.push(tool);
+        *listed += 1;
+        return true;
+    }
+    false
+}
+
+/// Appends cached MCP tools whose effective permission is `Off` with zero tokens so the
+/// composer context panel can display and re-enable them without adding prompt tokens.
+pub(crate) fn append_disabled_mcp_tools(
+    storage: &bistre_storage::StorageHandle,
+    catalog: &ActiveToolCatalog,
+    servers: &mut Vec<crate::context_breakdown::McpServerUsage>,
+    truncated: &mut bool,
+    listed: &mut usize,
+    max_servers: usize,
+    max_tools: usize,
+) {
+    if catalog.trust_preset == bistre_protocol::TrustPreset::Off {
+        return;
+    }
+    for srv in crate::agent_tools::load_enabled_mcp_servers(storage) {
+        let mut tools = crate::agent_tools::load_cached_mcp_tools(storage, &srv.id);
+        tools.sort_by(|a, b| a.name.cmp(&b.name));
+        for def in tools {
+            let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
+            if catalog.mcp_dispatch.contains_key(&exposed) {
+                continue;
+            }
+            let tool = crate::context_breakdown::McpToolUsage {
+                name: def.name,
+                tokens: 0,
+                deferred: false,
+                disabled: true,
+            };
+            if !append_mcp_usage_row(
+                servers,
+                truncated,
+                listed,
+                max_servers,
+                max_tools,
+                &srv,
+                tool,
+            ) {
+                return;
+            }
+        }
+    }
 }

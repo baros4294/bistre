@@ -4590,6 +4590,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.agent.mcp_server_perm": {
+      "message": "Quyền mặc định",
+      "context": "Label for an MCP server's default permission dropdown in Settings",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.agent.mcp_server_placeholder": {
       "message": "Máy chủ MCP",
       "context": "Placeholder in the MCP server name field",
@@ -4685,6 +4692,18 @@
       "tone": "concise_action",
       "max_chars": 12,
       "placeholders": {}
+    },
+    "settings.agent.perm_inherit_effective": {
+      "message": "Kế thừa ({mode})",
+      "context": "Dropdown option inheriting a parent MCP permission, showing the effective mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "mode": {
+          "type": "String",
+          "example": "Ask"
+        }
+      }
     },
     "settings.agent.perm_off": {
       "message": "Tắt",

@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'context_breakdown_popover.dart';
+import 'context_mcp_page.dart';
 
 /// Compact radial conversation-limit gauge (`docs/DESIGN.md` §8) that opens a breakdown
 /// of what fills the conversation context window.
@@ -31,6 +32,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.loadWithDraft,
     this.onShorten,
     this.onOpenPrices,
+    this.onToggleMcpTool,
     this.showLabel = true,
     this.overLimit = false,
   });
@@ -55,6 +57,7 @@ class ContextGaugeRing extends StatefulWidget {
   final Future<EngineContextBreakdown> Function()? loadWithDraft;
   final VoidCallback? onShorten;
   final VoidCallback? onOpenPrices;
+  final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
@@ -68,13 +71,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
 
   void _hidePopover() => _popover.hide();
 
-  void _toggle() {
-    if (_popover.isShowing) {
-      _hidePopover();
-      return;
-    }
-    _withDraft = null;
-    _popover.show();
+  void _refreshWithDraft() {
     final load = widget.loadWithDraft;
     if (load == null) return;
     final seq = ++_loadSeq;
@@ -96,6 +93,28 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         },
       ),
     );
+  }
+
+  Future<void> _handleToggleMcpTool(
+    String serverId,
+    String toolName,
+    bool enabled,
+  ) async {
+    final toggle = widget.onToggleMcpTool;
+    if (toggle == null) return;
+    await toggle(serverId, toolName, enabled);
+    if (!mounted) return;
+    _refreshWithDraft();
+  }
+
+  void _toggle() {
+    if (_popover.isShowing) {
+      _hidePopover();
+      return;
+    }
+    _withDraft = null;
+    _popover.show();
+    _refreshWithDraft();
   }
 
   static double _fraction(int used, int? limit) =>
@@ -212,6 +231,9 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         onClose: _hidePopover,
         onShorten: widget.onShorten,
         onOpenPrices: widget.onOpenPrices,
+        onToggleMcpTool: widget.onToggleMcpTool == null
+            ? null
+            : _handleToggleMcpTool,
       ),
     );
   }

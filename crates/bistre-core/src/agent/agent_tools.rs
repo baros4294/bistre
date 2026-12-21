@@ -250,20 +250,47 @@ pub(crate) fn load_cached_mcp_tools(
     }
 }
 
+/// Permission key for a whole MCP server in `agent.tool_permissions`.
+pub(crate) fn mcp_server_permission_key(server_id: &str) -> String {
+    format!("mcp_server:{server_id}")
+}
+
+/// Permission key for a single MCP tool in `agent.tool_permissions`.
+pub(crate) fn mcp_tool_permission_key(server_id: &str, remote_tool_name: &str) -> String {
+    format!("mcp_tool:{server_id}:{remote_tool_name}")
+}
+
+/// Resolves an MCP tool's effective permission in three deterministic tiers:
+/// 1. Exact tool override (`mcp_tool:<server_id>:<tool_name>` or legacy exposed wire name)
+/// 2. Server-level override (`mcp_server:<server_id>`)
+/// 3. Global `mcp` default
+pub(crate) fn resolve_mcp_tool_permission(
+    permissions: &HashMap<String, ToolPermission>,
+    server_id: &str,
+    remote_tool_name: &str,
+    exposed_name: &str,
+) -> Option<ToolPermission> {
+    permissions
+        .get(&mcp_tool_permission_key(server_id, remote_tool_name))
+        .or_else(|| permissions.get(exposed_name))
+        .or_else(|| permissions.get(&mcp_server_permission_key(server_id)))
+        .or_else(|| permissions.get("mcp"))
+        .copied()
+}
+
 /// Enabled MCP server tools under deterministic collision-free wire names (`<= 64` chars),
-/// minus the ones turned off, sorted by name (`D2-2`).
+/// minus the ones whose effective three-tier permission is `Off`, sorted by name (`D2-2`).
 fn enabled_mcp_entries(
     storage: &StorageHandle,
     permissions: &HashMap<String, ToolPermission>,
 ) -> Vec<(String, McpServerConfig, McpDiscoveredTool)> {
-    if permissions.get("mcp") == Some(&ToolPermission::Off) {
-        return Vec::new();
-    }
     let mut mcp_entries: Vec<(String, McpServerConfig, McpDiscoveredTool)> = Vec::new();
     for srv in load_enabled_mcp_servers(storage) {
         for def in load_cached_mcp_tools(storage, &srv.id) {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if permissions.get(&exposed) == Some(&ToolPermission::Off) {
+            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
+                == Some(ToolPermission::Off)
+            {
                 continue;
             }
             mcp_entries.push((exposed, srv.clone(), def));

@@ -4,8 +4,8 @@ use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
     ActiveToolCatalog, ApprovalKey, ToolPermission, always_asks, dispatch_with_progress,
-    parse_tool_arguments, permission_key, pre_tool_hook_verdict, run_post_tool_hooks,
-    wait_for_decision,
+    parse_tool_arguments, permission_key, pre_tool_hook_verdict, resolve_mcp_tool_permission,
+    run_post_tool_hooks, wait_for_decision,
 };
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
@@ -39,6 +39,42 @@ pub(crate) struct ToolBatchOutcome {
     pub cancelled: bool,
     /// `ask_user` ran: the run ends here and the user's next message is the answer.
     pub waiting_for_user: bool,
+}
+
+/// Resolves the effective user permission for a tool call, applying the three-tier MCP
+/// resolver (`tool` -> `server` -> global `mcp`) for both direct MCP calls and deferred
+/// `mcp_call` invocations before approval checks run.
+pub(crate) fn resolve_call_permission(
+    catalog: &ActiveToolCatalog,
+    tool_name: &str,
+    parsed_args: &Value,
+) -> Option<ToolPermission> {
+    if let Some((srv, remote_name)) = catalog.mcp_dispatch.get(tool_name) {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, tool_name);
+    }
+    if tool_name != "mcp_call" {
+        return catalog.permissions.get(permission_key(tool_name)).copied();
+    }
+    if let Ok((exposed, srv, remote_name)) =
+        crate::mcp::agent_dispatch::resolve_mcp_call_target(catalog, parsed_args)
+    {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed);
+    }
+    let arg_str = |k| {
+        parsed_args
+            .get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    if let (Some(sid), Some(tname)) = (arg_str("server_id"), arg_str("tool_name")) {
+        let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(sid, tname);
+        return resolve_mcp_tool_permission(&catalog.permissions, sid, tname, &exposed);
+    }
+    arg_str("tool")
+        .and_then(|t| catalog.permissions.get(t))
+        .or_else(|| catalog.permissions.get("mcp"))
+        .copied()
 }
 
 /// Builds a single-line human-readable running summary from a tool name and parsed arguments.
@@ -240,16 +276,7 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let is_mcp_call = catalog.mcp_dispatch.contains_key(&call.name);
-        let explicit_perm = catalog
-            .permissions
-            .get(permission_key(&call.name))
-            .or_else(|| {
-                is_mcp_call
-                    .then(|| catalog.permissions.get("mcp"))
-                    .flatten()
-            })
-            .copied();
+        let explicit_perm = resolve_call_permission(catalog, &call.name, &parsed_args);
         if risk == ToolRiskTier::Tier3Blocked
             || catalog.trust_preset == TrustPreset::Off
             || explicit_perm == Some(ToolPermission::Off)

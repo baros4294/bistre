@@ -331,6 +331,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.mcpServers = catalog.mcpServers
         .where((s) => s.id != serverId)
         .toList(growable: false);
+    if (catalog.mcpCachedTools.containsKey(serverId)) {
+      catalog.mcpCachedTools = Map<String, List<String>>.from(
+        catalog.mcpCachedTools,
+      )..remove(serverId);
+    }
     return _persistMcpServers(toast: L10nKey.toastDeleted);
   }
 
@@ -352,8 +357,13 @@ mixin FolioLibraryMixin on FolioControllerBase {
   ) async {
     try {
       final report = await gateway.discoverMcpServer(server);
+      final sorted = report.toolNames.toSet().toList()..sort();
+      catalog.mcpCachedTools = <String, List<String>>{
+        ...catalog.mcpCachedTools,
+        server.id: List<String>.unmodifiable(sorted),
+      };
       session.lastDiagnosticKey = null;
-      notify(StoreMask.sessionComposer);
+      notify(StoreMask.catalog | StoreMask.sessionComposer);
       return report;
     } catch (e) {
       fail(e);

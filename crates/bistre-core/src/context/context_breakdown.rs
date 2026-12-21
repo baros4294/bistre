@@ -64,6 +64,8 @@ pub struct McpToolUsage {
     pub name: String,
     pub tokens: u64,
     pub deferred: bool,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,34 +341,21 @@ fn tool_rows(
         let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) else {
             return;
         };
-        if listed >= MAX_TOOLS {
-            rows.truncated = true;
-            return;
-        }
-        let server = if let Some(existing) = rows.servers.iter_mut().find(|s| s.server_id == srv.id)
-        {
-            existing
-        } else {
-            if rows.servers.len() >= MAX_SERVERS {
-                rows.truncated = true;
-                return;
-            }
-            rows.servers.push(McpServerUsage {
-                server_id: srv.id.clone(),
-                label: srv.name.clone(),
-                tools: Vec::new(),
-            });
-            let Some(last) = rows.servers.last_mut() else {
-                return;
-            };
-            last
-        };
-        server.tools.push(McpToolUsage {
+        let tool = McpToolUsage {
             name: remote.clone(),
             tokens,
             deferred,
-        });
-        listed += 1;
+            disabled: false,
+        };
+        crate::mcp::agent_dispatch::append_mcp_usage_row(
+            &mut rows.servers,
+            &mut rows.truncated,
+            &mut listed,
+            MAX_SERVERS,
+            MAX_TOOLS,
+            srv,
+            tool,
+        );
     };
     let bump =
         |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
@@ -390,6 +379,15 @@ fn tool_rows(
         rows.deferred = bump(rows.deferred, tokens);
         add(&mut rows, exposed, tokens, true);
     }
+    crate::mcp::agent_dispatch::append_disabled_mcp_tools(
+        storage,
+        &catalog,
+        &mut rows.servers,
+        &mut rows.truncated,
+        &mut listed,
+        MAX_SERVERS,
+        MAX_TOOLS,
+    );
     Ok(rows)
 }
 

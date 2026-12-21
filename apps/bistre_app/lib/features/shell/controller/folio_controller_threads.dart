@@ -5,6 +5,8 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../../settings/agent/mcp_permission_helpers.dart'
+    show loadCachedMcpToolsForServers;
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -583,6 +585,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
             .whereType<Map<String, Object?>>()
             .map(EngineMcpServerConfig.fromJson)
             .toList(growable: false);
+        catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
+          this,
+          catalog.mcpServers,
+        );
       }
     } catch (e) {
       noteNonFatal('agent_workspace_config_load', e);

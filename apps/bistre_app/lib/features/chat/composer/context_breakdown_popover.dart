@@ -39,6 +39,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     required this.onClose,
     this.onShorten,
     this.onOpenPrices,
+    this.onToggleMcpTool,
   });
 
   final EngineContextBreakdown breakdown;
@@ -48,6 +49,7 @@ class ContextBreakdownPanel extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onShorten;
   final VoidCallback? onOpenPrices;
+  final ContextMcpToolToggle? onToggleMcpTool;
 
   @override
   State<ContextBreakdownPanel> createState() => _ContextBreakdownPanelState();
@@ -134,6 +136,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                   context,
                   widget.breakdown,
                   () => _setPage(false),
+                  onToggleTool: widget.onToggleMcpTool,
                 ),
               )
             : KeyedSubtree(key: const ValueKey('main'), child: _buildMain()),

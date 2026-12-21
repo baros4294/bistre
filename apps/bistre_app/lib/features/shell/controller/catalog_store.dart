@@ -49,6 +49,7 @@ class CatalogStore extends ChangeNotifier {
   final FolioLibraryState library = FolioLibraryState();
   String webSearchEndpoint = '';
   List<EngineMcpServerConfig> mcpServers = const <EngineMcpServerConfig>[];
+  Map<String, List<String>> mcpCachedTools = const <String, List<String>>{};
   List<EngineMemoryEntry> memoryEntries = const <EngineMemoryEntry>[];
   List<EngineSkillIndex> discoveredSkills = const <EngineSkillIndex>[];
   List<EngineCronJob> cronJobs = const <EngineCronJob>[];
