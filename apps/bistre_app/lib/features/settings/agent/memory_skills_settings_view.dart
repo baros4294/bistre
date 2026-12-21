@@ -38,8 +38,9 @@ class MemorySkillsSettingsView extends StatefulWidget {
 }
 
 class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
-  final _ctrls = List.generate(4, (_) => TextEditingController());
-  final _focus = List.generate(4, (_) => FocusNode());
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
 
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
@@ -62,7 +63,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -79,11 +80,13 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   Future<void> _addSchedule() async {
     final expr = _ctrls[2].text.trim();
     final prompt = _ctrls[3].text.trim();
-    if (expr.isEmpty || prompt.isEmpty) {
-      _setCronErrors(
-        expr.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-        prompt.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-      );
+    final scheduleErr = expr.isEmpty
+        ? L10nKey.automationsScheduleRequired
+        : null;
+    final promptErr = prompt.isEmpty ? L10nKey.automationsPromptRequired : null;
+    if (scheduleErr != null || promptErr != null) {
+      _setCronErrors(scheduleErr, promptErr);
+      _focus[scheduleErr != null ? 2 : 3].requestFocus();
       return;
     }
     final ctrl = widget.controller;
@@ -106,6 +109,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       }
     } else {
       _setCronErrors(L10nKey.automationsInvalidSchedule);
+      _focus[2].requestFocus();
     }
   }
 
@@ -215,14 +219,14 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
                       ),
-                      BistreIconButton(
+                      BistreTwoPressConfirmButton.icon(
+                        key: ValueKey<String>('memory_delete_${mem.id}'),
                         icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
                         semanticsLabel: l10n.t(L10nKey.memoryDelete, {
                           'content': mem.content,
                         }),
-                        onPressed: () =>
+                        confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
+                        onConfirmed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
                       ),
                     ],
@@ -326,14 +330,15 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
                       ),
                       const SizedBox(width: 6),
-                      BistreIconButton(
+                      BistreTwoPressConfirmButton.icon(
+                        key: ValueKey<String>('cron_delete_${job.id}'),
                         icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
                         semanticsLabel: l10n.t(L10nKey.automationsDelete, {
                           'name': job.name,
                         }),
-                        onPressed: () => unawaited(ctrl.deleteCronJob(job.id)),
+                        confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
+                        onConfirmed: () =>
+                            unawaited(ctrl.deleteCronJob(job.id)),
                       ),
                     ],
                   ),
