@@ -2,6 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
+    show ProviderModelsList;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -153,7 +155,14 @@ void main() {
           edIn('provider_api_key_input'),
           'sk-test-demo-key-9988',
         );
-        await tapAll(const ['Save key', 'Load models', kTestChatModel]);
+        await tapAll(const ['Save key', 'Load models']);
+        await tapVisible(
+          t,
+          find.descendant(
+            of: find.byType(ProviderModelsList),
+            matching: find.text(kTestChatModel),
+          ),
+        );
         await pumpAct(t, c.dismissToast);
         await tapVisible(t, find.text('Anthropic').first);
         await tapAll(const ['Delete provider', 'Click again to delete']);

@@ -623,3 +623,69 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     engine.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn provider_key_save_and_default_model_backfill_active_model() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+
+    // Saving a key on a starter provider activates it with an empty active_model_id.
+    engine
+        .set_provider_api_key("openai".to_owned(), "sk-test-activate-1234".to_owned())
+        .await?;
+    let s1 = engine.load_settings().await?;
+    assert_eq!(s1.active_provider_id, "openai");
+    assert_eq!(s1.active_model_id, "");
+
+    // Setting default_model on the active provider backfills active_model_id.
+    engine
+        .update_provider(
+            "openai".to_owned(),
+            ProviderPatch {
+                default_model: Some(test_support::TEST_CHAT_MODEL.to_owned()),
+                ..ProviderPatch::default()
+            },
+        )
+        .await?;
+    let s2 = engine.load_settings().await?;
+    assert_eq!(s2.active_provider_id, "openai");
+    assert_eq!(s2.active_model_id, test_support::TEST_CHAT_MODEL);
+
+    // Subsequent default_model updates preserve an explicit non-empty active_model_id.
+    engine
+        .update_provider(
+            "openai".to_owned(),
+            ProviderPatch {
+                default_model: Some(test_support::TEST_REASONING_MODEL.to_owned()),
+                ..ProviderPatch::default()
+            },
+        )
+        .await?;
+    engine
+        .update_provider(
+            "anthropic".to_owned(),
+            ProviderPatch {
+                default_model: Some(test_support::TEST_LOCAL_MODEL.to_owned()),
+                ..ProviderPatch::default()
+            },
+        )
+        .await?;
+    let s3 = engine.load_settings().await?;
+    assert_eq!(s3.active_provider_id, "openai");
+    assert_eq!(s3.active_model_id, test_support::TEST_CHAT_MODEL);
+
+    // When active provider is unset, set_provider_api_key propagates the provider's default_model.
+    let mut cleared = s3;
+    cleared.active_provider_id.clear();
+    cleared.active_model_id.clear();
+    engine.save_settings(cleared).await?;
+    engine
+        .set_provider_api_key("openai".to_owned(), "sk-test-propagate-5678".to_owned())
+        .await?;
+    let s4 = engine.load_settings().await?;
+    assert_eq!(s4.active_provider_id, "openai");
+    assert_eq!(s4.active_model_id, test_support::TEST_REASONING_MODEL);
+
+    engine.shutdown().await?;
+    Ok(())
+}

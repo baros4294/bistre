@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../../../bridge/bistre_engine.dart' show EngineProviderModel;
 import '../../chat/composer/thinking_control.dart';
 
 /// Persisted Default Models configuration (`kv_meta` key: `settings.default_models`).
@@ -274,16 +275,14 @@ class ProviderAdvancedConfig {
 
   static ProviderAdvancedConfig fromJson(Map<String, Object?> m) {
     final rawModels = m['modelOverrides'];
-    final models = <String, ModelConfigOverride>{};
-    if (rawModels is Map<String, Object?>) {
-      for (final e in rawModels.entries) {
-        if (e.value is Map<String, Object?>) {
-          models[e.key] = ModelConfigOverride.fromJson(
-            e.value! as Map<String, Object?>,
-          );
-        }
-      }
-    }
+    final models = <String, ModelConfigOverride>{
+      if (rawModels is Map<String, Object?>)
+        for (final e in rawModels.entries)
+          if (e.value is Map<String, Object?>)
+            e.key: ModelConfigOverride.fromJson(
+              e.value! as Map<String, Object?>,
+            ),
+    };
     return ProviderAdvancedConfig(
       customDialect: m['customDialect'] as String? ?? 'openai_chat',
       endpointPathOverride: m['endpointPathOverride'] as String? ?? '',
@@ -303,4 +302,17 @@ class ProviderAdvancedConfig {
       modelOverrides: models,
     );
   }
+}
+
+final RegExp _kNonChatModelPattern = RegExp(
+  r'embed|tts|whisper|transcribe|moderation|dall-e|imagen|veo|audio|realtime',
+  caseSensitive: false,
+);
+
+/// Picks the first text-capable model ID from [models], skipping non-chat
+/// models and falling back to the first returned model ID when all match.
+String? pickDefaultTextModel(List<EngineProviderModel> models) {
+  final ids = models.map((m) => m.id.trim()).where((id) => id.isNotEmpty);
+  return ids.where((id) => !_kNonChatModelPattern.hasMatch(id)).firstOrNull ??
+      ids.firstOrNull;
 }

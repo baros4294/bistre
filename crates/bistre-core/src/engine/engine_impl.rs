@@ -12,16 +12,16 @@ use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
 use crate::storage_files;
 use crate::{
-    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord, BistreError,
-    BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata, CronJobRecord, CursorEventRecord,
-    DiagnosticKey, DraftRecord, EngineClient, EngineEvent, InProcessEngine, MemoryEntryRecord,
-    MoneyMicros, NodeRecord, NodeRole, Ordering, Path, PowerGuardStatus, PowerLeasePolicy,
-    ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
-    RunStepRecord, SearchHit, SteeringMessage, StorageStats, SystemPowerEvent, ThreadMode,
-    ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
-    UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
+    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
+    AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
+    CronJobRecord, CursorEventRecord, DiagnosticKey, DraftRecord, EngineClient, EngineEvent,
+    InProcessEngine, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord, NodeRole,
+    Ordering, Path, PowerGuardStatus, PowerLeasePolicy, ProjectRecord, ProviderDialect,
+    ProviderModelInfo, ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, credentials,
+    hooks, mcp, ota, ota_install, providers, skills,
 };
-use crate::{AttachmentInput, ModelCatalogInfo, StorageFileEntry};
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, lock_or_recover,
 };
@@ -58,6 +58,7 @@ impl InProcessEngine {
         patch: ProviderPatch,
     ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
         Box::pin(async move {
+            let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
             // Saved custom headers belong to one server: a new origin clears them.
             if crate::provider_prefs::drop_headers_if_origin_changed(
@@ -73,8 +74,31 @@ impl InProcessEngine {
                     },
                 );
             }
+            if sets_default {
+                self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
+            }
             Ok(self.hydrate_provider(updated))
         })
+    }
+
+    fn store_provider_keys(
+        &self,
+        id: &str,
+        raw_key: &str,
+        enable: bool,
+    ) -> BistreResult<Option<ProviderProfile>> {
+        let keys = credentials::parse_api_keys(raw_key);
+        let clean = credentials::encode_api_keys(&keys);
+        if clean.is_empty() {
+            return Ok(None);
+        }
+        self.vault.put(&Self::vault_key(id), clean.as_bytes())?;
+        let patch = ProviderPatch {
+            key_hint: Some(credentials::key_hint_for(&keys)),
+            is_enabled: enable.then_some(true),
+            ..ProviderPatch::default()
+        };
+        self.storage.update_provider(id.to_owned(), patch).map(Some)
     }
 
     pub fn set_provider_api_key(
@@ -85,34 +109,18 @@ impl InProcessEngine {
         Box::pin(async move {
             // Several keys may be pasted at once (one per line); each is sanitized of
             // control/zero-width characters and they rotate round-robin per request.
-            let keys = credentials::parse_api_keys(&api_key);
-            let clean = credentials::encode_api_keys(&keys);
-            if clean.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "empty_api_key",
-                ));
-            }
-            let _existing = self
-                .storage
+            self.storage
                 .get_provider(&provider_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
-            self.vault
-                .put(&Self::vault_key(&provider_id), clean.as_bytes())?;
-            let hint = credentials::key_hint_for(&keys);
-            let updated = self.storage.update_provider(
-                provider_id.clone(),
-                ProviderPatch {
-                    key_hint: Some(hint),
-                    is_enabled: Some(true),
-                    ..ProviderPatch::default()
-                },
-            )?;
+            let updated = self
+                .store_provider_keys(&provider_id, &api_key, true)?
+                .ok_or_else(|| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
+                })?;
 
             // Auto-select this provider if none is currently active, and trigger pricing
             // refresh now that a real provider is configured.
-            self.activate_provider_if_unset(&provider_id, "", true)?;
+            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
 
             Ok(self.hydrate_provider(updated))
         })
@@ -124,13 +132,11 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
         Box::pin(async move {
             self.vault.delete(&Self::vault_key(&provider_id))?;
-            let updated = self.storage.update_provider(
-                provider_id,
-                ProviderPatch {
-                    key_hint: Some(String::new()),
-                    ..ProviderPatch::default()
-                },
-            )?;
+            let patch = ProviderPatch {
+                key_hint: Some(String::new()),
+                ..ProviderPatch::default()
+            };
+            let updated = self.storage.update_provider(provider_id, patch)?;
             Ok(self.hydrate_provider(updated))
         })
     }
@@ -176,21 +182,10 @@ impl InProcessEngine {
                 &icon_slug,
                 &custom_icon_path,
             )?;
-            if let Some(raw_key) = api_key {
-                let keys = credentials::parse_api_keys(&raw_key);
-                let clean = credentials::encode_api_keys(&keys);
-                if !clean.is_empty() {
-                    self.vault
-                        .put(&Self::vault_key(&created.id), clean.as_bytes())?;
-                    let hint = credentials::key_hint_for(&keys);
-                    created = self.storage.update_provider(
-                        created.id,
-                        ProviderPatch {
-                            key_hint: Some(hint),
-                            ..ProviderPatch::default()
-                        },
-                    )?;
-                }
+            if let Some(raw_key) = api_key
+                && let Some(updated) = self.store_provider_keys(&created.id, &raw_key, false)?
+            {
+                created = updated;
             }
             self.activate_provider_if_unset(&created.id, &created.default_model, false)?;
             Ok(self.hydrate_provider(created))
@@ -207,10 +202,15 @@ impl InProcessEngine {
         if refresh_pricing && settings.pricing_auto_refresh {
             self.pricing.ensure_fresh(&self.web);
         }
-        if settings.active_provider_id.trim().is_empty() {
-            provider_id.clone_into(&mut settings.active_provider_id);
-            if !default_model.is_empty() {
-                default_model.clone_into(&mut settings.active_model_id);
+        let model = default_model.trim();
+        let active = settings.active_provider_id.trim();
+        let backfill = active == provider_id && settings.active_model_id.trim().is_empty();
+        if active.is_empty() || (backfill && !model.is_empty()) {
+            if active.is_empty() {
+                provider_id.clone_into(&mut settings.active_provider_id);
+            }
+            if !model.is_empty() {
+                model.clone_into(&mut settings.active_model_id);
             }
             self.storage.save_settings(settings)?;
         }
