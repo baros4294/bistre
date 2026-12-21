@@ -245,7 +245,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final s = ctrl.settings;
     final servers = ctrl.mcpServers;
+    final isAndroid = BistrePowerGuardHost.isAndroid;
 
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
@@ -672,28 +674,24 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       'agent.keep_awake',
                       L10nKey.settingsSleepKeepAwake,
                       null,
-                      ctrl.settings.keepAwakeWhileRunning,
-                      (v) => ctrl.settings.copyWith(keepAwakeWhileRunning: v),
+                      s.keepAwakeWhileRunning,
+                      (v) => s.copyWith(keepAwakeWhileRunning: v),
                     ),
                     if (ctrl.powerStatus.daemonConnected)
                       (
                         null,
                         L10nKey.settingsSleepDaemonActive,
                         L10nKey.settingsSleepDaemonActiveDesc,
-                        ctrl.settings.daemonKeepAliveWhenActive,
-                        (v) => ctrl.settings.copyWith(
-                          daemonKeepAliveWhenActive: v,
-                        ),
+                        s.daemonKeepAliveWhenActive,
+                        (v) => s.copyWith(daemonKeepAliveWhenActive: v),
                       ),
                     if (Platform.isWindows)
                       (
                         'agent.windows_battery',
                         L10nKey.settingsSleepWindowsBattery,
                         L10nKey.settingsSleepWindowsBatteryDesc,
-                        ctrl.settings.windowsKeepAwakeOnBattery,
-                        (v) => ctrl.settings.copyWith(
-                          windowsKeepAwakeOnBattery: v,
-                        ),
+                        s.windowsKeepAwakeOnBattery,
+                        (v) => s.copyWith(windowsKeepAwakeOnBattery: v),
                       ),
                   ])
                 SettingsToggleRow(
@@ -710,11 +708,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   'agent_unattended_policy_dropdown',
                 ),
                 label: l10n.t(L10nKey.settingsSleepUnattendedPolicy),
-                selected: ctrl.settings.unattendedPolicy,
+                selected: s.unattendedPolicy,
                 onSelected: (v) => unawaited(
-                  ctrl.updateSettings(
-                    ctrl.settings.copyWith(unattendedPolicy: v),
-                  ),
+                  ctrl.updateSettings(s.copyWith(unattendedPolicy: v)),
                 ),
                 options: settingsDropdownOptions<String>(l10n, const <
                   (String, L10nKey)
@@ -728,23 +724,23 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
                 SettingsToggleRow(
                   key: const ValueKey<String>('agent_phone_use_row'),
-                  anchorKey: BistrePowerGuardHost.isAndroid
+                  anchorKey: isAndroid
                       ? 'agent.phone_use'
                       : 'agent.computer_use',
                   label: l10n.t(
-                    BistrePowerGuardHost.isAndroid
+                    isAndroid
                         ? L10nKey.settingsAgentPhoneUse
                         : L10nKey.settingsAgentComputerUse,
                   ),
                   description: l10n.t(
-                    BistrePowerGuardHost.isAndroid
+                    isAndroid
                         ? L10nKey.settingsAgentPhoneUseHint
                         : L10nKey.settingsAgentComputerUseHint,
                   ),
                   value: ctrl.uiPrefs.computerUseEnabled,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                   onChanged: (v) => unawaited(_togglePhoneUse(v)),
-                  bottom: BistrePowerGuardHost.isAndroid
+                  bottom: isAndroid
                       ? Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: ctrl.androidAccessibilityStatus.enabled
@@ -768,7 +764,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         )
                       : null,
                 ),
-              if (BistrePowerGuardHost.isAndroid) ...[
+              if (isAndroid) ...[
                 SettingsToggleRow(
                   anchorKey: 'agent.android_keep_ready',
                   label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),

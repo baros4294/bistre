@@ -106,11 +106,7 @@ pub(crate) fn should_auto_compact(
     if context_window_tokens == 0 {
         return false;
     }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
     estimated_tokens >= active_limit
 }
@@ -138,24 +134,22 @@ pub fn project_effective_history(
         return start_slice.to_vec();
     };
     let mut effective = Vec::new();
-    if cover_start > 0 {
-        effective.extend(
-            start_slice
-                .get(..cover_start)
-                .unwrap_or_default()
+    let push_non_summary = |dst: &mut Vec<NodeRecord>, slice: &[NodeRecord]| {
+        dst.extend(
+            slice
                 .iter()
                 .filter(|n| n.role != NodeRole::CompactionSummary)
                 .cloned(),
         );
-    }
+    };
+    push_non_summary(
+        &mut effective,
+        start_slice.get(..cover_start).unwrap_or_default(),
+    );
     effective.push(summary.clone());
-    effective.extend(
-        start_slice
-            .get(kept_pos..)
-            .unwrap_or_default()
-            .iter()
-            .filter(|n| n.role != NodeRole::CompactionSummary)
-            .cloned(),
+    push_non_summary(
+        &mut effective,
+        start_slice.get(kept_pos..).unwrap_or_default(),
     );
     effective
 }
@@ -416,26 +410,23 @@ pub(crate) fn create_hierarchical_compaction(
 }
 
 fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) {
-    let mut files = Vec::new();
-    let mut blobs = Vec::new();
+    let (mut files, mut blobs) = (Vec::new(), Vec::new());
+    let push_capped = |dst: &mut Vec<String>, item: &str, cap: usize| {
+        if !item.is_empty() && !dst.iter().any(|x| x == item) && dst.len() < cap {
+            dst.push(item.to_owned());
+        }
+    };
     for node in nodes {
         if node.role == NodeRole::Tool {
-            if let Some(path) = read_header_path(&node.content)
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
-            {
-                files.push(path.to_owned());
+            if let Some(path) = read_header_path(&node.content) {
+                push_capped(&mut files, path, 32);
             }
             for token in node
                 .content
                 .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']'))
             {
-                if let Some(blob) = token.strip_prefix("blob:")
-                    && !blob.is_empty()
-                    && !blobs.iter().any(|b| b == blob)
-                    && blobs.len() < 16
-                {
-                    blobs.push(blob.to_owned());
+                if let Some(blob) = token.strip_prefix("blob:") {
+                    push_capped(&mut blobs, blob, 16);
                 }
             }
         }
@@ -443,12 +434,9 @@ fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) 
         for call in meta.tool_calls {
             if let Ok(args) = serde_json::from_str::<Value>(&call.arguments_json)
                 && let Some(path) = args.get("path").and_then(Value::as_str).map(str::trim)
-                && !path.is_empty()
                 && !path.starts_with("blob:")
-                && !files.iter().any(|f| f == path)
-                && files.len() < 32
             {
-                files.push(path.to_owned());
+                push_capped(&mut files, path, 32);
             }
         }
     }

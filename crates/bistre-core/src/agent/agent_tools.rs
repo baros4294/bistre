@@ -15,8 +15,6 @@ use tokio::sync::broadcast;
 
 pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
-};
-pub(crate) use crate::agent_approvals::{
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::engine_runs::StreamServices;
@@ -721,16 +719,12 @@ async fn dispatch_single_tool(
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
         "read"
-            if args
+            if let Some(blob) = args
                 .get("path")
                 .and_then(Value::as_str)
-                .is_some_and(|p| p.trim().starts_with("blob:")) =>
+                .and_then(|p| p.trim().strip_prefix("blob:")) =>
         {
-            let raw = args
-                .get("path")
-                .and_then(Value::as_str)
-                .map_or("", str::trim);
-            let blob_name = raw.strip_prefix("blob:").unwrap_or("").to_owned();
+            let blob_name = blob.to_owned();
             let start = crate::agent_context::opt_usize(args, "start_line");
             let end = crate::agent_context::opt_usize(args, "end_line");
             let data_dir = services.data_dir.clone();

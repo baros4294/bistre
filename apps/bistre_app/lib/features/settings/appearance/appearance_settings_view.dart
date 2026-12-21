@@ -73,15 +73,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
-    _nameFocus.addListener(() {
-      if (!_nameFocus.hasFocus) _commitName();
-    });
-    _fontSizeFocus.addListener(() {
-      if (!_fontSizeFocus.hasFocus) _commitTypedFontSize();
-    });
-    _hexFocus.addListener(() {
-      if (!_hexFocus.hasFocus) _applyCustomHex();
-    });
+    void onBlur(FocusNode n, VoidCallback fn) =>
+        n.addListener(() => n.hasFocus ? null : fn());
+    onBlur(_nameFocus, _commitName);
+    onBlur(_fontSizeFocus, _commitTypedFontSize);
+    onBlur(_hexFocus, _applyCustomHex);
     _maybeExpandDisclosure(fromInit: true);
     _maybeScrollToPendingSection();
   }
