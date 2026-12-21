@@ -476,7 +476,6 @@ List<Widget> buildProviderFooterActions({
   required EngineProvider provider,
   required bool shareWithKey,
   required ValueChanged<bool> onShareWithKeyChanged,
-  required bool confirmDelete,
   required VoidCallback onSave,
   required VoidCallback onDeletePressed,
 }) => <Widget>[
@@ -514,14 +513,14 @@ List<Widget> buildProviderFooterActions({
             ),
           ),
         ),
-        EngravedButton(
-          label: confirmDelete
-              ? l10n.t(L10nKey.providerDeleteConfirm)
-              : l10n.t(L10nKey.providerDeleteButton),
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String>('provider_delete_${provider.id}'),
+          label: l10n.t(L10nKey.providerDeleteButton),
+          confirmLabel: l10n.t(L10nKey.providerDeleteConfirm),
           icon: BistreUiIcon.trash,
           iconSize: 13,
-          iconColor: theme.statusErr,
-          onPressed: onDeletePressed,
+          compact: false,
+          onConfirmed: onDeletePressed,
         ),
       ],
     ),

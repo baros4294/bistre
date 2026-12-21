@@ -82,20 +82,8 @@ class _GfmTableCardState extends State<GfmTableCard> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final colCount = widget.headers.length;
-    final textScale = MediaQuery.textScalerOf(context)
-        .scale(1.0)
-        .clamp(1.0, 2.0);
-    final maxCellWidth = 300.0 * textScale;
-
-    return _card(theme, l10n, colCount, maxCellWidth);
-  }
-
-  Widget _card(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    int colCount,
-    double maxCellWidth,
-  ) {
+    final maxCellWidth =
+        300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     final headerStyle = BistreTypography.labelStrong(
       theme.inkPrimary,
       config: theme.typography,
@@ -111,6 +99,10 @@ class _GfmTableCardState extends State<GfmTableCard> {
           final t => t,
         },
     ];
+    final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final altRowDec = BoxDecoration(
+      color: theme.bgSurface.withValues(alpha: 0.25),
+    );
 
     Widget cell(String text, TextStyle style, int col) => Padding(
       padding: const EdgeInsetsDirectional.symmetric(
@@ -169,49 +161,55 @@ class _GfmTableCardState extends State<GfmTableCard> {
           ),
         ),
         const FolioDivider(),
-        FocusableHorizontalScroller(
-          borderRadius: BistreRadius.card,
-          child: Table(
-            defaultColumnWidth: const IntrinsicColumnWidth(),
-            border: TableBorder.symmetric(
-              inside: BorderSide(
-                color: theme.borderHairline.withValues(alpha: 0.65),
+        LayoutBuilder(
+          builder: (_, c) => FocusableHorizontalScroller(
+            fadeColor: cardBg,
+            borderRadius: BistreRadius.card,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
               ),
-            ),
-            children: [
-              TableRow(
-                decoration: BoxDecoration(
-                  color: theme.bgSurface.withValues(alpha: 0.60),
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+                border: TableBorder.symmetric(
+                  inside: BorderSide(
+                    color: theme.borderHairline.withValues(alpha: 0.65),
+                  ),
                 ),
                 children: [
-                  for (var c = 0; c < colCount; c++)
-                    Semantics(
-                      header: true,
-                      child: cell(widget.headers[c], headerStyle, c),
+                  TableRow(
+                    decoration: BoxDecoration(
+                      color: theme.bgSurface.withValues(alpha: 0.60),
+                    ),
+                    children: [
+                      for (var c = 0; c < colCount; c++)
+                        Semantics(
+                          header: true,
+                          child: cell(widget.headers[c], headerStyle, c),
+                        ),
+                    ],
+                  ),
+                  for (var r = 0; r < widget.rows.length; r++)
+                    TableRow(
+                      decoration: r.isOdd ? altRowDec : null,
+                      children: [
+                        for (var c = 0; c < colCount; c++)
+                          Semantics(
+                            container: true,
+                            label: headerLabels[c],
+                            child: cell(
+                              c < widget.rows[r].length
+                                  ? widget.rows[r][c]
+                                  : '',
+                              cellStyle,
+                              c,
+                            ),
+                          ),
+                      ],
                     ),
                 ],
               ),
-              for (var r = 0; r < widget.rows.length; r++)
-                TableRow(
-                  decoration: r.isOdd
-                      ? BoxDecoration(
-                          color: theme.bgSurface.withValues(alpha: 0.25),
-                        )
-                      : null,
-                  children: [
-                    for (var c = 0; c < colCount; c++)
-                      Semantics(
-                        container: true,
-                        label: headerLabels[c],
-                        child: cell(
-                          c < widget.rows[r].length ? widget.rows[r][c] : '',
-                          cellStyle,
-                          c,
-                        ),
-                      ),
-                  ],
-                ),
-            ],
+            ),
           ),
         ),
       ],

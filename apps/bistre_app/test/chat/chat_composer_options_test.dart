@@ -5,7 +5,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
@@ -19,7 +21,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 
 Finder _formatChip(String val) => find.descendant(
@@ -557,4 +561,50 @@ void main() {
       expect(ctrl.toast.value?.key, L10nKey.toastSettingsReset);
     });
   });
+
+  testWidgets(
+    'Project chat composer folder button and Tools popover pick folder inline via saveProject',
+    (t) async {
+      const desktopHostChannel = MethodChannel('bistre/desktop_host');
+      var nextPick = '/books/picked-from-composer';
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            desktopHostChannel,
+            (call) async => call.method == 'pickLocalFolder' ? nextPick : null,
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(desktopHostChannel, null),
+      );
+      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final draft = c.threads.firstWhere((x) => x.title == 'Draft chapter');
+        await c.selectThread(draft.id);
+        await t.pumpAndSettle();
+        expect(c.workspaceRootPath, '/books/novel');
+
+        await tapSettled(t, find.byType(ComposerFolderButton));
+        expect(c.settingsOpen, isFalse);
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.workspaceRootPath, '/books/picked-from-composer');
+        expect(projects.single.folderPath, '/books/picked-from-composer');
+        expect(c.toastKey, L10nKey.toastSettingsSaved);
+
+        nextPick = '/books/picked-from-tools';
+        await tapSettled(t, find.byType(ComposerToolsControl));
+        await tapSettled(
+          t,
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentChooseFolder),
+          ),
+        );
+        expect(c.settingsOpen, isFalse);
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.workspaceRootPath, '/books/picked-from-tools');
+        expect(projects.single.folderPath, '/books/picked-from-tools');
+      });
+    },
+  );
 }

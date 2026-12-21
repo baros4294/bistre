@@ -31,6 +31,22 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   bool get dataWipePending => catalog.library.wipePending;
 
+  void openProjectEditor(String projectId) {
+    catalog.editingProjectId = projectId;
+    prefs.openInlineEditor(project: true);
+    notify(StoreMask.catalog | StoreMask.prefs);
+  }
+
+  void openProjectSettings([String? projectId]) {
+    if (projectId != null) catalog.editingProjectId = projectId;
+    openSettings(SettingsTab.projects);
+  }
+
+  void openAssistantSettings([String? assistantId]) {
+    if (assistantId != null) catalog.editingAssistantId = assistantId;
+    openSettings(SettingsTab.assistants);
+  }
+
   @override
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
@@ -287,7 +303,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
-  Future<void> _persistMcpServers({L10nKey? toast}) async {
+  @override
+  Future<void> persistMcpServers({L10nKey? toast}) async {
     final payload = jsonEncode(
       catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
     );
@@ -324,15 +341,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.mcpServers = catalog.mcpServers
         .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
-    return _persistMcpServers();
+    return persistMcpServers();
   }
 
-  Future<void> removeMcpServer(String serverId) {
-    catalog.mcpServers = catalog.mcpServers
-        .where((s) => s.id != serverId)
-        .toList(growable: false);
-    return _persistMcpServers(toast: L10nKey.toastDeleted);
-  }
+  Future<void> removeMcpServer(String serverId) async =>
+      catalog.pendingDeletes.removeMcpServer(this, serverId);
 
   /// One page of MCP Registry results; `null` when the registry could not be reached.
   Future<EngineMcpRegistryPage?> searchMcpRegistry(

@@ -13,7 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart'
-    show SettingsInlineError, SettingsInputActionBar, settingsDropdownOptions;
+    show SettingsInputActionBar, settingsDropdownOptions;
 
 /// Keyless web search configuration card (`Off | Free | SearXNG | Custom`).
 class WebSearchSettingsCard extends StatefulWidget {
@@ -168,6 +168,9 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 placeholder: _selectedMode == 'searxng'
                     ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
                     : l10n.t(L10nKey.providerFieldBaseUrl),
+                errorText: _urlInvalid
+                    ? l10n.t(L10nKey.settingsAgentInvalidUrl)
+                    : null,
                 actionLabel: l10n.t(L10nKey.threadSave),
                 submitOnEnter: true,
                 onChanged: (_) {
@@ -175,10 +178,6 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 },
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
-              if (_urlInvalid)
-                SettingsInlineError(
-                  message: l10n.t(L10nKey.settingsAgentInvalidUrl),
-                ),
             ],
           ],
         ),

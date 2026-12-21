@@ -202,6 +202,16 @@ impl IpcRawClient {
         encoded.map(|raw| decode_base64(&raw)).transpose()
     }
 
+    /// Sends a base64-encoded dictation WAV clip to `bistre-daemon` for transcription.
+    pub async fn transcribe_dictation_audio(&self, wav_bytes: &[u8]) -> BistreResult<String> {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+        let payload = self
+            .call_raw("transcribe_dictation_audio", serde_json::json!([encoded]))
+            .await?;
+        serde_json::from_value(payload)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
+    }
+
     /// Forwards a Linux desktop helper action (`pick_folder`, `notify`, `open_*`, `speak_*`) to `bistre-daemon`.
     pub async fn linux_host_call(&self, action: String, args: Value) -> BistreResult<Value> {
         self.call_raw("_host_linux_call", serde_json::json!([action, args]))

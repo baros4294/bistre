@@ -163,6 +163,7 @@ class SettingsLabeledInput extends StatelessWidget {
     required this.placeholder,
     required this.onSubmitted,
     this.maxLines = 1,
+    this.errorText,
     this.onChanged,
   });
 
@@ -171,6 +172,7 @@ class SettingsLabeledInput extends StatelessWidget {
   final FocusNode focusNode;
   final String placeholder;
   final int maxLines;
+  final String? errorText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
 
@@ -187,6 +189,7 @@ class SettingsLabeledInput extends StatelessWidget {
           focusNode: focusNode,
           placeholder: placeholder,
           semanticsLabel: label,
+          errorText: errorText,
           maxLines: maxLines,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
@@ -208,6 +211,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.onAction,
     this.onChanged,
     this.semanticsLabel,
+    this.errorText,
     this.actionLeading,
     this.primaryAction = false,
     this.actionEnabled = true,
@@ -226,6 +230,7 @@ class SettingsInputActionBar extends StatelessWidget {
   final VoidCallback? onAction;
   final ValueChanged<String>? onChanged;
   final String? semanticsLabel;
+  final String? errorText;
   final Widget? actionLeading;
   final bool primaryAction;
   final bool actionEnabled;
@@ -240,6 +245,7 @@ class SettingsInputActionBar extends StatelessWidget {
     focusNode: focusNode,
     placeholder: placeholder,
     semanticsLabel: semanticsLabel ?? placeholder,
+    errorText: errorText,
     maxLines: maxLines,
     compact: compact,
     submitOnEnter: submitOnEnter,
@@ -256,9 +262,13 @@ class SettingsInputActionBar extends StatelessWidget {
       leading: actionLeading,
       onPressed: actionEnabled ? (onAction ?? onSubmit) : null,
     );
+    final hasError = errorText != null && errorText!.isNotEmpty;
     final top = narrow
         ? field
         : Row(
+            crossAxisAlignment: hasError
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               Expanded(child: field),
               const SizedBox(width: BistreSpacing.s8),

@@ -1,6 +1,9 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -469,4 +472,117 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'WebSearchSettingsCard and BudgetSafetySettingsView bind inline errorText and clear on edit',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Budget chat');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_web_budget_err');
+      await ctrl.selectThread(thread.id);
+
+      final l = await pumpFresh(
+        t,
+        SingleChildScrollView(child: WebSearchSettingsCard(controller: ctrl)),
+        size: const Size(760, 600),
+        settle: true,
+      );
+      await pickDropdownOption(
+        t,
+        find.byKey(const ValueKey<String>('web_search_provider_dropdown')),
+        l.t(L10nKey.settingsAgentWebSearxng),
+      );
+      final urlIn = find.byType(QuillInput).first;
+      await t.enterText(_in(urlIn, find.byType(EditableText)), 'not-url');
+      await tapSettled(t, _btn(l.t(L10nKey.threadSave)));
+      expect(
+        t.widget<QuillInput>(urlIn).errorText,
+        l.t(L10nKey.settingsAgentInvalidUrl),
+      );
+      await t.enterText(
+        _in(urlIn, find.byType(EditableText)),
+        'https://search.example',
+      );
+      await t.pump();
+      expect(t.widget<QuillInput>(urlIn).errorText, isNull);
+
+      final l2 = await pumpFresh(
+        t,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(820, 1400),
+        settle: true,
+      );
+      final dailyIn = find.byType(QuillInput).first;
+      final chatIn = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l2.t(L10nKey.settingsBudgetChatLimit),
+      );
+      final applyBtns = _btn(l2.t(L10nKey.settingsBudgetApplyAmount));
+      await t.enterText(_in(dailyIn, find.byType(EditableText)), '-2');
+      await tapSettled(t, applyBtns.first);
+      expect(t.widget<QuillInput>(dailyIn).errorText, isNotNull);
+      await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
+      await t.pump();
+      expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
+
+      await t.enterText(_in(chatIn, find.byType(EditableText)), '0');
+      await tapSettled(t, applyBtns.last);
+      expect(t.widget<QuillInput>(chatIn).errorText, isNotNull);
+      await t.enterText(_in(chatIn, find.byType(EditableText)), '2');
+      await t.pump();
+      expect(t.widget<QuillInput>(chatIn).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'Sidebar project buttons open inline modal over chat, save, and link to Settings',
+    (t) async {
+      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final sb = find.byType(FolioSidebar);
+        await tapSettled(
+          t,
+          _in(sb, iconButtonByLabel(s.t(L10nKey.settingsProjectsNew))),
+        );
+        expect(c.settingsOpen, isFalse);
+        expect(c.projectEditorOpen, isTrue);
+        final modal = find.byType(InlineProjectEditorModal);
+        expect(modal, findsOneWidget);
+
+        await t.enterText(_in(modal, find.byType(EditableText)).first, 'Atlas');
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsProjectsCreate))),
+        );
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(projects.map((p) => p.name), contains('Atlas'));
+        expect(c.toastKey, L10nKey.toastSettingsSaved);
+
+        await tapSettled(
+          t,
+          _in(
+            sb,
+            iconButtonByLabel(
+              s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
+            ),
+          ),
+        );
+        expect(modal, findsOneWidget);
+        expect(_in(modal, find.text('/books/novel')), findsOneWidget);
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.projects);
+        expect(find.byType(ProjectsSettingsView), findsOneWidget);
+      });
+    },
+  );
 }

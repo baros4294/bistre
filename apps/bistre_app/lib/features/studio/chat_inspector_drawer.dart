@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -34,9 +35,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   final TextEditingController _modelOverrideCtrl = TextEditingController();
   final FocusNode _modelOverrideFocus = FocusNode();
   String? _syncedThreadId;
-
-  /// Clear messages was pressed once in this chat; the next press clears.
-  bool _confirmClear = false;
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
@@ -94,7 +92,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     if (t.id == _syncedThreadId) return;
     _flushPendingPrompt();
     _syncedThreadId = t.id;
-    _confirmClear = false;
     _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
     _promptCtrl.text = _unsavedPrompt[t.id] ?? storedPrompt;
     _modelOverrideCtrl.text = _unsavedModel[t.id] ?? storedModel;
@@ -504,29 +501,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       ),
                       const SizedBox(height: 8),
                       // Clearing cannot be undone: the first press asks, the second clears.
-                      EngravedButton(
-                        label: l10n.t(
-                          _confirmClear
-                              ? L10nKey.chatInspectorClearConfirm
-                              : L10nKey.chatInspectorClearMessages,
-                        ),
-                        compact: true,
+                      BistreTwoPressConfirmButton.labeled(
+                        label: l10n.t(L10nKey.chatInspectorClearMessages),
+                        confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
                         icon: BistreUiIcon.trash,
-                        iconColor: _confirmClear
-                            ? theme.statusErr
-                            : theme.inkSecondary,
-                        onPressed:
+                        iconSize: 13,
+                        enabled:
                             !ctrl.isStreaming &&
-                                ctrl.visibleBranchNodes.isNotEmpty
-                            ? () {
-                                if (!_confirmClear) {
-                                  setState(() => _confirmClear = true);
-                                  return;
-                                }
-                                setState(() => _confirmClear = false);
-                                unawaited(ctrl.clearActiveMessages());
-                              }
-                            : null,
+                            ctrl.visibleBranchNodes.isNotEmpty,
+                        onConfirmed: () =>
+                            unawaited(ctrl.clearActiveMessages()),
                       ),
 
                       const SizedBox(height: 20),

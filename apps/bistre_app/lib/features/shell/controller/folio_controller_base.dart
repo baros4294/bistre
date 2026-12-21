@@ -405,6 +405,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> flushPendingDeletes();
   Future<void> flushPendingNodeDeletes({String? threadId});
   List<EngineThread> withoutPendingDeletes(List<EngineThread> threads);
+  Future<void> persistMcpServers({L10nKey? toast});
   Future<int?> fetchModelsForProvider(
     String providerId, {
     bool showErrorToast = false,
@@ -475,12 +476,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
   void closeInlineEditor({required bool project, bool respectGuard = false}) {
-    if (prefs.dismissInlineEditor(
-      project: project,
-      respectGuard: respectGuard,
-    )) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
       notify(StoreMask.prefs);
-    }
   }
 
   void dismissProjectEditor() =>

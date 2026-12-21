@@ -200,9 +200,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
     if (ctrl.settingsOpen) {
       _lastRootBackAt = null;
-      if (_settingsBackHandler?.call() != true) {
-        ctrl.closeSettings();
-      }
+      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
     final dismissals = <(bool, VoidCallback)>[
