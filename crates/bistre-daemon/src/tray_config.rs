@@ -9,7 +9,7 @@ pub(crate) const UI_PREFS_KV_KEY: &str = "settings.ui_prefs";
 /// `kv_meta` key storing localized tray menu labels (`{"quickAsk":"...","open":"...","quit":"..."}`).
 pub(crate) const TRAY_LABELS_KV_KEY: &str = "settings.tray_labels";
 /// `kv_meta` key storing the live Linux global hotkey registration status for Settings > Shortcuts.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub(crate) const HOTKEY_STATUS_KV_KEY: &str = "runtime.quick_entry_hotkey_status";
 /// Default quick-entry shortcut combo (matches Dart `kDefaultQuickEntryShortcut`).
 pub(crate) const DEFAULT_QUICK_ENTRY_SHORTCUT: &str = "Ctrl+Alt+Shift+B";

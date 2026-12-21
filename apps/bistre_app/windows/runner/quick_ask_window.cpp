@@ -4,11 +4,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
-#include "host_clipboard.h"
+#include "host_drop.h"
 #include "utils.h"
 
 namespace {

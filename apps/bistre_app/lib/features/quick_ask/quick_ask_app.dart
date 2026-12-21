@@ -7,6 +7,7 @@ import '../../app/app_appearance.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/smooth_scroll.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -238,6 +239,42 @@ class QuickAskAttachmentChip extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Live-region status notice for global Quick Entry shortcut conflicts or
+/// unsupported Linux desktop sessions in Settings > Shortcuts.
+class QuickEntryNoticeText extends StatelessWidget {
+  const QuickEntryNoticeText({super.key, required this.combo});
+
+  final String combo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final refused = BistreDesktopHost.quickEntryRefused;
+    return ListenableBuilder(
+      listenable: BistreQuickAskHost.quickEntryNoticeListenable(refused),
+      builder: (_, _) {
+        final key = BistreQuickAskHost.quickEntryNoticeKey(
+          combo,
+          refused.value,
+        );
+        if (key == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(top: 6),
+          child: Semantics(
+            liveRegion: true,
+            child: InkText(
+              l10n.t(key),
+              role: InkTextRole.captionMeta,
+              color: theme.statusWarn,
+            ),
+          ),
+        );
+      },
     );
   }
 }

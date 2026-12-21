@@ -17,6 +17,7 @@ use tokio::net::UnixStream;
 #[cfg(target_os = "linux")]
 use tokio::sync::Notify;
 
+#[cfg(target_os = "linux")]
 pub(crate) use crate::hotkey_spec::HotkeySpec;
 
 /// Parses a local X11 `DISPLAY` string (`:0`, `:1.0`, `unix:0`) into its display number.
