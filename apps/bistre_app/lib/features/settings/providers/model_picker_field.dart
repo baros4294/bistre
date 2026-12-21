@@ -17,7 +17,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_helpers.dart' show rebindListenable;
 import '../shell/settings_rows.dart';
 
 /// The model field: one combobox. Focusing or clicking it opens the provider's models
@@ -75,11 +74,10 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   @override
   void didUpdateWidget(ModelPickerField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.focusNode,
-      widget.focusNode,
-      _onInputFocusChanged,
-    );
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onInputFocusChanged);
+      widget.focusNode.addListener(_onInputFocusChanged);
+    }
   }
 
   @override
@@ -368,67 +366,63 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                 child: FocusScope(
                   node: _overlayScope,
                   onKeyEvent: _onOverlayKey,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: width,
-                      maxWidth: width,
-                      maxHeight: v.maxHeight,
-                    ),
-                    child: FolioSurface(
-                      key: const ValueKey<String>('model_picker_popover'),
-                      tone: FolioTone.elevated,
-                      borderRadius: BistreRadius.r12,
-                      padding: BistreSpacing.xy(8, 8),
-                      boxShadow: theme.floatingShadow,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          BistreListboxLiveAnnouncement(announcement: activeId),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkText.caption(
+                  child:
+                      FolioSurface(
+                        key: const ValueKey<String>('model_picker_popover'),
+                        tone: FolioTone.elevated,
+                        borderRadius: BistreRadius.r12,
+                        padding: BistreSpacing.xy(8, 8),
+                        boxShadow: theme.floatingShadow,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            BistreListboxLiveAnnouncement(
+                              announcement: activeId,
+                            ),
+                            Row(
+                              children: [
+                                InkText.caption(
                                   l10n.t(
                                     loading
                                         ? L10nKey.providerActionLoadingModels
                                         : L10nKey.providerFieldModel,
                                   ),
                                   color: theme.inkMuted,
+                                ).exp,
+                                EngravedButton(
+                                  label: l10n.t(
+                                    L10nKey.providerActionLoadModels,
+                                  ),
+                                  compact: true,
+                                  onPressed: (loading || pid.isEmpty)
+                                      ? null
+                                      : () => unawaited(
+                                          ctrl.fetchModelsForProvider(pid),
+                                        ),
                                 ),
-                              ),
-                              EngravedButton(
-                                label: l10n.t(L10nKey.providerActionLoadModels),
-                                compact: true,
-                                onPressed: (loading || pid.isEmpty)
-                                    ? null
-                                    : () => unawaited(
-                                        ctrl.fetchModelsForProvider(pid),
-                                      ),
-                              ),
-                              const SizedBox(width: 4),
-                              bistreCloseButton(
-                                l10n.t(L10nKey.shellClose),
-                                () => _close(restoreFocus: true),
-                                size: 12,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          if (matches.isEmpty)
-                            BistreLiveStatus.text(
-                              l10n.t(
-                                loading
-                                    ? L10nKey.providerActionLoadingModels
-                                    : L10nKey.settingsModelNoLoaded,
-                              ),
-                              color: theme.inkMuted,
-                              padding: BistreSpacing.xy(8, 6),
-                              debounce: BistreLiveStatus.defaultDebounce,
-                            )
-                          else
-                            Flexible(
-                              child: SizedBox(
+                                const SizedBox(width: 4),
+                                bistreCloseButton(
+                                  l10n.t(L10nKey.shellClose),
+                                  () => _close(restoreFocus: true),
+                                  size: 12,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            if (matches.isEmpty)
+                              BistreLiveStatus.text(
+                                l10n.t(
+                                  loading
+                                      ? L10nKey.providerActionLoadingModels
+                                      : L10nKey.settingsModelNoLoaded,
+                                ),
+                                color: theme.inkMuted,
+                                padding: BistreSpacing.xy(8, 6),
+                                debounce: BistreLiveStatus.defaultDebounce,
+                              )
+                            else
+                              SizedBox(
                                 height: listH,
                                 child: ExcludeFocus(
                                   child: ScrollEdgeFade(
@@ -447,12 +441,14 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                        ],
+                              ).flexible,
+                          ],
+                        ),
+                      ).constrain(
+                        minWidth: width,
+                        maxWidth: width,
+                        maxHeight: v.maxHeight,
                       ),
-                    ),
-                  ),
                 ),
               ),
             ),

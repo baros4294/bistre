@@ -95,9 +95,8 @@ class QuillInlineError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 6),
-      child: Semantics(
+    return const EdgeInsetsDirectional.only(top: 6).pad(
+      Semantics(
         liveRegion: true,
         child: InkText.caption(message, color: theme.statusErr),
       ),

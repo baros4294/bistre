@@ -135,17 +135,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: BistreIconButton(
-        icon: BistreUiIcon.close,
+      trailing: bistreCloseButton(
+        l10n.t(L10nKey.shellClose),
+        widget.onClose,
         size: 14,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.shellClose),
-        onPressed: widget.onClose,
       ),
       children: [
         _buildFilterBar(l10n, ctrl),
         const FolioDivider(),
-        Flexible(child: _buildResultsBody(context, theme, l10n, clampedIndex)),
+        _buildResultsBody(context, theme, l10n, clampedIndex).flexible,
       ],
     );
   }
@@ -153,9 +151,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   Widget _buildFilterBar(
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => Padding(
-    padding: BistreSpacing.xy(14, 8),
-    child: Wrap(
+  ) => BistreSpacing.xy(14, 8).pad(
+    Wrap(
       spacing: 6,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -215,9 +212,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     int clampedIndex,
   ) {
     if (queryController.text.trim().isEmpty) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-        child: InkText.compact(
+      return (const EdgeInsetsDirectional.all(BistreSpacing.s24)).pad(
+        InkText.compact(
           l10n.t(L10nKey.searchEmptyPrompt),
           color: theme.inkMuted,
           textAlign: TextAlign.center,
@@ -248,31 +244,29 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         status(BistreSpacing.steb(14, 6, 14, 2)),
-        Flexible(
-          child: ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgElevated,
-            controller: scrollCtrl,
-            padding: BistreSpacing.steb(8, 4, 8, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < _hits.length; i++)
-                  GlobalSearchHitCard(
-                    key: itemKeys.putIfAbsent(i, GlobalKey.new),
-                    controller: widget.controller,
-                    hit: _hits[i],
-                    isSelected: i == clampedIndex,
-                    use24Hour: use24Hour,
-                    onHoverEnter: () {
-                      if (selectedIndex != i) setState(() => selectedIndex = i);
-                    },
-                    onTap: () => _activateHit(_hits[i]),
-                  ),
-              ],
-            ),
+        ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgElevated,
+          controller: scrollCtrl,
+          padding: BistreSpacing.steb(8, 4, 8, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < _hits.length; i++)
+                GlobalSearchHitCard(
+                  key: itemKeys.putIfAbsent(i, GlobalKey.new),
+                  controller: widget.controller,
+                  hit: _hits[i],
+                  isSelected: i == clampedIndex,
+                  use24Hour: use24Hour,
+                  onHoverEnter: () {
+                    if (selectedIndex != i) setState(() => selectedIndex = i);
+                  },
+                  onTap: () => _activateHit(_hits[i]),
+                ),
+            ],
           ),
-        ),
+        ).flexible,
       ],
     );
   }

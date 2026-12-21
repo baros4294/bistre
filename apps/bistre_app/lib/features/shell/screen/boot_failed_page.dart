@@ -62,15 +62,12 @@ class _BootFailedPageState extends State<BootFailedPage> {
   bool _copied = false;
 
   Future<void> _copyDetails() async {
-    await Clipboard.setData(
-      ClipboardData(
-        text: BootFailedPage.buildDiagnosticReport(
-          diagnosticKey: widget.diagnosticKey,
-          diagnosticDetail: widget.diagnosticDetail,
-          bootDataDir: widget.bootDataDir,
-        ),
-      ),
+    final text = BootFailedPage.buildDiagnosticReport(
+      diagnosticKey: widget.diagnosticKey,
+      diagnosticDetail: widget.diagnosticDetail,
+      bootDataDir: widget.bootDataDir,
     );
+    await Clipboard.setData(ClipboardData(text: text));
     if (mounted) setState(() => _copied = true);
   }
 
@@ -106,8 +103,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final diagKey = widget.diagnosticKey ?? '',
+        l10n = BistreLocalizations.of(context),
+        diagKey = widget.diagnosticKey ?? '',
         dir = widget.bootDataDir?.trim() ?? '';
     final detail = diagKey.isNotEmpty && diagKey != L10nKey.bootFailed.key
         ? (l10n.hasKey(diagKey) ? l10n.tRawKey(diagKey) : diagKey)
@@ -116,62 +113,52 @@ class _BootFailedPageState extends State<BootFailedPage> {
         widget.isDesktopOverride ??
         (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     final dataDir = isDesktop && dir.isNotEmpty && dir != 'memory' ? dir : null;
-    InkText centered(
-      String s, {
-      InkTextRole role = InkTextRole.captionMeta,
-      Color? color,
-    }) => InkText(s, role: role, color: color, textAlign: TextAlign.center);
+    InkText cap(String s, [Color? color]) =>
+        InkText.caption(s, color: color, textAlign: TextAlign.center);
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 460),
-          padding: const EdgeInsets.all(BistreSpacing.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    centered(
-                      l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      centered(detail),
+      child: const EdgeInsets.all(BistreSpacing.s24)
+          .pad(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkText(
+                        l10n.t(L10nKey.bootFailed),
+                        role: InkTextRole.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      if (detail != null) ...[
+                        const SizedBox(height: BistreSpacing.s8),
+                        cap(detail),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: BistreSpacing.s16),
-              _buildActions(l10n, dataDir),
-              const SizedBox(height: BistreSpacing.s16),
-              centered(
-                l10n.t(L10nKey.bootSupportHint),
-                color: theme.inkSecondary,
-              ),
-              const SizedBox(height: 4),
-              BistreInteractive(
-                semanticsLabel: l10n.t(L10nKey.bootSupportLink),
-                onTap: () => unawaited(
-                  BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
-                ),
-                builder: (_, _, _) => Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: centered(
-                    l10n.t(L10nKey.bootSupportLink),
-                    color: theme.accentBrass,
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
+                const SizedBox(height: BistreSpacing.s16),
+                _buildActions(l10n, dataDir),
+                const SizedBox(height: BistreSpacing.s16),
+                cap(l10n.t(L10nKey.bootSupportHint), theme.inkSecondary),
+                const SizedBox(height: 4),
+                BistreInteractive(
+                  semanticsLabel: l10n.t(L10nKey.bootSupportLink),
+                  onTap: () => unawaited(
+                    BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
+                  ),
+                  builder: (_, _, _) => const EdgeInsets.all(4).pad(
+                    cap(l10n.t(L10nKey.bootSupportLink), theme.accentBrass),
+                  ),
+                ),
+              ],
+            ),
+          )
+          .constrain(maxWidth: 460)
+          .centered,
     );
   }
 }

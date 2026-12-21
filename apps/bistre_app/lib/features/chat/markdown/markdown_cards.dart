@@ -80,19 +80,16 @@ class GfmTableCard extends StatelessWidget {
       color: theme.bgSurface.withValues(alpha: 0.25),
     );
 
-    Widget cell(String text, TextStyle style, int col) => Padding(
-      padding: BistreSpacing.xy(14, 8),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxCellWidth),
-        child: InlineRichText(
-          text: text,
-          baseStyle: style,
-          textAlign: col < alignments.length
-              ? alignments[col]
-              : TextAlign.start,
-        ),
-      ),
-    );
+    Widget cell(String text, TextStyle style, int col) =>
+        BistreSpacing.xy(14, 8).pad(
+          InlineRichText(
+            text: text,
+            baseStyle: style,
+            textAlign: col < alignments.length
+                ? alignments[col]
+                : TextAlign.start,
+          ).constrain(maxWidth: maxCellWidth),
+        );
 
     return buildMarkdownCardFrame(
       theme,
@@ -100,9 +97,8 @@ class GfmTableCard extends StatelessWidget {
         SelectionContainer.disabled(
           child: ColoredBox(
             color: theme.bgSurface,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
-              child: Row(
+            child: (const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5)).pad(
+              Row(
                 children: [
                   const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
                   const Spacer(),
@@ -127,49 +123,44 @@ class GfmTableCard extends StatelessWidget {
           builder: (_, c) => FocusableHorizontalScroller(
             fadeColor: cardBg,
             borderRadius: BistreRadius.card,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
-              ),
-              child: Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-                border: TableBorder.symmetric(
-                  inside: BorderSide(
-                    color: theme.borderHairline.withValues(alpha: 0.65),
-                  ),
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+              border: TableBorder.symmetric(
+                inside: BorderSide(
+                  color: theme.borderHairline.withValues(alpha: 0.65),
                 ),
-                children: [
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: theme.bgSurface.withValues(alpha: 0.60),
+                  ),
+                  children: [
+                    for (var c = 0; c < colCount; c++)
+                      Semantics(
+                        header: true,
+                        child: cell(headers[c], headerStyle, c),
+                      ),
+                  ],
+                ),
+                for (var r = 0; r < rows.length; r++)
                   TableRow(
-                    decoration: BoxDecoration(
-                      color: theme.bgSurface.withValues(alpha: 0.60),
-                    ),
+                    decoration: r.isOdd ? altRowDec : null,
                     children: [
                       for (var c = 0; c < colCount; c++)
                         Semantics(
-                          header: true,
-                          child: cell(headers[c], headerStyle, c),
+                          container: true,
+                          label: headerLabels[c],
+                          child: cell(
+                            c < rows[r].length ? rows[r][c] : '',
+                            cellStyle,
+                            c,
+                          ),
                         ),
                     ],
                   ),
-                  for (var r = 0; r < rows.length; r++)
-                    TableRow(
-                      decoration: r.isOdd ? altRowDec : null,
-                      children: [
-                        for (var c = 0; c < colCount; c++)
-                          Semantics(
-                            container: true,
-                            label: headerLabels[c],
-                            child: cell(
-                              c < rows[r].length ? rows[r][c] : '',
-                              cellStyle,
-                              c,
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
+              ],
+            ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
           ),
         ),
       ],
@@ -190,26 +181,19 @@ class TaskCheckbox extends StatelessWidget {
       checked: checked,
       readOnly: true,
       child: SelectionContainer.disabled(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: 3, end: 8),
-          child: SizedBox(
+        child: (const EdgeInsetsDirectional.only(top: 3, end: 8)).pad(
+          SizedBox(
             width: side,
             height: side,
-            child: DecoratedBox(
-              decoration: bistreBox(
-                color: checked ? theme.accentWax : theme.bgCanvas,
-                borderColor: checked ? theme.accentWax : theme.borderControl,
-                borderWidth: 1.2,
-                radius: BistreRadius.tiny,
-              ),
+            child: bistrePanel(
+              checked ? theme.accentWax : theme.bgCanvas,
+              radius: BistreRadius.tiny,
+              border: checked ? theme.accentWax : theme.borderControl,
+              borderWidth: 1.2,
               child: checked
-                  ? Center(
-                      child: BistreIcon(
-                        BistreUiIcon.check,
-                        size: side * 0.72,
-                        color: theme.onAccentWax,
-                      ),
-                    )
+                  ? BistreUiIcon.check
+                        .glyph(side * 0.72, theme.onAccentWax)
+                        .centered
                   : null,
             ),
           ),
@@ -254,13 +238,10 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               pressScale: 1.0,
               focusBorderRadius: 0,
               onTap: _toggle,
-              builder: (_, hovered, _) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hovered ? theme.hoverTint : null,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
-                  child: Row(
+              builder: (_, hovered, _) => bistrePanel(
+                hovered ? theme.hoverTint : null,
+                child: (const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8)).pad(
+                  Row(
                     children: [
                       BistreIcon(
                         _open
@@ -270,15 +251,13 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
                         color: theme.inkSecondary,
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: InlineRichText(
-                          text: label,
-                          baseStyle: BistreTypography.labelStrong(
-                            theme.inkPrimary,
-                            config: theme.typography,
-                          ),
+                      InlineRichText(
+                        text: label,
+                        baseStyle: BistreTypography.labelStrong(
+                          theme.inkPrimary,
+                          config: theme.typography,
                         ),
-                      ),
+                      ).exp,
                     ],
                   ),
                 ),
@@ -291,10 +270,8 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const FolioDivider(),
-                Padding(
-                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s12),
-                  child: widget.child,
-                ),
+                (const EdgeInsetsDirectional.all(BistreSpacing.s12))
+                    .pad(widget.child),
               ],
             ),
           ),

@@ -35,9 +35,8 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
       builder: (context, snap) {
         final rows = snap.data ?? const [];
         if (rows.isEmpty) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s24),
-          child: BistreSettingsSection(
+        return (const EdgeInsetsDirectional.only(top: BistreSpacing.s24)).pad(
+          BistreSettingsSection(
             title: l10n.t(L10nKey.settingsDefaultModelsUsageHeading),
             children: [
               for (final u in rows)

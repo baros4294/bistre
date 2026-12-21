@@ -290,9 +290,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.all(16),
-            child: Column(
+          const EdgeInsetsDirectional.all(16).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (ctrl.activeGitBranch.isNotEmpty) ...[
@@ -310,16 +309,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       children: [
                         const BistreIcon.accent(BistreUiIcon.folder, size: 13),
                         const SizedBox(width: 8),
-                        Expanded(
-                          child: OwnDirection(
-                            text: folder,
-                            child: InkText(
-                              folder,
-                              role: InkTextRole.codeBlock,
-                              singleLine: true,
-                            ),
+                        OwnDirection(
+                          text: folder,
+                          child: InkText(
+                            folder,
+                            role: InkTextRole.codeBlock,
+                            singleLine: true,
                           ),
-                        ),
+                        ).exp,
                         bistreCloseButton(
                           tr(L10nKey.settingsAgentRemoveFolder, {
                             'folder': folder,
@@ -519,12 +516,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     children: [
                       const BistreIcon.accent(BistreUiIcon.server),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: SettingsPageHeader(
-                          title: tr(L10nKey.settingsAgentMcpTitle),
-                          role: InkTextRole.titleMedium,
-                        ),
-                      ),
+                      SettingsPageHeader(
+                        title: tr(L10nKey.settingsAgentMcpTitle),
+                        role: InkTextRole.titleMedium,
+                      ).exp,
                       if (!narrowMcp) ...[
                         const SizedBox(width: 8),
                         Wrap(
@@ -551,21 +546,18 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     ],
                     const SizedBox(height: 6),
                   ],
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: BistreSegmentedControl<String>(
-                      semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
-                      selected: _mcpTransport,
-                      onSelected: (v) => setState(() {
-                        _mcpTransport = v;
-                        _mcpErrors[0] = _mcpErrors[1] = null;
-                      }),
-                      options: settingsSegmentedOptions(l10n, const [
-                        ('http', L10nKey.settingsAgentTransportHttp),
-                        ('stdio', L10nKey.settingsAgentTransportStdio),
-                      ]),
-                    ),
-                  ),
+                  BistreSegmentedControl<String>(
+                    semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
+                    selected: _mcpTransport,
+                    onSelected: (v) => setState(() {
+                      _mcpTransport = v;
+                      _mcpErrors[0] = _mcpErrors[1] = null;
+                    }),
+                    options: settingsSegmentedOptions(l10n, const [
+                      ('http', L10nKey.settingsAgentTransportHttp),
+                      ('stdio', L10nKey.settingsAgentTransportStdio),
+                    ]),
+                  ).align(AlignmentDirectional.centerStart),
                   if (narrowMcp) ...[
                     const SizedBox(height: 8),
                     BistreActionBar(secondary: secondaryActions),
@@ -585,25 +577,22 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ],
                     ),
                   const SizedBox(height: 10),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: EngravedButton(
-                      label: tr(L10nKey.settingsAgentMcpAdd),
-                      primary: true,
-                      compact: true,
-                      onPressed: () => unawaited(_addMcpServer()),
-                    ),
-                  ),
+                  EngravedButton(
+                    label: tr(L10nKey.settingsAgentMcpAdd),
+                    primary: true,
+                    compact: true,
+                    onPressed: () => unawaited(_addMcpServer()),
+                  ).align(AlignmentDirectional.centerEnd),
                   DisclosureReveal(
                     open: _registryOpen,
-                    childBuilder: (_) => Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 12),
-                      child: BistreSettingAnchor(
-                        anchorKey: 'agent.mcp.registry',
-                        borderRadius: BistreRadius.control,
-                        child: McpRegistryBrowser(controller: ctrl),
-                      ),
-                    ),
+                    childBuilder: (_) =>
+                        const EdgeInsetsDirectional.only(top: 12).pad(
+                          BistreSettingAnchor(
+                            anchorKey: 'agent.mcp.registry',
+                            borderRadius: BistreRadius.control,
+                            child: McpRegistryBrowser(controller: ctrl),
+                          ),
+                        ),
                   ),
                 ],
               );
@@ -680,22 +669,20 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               reduceMotionOverride: ctrl.reduceMotionOverride,
               onChanged: (v) => unawaited(_togglePhoneUse(v)),
               bottom: isAndroid
-                  ? Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ctrl.androidAccessibilityStatus.enabled
-                          ? BistreStatusNote(
-                              label: tr(L10nKey.settingsAgentPhoneUseEnabled),
-                            )
-                          : compactBtn(
-                              L10nKey.settingsAgentPhoneUseSetup,
-                              () => unawaited(
-                                showAndroidPhoneUseSetupModal(
-                                  context,
-                                  controller: ctrl,
+                  ? (ctrl.androidAccessibilityStatus.enabled
+                            ? BistreStatusNote(
+                                label: tr(L10nKey.settingsAgentPhoneUseEnabled),
+                              )
+                            : compactBtn(
+                                L10nKey.settingsAgentPhoneUseSetup,
+                                () => unawaited(
+                                  showAndroidPhoneUseSetupModal(
+                                    context,
+                                    controller: ctrl,
+                                  ),
                                 ),
-                              ),
-                            ),
-                    )
+                              ))
+                        .align(AlignmentDirectional.centerStart)
                   : null,
             ),
           if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),

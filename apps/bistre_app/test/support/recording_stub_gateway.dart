@@ -40,6 +40,7 @@ class RecordingStubGateway implements BistreEngineGateway {
   final List<EngineAssistant> assistants;
   final List<EngineThread> threads = <EngineThread>[];
   final List<EngineNode> nodes = <EngineNode>[];
+  final List<EnginePromptTemplate> promptTemplates = <EnginePromptTemplate>[];
   final Map<String, String> drafts = <String, String>{};
   final Map<String, String> kvMeta = <String, String>{};
   final List<StubCall> calls = <StubCall>[];

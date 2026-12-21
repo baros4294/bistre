@@ -28,10 +28,9 @@ class UserAvatarThumb extends StatelessWidget {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final decodePx = (size * dpr).round().clamp(16, 256);
     final iconColor = fallbackColor ?? theme.inkMuted;
-    final fallback = BistreIcon(
-      fallbackIcon,
-      size: (size * 0.52).clamp(11.0, 20.0),
-      color: iconColor,
+    final fallback = fallbackIcon.glyph(
+      (size * 0.52).clamp(11.0, 20.0),
+      iconColor,
     );
 
     final trimmed = path.trim();

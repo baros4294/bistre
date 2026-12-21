@@ -1,0 +1,406 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
+import '../../../platform/file_transfer_host.dart';
+import '../../../platform/pasted_file_staging.dart';
+import '../../shell/controller/folio_controller.dart';
+import 'prompt_library_ops.dart';
+import 'prompt_template_variables.dart';
+
+const int _kMaxPromptImportBytes = 2 * 1024 * 1024;
+
+/// Composer prompt library button opening an anchored quick-picker popover.
+class ComposerPromptsControl extends StatefulWidget {
+  const ComposerPromptsControl({
+    super.key,
+    required this.controller,
+    required this.currentDraftText,
+    required this.onSelectPrompt,
+    required this.onOpenEditor,
+  });
+
+  final FolioController controller;
+  final String Function() currentDraftText;
+  final ValueChanged<EnginePromptTemplate> onSelectPrompt;
+  final void Function({EnginePromptTemplate? editing, String initialBody})
+  onOpenEditor;
+
+  @override
+  State<ComposerPromptsControl> createState() => _ComposerPromptsControlState();
+}
+
+class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
+  final FolioOverlayController _popover = FolioOverlayController();
+  final LayerLink _link = LayerLink();
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  String? _selectedTag;
+  bool _showHidden = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportJson() async {
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final outcome = await BistreFileTransferHost.saveFileWith(
+      title: l10n.t(L10nKey.composerPromptsExport),
+      defaultName: 'bistre-prompts.json',
+      filterLabel: l10n.t(L10nKey.composerPromptsJsonFilter),
+      filterSpec: '*.json',
+      writeToPath: (path) async {
+        final raw = await ctrl.exportPromptTemplatesJson();
+        if (raw == null) return false;
+        await File(path).writeAsString(raw);
+        return true;
+      },
+    );
+    if (outcome == SaveFileResult.saved) {
+      ctrl.showToast(L10nKey.toastExported, tone: ToastTone.ok);
+    }
+  }
+
+  Future<void> _importJson() async {
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final chosen = await BistreDesktopHost.pickLocalFile(
+      title: l10n.t(L10nKey.composerPromptsImport),
+      filterLabel: l10n.t(L10nKey.composerPromptsJsonFilter),
+      filterSpec: '*.json',
+    );
+    if (chosen == null || chosen.isEmpty) return;
+    try {
+      await ctrl.importPromptTemplatesJson(
+        await readFileStringCapped(File(chosen), _kMaxPromptImportBytes),
+      );
+    } catch (e) {
+      ctrl.noteNonFatal('prompt_import_file', e);
+      ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+    }
+  }
+
+  Widget _compactBtn(String key, String label, VoidCallback? onPressed) =>
+      EngravedButton(
+        key: Key(key),
+        label: label,
+        compact: true,
+        onPressed: onPressed,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    return anchoredPopoverTrigger(
+      controller: _popover,
+      link: _link,
+      overlayBuilder: (ctx) {
+        final ctrl = widget.controller;
+        final maxH = (MediaQuery.sizeOf(ctx).height * 0.72).clamp(260.0, 560.0);
+        return BistreAnchoredPopover(
+          anchorContext: context,
+          link: _link,
+          onDismiss: _popover.hide,
+          preferredWidth: 420,
+          minWidth: 320,
+          preferredMaxHeight: maxH,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: ListenableBuilder(
+            listenable: ctrl.catalog,
+            builder: (c, _) => _buildPopoverBody(c),
+          ),
+        );
+      },
+      builder: (_, isOpen) => BistreIconButton(
+        key: const Key('composer_prompts_button'),
+        icon: BistreUiIcon.bookOpen,
+        size: 15,
+        dimension: 30,
+        active: isOpen,
+        expanded: isOpen,
+        semanticsLabel: l10n.t(L10nKey.composerPromptsButton),
+        onPressed: () {
+          unawaited(widget.controller.ensurePromptsLoaded());
+          _popover.toggle();
+        },
+      ),
+    );
+  }
+
+  Widget _buildPopoverBody(BuildContext context) {
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    final allUser = [
+      for (final p in ctrl.allPromptTemplates)
+        if (p.isUserScope) p,
+    ];
+    final hasHidden = allUser.any((p) => p.isHidden);
+    final visible = [
+      for (final p in allUser)
+        if (_showHidden || !p.isHidden) p,
+    ];
+    final tags = {for (final p in visible) ...p.tags}.toList(growable: false)
+      ..sort();
+    final activeTag = tags.contains(_selectedTag) ? _selectedTag : null;
+    final query = _searchCtrl.text, draft = widget.currentDraftText().trim();
+    final filtered = [
+      for (final p in visible)
+        if ((activeTag == null || p.tags.contains(activeTag)) &&
+            promptMatchesQuery(p, query))
+          p,
+    ];
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
+
+    return Column(
+      key: const Key('composer_prompts_popover'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            QuillInput(
+              key: const Key('composer_prompts_search_input'),
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              maxLines: 1,
+              semanticsLabel: searchLabel,
+              placeholder: searchLabel,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: () {},
+            ).exp,
+            const SizedBox(width: BistreSpacing.s8),
+            _compactBtn(
+              'composer_prompts_new_btn',
+              l10n.t(L10nKey.composerPromptsNew),
+              () {
+                _popover.hide();
+                widget.onOpenEditor();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+        _buildTagBar(l10n, tags, activeTag, hasHidden),
+        const SizedBox(height: BistreSpacing.s8),
+        const FolioDivider(),
+        _buildPromptList(context, l10n, ctrl, filtered).flexible,
+        const FolioDivider(),
+        const SizedBox(height: BistreSpacing.s8),
+        _buildFooter(l10n, draft),
+      ],
+    );
+  }
+
+  Widget _buildTagBar(
+    BistreLocalizationController l10n,
+    List<String> tags,
+    String? activeTag,
+    bool hasHidden,
+  ) => Wrap(
+    spacing: BistreSpacing.s4,
+    runSpacing: BistreSpacing.s4,
+    children: [
+      InkChip(
+        label: l10n.t(L10nKey.composerPromptsAllTags),
+        selected: activeTag == null,
+        onSelected: () => setState(() => _selectedTag = null),
+      ),
+      for (final tag in tags)
+        InkChip(
+          label: tag,
+          selected: activeTag == tag,
+          onSelected: () =>
+              setState(() => _selectedTag = activeTag == tag ? null : tag),
+        ),
+      if (hasHidden)
+        InkChip(
+          label: l10n.t(L10nKey.composerPromptsShowHidden),
+          selected: _showHidden,
+          onSelected: () => setState(() => _showHidden = !_showHidden),
+        ),
+    ],
+  );
+
+  Widget _buildFooter(BistreLocalizationController l10n, String draft) => Wrap(
+    spacing: BistreSpacing.s8,
+    runSpacing: BistreSpacing.s8,
+    alignment: WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      _compactBtn(
+        'composer_prompts_save_draft_btn',
+        l10n.t(L10nKey.composerPromptsSaveDraft),
+        draft.isEmpty
+            ? null
+            : () {
+                _popover.hide();
+                widget.onOpenEditor(initialBody: draft);
+              },
+      ),
+      for (final (k, lbl, fn) in [
+        (
+          'composer_prompts_import_btn',
+          L10nKey.composerPromptsImport,
+          _importJson,
+        ),
+        (
+          'composer_prompts_export_btn',
+          L10nKey.composerPromptsExport,
+          _exportJson,
+        ),
+      ])
+        _compactBtn(k, l10n.t(lbl), () => unawaited(fn())),
+    ],
+  );
+
+  Widget _buildPromptList(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    List<EnginePromptTemplate> filtered,
+  ) {
+    if (filtered.isEmpty) {
+      return BistreSpacing.symV(BistreSpacing.s24)
+          .pad(InkText.caption(l10n.t(L10nKey.composerPromptsEmpty)).centered);
+    }
+    return ScrollEdgeFade(
+      fadeColor: BistreTheme.of(context).bgElevated,
+      child: SingleChildScrollView(
+        padding: BistreSpacing.symV(4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final prompt in filtered)
+              _buildRow(context, l10n, ctrl, prompt),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _rowAction(
+    BistreLocalizationController l10n,
+    BistreUiIcon icon,
+    L10nKey labelKey,
+    VoidCallback onTap,
+  ) => BistreIconButton(
+    icon: icon,
+    size: 12,
+    dimension: 26,
+    semanticsLabel: l10n.t(labelKey),
+    onPressed: onTap,
+  );
+
+  Widget _buildRow(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    EnginePromptTemplate prompt,
+  ) {
+    final theme = BistreTheme.of(context);
+    final varCount = extractPromptVariables(prompt.body).length;
+    final subtitle = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return Row(
+      children: [
+        BistreInteractive(
+          onTap: () {
+            _popover.hide();
+            widget.onSelectPrompt(prompt);
+          },
+          semanticsLabel: prompt.title,
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.control,
+            child: BistreSpacing.sym(8, 6).pad(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      InkText.label(
+                        prompt.title,
+                        color: prompt.isHidden
+                            ? theme.inkMuted
+                            : theme.inkPrimary,
+                        singleLine: true,
+                      ).exp,
+                      if (varCount > 0) ...[
+                        const SizedBox(width: 6),
+                        InkText.caption(
+                          l10n.t(L10nKey.composerPromptsVarsBadge, {
+                            'count': varCount,
+                          }),
+                          color: theme.accentBrass,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (subtitle.isNotEmpty)
+                    InkText.caption(
+                      subtitle,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ).exp,
+        ..._rowActions(l10n, ctrl, prompt),
+      ],
+    );
+  }
+
+  List<Widget> _rowActions(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    EnginePromptTemplate prompt,
+  ) => [
+    _rowAction(
+      l10n,
+      BistreUiIcon.copy,
+      L10nKey.composerPromptsDuplicate,
+      () => unawaited(ctrl.duplicatePromptTemplate(prompt)),
+    ),
+    if (!prompt.isBuiltin)
+      _rowAction(l10n, BistreUiIcon.edit, L10nKey.composerPromptsEdit, () {
+        _popover.hide();
+        widget.onOpenEditor(editing: prompt);
+      }),
+    if (prompt.isBuiltin)
+      _rowAction(
+        l10n,
+        prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+        prompt.isHidden
+            ? L10nKey.composerPromptsUnhide
+            : L10nKey.composerPromptsHide,
+        () => unawaited(
+          ctrl.setPromptTemplateHidden(prompt.id, isHidden: !prompt.isHidden),
+        ),
+      )
+    else
+      _rowAction(
+        l10n,
+        BistreUiIcon.trash,
+        L10nKey.threadDelete,
+        () => unawaited(ctrl.deletePromptTemplate(prompt.id)),
+      ),
+  ];
+}

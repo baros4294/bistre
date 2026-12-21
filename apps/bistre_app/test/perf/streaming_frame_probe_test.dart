@@ -6,7 +6,7 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -45,6 +45,72 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
+    t,
+  ) async {
+    final composerEd = find.descendant(
+      of: find.byKey(const Key('composer_input')),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await s.controller.savePromptTemplate(
+        const EnginePromptTemplate(
+          title: 'Explain Topic',
+          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
+          tags: <String>['learn'],
+        ),
+        showSavedToast: false,
+      );
+      await t.tap(composerEd);
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('prompt_variable_fill_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
+
+      final topicField = find.descendant(
+        of: find.byKey(const Key('prompt_var_input_topic')),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(topicField, 'B-trees');
+      await t.pump();
+      expect(
+        find.text('Explain B-trees for beginners clearly.'),
+        findsOneWidget,
+      );
+
+      final composerCtrl = t.widget<EditableText>(composerEd).controller;
+      composerCtrl.value = const TextEditingValue(
+        text: '/explain',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      );
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(composerCtrl.text, '/explain');
+
+      composerCtrl.value = const TextEditingValue(
+        text: '/ex',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      await t.enterText(topicField, 'B-trees');
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<EditableText>(composerEd).controller.text,
+        'Explain B-trees for beginners clearly.',
+      );
+    });
+  });
 
   _registerAsyncPanelTests();
 }
@@ -590,81 +656,4 @@ void _registerAsyncPanelTests() {
       expect(t.takeException(), isNull);
     },
   );
-  testWidgets(
-    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
-    (t) async {
-      final gw = _ScriptedMcpGateway(), writes = mockClipboard(t);
-      await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        Finder btn(L10nKey k, [Finder? of]) => of == null
-            ? find.widgetWithText(EngravedButton, s.t(k))
-            : find.descendant(
-                of: of,
-                matching: find.widgetWithText(EngravedButton, s.t(k)),
-              );
-        Future<void> tapPump(Finder f) async {
-          await t.tap(f);
-          await t.pump();
-        }
-
-        await ctrl.addMcpServer(
-          const EngineMcpServerConfig(
-            id: 'mcp_docs',
-            name: 'Docs MCP',
-            transport: 'http',
-            url: 'https://user:pass@mcp.example.invalid/rpc',
-          ),
-        );
-        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
-        ctrl
-          ..notify()
-          ..openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
-        await t.pumpAndSettle();
-        final discover = btn(L10nKey.settingsAgentMcpDiscover);
-        final scroll = find.descendant(
-          of: find.byType(AgentToolsSettingsView),
-          matching: find.byType(Scrollable),
-        );
-        await t.scrollUntilVisible(discover, 300, scrollable: scroll.first);
-        await tapPump(discover);
-        final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));
-        expect(errBox, findsOneWidget);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-        final copy = btn(L10nKey.chatFixCopyDetails, errBox);
-        await t.ensureVisible(copy);
-        await tapPump(copy);
-        expect(
-          writes.last,
-          allOf(
-            contains('diagnostic=diag.mcp.request_failed'),
-            contains('[REDACTED]'),
-            isNot(contains('sk-proj-secret1234567890')),
-            isNot(contains('user:pass@')),
-          ),
-        );
-        gw.failNextDiscover = false;
-        await tapPump(btn(L10nKey.settingsAgentMcpRetry, errBox));
-        expect(gw.discoverCalls, 2);
-        expect(errBox, findsNothing);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-      });
-    },
-  );
-}
-
-class _ScriptedMcpGateway extends RecordingStubGateway {
-  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
-  int discoverCalls = 0;
-  bool failNextDiscover = true;
-  @override
-  Future<EngineMcpDiscoveryReport> discoverMcpServer(
-    EngineMcpServerConfig server,
-  ) async => (++discoverCalls > 0 && failNextDiscover)
-      ? throw StateError(
-          'diag.mcp.request_failed (mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
-        )
-      : const EngineMcpDiscoveryReport(
-          negotiatedProtocol: '2026-07-28',
-          toolNames: <String>['search_docs'],
-        );
 }

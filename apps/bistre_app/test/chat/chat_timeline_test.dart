@@ -3,9 +3,9 @@ import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
-import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
@@ -13,7 +13,6 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
-import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -637,68 +636,68 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ChatFilesTab Rewind button opens diff confirmation sheet instead of immediate rewind',
-    (t) async {
-      final gw = seedTripGateway(twoTurns: true)
-        ..on<EngineRewindPreview>(
-          'previewRewind',
-          (_) => const EngineRewindPreview(
-            files: <EngineRewindFilePreview>[
-              EngineRewindFilePreview(
-                filePath: 'src/app.dart',
-                action: EngineRewindFileAction.restore,
-                diffText: '--- a/src/app.dart\n+++ b/src/app.dart\n@@ -1 +1 @@\n-new\n+old\n',
-              ),
-            ],
-          ),
-        )
-        ..on<EngineRewindResult>(
-          'executeRewind',
-          (_) =>
-              const EngineRewindResult(restoredFiles: <String>['src/app.dart']),
-        )
-        ..on<List<EngineCheckpoint>>(
-          'listCheckpoints',
-          (_) => const <EngineCheckpoint>[
-            EngineCheckpoint(
-              id: 'cp-42',
-              threadId: 'thread-1',
-              filePath: 'src/app.dart',
-              preHashBlake3: 'aaa',
-              postHashBlake3: 'bbb',
-              createdAtMs: 100,
-              preImageBytes: 12,
-            ),
-          ],
-        );
-      await withShell(t, gw: gw, (s) async {
-        await s.controller.selectThread(gw.threads.first.id);
-        await s.controller.refreshCheckpoints();
-        s.controller.toggleStudioPane();
-        await pumpFrames(t, 12);
-        expect(find.byType(ChatFilesTab), findsOneWidget);
-        final btn = find
-            .widgetWithText(EngravedButton, s.t(L10nKey.toolRewind))
-            .first;
-        await t.ensureVisible(btn);
-        await t.tap(btn);
-        await pumpFrames(t, 8);
-        expect(gw.callsTo('rewindCheckpoint'), isEmpty);
-        expect(gw.callsTo('executeRewind'), isEmpty);
-        expect(find.byType(TurnRewindOverlay), findsOneWidget);
-        expect(find.text(s.t(L10nKey.rewindCheckpointTitle)), findsOneWidget);
-        await t.tap(
-          find.byKey(const ValueKey<String>('rewind_confirm_code_only')),
-        );
-        await pumpFrames(t, 8);
-        final call = gw.callsTo('executeRewind').single;
-        expect(call.args['mode'], EngineRewindMode.codeOnly);
-        expect(
-          (call.args['target']! as EngineRewindTarget).checkpointId,
-          'cp-42',
-        );
-      });
-    },
-  );
+  testWidgets('quick-picker saves draft, filters tags, and syncs presets', (
+    t,
+  ) async {
+    Finder ed(String key) => find.descendant(
+      of: find.byKey(Key(key)),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await t.tap(ed('composer_input'));
+      await t.enterText(ed('composer_input'), 'Summarize {{doc}} in 3 bullets');
+      await t.pump();
+      await t.tap(find.byKey(const Key('composer_prompts_button')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('composer_prompts_popover')), findsOneWidget);
+      await t.tap(find.byKey(const Key('composer_prompts_save_draft_btn')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('prompt_editor_dialog')), findsOneWidget);
+      await t.enterText(ed('prompt_editor_title_input'), 'Three Bullets');
+      await t.enterText(ed('prompt_editor_tags_input'), 'summary, quick');
+      await t.tap(find.byKey(const Key('prompt_editor_save_btn')));
+      await t.pumpAndSettle();
+      expect(
+        s.controller.userPromptTemplates.any((p) => p.title == 'Three Bullets'),
+        isTrue,
+      );
+      await t.tap(find.byKey(const Key('composer_prompts_button')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('summary'));
+      await t.pumpAndSettle();
+      expect(find.text('Three Bullets'), findsOneWidget);
+      final exported = await s.controller.exportPromptTemplatesJson();
+      expect(exported, contains('Three Bullets'));
+      expect(
+        await s.controller.importPromptTemplatesJson(exported!),
+        greaterThanOrEqualTo(1),
+      );
+      await s.controller.savePromptPreset(
+        'Strict Reviewer\nBe concise and direct.',
+      );
+      await t.pumpAndSettle();
+      final saved = s.controller.promptPresets.firstWhere(
+        (p) => p.name == 'Strict Reviewer',
+      );
+      expect(saved.text, 'Strict Reviewer\nBe concise and direct.');
+      expect(
+        s.controller.allPromptTemplates.any(
+          (p) => p.isSystemScope && p.title == 'Strict Reviewer',
+        ),
+        isTrue,
+      );
+      expect(
+        s.controller.userPromptTemplates.any(
+          (p) => p.title == 'Strict Reviewer',
+        ),
+        isFalse,
+      );
+      await s.controller.deletePromptPreset(saved);
+      await t.pumpAndSettle();
+      expect(
+        s.controller.promptPresets.any((p) => p.name == 'Strict Reviewer'),
+        isFalse,
+      );
+    });
+  });
 }

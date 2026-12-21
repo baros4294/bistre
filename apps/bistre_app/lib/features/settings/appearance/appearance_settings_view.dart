@@ -51,10 +51,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   // Indices: 0=hex, 1=name, 2=fontSize, 3=proseFilter, 4=monoFilter.
   final SettingsTextFields _fields = SettingsTextFields(5);
 
-  bool _prosePickerOpen = false,
-      _monoPickerOpen = false,
-      _moreDisplayOpen = false,
-      _hexInvalid = false;
+  bool _prosePickerOpen = false, _monoPickerOpen = false;
+  bool _moreDisplayOpen = false, _hexInvalid = false;
   String _proseFilter = '', _monoFilter = '', _syncedName = '', _syncedHex = '';
   int _syncedFontSize = 15;
 
@@ -76,15 +74,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     super.initState();
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
-    _fields.focus[1].addListener(() {
-      if (!_fields.focus[1].hasFocus) _commitName();
-    });
-    _fields.focus[2].addListener(() {
-      if (!_fields.focus[2].hasFocus) _commitTypedFontSize();
-    });
-    _fields.focus[0].addListener(() {
-      if (!_fields.focus[0].hasFocus) _applyCustomHex();
-    });
+    for (final (f, cb) in [
+      (_fields.focus[1], _commitName),
+      (_fields.focus[2], _commitTypedFontSize),
+      (_fields.focus[0], _applyCustomHex),
+    ]) {
+      f.addListener(() => f.hasFocus ? null : cb());
+    }
     _syncTarget(fromInit: true);
   }
 
@@ -490,26 +486,21 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                         );
                       },
                     ),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: textScaledWidth(context, 148),
+                    QuillInput(
+                      controller: _fields.ctrls[0],
+                      focusNode: _fields.focus[0],
+                      placeholder: tr(L10nKey.placeholderHexColor),
+                      semanticsLabel: tr(
+                        L10nKey.settingsAppearanceCustomAccentHex,
                       ),
-                      child: QuillInput(
-                        controller: _fields.ctrls[0],
-                        focusNode: _fields.focus[0],
-                        placeholder: tr(L10nKey.placeholderHexColor),
-                        semanticsLabel: tr(
-                          L10nKey.settingsAppearanceCustomAccentHex,
-                        ),
-                        errorText: _hexInvalid
-                            ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                            : null,
-                        maxLines: 1,
-                        submitOnEnter: false,
-                        onChanged: (_) => _clearHexInvalid(),
-                        onSubmitted: _applyCustomHex,
-                      ),
-                    ),
+                      errorText: _hexInvalid
+                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                          : null,
+                      maxLines: 1,
+                      submitOnEnter: false,
+                      onChanged: (_) => _clearHexInvalid(),
+                      onSubmitted: _applyCustomHex,
+                    ).constrain(maxWidth: textScaledWidth(context, 148)),
                     EngravedButton(
                       label: tr(L10nKey.settingsBudgetApplyAmount),
                       compact: true,
@@ -581,9 +572,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         label: tr(L10nKey.settingsAppearanceMoreOptions),
         expanded: _moreDisplayOpen,
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
-        child: Padding(
-          padding: BistreSpacing.xy(4, 10),
-          child: Row(
+        child: BistreSpacing.xy(4, 10).pad(
+          Row(
             children: [
               BistreIcon(
                 _moreDisplayOpen
@@ -593,13 +583,10 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 color: theme.inkMuted,
               ),
               const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: InkText(
-                  tr(L10nKey.settingsAppearanceMoreOptions),
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkSecondary,
-                ),
-              ),
+              InkText.label(
+                tr(L10nKey.settingsAppearanceMoreOptions),
+                color: theme.inkSecondary,
+              ).exp,
             ],
           ),
         ),

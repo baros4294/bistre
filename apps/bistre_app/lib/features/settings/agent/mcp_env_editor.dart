@@ -146,26 +146,24 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     ],
   );
 
-  Widget _buildKeyRow(BistreLocalizationController l10n, String key) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 4),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
+  Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
+      (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+        Row(
+          children: [
+            InkText(key, role: InkTextRole.codeBlock, singleLine: true).exp,
+            const SizedBox(width: 8),
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 14,
+              dimension: 40,
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+                'name': key,
+              }),
+              onPressed: () => unawaited(_removeVariable(key)),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        BistreIconButton(
-          icon: BistreUiIcon.trash,
-          size: 14,
-          dimension: 40,
-          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
-            'name': key,
-          }),
-          onPressed: () => unawaited(_removeVariable(key)),
-        ),
-      ],
-    ),
-  );
+      );
 
   Widget _buildEditorActions(BistreLocalizationController l10n) => Wrap(
     spacing: 8,
@@ -196,10 +194,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-          role: InkTextRole.labelStrong,
-        ),
+        InkText.label(l10n.t(L10nKey.settingsAgentMcpEnvEdit)),
         const SizedBox(height: 2),
         InkText.caption(
           l10n.t(L10nKey.settingsAgentMcpEnvHint),
@@ -213,36 +208,32 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: QuillInput(
-                controller: _fields.ctrls[0],
-                focusNode: _fields.focus[0],
-                placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
-                errorText: _keyInvalid
-                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
-                    : null,
-                maxLines: 1,
-                onChanged: (_) => _clearError(val: false),
-                onSubmitted: _fields.focus[1].requestFocus,
-              ),
-            ),
+            QuillInput(
+              controller: _fields.ctrls[0],
+              focusNode: _fields.focus[0],
+              placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
+              errorText: _keyInvalid
+                  ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                  : null,
+              maxLines: 1,
+              onChanged: (_) => _clearError(val: false),
+              onSubmitted: _fields.focus[1].requestFocus,
+            ).exp,
             const SizedBox(width: 8),
-            Expanded(
-              child: QuillInput(
-                controller: _fields.ctrls[1],
-                focusNode: _fields.focus[1],
-                placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
-                errorText: _valInvalid
-                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
-                    : null,
-                maxLines: 1,
-                obscureText: true,
-                onChanged: (_) => _clearError(key: false),
-                onSubmitted: () => unawaited(_addVariable()),
-              ),
-            ),
+            QuillInput(
+              controller: _fields.ctrls[1],
+              focusNode: _fields.focus[1],
+              placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
+              errorText: _valInvalid
+                  ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                  : null,
+              maxLines: 1,
+              obscureText: true,
+              onChanged: (_) => _clearError(key: false),
+              onSubmitted: () => unawaited(_addVariable()),
+            ).exp,
           ],
         ),
         const SizedBox(height: 8),

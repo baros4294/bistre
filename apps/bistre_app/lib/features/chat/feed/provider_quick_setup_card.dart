@@ -183,7 +183,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
+        InkText.label(label, color: theme.inkPrimary),
         const SizedBox(height: BistreSpacing.s8),
         QuillInput(
           key: Key(keyName),
@@ -295,11 +295,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                     ? Border.all(color: theme.accentBrass, width: 2)
                     : null,
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s4),
-                child: InkText(
+              child: const EdgeInsetsDirectional.all(BistreSpacing.s4).pad(
+                InkText.label(
                   settingsLabel,
-                  role: InkTextRole.labelStrong,
                   color: hovered ? theme.inkPrimary : theme.inkMuted,
                 ),
               ),
@@ -335,10 +333,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         label: l10n.t(L10nKey.providerSetupLocalOption),
         tooltip: l10n.t(L10nKey.providerSetupLocalOptionHint),
         selected: selected == null,
-        leading: BistreIcon(
-          BistreUiIcon.server,
-          size: 14,
-          color: selected == null ? theme.accentBrass : theme.inkSecondary,
+        leading: BistreUiIcon.server.glyph(
+          14,
+          selected == null ? theme.accentBrass : theme.inkSecondary,
         ),
         onSelected: () => _selectOption(_kCustomId),
       ),
@@ -366,12 +363,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
             children: [
               const BistreIcon.accent(BistreUiIcon.key),
               const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.providerSetupTitle),
-                  role: InkTextRole.titleMedium,
-                ),
-              ),
+              InkText.title(l10n.t(L10nKey.providerSetupTitle)).exp,
             ],
           ),
           const SizedBox(height: BistreSpacing.s8),

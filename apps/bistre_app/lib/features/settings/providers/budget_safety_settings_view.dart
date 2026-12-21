@@ -270,14 +270,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   onChanged: (on) => unawaited(
                     ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
                   ),
-                  bottom: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: EngravedButton(
-                      label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                      compact: true,
-                      onPressed: () => unawaited(ctrl.refreshPrices()),
-                    ),
-                  ),
+                  bottom: EngravedButton(
+                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                    compact: true,
+                    onPressed: () => unawaited(ctrl.refreshPrices()),
+                  ).align(AlignmentDirectional.centerStart),
                 ),
               ],
             ),

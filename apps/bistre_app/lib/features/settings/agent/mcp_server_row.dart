@@ -229,35 +229,28 @@ class _McpServerRowState extends State<McpServerRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: EngravedButton(
-            key: ValueKey('mcp_tools_toggle_$sid'),
-            label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-              'count': tools.length,
-            }),
-            compact: true,
-            leading: BistreIcon(
-              _toolsExpanded
-                  ? BistreUiIcon.chevronDown
-                  : BistreUiIcon.chevronEnd,
-              size: 11,
-              color: theme.inkSecondary,
-            ),
-            onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+        EngravedButton(
+          key: ValueKey('mcp_tools_toggle_$sid'),
+          label: l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+            'count': tools.length,
+          }),
+          compact: true,
+          leading: BistreIcon(
+            _toolsExpanded ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
+            size: 11,
+            color: theme.inkSecondary,
           ),
-        ),
+          onPressed: () => setState(() => _toolsExpanded = !_toolsExpanded),
+        ).align(AlignmentDirectional.centerStart),
         DisclosureReveal(
           open: _toolsExpanded,
-          childBuilder: (_) => Padding(
-            padding: BistreSpacing.steb(8, 6, 0, 0),
-            child: Column(
+          childBuilder: (_) => BistreSpacing.steb(8, 6, 0, 0).pad(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final tool in tools)
-                  Padding(
-                    padding: BistreSpacing.xy(0, 3),
-                    child: _permRow(
+                  BistreSpacing.xy(0, 3).pad(
+                    _permRow(
                       l10n,
                       'mcp_tool_perm_${sid}_$tool',
                       tool,

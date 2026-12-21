@@ -103,35 +103,35 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: BistreSpacing.steb(14, 8, 14, 6),
-                child: InkText.caption(widget.title, color: theme.accentBrass),
-              ),
+              BistreSpacing.steb(
+                14,
+                8,
+                14,
+                6,
+              ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
               const FolioDivider(),
               BistreListboxLiveAnnouncement(
                 announcement: items[safeIdx].semanticLabel,
               ),
               // A row cut at the bottom fades out: the list scrolls.
-              Flexible(
-                child: ScrollEdgeFade(
-                  fadeColor: theme.bgElevated,
-                  child: ListView.builder(
-                    controller: _scrollCtrl,
-                    shrinkWrap: items.length <= 6,
-                    padding: BistreSpacing.xy(6, 4),
-                    itemCount: items.length,
-                    itemBuilder: (_, index) {
-                      final item = items[index];
-                      return _TriggerRow(
-                        item: item,
-                        selected: index == safeIdx,
-                        onHover: () => widget.onHoverIndex(index),
-                        onTap: () => widget.onSelect(item),
-                      );
-                    },
-                  ),
+              ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: ListView.builder(
+                  controller: _scrollCtrl,
+                  shrinkWrap: items.length <= 6,
+                  padding: BistreSpacing.xy(6, 4),
+                  itemCount: items.length,
+                  itemBuilder: (_, index) {
+                    final item = items[index];
+                    return _TriggerRow(
+                      item: item,
+                      selected: index == safeIdx,
+                      onHover: () => widget.onHoverIndex(index),
+                      onTap: () => widget.onSelect(item),
+                    );
+                  },
                 ),
-              ),
+              ).flexible,
             ],
           ),
         ),
@@ -162,14 +162,11 @@ class _TriggerRow extends StatelessWidget {
       onHoverChanged: (inside) {
         if (inside) onHover();
       },
-      builder: (_, _, _) => DecoratedBox(
-        decoration: bistreBox(
-          color: selected ? theme.hoverTint : null,
-          radius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.xy(10, 7),
-          child: Row(
+      builder: (_, _, _) => bistrePanel(
+        selected ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.xy(10, 7).pad(
+          Row(
             children: [
               BistreIcon(
                 item.icon,
@@ -177,36 +174,27 @@ class _TriggerRow extends StatelessWidget {
                 color: selected ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      item.label,
-                      role: InkTextRole.labelStrong,
-                      color: selected ? theme.accentBrass : theme.inkPrimary,
-                      singleLine: true,
-                    ),
-                    if (item.description.isNotEmpty)
-                      InkText.caption(item.description, singleLine: true),
-                  ],
-                ),
-              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText.label(
+                    item.label,
+                    color: selected ? theme.accentBrass : theme.inkPrimary,
+                    singleLine: true,
+                  ),
+                  if (item.description.isNotEmpty)
+                    InkText.caption(item.description, singleLine: true),
+                ],
+              ).exp,
               if (item.badge != null && item.badge!.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: bistreBox(
-                    color: theme.bgSurface,
-                    borderColor: theme.borderHairline,
-                    radius: BistreRadius.chip,
-                  ),
-                  child: Padding(
-                    padding: BistreSpacing.xy(6, 2),
-                    child: InkText.caption(
-                      item.badge!,
-                      color: theme.inkSecondary,
-                    ),
+                bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.chip,
+                  border: theme.borderHairline,
+                  child: BistreSpacing.xy(6, 2).pad(
+                    InkText.caption(item.badge!, color: theme.inkSecondary),
                   ),
                 ),
               ],

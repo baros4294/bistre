@@ -13,8 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot, DiagnosticKey, GenerationParams,
-    NodeRecord, ProviderProfile, SearchHit, SearchNodesFilter, ThreadSummary,
+    AssistantRecord, BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot, DiagnosticKey,
+    GenerationParams, NodeRecord, ProviderProfile, SearchHit, SearchNodesFilter, ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
@@ -29,7 +29,28 @@ use crate::{
     providers, registry, ssrf, turn_context,
 };
 
-/// Performs non-fatal startup housekeeping (wallet reservation release, cut-off video billing,
+pub(crate) fn find_assistant(
+    storage: &StorageHandle,
+    assistant_id: &str,
+) -> BistreResult<Option<AssistantRecord>> {
+    Ok(storage
+        .list_assistants()?
+        .into_iter()
+        .find(|a| a.id == assistant_id))
+}
+
+pub(crate) fn get_thread_and_assistant(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<(ThreadSummary, Option<AssistantRecord>)> {
+    let thread = storage
+        .get_thread(thread_id)?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    Ok((
+        thread.clone(),
+        find_assistant(storage, &thread.assistant_id)?,
+    ))
+}
 /// power policy hydration, finished OTA cleanup, startup drain of `pending_remote_deletions`,
 /// and conditional pricing sync).
 pub(crate) fn run_boot_housekeeping(
@@ -130,15 +151,7 @@ impl InProcessEngine {
     /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
     pub(crate) fn prepare_thread_turn(&self, thread_id: &str) -> BistreResult<PreparedTurn> {
         let settings = self.storage.load_settings()?;
-        let thread = self
-            .storage
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let assistant = self
-            .storage
-            .list_assistants()?
-            .into_iter()
-            .find(|a| a.id == thread.assistant_id);
+        let (thread, assistant) = get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, api_key, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         self.enforce_wallet_shield(&settings, &provider)?;

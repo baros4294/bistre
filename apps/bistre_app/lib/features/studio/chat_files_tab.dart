@@ -149,28 +149,22 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: BistreDropdown<ChatFileFilter>(
-            key: const ValueKey<String>('studio_files_filter_dropdown'),
-            alignStart: true,
-            semanticsLabel: l10n.t(L10nKey.studioTabFiles),
-            selected: _filter,
-            onSelected: (v) => setState(() => _filter = v),
-            options: <BistreDropdownOption<ChatFileFilter>>[
-              for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
-                (ChatFileFilter.all, L10nKey.studioFilesAll),
-                (ChatFileFilter.sent, L10nKey.studioFilesSent),
-                (ChatFileFilter.made, L10nKey.studioFilesMade),
-                (ChatFileFilter.edited, L10nKey.studioFilesEdited),
-              ])
-                BistreDropdownOption<ChatFileFilter>(
-                  value: v,
-                  label: l10n.t(k),
-                ),
-            ],
-          ),
-        ),
+        BistreDropdown<ChatFileFilter>(
+          key: const ValueKey<String>('studio_files_filter_dropdown'),
+          alignStart: true,
+          semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+          selected: _filter,
+          onSelected: (v) => setState(() => _filter = v),
+          options: <BistreDropdownOption<ChatFileFilter>>[
+            for (final (v, k) in const <(ChatFileFilter, L10nKey)>[
+              (ChatFileFilter.all, L10nKey.studioFilesAll),
+              (ChatFileFilter.sent, L10nKey.studioFilesSent),
+              (ChatFileFilter.made, L10nKey.studioFilesMade),
+              (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+            ])
+              BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
+          ],
+        ).align(AlignmentDirectional.centerStart),
         const SizedBox(height: BistreSpacing.s12),
         FolioAsyncPanel<
           ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
@@ -227,13 +221,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 color: accent,
               ),
               const SizedBox(width: 7),
-              Expanded(
-                child: InkText(
-                  cp.filePath,
-                  role: InkTextRole.labelStrong,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(cp.filePath, singleLine: true).exp,
             ],
           ),
           const SizedBox(height: 4),
@@ -270,11 +258,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
                 label: l10n.t(L10nKey.toolRewind),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.rewind,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
                 onPressed: () =>
                     widget.controller.openRewindMenu(checkpointId: cp.id),
               ),
@@ -313,29 +297,26 @@ class _ChatFileRow extends StatelessWidget {
             color: theme.accentBrass,
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  middleEllipsis(file.name, max: 40),
-                  role: InkTextRole.labelStrong,
-                  singleLine: true,
-                ),
-                InkText.caption(
-                  l10n.joinMeta([
-                    l10n.t(
-                      file.fromUser
-                          ? L10nKey.studioFilesSent
-                          : L10nKey.studioFilesMade,
-                    ),
-                    if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-                  ]),
-                ),
-              ],
-            ),
-          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkText.label(
+                middleEllipsis(file.name, max: 40),
+                singleLine: true,
+              ),
+              InkText.caption(
+                l10n.joinMeta(<String>[
+                  l10n.t(
+                    file.fromUser
+                        ? L10nKey.studioFilesSent
+                        : L10nKey.studioFilesMade,
+                  ),
+                  if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
+                ]),
+              ),
+            ],
+          ).exp,
           BistreIconButton(
             icon: BistreUiIcon.eye,
             size: 13,

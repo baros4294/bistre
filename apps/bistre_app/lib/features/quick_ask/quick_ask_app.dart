@@ -221,21 +221,18 @@ class QuickAskAttachmentChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 160),
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: BistreTypography.captionMeta(theme.inkSecondary),
-            ),
-          ),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: BistreTypography.captionMeta(theme.inkSecondary),
+          ).constrain(maxWidth: 160),
           const SizedBox(width: 4),
           BistreInteractive(
             onTap: onRemove,
             semanticsLabel: name,
             builder: (context, _, _) =>
-                BistreIcon(BistreUiIcon.close, size: 12, color: theme.inkMuted),
+                BistreUiIcon.close.glyph(12, theme.inkMuted),
           ),
         ],
       ),
@@ -263,9 +260,8 @@ class QuickEntryNoticeText extends StatelessWidget {
           refused.value,
         );
         if (key == null) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: 6),
-          child: Semantics(
+        return (const EdgeInsetsDirectional.only(top: 6)).pad(
+          Semantics(
             liveRegion: true,
             child: InkText.caption(l10n.t(key), color: theme.statusWarn),
           ),

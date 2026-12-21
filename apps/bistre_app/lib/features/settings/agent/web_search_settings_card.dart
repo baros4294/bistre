@@ -129,12 +129,10 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 children: [
                   const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: SettingsPageHeader(
-                      title: l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentWebSearch),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
               control: BistreDropdown(

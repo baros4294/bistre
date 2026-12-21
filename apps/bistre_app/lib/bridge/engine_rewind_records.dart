@@ -112,16 +112,23 @@ abstract interface class EngineRewindGateway {
 }
 
 mixin FrbRewindRpcMixin {
+  Future<Object?> _rewindRaw(String method, List<Object?> params) async =>
+      jsonDecode(
+        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
+      );
+
   Future<T> _rewindObj<T>(
     String method,
     List<Object?> params,
     T Function(Map<String, Object?>) parse,
-  ) async => parse(
-    jsonDecode(
-          await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-        )!
-        as Map<String, Object?>,
-  );
+  ) async => parse((await _rewindRaw(method, params))! as Map<String, Object?>);
+
+  Future<String> rewindCheckpoint({
+    required String workspaceRoot,
+    required String checkpointId,
+  }) async =>
+      (await _rewindRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
+          as String;
 
   Future<EngineRewindPreview> previewRewind({
     required String threadId,

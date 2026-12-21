@@ -229,53 +229,43 @@ class _FolioSidebarState extends State<FolioSidebar> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildBrandHeader(theme, l10n, ctrl),
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
-                  child: _buildTabSwitch(ctrl, l10n),
-                ),
+                (const EdgeInsetsDirectional.fromSTEB(
+                  12,
+                  0,
+                  12,
+                  12,
+                )).pad(_buildTabSwitch(ctrl, l10n)),
                 if (ctrl.sidebarTab != SidebarTab.assistant)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.bgCanvas.withValues(
-                          alpha: theme.isDark ? 0.55 : 0.65,
-                        ),
-                        borderRadius: BistreRadius.card,
-                        border: Border.all(
-                          color: _filterFocused
-                              ? theme.accentBrass
-                              : theme.borderHairline.withValues(alpha: 0.6),
-                          width: _filterFocused ? 1.4 : 1,
-                        ),
+                  (const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8)).pad(
+                    bistrePanel(
+                      theme.bgCanvas.withValues(
+                        alpha: theme.isDark ? 0.55 : 0.65,
                       ),
-                      child: Padding(
-                        padding: BistreSpacing.xy(10, 6),
-                        child: Row(
+                      radius: BistreRadius.card,
+                      border: _filterFocused
+                          ? theme.accentBrass
+                          : theme.borderHairline.withValues(alpha: 0.6),
+                      borderWidth: _filterFocused ? 1.4 : 1,
+                      child: BistreSpacing.xy(10, 6).pad(
+                        Row(
                           children: [
-                            BistreIcon(
-                              BistreUiIcon.search,
-                              size: 13,
-                              color: theme.inkMuted,
-                            ),
+                            BistreUiIcon.search.glyph(13, theme.inkMuted),
                             const SizedBox(width: 8),
-                            Expanded(
-                              child: QuillInput(
-                                controller: _filterController,
-                                focusNode: _filterFocus,
-                                placeholder: l10n.t(
-                                  L10nKey.sidebarFilterPlaceholder,
-                                ),
-                                semanticsLabel: l10n.t(
-                                  L10nKey.sidebarFilterPlaceholder,
-                                ),
-                                maxLines: 1,
-                                submitOnEnter: false,
-                                frameless: true,
-                                onSubmitted: () {},
-                                onChanged: ctrl.setSidebarFilter,
+                            QuillInput(
+                              controller: _filterController,
+                              focusNode: _filterFocus,
+                              placeholder: l10n.t(
+                                L10nKey.sidebarFilterPlaceholder,
                               ),
-                            ),
+                              semanticsLabel: l10n.t(
+                                L10nKey.sidebarFilterPlaceholder,
+                              ),
+                              maxLines: 1,
+                              submitOnEnter: false,
+                              frameless: true,
+                              onSubmitted: () {},
+                              onChanged: ctrl.setSidebarFilter,
+                            ).exp,
                             if (_hasFilter)
                               bistreCloseButton(
                                 l10n.t(L10nKey.settingsClearSearch),
@@ -344,38 +334,36 @@ class _FolioSidebarState extends State<FolioSidebar> {
                     },
                     onCancel: () => _setSelectionMode(false),
                   ),
-                Expanded(
-                  // Filter keystrokes rebuild only this list.
-                  child: ListenableBuilder(
-                    listenable: ctrl.sidebarList,
-                    builder: (context, _) => ScrollEdgeFade(
-                      key: ValueKey<SidebarTab>(ctrl.sidebarTab),
-                      fadeColor: theme.bgSurface,
-                      child: switch (ctrl.sidebarTab) {
-                        SidebarTab.assistant => SingleChildScrollView(
-                          padding: kSidebarListPadding,
-                          child: _buildAssistantsList(theme, l10n, ctrl),
-                        ),
-                        SidebarTab.chat => _buildGroupedChatsList(
+                // Filter keystrokes rebuild only this list.
+                ListenableBuilder(
+                  listenable: ctrl.sidebarList,
+                  builder: (context, _) => ScrollEdgeFade(
+                    key: ValueKey<SidebarTab>(ctrl.sidebarTab),
+                    fadeColor: theme.bgSurface,
+                    child: switch (ctrl.sidebarTab) {
+                      SidebarTab.assistant => SingleChildScrollView(
+                        padding: kSidebarListPadding,
+                        child: _buildAssistantsList(theme, l10n, ctrl),
+                      ),
+                      SidebarTab.chat => _buildGroupedChatsList(
+                        theme,
+                        l10n,
+                        ctrl,
+                      ),
+                      SidebarTab.pinned => SidebarPinnedList(
+                        ctrl: ctrl,
+                        buildThreadRow: (thread) => _buildThreadRow(
                           theme,
                           l10n,
                           ctrl,
+                          thread,
+                          subtitle: sidebarAssistantSubtitle(ctrl, thread),
                         ),
-                        SidebarTab.pinned => SidebarPinnedList(
-                          ctrl: ctrl,
-                          buildThreadRow: (thread) => _buildThreadRow(
-                            theme,
-                            l10n,
-                            ctrl,
-                            thread,
-                            subtitle: sidebarAssistantSubtitle(ctrl, thread),
-                          ),
-                          onCloseThen: _closeThen,
-                        ),
-                      },
-                    ),
+                        onCloseThen: _closeThen,
+                      ),
+                    },
                   ),
-                ),
+                ).exp,
                 const FolioDivider(),
                 sidebarQuietFooter(
                   theme,
@@ -397,9 +385,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 10),
-      child: Row(
+    return BistreSpacing.steb(14, 12, 8, 10).pad(
+      Row(
         children: [
           EngravedIcon(
             assetPath: 'assets/icons/bistre_icon.vec',
@@ -407,13 +394,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 22,
           ),
           const SizedBox(width: 9),
-          Expanded(
-            child: InkText(
-              l10n.t(L10nKey.appTitle),
-              role: InkTextRole.titleMedium,
-              isHeader: true,
-            ),
-          ),
+          InkText.title(l10n.t(L10nKey.appTitle), isHeader: true).exp,
           BistreIconButton(
             icon: BistreUiIcon.newChat,
             size: 16,
@@ -505,30 +486,31 @@ class _FolioSidebarState extends State<FolioSidebar> {
       itemBuilder: (context, index) {
         final entry = entries[index];
         return switch (entry) {
-          ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
-            child: sidebarSectionHeader(theme, l10n.t(labelKey)),
-          ),
-          ChatListProjectsHeader() => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: sidebarSectionHeader(
+          ChatListHeader(:final labelKey, :final isFirst) => BistreSpacing.steb(
+            10,
+            isFirst ? 4 : 12,
+            10,
+            4,
+          ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
+          ChatListProjectsHeader() =>
+            (const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2)).pad(
+              Row(
+                children: [
+                  sidebarSectionHeader(
                     theme,
                     l10n.t(L10nKey.settingsTabProjects),
+                  ).exp,
+                  BistreIconButton(
+                    icon: BistreUiIcon.plus,
+                    size: 12,
+                    dimension: 24,
+                    semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
+                    onPressed: () =>
+                        _closeThen(() => ctrl.openProjectEditor('')),
                   ),
-                ),
-                BistreIconButton(
-                  icon: BistreUiIcon.plus,
-                  size: 12,
-                  dimension: 24,
-                  semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                  onPressed: () => _closeThen(() => ctrl.openProjectEditor('')),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ChatListProject(:final project, :final isCollapsed) =>
             ProjectHeaderRow(
               project: project,
@@ -545,16 +527,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
               onEdit: () =>
                   _closeThen(() => ctrl.openProjectEditor(project.id)),
             ),
-          ChatListThread(:final thread, :final inProject) => Padding(
-            padding: EdgeInsetsDirectional.only(start: inProject ? 14 : 0),
-            child: _buildThreadRow(
-              theme,
-              l10n,
-              ctrl,
-              thread,
-              subtitle: sidebarAssistantSubtitle(ctrl, thread),
+          ChatListThread(:final thread, :final inProject) =>
+            BistreSpacing.only(s: inProject ? 14 : 0).pad(
+              _buildThreadRow(
+                theme,
+                l10n,
+                ctrl,
+                thread,
+                subtitle: sidebarAssistantSubtitle(ctrl, thread),
+              ),
             ),
-          ),
         };
       },
     );
@@ -572,21 +554,18 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
 
     if (isRenaming) {
-      return Padding(
-        padding: const EdgeInsetsDirectional.only(bottom: 4),
-        child: Row(
+      return (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+        Row(
           children: [
-            Expanded(
-              child: QuillInput(
-                controller: _renameController,
-                focusNode: _renameFocus,
-                placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
-                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-                maxLines: 1,
-                compact: true,
-                onSubmitted: () => _finishRename(thread.id, commit: true),
-              ),
-            ),
+            QuillInput(
+              controller: _renameController,
+              focusNode: _renameFocus,
+              placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+              semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+              maxLines: 1,
+              compact: true,
+              onSubmitted: () => _finishRename(thread.id, commit: true),
+            ).exp,
             const SizedBox(width: 4),
             BistreIconButton(
               icon: BistreUiIcon.check,

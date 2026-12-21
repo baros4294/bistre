@@ -115,11 +115,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
       expanded: open,
       compact: true,
-      trailing: BistreIcon(
-        BistreUiIcon.chevronDown,
-        size: 11,
-        color: theme.inkMuted,
-      ),
+      trailing: BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
       onPressed: _modelPickerCtrl.toggle,
     ),
   );
@@ -177,15 +173,16 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     );
   }
 
-  static const _p = SettingsTab.providers, _a = SettingsTab.agent;
-  static const _u = SettingsTab.updates, _t = SettingsTab.trust;
-  static const _prov = L10nKey.settingsTabProviders;
-  static const _providersTab = (_prov, _p, null);
-  static const _kPerm = L10nKey.chatFixToolPermissions;
-  static const _perms = (_kPerm, _a, 'agent.permissions');
-  static const _storage = (L10nKey.chatFixStorage, _u, 'updates.db_size');
-  static const _sync = (L10nKey.chatFixSyncSettings, _u, 'updates.sync');
-  static const _kWs = L10nKey.chatFixWorkspaceFolders;
+  static const _p = SettingsTab.providers,
+      _a = SettingsTab.agent,
+      _u = SettingsTab.updates,
+      _t = SettingsTab.trust;
+  static const _prov = L10nKey.settingsTabProviders,
+      _providersTab = (_prov, _p, null),
+      _perms = (L10nKey.chatFixToolPermissions, _a, 'agent.permissions'),
+      _storage = (L10nKey.chatFixStorage, _u, 'updates.db_size'),
+      _sync = (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
+      _kWs = L10nKey.chatFixWorkspaceFolders;
   static const _kSettingsLinks = <String, (L10nKey, SettingsTab, String?)>{
     'diag.crypto.vault_unavailable': (_prov, _p, 'providers.enabled'),
     'diag.network.destination_blocked': (_prov, _p, 'providers.base_url'),
@@ -299,30 +296,27 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     };
   }
 
-  static String _healMessageFor(
-    String? detailCode,
-    BistreLocalizationController l10n,
-  ) {
-    final code = (detailCode ?? '').split(';').first.trim();
-    final key = switch (code) {
-      'heal_drop_reasoning' ||
-      'heal_drop_reasoning_once' => L10nKey.noticeHealDropReasoning,
-      'heal_strip_builtin_tools' => L10nKey.noticeHealDropTools,
-      'heal_strip_sampling_params' => L10nKey.noticeHealStripSampling,
-      'heal_strip_service_tier' => L10nKey.noticeHealStripServiceTier,
-      'heal_strip_adaptive_thinking' => L10nKey.noticeHealStripAdaptiveThinking,
-      'heal_fallback_input_file' => L10nKey.noticeHealInputFileFallback,
-      'heal_drop_server_chain' => L10nKey.noticeHealDropServerChain,
-      'heal_strip_thought_signatures' =>
-        L10nKey.noticeHealStripThoughtSignatures,
-      'heal_strip_reply_prefill' => L10nKey.noticeHealStripReplyPrefill,
-      'heal_strip_prompt_cache_control' =>
+  static const _kHealKeys = <String, L10nKey>{
+    'heal_drop_reasoning': L10nKey.noticeHealDropReasoning,
+    'heal_drop_reasoning_once': L10nKey.noticeHealDropReasoning,
+    'heal_strip_builtin_tools': L10nKey.noticeHealDropTools,
+    'heal_strip_sampling_params': L10nKey.noticeHealStripSampling,
+    'heal_strip_service_tier': L10nKey.noticeHealStripServiceTier,
+    'heal_strip_adaptive_thinking': L10nKey.noticeHealStripAdaptiveThinking,
+    'heal_fallback_input_file': L10nKey.noticeHealInputFileFallback,
+    'heal_drop_server_chain': L10nKey.noticeHealDropServerChain,
+    'heal_strip_thought_signatures': L10nKey.noticeHealStripThoughtSignatures,
+    'heal_strip_reply_prefill': L10nKey.noticeHealStripReplyPrefill,
+    'heal_strip_prompt_cache_control':
         L10nKey.noticeHealStripPromptCacheControl,
-      'heal_strip_include' => L10nKey.noticeHealStripInclude,
-      _ => null,
-    };
-    return key != null
-        ? l10n.t(key)
-        : l10n.tRawKey('diag.provider.request_healed');
+    'heal_strip_include': L10nKey.noticeHealStripInclude,
+  };
+
+  static String _healMessageFor(
+    String? detail,
+    BistreLocalizationController l,
+  ) {
+    final key = _kHealKeys[(detail ?? '').split(';').first.trim()];
+    return key != null ? l.t(key) : l.tRawKey('diag.provider.request_healed');
   }
 }

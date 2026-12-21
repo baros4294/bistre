@@ -88,7 +88,7 @@ fn seed_v19_attachment_fixture(
     conn.execute_batch(&format!(
         "DROP INDEX IF EXISTS {NODES_ATTACHMENTS_INDEX_NAME};"
     ))?;
-    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+    conn.pragma_update(None, "user_version", 19_u32)?;
     Ok((thread.id, n1.id, n2.id))
 }
 
@@ -100,12 +100,7 @@ fn v19_db_upgrades_to_v20_creating_partial_index_and_preserving_attachment_queri
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v19.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
-        .is_ok()
-    );
+    assert!(std::fs::metadata(dir.path().join("upgrade_v19.sqlite.pre-v20.bak")).is_ok());
 
     let reader = upgraded.open_reader()?;
     assert!(index_exists(&reader, NODES_ATTACHMENTS_INDEX_NAME)?);
@@ -150,7 +145,7 @@ fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult 
     }
     {
         let conn = open_writer_connection(&db_path, false)?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 19_u32)?;
     }
 
     let reopened = StorageHandle::open(&db_path)?;
