@@ -106,11 +106,7 @@ pub(crate) fn should_auto_compact(
     if context_window_tokens == 0 {
         return false;
     }
-    let clamped_reserve = if reserve_percent > 50 {
-        50
-    } else {
-        reserve_percent
-    };
+    let clamped_reserve = reserve_percent.min(50);
     let active_limit = context_window_tokens.saturating_mul(100 - u64::from(clamped_reserve)) / 100;
     estimated_tokens >= active_limit
 }
@@ -137,17 +133,13 @@ pub fn project_effective_history(
     let Some(summary) = start_slice.get(summary_pos) else {
         return start_slice.to_vec();
     };
-    let mut effective = Vec::new();
-    if cover_start > 0 {
-        effective.extend(
-            start_slice
-                .get(..cover_start)
-                .unwrap_or_default()
-                .iter()
-                .filter(|n| n.role != NodeRole::CompactionSummary)
-                .cloned(),
-        );
-    }
+    let mut effective: Vec<NodeRecord> = start_slice
+        .get(..cover_start)
+        .unwrap_or_default()
+        .iter()
+        .filter(|n| n.role != NodeRole::CompactionSummary)
+        .cloned()
+        .collect();
     effective.push(summary.clone());
     effective.extend(
         start_slice
@@ -207,18 +199,16 @@ fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize, usize)> {
         .and_then(|v| v.get("first_kept_node_id").and_then(Value::as_str))
         .and_then(|kept_id| nodes.iter().position(|n| n.id == kept_id))
         .unwrap_or(summary_pos + 1);
-    let has_pin_marker = meta
+    let cover_start = meta
         .as_ref()
-        .and_then(|v| v.get("pinned_start_node_id").and_then(Value::as_str))
-        .is_some();
-    let cover_start = if has_pin_marker {
-        meta.as_ref()
-            .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
-            .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
-            .unwrap_or(0)
-    } else {
-        0
-    };
+        .filter(|v| {
+            v.get("pinned_start_node_id")
+                .and_then(Value::as_str)
+                .is_some()
+        })
+        .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
+        .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
+        .unwrap_or(0);
     Some((summary_pos, kept_pos, cover_start))
 }
 
