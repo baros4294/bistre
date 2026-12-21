@@ -133,19 +133,14 @@ impl StorageHandle {
     }
 
     /// Deletes every thread in `thread_ids` and all derived rows in one immediate transaction,
-    /// followed by one FTS5 shadow-table scrub and one forensic `wal_checkpoint(TRUNCATE)` pass.
+    /// recording a durable pending-scrub flag in `kv_meta` when at least one thread is removed
+    /// and scheduling a coalesced background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_threads_batch(&self, thread_ids: Vec<String>) -> BistreResult<u32> {
         let ids = dedup_thread_ids(thread_ids);
         if ids.is_empty() {
             return Ok(0);
         }
-        let (db_path, read_pool, event_ring, has_pre_mig, fts_secure_delete) = (
-            self.db_path.clone(),
-            self.read_pool.clone(),
-            std::sync::Arc::clone(&self.event_ring),
-            std::sync::Arc::clone(&self.has_pre_migration_backups),
-            self.fts_secure_delete,
-        );
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         let deleted = self.write_node_change(move |conn| {
             let tx = immediate_tx(conn)?;
             let mut count = 0u32;
@@ -154,24 +149,16 @@ impl StorageHandle {
                     count = count.saturating_add(1);
                 }
             }
-            if count == 0 {
-                tx.commit().map_err(map_sqlite_err)?;
-                return Ok(0);
+            if count > 0 {
+                crate::forensic_scrub::mark_forensic_scrub_pending(&tx)?;
             }
-            crate::forensic_scrub::scrub_fts5_for_forensic_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)?;
             for id in &ids {
                 event_ring.purge_thread(id);
             }
-            let _quiesce = read_pool.quiesce();
-            crate::durability::finalize_forensic_delete(
-                conn,
-                &db_path,
-                Some(&read_pool),
-                Some(&has_pre_mig),
-            )?;
             Ok(count)
         })?;
+        self.finish_node_delete(deleted > 0);
         Ok(deleted)
     }
 }
