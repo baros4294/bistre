@@ -43,7 +43,7 @@ Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`.
 
 ## 5. Schema v8 Expand (`harness::SCHEMA_V8_EXPAND_SQL`)
 - `idx_threads_pinned_recent ON threads (updated_at_ms DESC) WHERE is_pinned = 1`: partial index so pinned lists never scan unpinned chats.
-- `run_steps.result_overflow BLOB`: step output above 64 KiB is spilled here; `output_json` keeps a `{ "overflow": true, "bytes", "preview" }` stub (first 4 KiB) so run lists never load large tool results; `load_run_step_output(step_id)` hydrates lazily.
+- `run_steps.result_overflow BLOB`: step output above 64 KiB is spilled here; `output_json` keeps a `{ "overflow": true, "bytes", "preview" }` stub (first 4 KiB) so run lists never load large tool results; lazy hydration from `result_overflow` is not yet exposed on `StorageHandle`.
 - Pre-migration backup `<db>.pre-v8.bak`; `N-1` (v7) binaries ignore the new column and index.
 - Spend accounting is fork-safe by construction: each streamed reply writes exactly one `wallet_ledger` row, so branching never re-sums earlier usage; unpriced replies record `cost_known: false` in `provider_meta_json` (a conservative lower bound for the spending limit, never a guess).
 - Context usage, compaction thresholds, and Wallet Shield pre-request estimates count tokens offline via `crates/bistre-core/src/context/tokenizer.rs` (`tiktoken 5.1.1`, universal `o200k_base` initialized lazily off the startup path with zero hardcoded model/vendor families, zero runtime network, and zero background threads).
