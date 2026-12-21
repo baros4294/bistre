@@ -70,26 +70,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],

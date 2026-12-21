@@ -5,7 +5,9 @@
 //! source of truth; only streaming/base64-byte methods are declared explicitly below.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
 use crate::chat_files::ChatFile;
@@ -294,6 +296,24 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
             Reply Idempotent fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
             Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
+            Reply Idempotent fn list_subagent_transcript(
+                sub_run_id: String,
+                cursor: Option<u32>,
+                mode: SubagentInspectMode,
+                step_range: Option<(u32, u32)>,
+                max_chars: Option<u32>,
+            ) -> SubagentTranscriptSlice;
+            Reply Mutating fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
+            Work Mutating fn manage_subagent_worktree(
+                action: String,
+                sub_run_id: Option<String>,
+            ) -> WorktreeConflictResult;
+            Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
+            Reply Mutating fn set_skill_enabled(
+                slug: String,
+                enabled: bool,
+                thread_id: Option<String>,
+            ) -> SkillStateEntry;
         }
     };
 }

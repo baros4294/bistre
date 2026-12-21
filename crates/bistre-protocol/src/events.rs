@@ -321,6 +321,29 @@ pub enum EngineEvent {
     },
     /// Emitted by the IPC event-stream supervisor after re-attaching to `bistre-daemon`.
     EventStreamRestored,
+    /// Live isolated child subagent transcript update streamed without polluting parent `nodes`.
+    SubagentTranscriptUpdated {
+        thread_id: String,
+        parent_run_id: String,
+        sub_run_id: String,
+        role: crate::NodeRole,
+        content: String,
+        step_index: u32,
+    },
+    /// Durable FIFO subagent mailbox enqueue or consumption update.
+    SubagentMailboxUpdated {
+        thread_id: String,
+        sub_run_id: String,
+        seq: i64,
+        sender: String,
+        delivery_mode: String,
+        consumed: bool,
+    },
+    /// Invalidation hint when skills, memory, or compaction state changes for a thread.
+    ContextStateInvalidated {
+        thread_id: Option<String>,
+        domain: String,
+    },
 }
 
 impl EngineEvent {
@@ -388,6 +411,7 @@ impl EngineEvent {
             } => {
                 *activation_token = None;
             }
+            Self::SubagentTranscriptUpdated { content, .. } => content.clear(),
             Self::RunStarted { .. }
             | Self::RunFinished { .. }
             | Self::SteeringQueueChanged { .. }
@@ -396,7 +420,9 @@ impl EngineEvent {
             | Self::DiagnosticRaised { .. }
             | Self::LiveVoiceState { .. }
             | Self::UpdateDownloadProgress { .. }
-            | Self::EventStreamRestored => {}
+            | Self::EventStreamRestored
+            | Self::SubagentMailboxUpdated { .. }
+            | Self::ContextStateInvalidated { .. } => {}
         }
         ev
     }
