@@ -226,23 +226,20 @@ pub(crate) fn write_staged_chunks(
     batch: &[StagedChunkWrite],
     now: i64,
 ) -> bistre_protocol::BistreResult<()> {
-    use crate::durability::map_sqlite_err;
-    use rusqlite::params;
-
     crate::run_tx(conn, |tx| {
         let mut next_seq_stmt = tx
             .prepare_cached(
                 "SELECT COALESCE(MAX(seq) + 1, 0) FROM agent_run_chunks WHERE run_id = ?1 AND kind = ?2",
             )
-            .map_err(map_sqlite_err)?;
+            .map_err(crate::durability::map_sqlite_err)?;
         let mut insert_chunk = tx
             .prepare_cached(
                 "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             )
-            .map_err(map_sqlite_err)?;
+            .map_err(crate::durability::map_sqlite_err)?;
         let mut touch_run = tx
             .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
+            .map_err(crate::durability::map_sqlite_err)?;
         let mut seq_cache: HashMap<(String, &'static str), i64> = HashMap::new();
         for item in batch {
             let kind_str = item.kind.as_str();
@@ -250,16 +247,24 @@ pub(crate) fn write_staged_chunks(
             let seq = match seq_cache.get(&key).copied() {
                 Some(next) => next,
                 None => next_seq_stmt
-                    .query_row(params![&item.run_id, kind_str], |r| r.get::<_, i64>(0))
-                    .map_err(map_sqlite_err)?,
+                    .query_row(rusqlite::params![&item.run_id, kind_str], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .map_err(crate::durability::map_sqlite_err)?,
             };
             seq_cache.insert(key, seq.saturating_add(1));
             insert_chunk
-                .execute(params![item.run_id, kind_str, seq, item.payload, now])
-                .map_err(map_sqlite_err)?;
+                .execute(rusqlite::params![
+                    item.run_id,
+                    kind_str,
+                    seq,
+                    item.payload,
+                    now
+                ])
+                .map_err(crate::durability::map_sqlite_err)?;
             touch_run
-                .execute(params![item.run_id, now])
-                .map_err(map_sqlite_err)?;
+                .execute(rusqlite::params![item.run_id, now])
+                .map_err(crate::durability::map_sqlite_err)?;
         }
         Ok(())
     })
