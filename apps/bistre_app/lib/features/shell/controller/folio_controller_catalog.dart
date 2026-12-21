@@ -820,14 +820,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
     });
   }
 
-  /// Deletes a chat after an 8 s Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
+  /// Deletes a chat after a 20 s extendable Undo window (`docs/DESIGN.md` §1.1: Undo instead of asking).
   Future<void> deleteThread(String threadId) async {
     // Register pending delete and close its tab BEFORE awaiting `createNewFolio()` so
     // `listThreads()` never resurrects the deleted thread into `threadStore.threads` or `openTabs`.
-    threadStore.pendingThreadDeletes.schedule(
-      threadId,
-      (token) => unawaited(_commitThreadDelete(threadId, token)),
-    );
+    final deleteToken = threadStore.pendingThreadDeletes.register(threadId);
     // A deleted chat stops spending now, not when the Undo window ends; Undo restores the
     // chat and its messages, not the stopped reply.
     unawaited(_cancelRunOf(threadId));
@@ -847,11 +844,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
       }
     }
     if (session.disposed) return;
-    showToast(
-      L10nKey.toastDeleted,
-      actionKey: L10nKey.toastUndo,
-      onAction: () => unawaited(undoDeleteThread(threadId)),
-      duration: const Duration(seconds: 8),
+    toast.show(
+      ToastMessage(
+        L10nKey.toastDeleted,
+        actionKey: L10nKey.toastUndo,
+        onAction: () => unawaited(undoDeleteThread(threadId)),
+        onExpire: () => unawaited(_commitThreadDelete(threadId, deleteToken)),
+        extendable: true,
+      ),
+      ToastMessage.defaultExtensionDuration,
     );
     notify(StoreMask.threadSwitch);
   }

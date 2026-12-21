@@ -501,6 +501,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       } catch (e) {
         noteNonFatal('flush_pending_delete', e);
       }
+      if (!session.disposed) dismissToast();
     }
     await flushPendingNodeDeletes();
   }

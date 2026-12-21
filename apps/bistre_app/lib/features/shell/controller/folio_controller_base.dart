@@ -363,7 +363,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     L10nKey? actionKey,
     VoidCallback? onAction,
   });
-  void dismissToast();
+  void dismissToast({bool triggerExpire = false});
   String? get pendingSettingsSectionKey;
   void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);

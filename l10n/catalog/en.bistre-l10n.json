@@ -9584,11 +9584,32 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "toast.expiry_warning": {
+      "message": "Undo expires soon",
+      "context": "Screen-reader warning announced shortly before an extendable Undo toast expires",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "toast.exported": {
       "message": "Conversation exported",
       "context": "Toast after exporting chat",
       "tone": "calm_editorial",
       "max_chars": 44,
+      "placeholders": {}
+    },
+    "toast.extend_time": {
+      "message": "+20s",
+      "context": "Compact button label on an Undo toast that adds 20 seconds to the countdown",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
+    },
+    "toast.extend_time_semantics": {
+      "message": "Extend undo time by 20 seconds",
+      "context": "Accessible label for the +20s button on an Undo toast",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "toast.font_loaded": {

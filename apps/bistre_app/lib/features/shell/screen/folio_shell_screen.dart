@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
@@ -576,32 +575,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           canDockInspector: canDockInspector,
           onTriggerSearch: _openSearchAndFocus,
         ),
-        ValueListenableBuilder<ToastMessage?>(
-          valueListenable: ctrl.toast,
-          builder: (context, toast, _) => toast == null
-              ? const SizedBox.shrink()
-              : FolioToastBanner(
-                  key: ValueKey<Object>(
-                    Object.hash(toast.key, toast.args?.length),
-                  ),
-                  message: l10n.t(
-                    toast.key,
-                    resolveToastArgs(toast.args, l10n),
-                  ),
-                  dotColor: switch (toast.tone) {
-                    ToastTone.ok => theme.statusOk,
-                    ToastTone.error => theme.statusErr,
-                    ToastTone.info => theme.accentBrass,
-                  },
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  actionLabel: toast.actionKey == null
-                      ? null
-                      : l10n.t(toast.actionKey!),
-                  onAction: toast.onAction,
-                  dismissLabel: l10n.t(L10nKey.shellDismiss),
-                  onDismiss: ctrl.dismissToast,
-                ),
-        ),
+        FolioToastOverlay(controller: ctrl),
       ],
     );
 

@@ -494,17 +494,25 @@ class ThreadStore extends ChangeNotifier {
   }
 }
 
-/// Manages 8-second Undo-window delete timers with monotonic tokens per key.
+/// Manages Undo-window pending deletes with optional timers and monotonic tokens per key.
 class PendingDeleteQueue<K> {
-  final Map<K, (Timer, int)> _entries = <K, (Timer, int)>{};
+  final Map<K, (Timer?, int)> _entries = <K, (Timer?, int)>{};
   int _seq = 0;
 
   bool get isEmpty => _entries.isEmpty;
   Iterable<K> get keys => _entries.keys;
   bool containsKey(K key) => _entries.containsKey(key);
 
+  /// Registers a pending delete whose expiry is driven externally (e.g. an extendable toast).
+  int register(K key) {
+    _entries.remove(key)?.$1?.cancel();
+    final token = ++_seq;
+    _entries[key] = (null, token);
+    return token;
+  }
+
   void schedule(K key, void Function(int token) onFire) {
-    _entries.remove(key)?.$1.cancel();
+    _entries.remove(key)?.$1?.cancel();
     final token = ++_seq;
     _entries[key] = (
       Timer(const Duration(seconds: 8), () => onFire(token)),
@@ -515,7 +523,7 @@ class PendingDeleteQueue<K> {
   bool cancel(K key) {
     final entry = _entries.remove(key);
     if (entry == null) return false;
-    entry.$1.cancel();
+    entry.$1?.cancel();
     return true;
   }
 
@@ -531,7 +539,7 @@ class PendingDeleteQueue<K> {
         ? _entries.keys.toList()
         : _entries.keys.where(where).toList();
     for (final key in matched) {
-      _entries.remove(key)?.$1.cancel();
+      _entries.remove(key)?.$1?.cancel();
     }
     return matched;
   }

@@ -12,6 +12,7 @@ import '../theme/bistre_theme.dart';
 import 'disclosure_reveal.dart';
 
 export '../overlays/bistre_modal_dialog.dart';
+export 'folio_toast_banner.dart';
 
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
 /// Set [fade] to `false` for large full-pane surfaces to avoid wide `OpacityLayer` allocations.
@@ -440,109 +441,6 @@ class _StreamingCursorPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StreamingCursorPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.animation != animation;
-}
-
-/// Centered top floating notification pill (`• <plain sentence> [Action] ×`)
-/// with spring pop-in, `liveRegion` semantics, and accessible dismiss control.
-class FolioToastBanner extends StatelessWidget {
-  const FolioToastBanner({
-    super.key,
-    required this.message,
-    this.reduceMotionOverride = false,
-    this.dotColor,
-    this.actionLabel,
-    this.onAction,
-    this.dismissLabel,
-    this.onDismiss,
-  });
-
-  final String message;
-  final bool reduceMotionOverride;
-  final Color? dotColor;
-
-  /// Optional trailing action (e.g. `Undo` after deleting a chat).
-  final String? actionLabel;
-  final VoidCallback? onAction;
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final hasAction = actionLabel != null && onAction != null;
-    final hasDismiss = onDismiss != null;
-    final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final phone = isPhoneWidth(context);
-    return Align(
-      alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
-          start: safe.start + BistreSpacing.s16,
-          end: safe.end + BistreSpacing.s16,
-        ),
-        child: FolioFadeSlide(
-          beginOffset: const Offset(0, -0.45),
-          beginScale: 0.9,
-          reduceMotionOverride: reduceMotionOverride,
-          child: Semantics(
-            liveRegion: true,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
-                borderRadius: 999,
-                boxShadow: theme.floatingShadow,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox.square(
-                      dimension: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: dotColor ?? theme.accentBrass,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Flexible(
-                      child: InkText(
-                        message,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (hasAction) ...[
-                      const SizedBox(width: BistreSpacing.s8),
-                      EngravedButton(
-                        label: actionLabel!,
-                        compact: true,
-                        onPressed: onAction,
-                      ),
-                    ],
-                    if (hasDismiss) ...[
-                      const SizedBox(width: 4),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: dismissLabel ?? message,
-                        onPressed: onDismiss,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Vsync-driven determinate or indeterminate hairline progress bar.

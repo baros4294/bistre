@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -387,6 +391,66 @@ void main() {
   );
 
   testWidgets(
+    'ToastNotifier pauses, resumes, extends 10x, warns before expiry, and fires onExpire on replace/dismiss',
+    (t) async {
+      final clock = _SteppableStopwatch();
+      final notifier = ToastNotifier(stopwatch: clock);
+      addTearDown(notifier.dispose);
+      Future<void> step(Duration d) async {
+        clock.advance(d);
+        await t.pump(d);
+      }
+
+      var expiredA = 0;
+      notifier.show(
+        ToastMessage(
+          L10nKey.toastDeleted,
+          extendable: true,
+          extensionDuration: const Duration(milliseconds: 500),
+          onExpire: () => expiredA++,
+        ),
+        const Duration(seconds: 6),
+      );
+      await step(const Duration(milliseconds: 500));
+      notifier.pause();
+      await step(const Duration(seconds: 1));
+      expect((notifier.isPaused, expiredA), (true, 0));
+      expect(notifier.remaining, const Duration(milliseconds: 5500));
+      notifier.resume();
+      await step(const Duration(milliseconds: 500));
+      expect(notifier.value?.expiryWarning, isTrue);
+      for (var i = 0; i < 10; i++) {
+        expect(notifier.extend(), isTrue);
+      }
+      expect((notifier.canExtend, notifier.extend()), (false, false));
+      expect(notifier.value?.expiryWarning, isFalse);
+      for (var i = 0; i < 10; i++) {
+        await step(const Duration(seconds: 1));
+      }
+      expect((expiredA, notifier.value), (1, null));
+
+      var expiredB = 0;
+      notifier.show(
+        ToastMessage(L10nKey.toastDeleted, onExpire: () => expiredB++),
+        const Duration(seconds: 1),
+      );
+      notifier.show(
+        const ToastMessage(L10nKey.toastCopied),
+        const Duration(seconds: 1),
+      );
+      expect(expiredB, 1);
+
+      var expiredC = 0;
+      notifier.show(
+        ToastMessage(L10nKey.toastDeleted, onExpire: () => expiredC++),
+        const Duration(seconds: 1),
+      );
+      notifier.dismiss(triggerExpire: true);
+      expect((expiredC, notifier.value), (1, null));
+    },
+  );
+
+  testWidgets(
     'EventStreamRestoredEvent clears disconnect notice and cancelStreamingFor clears stuck liveRuns',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -670,4 +734,124 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'Undo delete toast pauses on hover and focus, extends 10x, restores on Undo, and commits on dismiss',
+    (t) async {
+      final (gw, a, b) = seedThreadPair('First chat', 'Second chat');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await _do(t, () => c.deleteThread(a.id), false);
+        expect((c.toast.value?.extendable, c.toast.isPaused), (true, false));
+
+        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(t.getCenter(_txt(s.t(L10nKey.toastDeleted))));
+        await t.pump();
+        expect(c.toast.isPaused, isTrue);
+        await mouse.moveTo(Offset.zero);
+        await t.pump();
+        expect(c.toast.isPaused, isFalse);
+
+        final undoText = _txt(s.t(L10nKey.toastUndo));
+        final undoFocus = Focus.of(t.element(undoText));
+        undoFocus.requestFocus();
+        await t.pump();
+        expect(c.toast.isPaused, isTrue);
+        undoFocus.unfocus();
+        await t.pump();
+        expect(c.toast.isPaused, isFalse);
+
+        final extendBtn = _txt(s.t(L10nKey.toastExtendTime));
+        expect(extendBtn, findsOneWidget);
+        for (var i = 0; i < 10; i++) {
+          await _tap(t, extendBtn);
+        }
+        expect((c.toast.value?.extensionsUsed, c.toast.canExtend), (10, false));
+        expect(extendBtn, findsNothing);
+
+        await _tap(t, undoText);
+        expect(c.threads.any((x) => x.id == a.id), isTrue);
+        expect(gw.callsTo('deleteThread'), isEmpty);
+
+        await _do(t, () => c.deleteThread(b.id), false);
+        final dismissBtn = find.descendant(
+          of: find.byType(FolioToastBanner),
+          matching: find.byType(BistreIconButton),
+        );
+        await _tap(t, dismissBtn);
+        expect(
+          gw.callsTo('deleteThread').map((call) => call.arg(0)),
+          contains(b.id),
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'Undo delete toast commits superseded delete on replace, pauses for accessibleNavigation, and fits phone 200%',
+    (t) async {
+      final (gw, a, b) = seedThreadPair('Alpha', 'Beta');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await _do(t, () => c.deleteThread(a.id), false);
+        c.showToast(L10nKey.toastCopied);
+        await t.pump();
+        expect(
+          gw.callsTo('deleteThread').map((call) => call.arg(0)),
+          contains(a.id),
+        );
+
+        t.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(accessibleNavigation: true);
+        addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        await t.pump();
+        await _do(t, () => c.deleteThread(b.id), false);
+        expect(c.toast.isPaused, isTrue);
+      });
+      expect(
+        gw.callsTo('deleteThread').map((call) => call.arg(0)),
+        contains(b.id),
+      );
+
+      final (phoneGw, p1, _) = seedThreadPair('Phone chat', 'Other');
+      await withShell(t, layout: ShellLayout.phone, scale: 2.0, gw: phoneGw, (
+        s,
+      ) async {
+        await _do(t, () => s.controller.deleteThread(p1.id), false);
+        expect(_txt(s.t(L10nKey.toastUndo)), findsOneWidget);
+        expect(_txt(s.t(L10nKey.toastExtendTime)), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+}
+
+class _SteppableStopwatch implements Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  void advance(Duration d) {
+    if (_running) _elapsed += d;
+  }
+
+  @override
+  Duration get elapsed => _elapsed;
+  @override
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
+  @override
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
+  @override
+  int get elapsedTicks => _elapsed.inMicroseconds;
+  @override
+  int get frequency => 1000000;
+  @override
+  bool get isRunning => _running;
+  @override
+  void reset() => _elapsed = Duration.zero;
+  @override
+  void start() => _running = true;
+  @override
+  void stop() => _running = false;
 }
