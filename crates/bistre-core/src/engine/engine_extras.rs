@@ -19,9 +19,6 @@ use crate::off_worker::blocking;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
 use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
 
-/// `unpriced_allowed` key for "Allow once" on read aloud and live voice, which are not chat runs.
-pub(crate) const MEDIA_ALLOWANCE: &str = "media";
-
 impl InProcessEngine {
     pub(crate) fn get_provider_api_keys_inner(
         &self,
@@ -277,14 +274,8 @@ impl InProcessEngine {
                 .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
                 .await,
         );
-        let reservation = reserve_tts_billing(
-            &self.storage,
-            &self.unpriced_allowed,
-            &profile,
-            model_id,
-            rates.as_ref(),
-            text,
-        )?;
+        let reservation =
+            reserve_tts_billing(&self.storage, &profile, model_id, rates.as_ref(), text)?;
         let catalog_voice = self
             .pricing
             .snapshot()
@@ -329,14 +320,8 @@ impl InProcessEngine {
                 .rates_for(&crate::registry::CatalogScope::of(&hydrated), model_id)
                 .await,
         );
-        let billing = reserve_live_voice_billing(
-            &self.storage,
-            &self.unpriced_allowed,
-            &profile,
-            model_id,
-            rates,
-            &system_prompt,
-        )?;
+        let billing =
+            reserve_live_voice_billing(&self.storage, &profile, model_id, rates, &system_prompt)?;
         self.live_voice.start_session(
             LiveVoiceSessionConfig {
                 provider: profile,

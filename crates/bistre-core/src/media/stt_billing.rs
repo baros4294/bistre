@@ -441,7 +441,6 @@ impl Drop for LiveVoiceBilling {
 
 fn reserve_voice_spend(
     storage: &Arc<StorageHandle>,
-    unpriced_allowed: &std::sync::Mutex<std::collections::HashSet<String>>,
     profile: &ProviderProfile,
     model_id: &str,
     estimate: Option<MoneyMicros>,
@@ -450,11 +449,7 @@ fn reserve_voice_spend(
         return Ok(None);
     }
     let settings = load_wallet_settings(storage)?;
-    if estimate.is_none()
-        && settings.wallet_daily_ceiling_micros.is_some()
-        && !bistre_protocol::lock_or_recover(unpriced_allowed, "unpriced_allowed")
-            .remove(crate::engine_extras::MEDIA_ALLOWANCE)
-    {
+    if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
         return Err(BistreError::with_detail(
             DiagnosticKey::WalletPriceUnknown,
             "price_unknown",
@@ -479,7 +474,6 @@ fn reserve_voice_spend(
 /// Reserves Wallet Shield budget for a Live Voice session (`SpendPurpose::Voice`).
 pub(crate) fn reserve_live_voice_billing(
     storage: &Arc<StorageHandle>,
-    unpriced_allowed: &std::sync::Mutex<std::collections::HashSet<String>>,
     profile: &ProviderProfile,
     model_id: &str,
     rates: Option<ModelRates>,
@@ -493,9 +487,7 @@ pub(crate) fn reserve_live_voice_billing(
     let estimate = rates
         .as_ref()
         .and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
-    let Some((reservation, _)) =
-        reserve_voice_spend(storage, unpriced_allowed, profile, model_id, estimate)?
-    else {
+    let Some((reservation, _)) = reserve_voice_spend(storage, profile, model_id, estimate)? else {
         return Ok(None);
     };
     Ok(Some(LiveVoiceBilling::new(
@@ -509,7 +501,6 @@ pub(crate) fn reserve_live_voice_billing(
 /// Reserves Wallet Shield budget for Read Aloud TTS using audio-character/duration rates.
 pub(crate) fn reserve_tts_billing(
     storage: &Arc<StorageHandle>,
-    unpriced_allowed: &std::sync::Mutex<std::collections::HashSet<String>>,
     profile: &ProviderProfile,
     model_id: &str,
     rates: Option<&ModelRates>,
@@ -517,5 +508,5 @@ pub(crate) fn reserve_tts_billing(
 ) -> BistreResult<Option<(SpendReservation, MoneyMicros)>> {
     let estimate =
         rates.and_then(|r| crate::voice::estimate_tts_cost_micros(profile.dialect, r, input_text));
-    reserve_voice_spend(storage, unpriced_allowed, profile, model_id, estimate)
+    reserve_voice_spend(storage, profile, model_id, estimate)
 }

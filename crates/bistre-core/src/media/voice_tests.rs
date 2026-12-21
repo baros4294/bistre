@@ -1,8 +1,5 @@
 //! Unit tests for TTS synthesis/pricing, Live Voice targets/WS framing, resampling, and billing.
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-
 use bistre_protocol::EngineEvent;
 
 use super::*;
@@ -335,13 +332,10 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
         audio_output_per_mtok: Some(4_000_000),
         ..ModelRates::default()
     };
-    let allow = Mutex::new(HashSet::new());
-
     // Dropping before connect releases reservation cleanly at $0.
     {
         let _unconnected = reserve_live_voice_billing(
             &engine.storage,
-            &allow,
             &prof,
             "test-live-model",
             Some(rates.clone()),
@@ -354,7 +348,6 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
     {
         let mut connected = reserve_live_voice_billing(
             &engine.storage,
-            &allow,
             &prof,
             "test-live-model",
             Some(rates),
