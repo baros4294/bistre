@@ -132,6 +132,43 @@ pub(crate) fn dispatch_mcp_schema(
     })
 }
 
+/// Resolves the effective user permission for a tool call, applying the three-tier MCP
+/// resolver (`tool` -> `server` -> global `mcp`) for both direct MCP calls and deferred
+/// `mcp_call` invocations before approval checks run.
+pub(crate) fn resolve_call_permission(
+    catalog: &ActiveToolCatalog,
+    tool_name: &str,
+    parsed_args: &Value,
+) -> Option<ToolPermission> {
+    if let Some((srv, remote_name)) = catalog.mcp_dispatch.get(tool_name) {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, tool_name);
+    }
+    if tool_name != "mcp_call" {
+        return catalog
+            .permissions
+            .get(crate::agent_tools::permission_key(tool_name))
+            .copied();
+    }
+    if let Ok((exposed, srv, remote_name)) = resolve_mcp_call_target(catalog, parsed_args) {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed);
+    }
+    let arg_str = |k| {
+        parsed_args
+            .get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
+    if let (Some(sid), Some(tname)) = (arg_str("server_id"), arg_str("tool_name")) {
+        let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(sid, tname);
+        return resolve_mcp_tool_permission(&catalog.permissions, sid, tname, &exposed);
+    }
+    arg_str("tool")
+        .and_then(|t| catalog.permissions.get(t))
+        .or_else(|| catalog.permissions.get("mcp"))
+        .copied()
+}
+
 /// Resolves the effective tool name and explicit permission for policy/approval/hook checks,
 /// unwrapping `mcp_call` to its inner exposed MCP wire tool name when resolvable (`R2-E7`).
 pub(crate) fn effective_policy_tool<'a>(
@@ -153,7 +190,7 @@ pub(crate) fn effective_policy_tool<'a>(
     } else {
         raw_name
     };
-    let perm = crate::tool_batch::resolve_call_permission(catalog, raw_name, args);
+    let perm = resolve_call_permission(catalog, raw_name, args);
     (tool_name, perm)
 }
 

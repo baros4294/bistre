@@ -568,15 +568,15 @@ async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permi
     let pair_07 = json!({ "server_id": "srv-defer", "tool_name": "tool_07", "arguments": {} });
     let pair_08 = json!({ "server_id": "srv-defer", "tool_name": "tool_08", "arguments": {} });
     assert_eq!(
-        crate::tool_batch::resolve_call_permission(&catalog, "mcp_call", &wire_07),
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &wire_07),
         Some(ToolPermission::Allow)
     );
     assert_eq!(
-        crate::tool_batch::resolve_call_permission(&catalog, "mcp_call", &pair_07),
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &pair_07),
         Some(ToolPermission::Allow)
     );
     assert_eq!(
-        crate::tool_batch::resolve_call_permission(&catalog, "mcp_call", &pair_08),
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &pair_08),
         Some(ToolPermission::Off)
     );
 
