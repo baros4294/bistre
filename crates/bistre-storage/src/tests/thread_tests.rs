@@ -1,5 +1,7 @@
 //! Storage tests for threads, node deletion, search, the writer, and branch walks.
 
+use std::thread;
+
 use crate::*;
 use tempfile::tempdir;
 

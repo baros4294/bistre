@@ -3,14 +3,17 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, NodeRole, ThreadMode};
 use tempfile::tempdir;
 
-use crate::durability::{StorageErrorKind, classify_storage_error, open_writer_connection};
+use crate::durability::{
+    StorageErrorKind, classify_storage_error, enable_fts5_secure_delete, open_writer_connection,
+};
 use crate::maintenance::post_boot::{
     KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
-    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS,
+    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY,
 };
 use crate::{StartupIntegrityMode, StorageHandle};
 
@@ -206,10 +209,85 @@ fn stale_seven_day_timestamp_triggers_deferred_periodic_integrity_check() -> Tes
         .get_kv_meta(KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY)?
         .ok_or("missing refreshed timestamp")?
         .parse()?;
+    assert_eq!(
+        PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, 604_800_000,
+        "periodic integrity cadence must equal exactly 7 days in milliseconds"
+    );
     assert!(
         refreshed >= stale_ts + PERIODIC_INTEGRITY_CHECK_INTERVAL_MS,
         "deferred check must refresh storage.last_full_integrity_check_ms"
     );
     reopened.shutdown()?;
+    Ok(())
+}
+
+/// `enable_fts5_secure_delete` performs zero SQLite writes when FTS5 configs already match
+/// (`nodes_fts = 1`, `nodes_fts_tri = 0`) and repairs either table when its config drifts.
+#[test]
+fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("fts_secure_delete.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let conn = open_writer_connection(&db_path, false)?;
+    let before = conn.total_changes();
+    assert!(enable_fts5_secure_delete(&conn)?);
+    assert_eq!(
+        conn.total_changes(),
+        before,
+        "matching FTS5 secure-delete config must perform zero writes"
+    );
+
+    conn.execute(
+        "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 0)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 1)",
+        [],
+    )?;
+    assert!(enable_fts5_secure_delete(&conn)?);
+    let word_val: i64 = conn.query_row(
+        "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )?;
+    let tri_val: i64 = conn.query_row(
+        "SELECT v FROM nodes_fts_tri_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(word_val, 1);
+    assert_eq!(tri_val, 0);
+    Ok(())
+}
+
+/// Dropping `StorageHandle` without `shutdown()` must cancel and join the pending post-boot
+/// maintenance thread before returning so deferred cleanup cannot race after handle drop.
+#[test]
+fn dropping_storage_handle_cancels_pending_post_boot_maintenance() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("drop_cancels_post_boot.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let log_dir = dir.path().join("task_logs");
+    std::fs::create_dir_all(&log_dir)?;
+    let orphan = log_dir.join("orphan_drop_cancel.log");
+    bistre_protocol::atomic_write_bytes(&orphan, b"stale")?;
+
+    let storage = StorageHandle::open(&db_path)?;
+    drop(storage);
+
+    std::thread::park_timeout(POST_BOOT_SETTLE_DELAY + Duration::from_millis(150));
+    assert!(
+        std::fs::symlink_metadata(&orphan).is_ok(),
+        "dropping StorageHandle must cancel pending post-boot cleanup"
+    );
     Ok(())
 }

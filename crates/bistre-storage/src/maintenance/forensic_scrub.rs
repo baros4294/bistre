@@ -1,11 +1,12 @@
 //! Deferred trigram FTS5 forensic scrub, durable `kv_meta` pending flag, and coalesced
 //! single-writer actor dispatch (`D4-05`, `A-121`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreResult, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
@@ -96,11 +97,40 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     Ok(true)
 }
 
+const WRITER_QUEUE_CAP: usize = 256;
+
 /// Startup flags passed into [`run_writer_loop`].
 #[derive(Clone, Copy)]
 pub(crate) struct WriterLoopFlags {
     pub(crate) fts_secure_delete: bool,
     pub(crate) clean_shutdown_active: bool,
+}
+
+/// Spawns the dedicated single-writer actor thread and returns its bounded sender and join handle.
+pub(crate) fn spawn_writer_thread(
+    writer_conn: Connection,
+    db_path: PathBuf,
+    read_pool: ReadPool,
+    scrub_deadline: Arc<Mutex<Option<Instant>>>,
+    loop_flags: WriterLoopFlags,
+) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
+    let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
+    let handle = thread::Builder::new()
+        .name("bistre-sqlite-writer".to_owned())
+        .spawn(move || {
+            run_writer_loop(
+                writer_conn,
+                &writer_rx,
+                &db_path,
+                &read_pool,
+                &scrub_deadline,
+                loop_flags,
+            );
+        })
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
+        })?;
+    Ok((writer_tx, handle))
 }
 
 /// Dedicated single-writer actor loop with coalesced idle forensic-scrub dispatch.

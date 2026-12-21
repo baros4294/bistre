@@ -53,7 +53,7 @@ use schema::{
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{
@@ -92,7 +92,6 @@ pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
 /// Default topic assigned to new threads when unspecified.
 pub const DEFAULT_TOPIC: &str = "general";
 
-const WRITER_QUEUE_CAP: usize = 256;
 /// The workspace that holds every chat outside a project.
 pub const DEFAULT_WORKSPACE_ID: &str = "00000000-0000-7000-8000-000000000001";
 const DEFAULT_WORKSPACE_NAME: &str = "Default Workspace";
@@ -213,7 +212,7 @@ impl StorageHandle {
             fts_secure_delete,
             clean_shutdown_active: startup.clean_shutdown_active,
         };
-        let (writer_tx, handle) = Self::spawn_writer_thread(
+        let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
             writer_conn,
             db_path.clone(),
             read_pool.clone(),
@@ -244,32 +243,6 @@ impl StorageHandle {
             write_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
         }))
-    }
-
-    fn spawn_writer_thread(
-        writer_conn: Connection,
-        db_path: PathBuf,
-        read_pool: ReadPool,
-        scrub_deadline: Arc<Mutex<Option<Instant>>>,
-        loop_flags: forensic_scrub::WriterLoopFlags,
-    ) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
-        let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
-        let handle = thread::Builder::new()
-            .name("bistre-sqlite-writer".to_owned())
-            .spawn(move || {
-                forensic_scrub::run_writer_loop(
-                    writer_conn,
-                    &writer_rx,
-                    &db_path,
-                    &read_pool,
-                    &scrub_deadline,
-                    loop_flags,
-                );
-            })
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
-            })?;
-        Ok((writer_tx, handle))
     }
 
     /// Total synchronous write transactions executed on the single-writer thread since `open`.
