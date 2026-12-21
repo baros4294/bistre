@@ -4,12 +4,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
-import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/primitives/bistre_live_status.dart';
-import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -21,6 +18,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -198,6 +196,58 @@ void main() {
         );
       });
     },
+  );
+
+  testWidgets(
+    'ProjectHeaderRow has zero nested buttons, exposes actions in semantics at rest, and reveals on focus-within',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        const project = EngineProject(id: 'p1', name: 'Novel');
+        final l10n = await pumpFresh(
+          tester,
+          SizedBox(
+            width: 280,
+            child: ProjectHeaderRow(
+              project: project,
+              isCollapsed: false,
+              onToggle: () {},
+              onNewChat: () {},
+              onEdit: () {},
+            ),
+          ),
+        );
+
+        final projectNode = tester.getSemantics(find.byType(ProjectHeaderRow));
+        _assertNoNestedButtons(projectNode);
+
+        final newChatLabel = l10n.t(L10nKey.sidebarProjectNewChatIn, {
+          'name': 'Novel',
+        });
+        final settingsLabel = l10n.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        final labels = _collectSemanticsLabels(projectNode);
+        expect(labels, contains(newChatLabel));
+        expect(labels, contains(settingsLabel));
+
+        final actions = find.descendant(
+          of: find.byType(ProjectHeaderRow),
+          matching: find.byType(RestAccessibleActions),
+        );
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isFalse);
+
+        _focusButton(
+          tester,
+          find.descendant(
+            of: find.byType(ProjectHeaderRow),
+            matching: iconButtonByLabel(newChatLabel),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<RestAccessibleActions>(actions).visible, isTrue);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   testWidgets('ChatTabStrip and TabSwitcherModal have zero nested buttons', (
@@ -632,74 +682,4 @@ void main() {
       },
     );
   });
-
-  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
-    const loading = AsyncPanelState<int>.loading();
-    const refreshing = AsyncPanelState<int>.refreshing(7);
-    const ready = AsyncPanelState<int>.ready(42);
-    const empty = AsyncPanelState<int>.empty();
-    final err = AsyncPanelState<int>.error(StateError('boom'));
-    expect(
-      (loading.isLoading, loading.isBusy, loading.dataOrNull),
-      (true, true, null),
-    );
-    expect(
-      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
-      (true, true, 7),
-    );
-    expect(
-      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
-      (42, false, null),
-    );
-    expect((err.hasError, err.dataOrNull), (true, null));
-  });
-
-  testWidgets(
-    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
-    (tester) async {
-      var retried = 0;
-      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
-      late StateSetter rebuild;
-
-      final l10n = await pumpFresh(
-        tester,
-        StatefulBuilder(
-          builder: (context, setState) {
-            rebuild = setState;
-            return FolioAsyncPanel<String>(
-              state: state,
-              reduceMotionOverride: true,
-              emptyAnnouncement: 'Nothing here',
-              onRetry: () => retried++,
-              emptyBuilder: (_) => const InkText('Nothing here'),
-              builder: (_, data) => InkText(data),
-            );
-          },
-        ),
-        settle: true,
-      );
-
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
-      expect(find.byType(BistreLiveStatus), findsOneWidget);
-      expect(find.text('Nothing here'), findsNothing);
-
-      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
-      await tester.pumpAndSettle();
-      expect(find.byType(FolioProgressBar), findsOneWidget);
-      expect(find.text('Prior'), findsOneWidget);
-
-      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreStatusMark), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
-      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
-      await tester.pump();
-      expect(retried, 1);
-
-      rebuild(() => state = const AsyncPanelState<String>.empty());
-      await tester.pumpAndSettle();
-      expect(find.text('Nothing here'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

@@ -6,6 +6,8 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
@@ -609,6 +611,76 @@ void main() {
       await tester.pump();
       expect(bottomStroke, findsOneWidget);
       expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
+    },
+  );
+
+  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
+    const loading = AsyncPanelState<int>.loading();
+    const refreshing = AsyncPanelState<int>.refreshing(7);
+    const ready = AsyncPanelState<int>.ready(42);
+    const empty = AsyncPanelState<int>.empty();
+    final err = AsyncPanelState<int>.error(StateError('boom'));
+    expect(
+      (loading.isLoading, loading.isBusy, loading.dataOrNull),
+      (true, true, null),
+    );
+    expect(
+      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
+      (true, true, 7),
+    );
+    expect(
+      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
+      (42, false, null),
+    );
+    expect((err.hasError, err.dataOrNull), (true, null));
+  });
+
+  testWidgets(
+    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
+    (tester) async {
+      var retried = 0;
+      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
+      late StateSetter rebuild;
+
+      final l10n = await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return FolioAsyncPanel<String>(
+              state: state,
+              reduceMotionOverride: true,
+              emptyAnnouncement: 'Nothing here',
+              onRetry: () => retried++,
+              emptyBuilder: (_) => const InkText('Nothing here'),
+              builder: (_, data) => InkText(data),
+            );
+          },
+        ),
+        settle: true,
+      );
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.byType(BistreLiveStatus), findsOneWidget);
+      expect(find.text('Nothing here'), findsNothing);
+
+      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('Prior'), findsOneWidget);
+
+      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pump();
+      expect(retried, 1);
+
+      rebuild(() => state = const AsyncPanelState<String>.empty());
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing here'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

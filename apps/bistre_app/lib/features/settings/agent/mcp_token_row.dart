@@ -90,6 +90,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
           if (onModeChanged != null) ...[
             InkChip(
               label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
+              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthBearerHint),
               selected: !isOauth,
               onSelected: () {
                 if (isOauth) onModeChanged('bearer');
@@ -97,6 +98,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
             ),
             InkChip(
               label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
+              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthOauthHint),
               selected: isOauth,
               onSelected: () {
                 if (!isOauth) onModeChanged('oauth');

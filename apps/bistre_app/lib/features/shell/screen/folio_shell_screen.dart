@@ -826,11 +826,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchThreadScope),
+                            tooltip: l10n.t(L10nKey.chatSearchThreadScopeHint),
                             selected: !ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(false),
                           ),
                           InkChip(
                             label: l10n.t(L10nKey.chatSearchAllScope),
+                            tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
                             selected: ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(true),
                           ),
@@ -846,7 +848,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       BistreLiveStatus.text(
                         folioSearchLiveStatusText(ctrl, l10n),
                         padding: const EdgeInsetsDirectional.only(top: 6),
-                        debounce: BistreLiveStatus.defaultDebounce,
                       ),
                     ],
                   ),

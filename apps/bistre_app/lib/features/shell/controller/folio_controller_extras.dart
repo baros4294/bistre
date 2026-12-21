@@ -464,11 +464,9 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
       try {
-        if (ids.length == 1) {
-          await gateway.deleteThread(ids.first);
-        } else {
-          await gateway.deleteThreadsBatch(ids);
-        }
+        await (ids.length == 1
+            ? gateway.deleteThread(ids.first)
+            : gateway.deleteThreadsBatch(ids));
       } catch (e) {
         noteNonFatal('flush_pending_delete', e);
       }

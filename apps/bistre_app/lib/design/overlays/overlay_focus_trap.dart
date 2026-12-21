@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../primitives/ink_primitives.dart';
+import 'hover_hint.dart';
 import 'popover_placement.dart';
 
 /// Wraps a modal/popover overlay subtree in `BlockSemantics` + route-scoped `Semantics`.
@@ -15,6 +16,32 @@ Widget excludeInertSubtree({required bool excluding, required Widget child}) =>
       excluding: excluding,
       child: ExcludeSemantics(excluding: excluding, child: child),
     );
+
+/// Manages per-item [FocusNode] instances keyed by string ID with post-frame pruning.
+final class KeyedFocusNodes {
+  KeyedFocusNodes(this.debugPrefix);
+
+  final String debugPrefix;
+  final Map<String, FocusNode> _nodes = <String, FocusNode>{};
+
+  FocusNode nodeFor(String id) =>
+      _nodes.putIfAbsent(id, () => FocusNode(debugLabel: '${debugPrefix}_$id'));
+
+  void prune(Set<String> liveIds) {
+    _nodes.removeWhere((id, node) {
+      if (liveIds.contains(id)) return false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => node.dispose());
+      return true;
+    });
+  }
+
+  void dispose() {
+    for (final node in _nodes.values) {
+      node.dispose();
+    }
+    _nodes.clear();
+  }
+}
 
 /// Shared pure-Widgets overlay focus trap that keeps Tab / Shift+Tab cycling
 /// inside its [FocusScope], dismisses on Escape when IME composition is
@@ -127,6 +154,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     }
     if (event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onDismiss != null) {
+      if (HoverHint.dismissActive()) return KeyEventResult.handled;
       _dismiss();
       return KeyEventResult.handled;
     }

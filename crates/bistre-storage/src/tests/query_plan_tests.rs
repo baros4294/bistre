@@ -12,7 +12,7 @@ use crate::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn explain_plan(
+pub(super) fn explain_plan(
     conn: &Connection,
     sql: &str,
     args: &[&dyn rusqlite::ToSql],
@@ -26,7 +26,7 @@ fn explain_plan(
         .map_err(map_sqlite_err)
 }
 
-fn has_full_table_scan(plan: &[String], table: &str) -> bool {
+pub(super) fn has_full_table_scan(plan: &[String], table: &str) -> bool {
     let exact = format!("SCAN {table}");
     let prefix = format!("SCAN {table} ");
     plan.iter().any(|line| {
