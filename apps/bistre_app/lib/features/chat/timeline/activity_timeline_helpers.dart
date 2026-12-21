@@ -31,38 +31,38 @@ String shortBasename(String path) {
 String humanToolName(
   String rawName,
   BistreLocalizationController l10n, {
-  Map<String, Object?> args = const <String, Object?>{},
+  Map<String, Object?> args = const {},
 }) {
   final lower = rawName.trim().toLowerCase();
   if (lower.startsWith('mcp__')) {
     final rest = rawName.trim().substring(5);
     final idx = rest.indexOf('__');
-    final action = idx >= 0 ? rest.substring(idx + 2) : rest;
-    return _humanizeIdentifier(action);
+    return _humanizeIdentifier(idx >= 0 ? rest.substring(idx + 2) : rest);
   }
+  final tr = l10n.t;
   return switch (lower) {
     'read' ||
     'read_file' ||
     'view' ||
-    'history_open' => l10n.t(L10nKey.toolNameRead),
-    'glob' => l10n.t(L10nKey.toolNameGlob),
-    'grep' || 'history_search' => l10n.t(L10nKey.toolNameGrep),
-    'fs_list' || 'list' => l10n.t(L10nKey.toolNameList),
+    'history_open' => tr(L10nKey.toolNameRead),
+    'glob' => tr(L10nKey.toolNameGlob),
+    'grep' || 'history_search' => tr(L10nKey.toolNameGrep),
+    'fs_list' || 'list' => tr(L10nKey.toolNameList),
     'edit' ||
     'edit_file' ||
     'fs_multi_edit' ||
-    'fs_move' => l10n.t(L10nKey.toolNameEdit),
-    'write' || 'write_file' || 'fs_write' => l10n.t(L10nKey.toolNameWrite),
+    'fs_move' => tr(L10nKey.toolNameEdit),
+    'write' || 'write_file' || 'fs_write' => tr(L10nKey.toolNameWrite),
     'shell' ||
     'run_command' ||
     'bash' ||
-    'task_control' => l10n.t(L10nKey.toolNameShell),
-    'web_search' => l10n.t(L10nKey.toolNameWebSearch),
-    'web_fetch' || 'fetch' => l10n.t(L10nKey.toolNameWebFetch),
+    'task_control' => tr(L10nKey.toolNameShell),
+    'web_search' => tr(L10nKey.toolNameWebSearch),
+    'web_fetch' || 'fetch' => tr(L10nKey.toolNameWebFetch),
     'skill_load' => _skillLoadedLabel(args, l10n),
     'agent_delegate' => _subagentLabel(args, l10n),
-    'memory_save' || 'memory_recall' || 'memory' => l10n.t(L10nKey.memoryTitle),
-    'goal_complete' => l10n.t(L10nKey.studioSectionGoals),
+    'memory_save' || 'memory_recall' || 'memory' => tr(L10nKey.memoryTitle),
+    'goal_complete' => tr(L10nKey.studioSectionGoals),
     _ => _humanizeIdentifier(rawName),
   };
 }
@@ -84,11 +84,9 @@ String _skillLoadedLabel(
   final raw = (args['name'] ?? args['skill'] ?? args['path'] ?? '').toString();
   final clean = shortBasename(raw)
       .replaceAll(RegExp(r'\.md$', caseSensitive: false), '');
-  if (clean.isEmpty)
-    return l10n.t(L10nKey.toolNameLoadedSkill, const <String, Object?>{
-      'name': 'SKILL',
-    });
-  return l10n.t(L10nKey.toolNameLoadedSkill, <String, Object?>{'name': clean});
+  return l10n.t(L10nKey.toolNameLoadedSkill, {
+    'name': clean.isEmpty ? 'SKILL' : clean,
+  });
 }
 
 String _subagentLabel(
@@ -106,37 +104,21 @@ String _humanizeIdentifier(String raw) {
   return spaced[0].toUpperCase() + spaced.substring(1);
 }
 
-bool isEditTool(String name) => const <String>{
-  'edit',
-  'edit_file',
-  'write',
-  'write_file',
-  'fs_write',
-  'fs_multi_edit',
-  'fs_move',
-  'fs_delete',
+bool isEditTool(String name) => const {
+  'edit', 'edit_file', 'write', 'write_file', //
+  'fs_write', 'fs_multi_edit', 'fs_move', 'fs_delete',
 }.contains(name.toLowerCase());
 
-bool isShellTool(String name) => const <String>{
-  'shell',
-  'run_command',
-  'bash',
-  'task_control',
+bool isShellTool(String name) => const {
+  'shell', 'run_command', 'bash', 'task_control', //
 }.contains(name.toLowerCase());
 
-bool isReadTool(String name) => const <String>{
-  'read',
-  'read_file',
-  'view',
-  'history_open',
+bool isReadTool(String name) => const {
+  'read', 'read_file', 'view', 'history_open', //
 }.contains(name.toLowerCase());
 
-bool isSearchOrListTool(String name) => const <String>{
-  'glob',
-  'grep',
-  'fs_list',
-  'list',
-  'history_search',
+bool isSearchOrListTool(String name) => const {
+  'glob', 'grep', 'fs_list', 'list', 'history_search', //
 }.contains(name.toLowerCase());
 
 /// Target string (path + line range, command, pattern, query, URL) shown beside the plain
@@ -223,11 +205,8 @@ String? _rangeForEntry(
   return null;
 }
 
-bool isWebTool(String name) => const <String>{
-  'web_search',
-  'web_fetch',
-  'fetch',
-}.contains(name.toLowerCase());
+bool isWebTool(String name) =>
+    const {'web_search', 'web_fetch', 'fetch'}.contains(name.toLowerCase());
 
 /// Consequence-ranked collapsed timeline header (`edit > run > tool > explore`, ADR-0022).
 ///
@@ -239,31 +218,26 @@ String consequenceHeaderLabel({
   required bool isStreaming,
   required BistreLocalizationController l10n,
 }) {
-  final tools = <ToolActivityEntry>[
+  final tr = l10n.t;
+  final tools = [
     for (final s in steps)
       if (s is ToolTimelineStep) s.entry,
   ];
   if (tools.isEmpty) {
-    if (isStreaming) return l10n.t(L10nKey.chatThinkingLabel);
-    if (totalDurationMs > 0) {
+    if (!isStreaming && totalDurationMs > 0) {
       final roundedMs = totalDurationMs < 1000 ? 1000 : totalDurationMs;
-      return l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+      return tr(L10nKey.chatThinkingDuration, {
         'duration': l10n.formatDuration(roundedMs),
       });
     }
-    return l10n.t(L10nKey.chatThinkingLabel);
+    return tr(L10nKey.chatThinkingLabel);
   }
 
   final editedFiles = <String>{};
   final readFiles = <String>{};
-  var shellCount = 0;
-  String? firstShellCmd;
-  var readCount = 0;
-  String? firstReadFile;
-  var searchCount = 0;
-  var webCount = 0;
-  var skillCount = 0;
-  var agentCount = 0;
+  var shellCount = 0, readCount = 0, searchCount = 0, webCount = 0;
+  var skillCount = 0, agentCount = 0;
+  String? firstShellCmd, firstReadFile;
   ToolActivityEntry? leadOtherTool;
 
   for (final t in tools) {
@@ -302,21 +276,21 @@ String consequenceHeaderLabel({
 
   List<String> explorationParts({required bool useFileNoun}) {
     final fileCount = readFiles.isNotEmpty ? readFiles.length : readCount;
-    return <String>[
+    return [
       if (fileCount > 0)
-        l10n.t(
+        tr(
           useFileNoun
               ? L10nKey.chatActivityFilesCount
               : L10nKey.chatActivityReadsCount,
-          <String, Object?>{'count': useFileNoun ? fileCount : readCount},
+          {'count': useFileNoun ? fileCount : readCount},
         ),
-      for (final (n, key) in <(int, L10nKey)>[
+      for (final (n, key) in [
         (searchCount, L10nKey.chatActivitySearchesCount),
         (webCount, L10nKey.chatActivityWebSearchesCount),
         (skillCount, L10nKey.chatActivitySkillsCount),
         (agentCount, L10nKey.chatActivityAgentsCount),
       ])
-        if (n > 0) l10n.t(key, <String, Object?>{'count': n}),
+        if (n > 0) tr(key, {'count': n}),
     ];
   }
 
@@ -324,28 +298,16 @@ String consequenceHeaderLabel({
   String lead;
   if (editedFiles.isNotEmpty) {
     lead = editedFiles.length == 1
-        ? l10n.t(L10nKey.chatActivityEditedFile, <String, Object?>{
-            'file': editedFiles.first,
-          })
-        : l10n.t(L10nKey.chatActivityEditedFiles, <String, Object?>{
-            'count': editedFiles.length,
-          });
+        ? tr(L10nKey.chatActivityEditedFile, {'file': editedFiles.first})
+        : tr(L10nKey.chatActivityEditedFiles, {'count': editedFiles.length});
     if (shellCount > 0) {
-      secondary.add(
-        l10n.t(L10nKey.chatActivityRanCommands, <String, Object?>{
-          'count': shellCount,
-        }),
-      );
+      secondary.add(tr(L10nKey.chatActivityRanCommands, {'count': shellCount}));
     }
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (shellCount > 0) {
     lead = shellCount == 1 && firstShellCmd != null && firstShellCmd.isNotEmpty
-        ? l10n.t(L10nKey.chatActivityRanCommand, <String, Object?>{
-            'command': firstShellCmd,
-          })
-        : l10n.t(L10nKey.chatActivityRanCommands, <String, Object?>{
-            'count': shellCount,
-          });
+        ? tr(L10nKey.chatActivityRanCommand, {'command': firstShellCmd})
+        : tr(L10nKey.chatActivityRanCommands, {'count': shellCount});
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (leadOtherTool != null) {
     final args = memoizedDecodeToolArgs(
@@ -363,18 +325,15 @@ String consequenceHeaderLabel({
       agentCount == 0 &&
       firstReadFile != null &&
       firstReadFile.isNotEmpty) {
-    lead = '${l10n.t(L10nKey.toolNameRead)} $firstReadFile';
+    lead = '${tr(L10nKey.toolNameRead)} $firstReadFile';
   } else {
     final parts = explorationParts(useFileNoun: true);
     lead = parts.isEmpty
-        ? l10n.t(L10nKey.chatActivityExplored)
-        : l10n.t(L10nKey.chatActivityExploredSummary, <String, Object?>{
-            'items': parts.join(', '),
-          });
+        ? tr(L10nKey.chatActivityExplored)
+        : tr(L10nKey.chatActivityExploredSummary, {'items': parts.join(', ')});
   }
 
-  if (secondary.isEmpty) return lead;
-  return l10n.joinMeta(<String>[lead, secondary.join(', ')]);
+  return secondary.isEmpty ? lead : l10n.joinMeta([lead, secondary.join(', ')]);
 }
 
 /// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write

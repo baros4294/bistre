@@ -6,7 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
-import 'kv_persistence_helper.dart';
+import 'folio_controller_models.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
@@ -288,7 +288,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    try {
+    return guardOr<bool>(false, () async {
       await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
       final list = await gateway.listPendingSteering(targetThreadId);
       if (session.disposed) return false;
@@ -296,10 +296,7 @@ mixin FolioSessionMixin on FolioControllerBase {
       showToast(L10nKey.toastSteeringQueued);
       notify(StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-      return false;
-    }
+    }, threadId: targetThreadId);
   }
 
   Future<void> removeSteeringMessage(String steeringId) async {

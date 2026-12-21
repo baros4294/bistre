@@ -215,20 +215,22 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
+    final tr = l10n.t;
     final activeProvId = ctrl.activeProvider?.id ?? '';
     final activeModelId = ctrl.activeModelId;
     final allOptions = _ensureOptionsAndIndex(ctrl);
     final readyProviders = ctrl.providers.where((p) => p.isReady).toList();
     final unconfigured = ctrl.providers.where((p) => !p.isReady).toList();
-    final providerNames = <String, String>{
-      for (final opt in allOptions) opt.provider.id: opt.provider.name,
+    final providerNames = {
+      for (final o in allOptions) o.provider.id: o.provider.name,
     };
     final vendorMap = <String, int>{};
-    for (final opt in allOptions) {
-      if (_providerFilter.isNotEmpty && opt.provider.id != _providerFilter)
+    for (final o in allOptions) {
+      if (_providerFilter.isNotEmpty && o.provider.id != _providerFilter)
         continue;
-      if (opt.vendorGroup.isNotEmpty)
-        vendorMap[opt.vendorGroup] = (vendorMap[opt.vendorGroup] ?? 0) + 1;
+      if (o.vendorGroup.isNotEmpty) {
+        vendorMap[o.vendorGroup] = (vendorMap[o.vendorGroup] ?? 0) + 1;
+      }
     }
     final vendorCounts = vendorMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -236,19 +238,18 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final vendorLower = _vendorFilter.toLowerCase();
     final matched = _cachedIndex!.search(
       query,
-      where: (opt) =>
-          (_providerFilter.isEmpty || opt.provider.id == _providerFilter) &&
-          (vendorLower.isEmpty || opt.vendorGroup.toLowerCase() == vendorLower),
+      where: (o) =>
+          (_providerFilter.isEmpty || o.provider.id == _providerFilter) &&
+          (vendorLower.isEmpty || o.vendorGroup.toLowerCase() == vendorLower),
     );
+    bool isActive(_ModelOption o) =>
+        o.provider.id == activeProvId && o.modelId == activeModelId;
     final filtered = query.isEmpty
-        ? <_ModelOption>[
+        ? [
             for (final o in matched)
-              if (o.provider.id == activeProvId && o.modelId == activeModelId)
-                o,
+              if (isActive(o)) o,
             for (final o in matched)
-              if (!(o.provider.id == activeProvId &&
-                  o.modelId == activeModelId))
-                o,
+              if (!isActive(o)) o,
           ]
         : matched;
     final hasActiveFilter =
@@ -278,8 +279,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 child: QuillInput(
                   controller: _queryCtrl,
                   focusNode: _queryFocus,
-                  placeholder: l10n.t(L10nKey.chatModelSearch),
-                  semanticsLabel: l10n.t(L10nKey.chatModelSearch),
+                  placeholder: tr(L10nKey.chatModelSearch),
+                  semanticsLabel: tr(L10nKey.chatModelSearch),
                   maxLines: 1,
                   compact: true,
                   submitOnEnter: false,
@@ -295,12 +296,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   icon: BistreUiIcon.close,
                   size: 13,
                   dimension: 30,
-                  semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                  semanticsLabel: tr(L10nKey.settingsClearSearch),
                   onPressed: () => setState(() {
                     _queryCtrl.clear();
-                    _providerFilter = '';
-                    _vendorFilter = '';
-                    _openFilterMenu = '';
+                    _providerFilter = _vendorFilter = _openFilterMenu = '';
                   }),
                 ),
               ],
@@ -330,29 +329,22 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                       _filterButton(
                         'model_picker_provider_filter',
                         'provider',
-                        l10n.t(
-                          L10nKey.modelsFilterProviderLabel,
-                          <String, Object?>{
-                            'name': _providerFilter.isEmpty
-                                ? l10n.t(L10nKey.chatModelAllProviders)
-                                : (providerNames[_providerFilter] ??
-                                      l10n.t(L10nKey.chatModelAllProviders)),
-                          },
-                        ),
+                        tr(L10nKey.modelsFilterProviderLabel, {
+                          'name':
+                              providerNames[_providerFilter] ??
+                              tr(L10nKey.chatModelAllProviders),
+                        }),
                         theme,
                       ),
                     if (vendorCounts.length >= 2)
                       _filterButton(
                         'model_picker_family_filter',
                         'family',
-                        l10n.t(
-                          L10nKey.modelsFilterFamilyLabel,
-                          <String, Object?>{
-                            'name': _vendorFilter.isEmpty
-                                ? l10n.t(L10nKey.chatModelAllFamilies)
-                                : _vendorFilter,
-                          },
-                        ),
+                        tr(L10nKey.modelsFilterFamilyLabel, {
+                          'name': _vendorFilter.isEmpty
+                              ? tr(L10nKey.chatModelAllFamilies)
+                              : _vendorFilter,
+                        }),
                         theme,
                       ),
                   ],
@@ -365,26 +357,25 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           _filterDrawer(
             _openFilterMenu == 'provider' && providerNames.length > 1,
             'model_picker_provider_search',
-            <(String, String)>[
-              ('', l10n.t(L10nKey.chatModelAllProviders)),
+            [
+              ('', tr(L10nKey.chatModelAllProviders)),
               for (final e in providerNames.entries) (e.key, e.value),
             ],
-            l10n.t(L10nKey.modelsSearchProviders),
+            tr(L10nKey.modelsSearchProviders),
             (item) => _providerFilter == item.$1,
             (item) => setState(() {
               _providerFilter = item.$1;
-              _vendorFilter = '';
-              _openFilterMenu = '';
+              _vendorFilter = _openFilterMenu = '';
             }),
           ),
           _filterDrawer(
             _openFilterMenu == 'family' && vendorCounts.length >= 2,
             'model_picker_family_search',
-            <(String, String)>[
-              ('', l10n.t(L10nKey.chatModelAllFamilies)),
-              for (final entry in vendorCounts) (entry.key, entry.key),
+            [
+              ('', tr(L10nKey.chatModelAllFamilies)),
+              for (final e in vendorCounts) (e.key, e.key),
             ],
-            l10n.t(L10nKey.modelsSearchFamilies),
+            tr(L10nKey.modelsSearchFamilies),
             (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
             (item) => setState(() {
               _vendorFilter = item.$1;
@@ -396,10 +387,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         if (filtered.isEmpty)
           BistreLiveStatus.text(
             query.isEmpty
-                ? l10n.t(L10nKey.providerStatusNotConnected)
-                : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-                    'query': query,
-                  }),
+                ? tr(L10nKey.providerStatusNotConnected)
+                : tr(L10nKey.chatModelNoMatches, {'query': query}),
             role: InkTextRole.bodyCompact,
             color: theme.inkMuted,
             padding: const EdgeInsetsDirectional.symmetric(

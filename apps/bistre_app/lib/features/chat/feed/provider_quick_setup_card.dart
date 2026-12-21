@@ -258,52 +258,56 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   Widget _field(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    int index,
+    int i,
     String keyName,
-    String label,
-    String placeholder, {
+    L10nKey labelKey,
+    String ph, {
     bool? revealed,
     String? toggleKey,
     VoidCallback? onToggle,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
-      const SizedBox(height: BistreSpacing.s8),
-      QuillInput(
-        key: Key(keyName),
-        controller: _ctrls[index],
-        focusNode: _focus[index],
-        placeholder: placeholder,
-        semanticsLabel: label,
-        errorText: _fieldError?.$1 == index ? _fieldError!.$2 : null,
-        obscureText: revealed == false,
-        maxLines: 1,
-        onChanged: (_) => _clearFieldError(index),
-        onSubmitted: () => unawaited(_submit()),
-        trailing: onToggle == null
-            ? null
-            : BistreIconButton(
-                key: Key(toggleKey!),
-                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                size: 16,
-                dimension: 28,
-                semanticsLabel: l10n.t(
-                  revealed
-                      ? L10nKey.providerActionHideKey
-                      : L10nKey.providerActionShowKey,
+  }) {
+    final label = l10n.t(labelKey);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
+        const SizedBox(height: BistreSpacing.s8),
+        QuillInput(
+          key: Key(keyName),
+          controller: _ctrls[i],
+          focusNode: _focus[i],
+          placeholder: ph,
+          semanticsLabel: label,
+          errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
+          obscureText: revealed == false,
+          maxLines: 1,
+          onChanged: (_) => _clearFieldError(i),
+          onSubmitted: () => unawaited(_submit()),
+          trailing: onToggle == null
+              ? null
+              : BistreIconButton(
+                  key: Key(toggleKey!),
+                  icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                  size: 16,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(
+                    revealed
+                        ? L10nKey.providerActionHideKey
+                        : L10nKey.providerActionShowKey,
+                  ),
+                  onPressed: onToggle,
                 ),
-                onPressed: onToggle,
-              ),
-      ),
-    ],
-  );
+        ),
+      ],
+    );
+  }
 
   List<Widget> _buildFields(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineProvider? selected,
   ) {
+    final tr = l10n.t;
     if (selected != null) {
       return [
         _field(
@@ -311,10 +315,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           l10n,
           0,
           'quick_setup_api_key_input',
-          l10n.t(L10nKey.providerFieldApiKey),
-          l10n.t(L10nKey.providerSetupKeyPlaceholder, {
-            'provider': selected.name,
-          }),
+          L10nKey.providerFieldApiKey,
+          tr(L10nKey.providerSetupKeyPlaceholder, {'provider': selected.name}),
           revealed: _showKey,
           toggleKey: 'quick_setup_toggle_key',
           onToggle: () => setState(() => _showKey = !_showKey),
@@ -322,15 +324,15 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ];
     }
     final presets = _localPresets();
-    final activePreset = _resolveLocalPreset(presets);
-    final isCustom = activePreset == null || activePreset.iconSlug == 'server';
+    final active = _resolveLocalPreset(presets);
+    final isCustom = active == null || active.iconSlug == 'server';
     return [
       if (presets.isNotEmpty) ...[
         buildQuickSetupPresetSelector(
           theme,
           l10n,
           presets: presets,
-          activeSlug: activePreset?.iconSlug,
+          activeSlug: active?.iconSlug,
           onSelected: _selectPreset,
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -340,13 +342,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         l10n,
         1,
         'quick_setup_server_url_input',
-        l10n.t(L10nKey.providerFieldBaseUrl),
-        l10n.t(L10nKey.providerSetupServerUrlPlaceholder),
+        L10nKey.providerFieldBaseUrl,
+        tr(L10nKey.providerSetupServerUrlPlaceholder),
       ),
       if (!isCustom) ...[
         const SizedBox(height: BistreSpacing.s8),
         InkText(
-          l10n.t(L10nKey.providerSetupModelsAutoHint),
+          tr(L10nKey.providerSetupModelsAutoHint),
           role: InkTextRole.captionMeta,
           color: theme.inkMuted,
         ),
@@ -357,8 +359,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           l10n,
           2,
           'quick_setup_model_input',
-          l10n.t(L10nKey.providerFieldModel),
-          l10n.t(L10nKey.providerFieldModelPlaceholder),
+          L10nKey.providerFieldModel,
+          tr(L10nKey.providerFieldModelPlaceholder),
         ),
         const SizedBox(height: BistreSpacing.s12),
         _field(
@@ -366,8 +368,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           l10n,
           3,
           'quick_setup_custom_api_key_input',
-          l10n.t(L10nKey.providerSetupOptionalApiKey),
-          l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
+          L10nKey.providerSetupOptionalApiKey,
+          tr(L10nKey.providerFieldApiKeyPlaceholder),
           revealed: _showCustomKey,
           toggleKey: 'quick_setup_toggle_custom_key',
           onToggle: () => setState(() => _showCustomKey = !_showCustomKey),

@@ -23,7 +23,6 @@ import 'folio_controller_runs.dart';
 import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -185,6 +184,7 @@ class FolioController extends FolioControllerBase
   bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
+  ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
   MediaOptions get mediaOptions => prefs.mediaOptions;
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
@@ -330,36 +330,35 @@ class FolioController extends FolioControllerBase
     catalog.contextLimitModel = key;
     catalog.contextLimit = null;
     catalog.modelInfo = null;
-    unawaited(
-      gateway
-          .lookupModelCatalogInfo(providerId, model)
-          .then((info) {
-            if (catalog.contextLimitModel != key) return;
-            catalog.modelInfo = info;
-            notify(StoreMask.provider);
-          })
-          .catchError((Object e) => noteNonFatal('model_info', e)),
+    void fetch<T>(String tag, Future<T> future, void Function(T) assign) =>
+        unawaited(
+          future
+              .then((v) {
+                if (catalog.contextLimitModel != key) return;
+                assign(v);
+                notify(StoreMask.provider);
+              })
+              .catchError((Object e) => noteNonFatal(tag, e)),
+        );
+    fetch(
+      'model_info',
+      gateway.lookupModelCatalogInfo(providerId, model),
+      (v) => catalog.modelInfo = v,
     );
-    unawaited(
-      gateway
-          .modelContextTokens(providerId, model)
-          .then((limit) {
-            if (catalog.contextLimitModel != key) return;
-            catalog.contextLimit = limit;
-            notify(StoreMask.provider);
-          })
-          .catchError((Object e) => noteNonFatal('context_limit', e)),
+    fetch(
+      'context_limit',
+      gateway.modelContextTokens(providerId, model),
+      (v) => catalog.contextLimit = v,
     );
   }
 
   @override
-  Future<bool> refreshAgentRuns() =>
-      nonFatalOr('list_agent_runs', false, () async {
-        session.agentRuns = await gateway.listAgentRuns(
-          limit: SessionStore.kAgentRunsPageLimit,
-        );
-        return true;
-      });
+  Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
+    session.agentRuns = await gateway.listAgentRuns(
+      limit: SessionStore.kAgentRunsPageLimit,
+    );
+    return true;
+  }, false);
 
   // --- Quick Entry & Projects ---
 
@@ -382,16 +381,18 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() => nonFatalVoid('load_projects', () async {
-    catalog.projects = await gateway.listProjects();
-  });
+  Future<void> loadProjects() => nonFatalVoid(
+    'load_projects',
+    () async => catalog.projects = await gateway.listProjects(),
+  );
 
   Future<EngineProject?> saveProject(EngineProject project) =>
-      guardOr<EngineProject?>(null, () async {
+      guardNullable(() async {
         final saved = await gateway.saveProject(project);
         catalog.projects = await gateway.listProjects();
         if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
         syncChatFolder();
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         showToast(L10nKey.toastSettingsSaved);
         notify(StoreMask.thread | StoreMask.catalog);
         return saved;
@@ -415,15 +416,10 @@ class FolioController extends FolioControllerBase
     _ => null,
   };
 
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async {
-    if (folder.trim().isEmpty) return null;
-    try {
-      return await gateway.workspaceHooksStatus(folder.trim());
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      return null;
-    }
-  }
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
+      folder.trim().isEmpty
+      ? null
+      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
 
   Future<void> approveProjectHooks(String folder, String digest) =>
       guardVoid(() async {
@@ -489,7 +485,6 @@ class FolioController extends FolioControllerBase
     threadStore.partialThreadSpendMicros = spend;
   }
 
-  @override
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
     final anchor = threadStore.nodes.firstOrNull?.id;
@@ -527,14 +522,12 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  @override
   Future<void> loadEarlierUntil(bool Function() found) async {
     while (!found() && threadStore.hasEarlierNodes) {
       if (!await loadEarlierNodes()) return;
     }
   }
 
-  @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<int> _refreshActiveThreadMeta(
@@ -545,12 +538,12 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    return nonFatalOr(tag, 0, () async {
+    return runNonFatal(tag, () async {
       final changed = await loader(tid, () => isStillOn(tid, gen));
       if (!changed) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   @override

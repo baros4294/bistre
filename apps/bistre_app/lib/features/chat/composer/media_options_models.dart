@@ -48,28 +48,12 @@ class ImageMediaOptions {
         moderation: _optStr(json['moderation']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final String? quality;
-  final String? outputFormat;
-  final String? background;
-  final int? count;
-  final int? seed;
-  final String? negativePrompt;
+  final String? aspectRatio, resolution, quality, outputFormat, background;
+  final String? negativePrompt, moderation;
+  final int? count, seed;
   final bool? watermark;
-  final String? moderation;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      quality == null &&
-      outputFormat == null &&
-      background == null &&
-      count == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null &&
-      moderation == null;
+  bool get isEmpty => toJson().isEmpty;
 
   ImageMediaOptions copyWith({
     String? aspectRatio,
@@ -117,7 +101,7 @@ class ImageMediaOptions {
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'quality': ?quality,
@@ -159,26 +143,11 @@ class VideoMediaOptions {
         watermark: _optBool(json['watermark']),
       );
 
-  final String? aspectRatio;
-  final String? resolution;
-  final int? durationS;
-  final bool? generateAudio;
-  final bool? cameraFixed;
-  final int? fps;
-  final int? seed;
-  final String? negativePrompt;
-  final bool? watermark;
+  final String? aspectRatio, resolution, negativePrompt;
+  final int? durationS, fps, seed;
+  final bool? generateAudio, cameraFixed, watermark;
 
-  bool get isEmpty =>
-      aspectRatio == null &&
-      resolution == null &&
-      durationS == null &&
-      generateAudio == null &&
-      cameraFixed == null &&
-      fps == null &&
-      seed == null &&
-      negativePrompt == null &&
-      watermark == null;
+  bool get isEmpty => toJson().isEmpty;
 
   VideoMediaOptions copyWith({
     String? aspectRatio,
@@ -217,7 +186,7 @@ class VideoMediaOptions {
     watermark: clearWatermark ? null : (watermark ?? this.watermark),
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'duration_s': ?durationS,
@@ -250,20 +219,11 @@ class AudioMediaOptions {
         durationS: _optInt(json['duration_s'])?.clamp(1, 300),
       );
 
-  final String? voice;
-
   /// Fixed-point playback speed (`1000` = `1.0x`, `250..=4000`, zero floats).
-  final int? speedMilli;
-  final String? outputFormat;
-  final String? instructions;
-  final int? durationS;
+  final int? speedMilli, durationS;
+  final String? voice, outputFormat, instructions;
 
-  bool get isEmpty =>
-      voice == null &&
-      speedMilli == null &&
-      outputFormat == null &&
-      instructions == null &&
-      durationS == null;
+  bool get isEmpty => toJson().isEmpty;
 
   AudioMediaOptions copyWith({
     String? voice,
@@ -292,7 +252,7 @@ class AudioMediaOptions {
         : (durationS ?? this.durationS)?.clamp(1, 300),
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'voice': ?voice,
     'speed_milli': ?speedMilli,
     'output_format': ?outputFormat,
@@ -402,16 +362,16 @@ class MediaOptions {
         ?video.aspectRatio,
         ?video.resolution,
         if (video.durationS case final d?)
-          l10n.t(L10nKey.chatMediaSeconds, <String, Object?>{'seconds': '$d'}),
+          l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$d'}),
         if (video.fps case final f?)
-          l10n.t(L10nKey.chatMediaFpsUnit, <String, Object?>{'fps': '$f'}),
+          l10n.t(L10nKey.chatMediaFpsUnit, {'fps': '$f'}),
       ],
       MediaControlKind.audio => <String>[
         ?audio.voice,
         if (audio.outputFormat case final f?) f.toUpperCase(),
         if (audio.speedMilli case final s?) formatSpeedMilli(s),
         if (audio.durationS case final d?)
-          l10n.t(L10nKey.chatMediaSeconds, <String, Object?>{'seconds': '$d'}),
+          l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$d'}),
       ],
     };
     return parts.isEmpty
@@ -419,7 +379,7 @@ class MediaOptions {
         : l10n.joinMeta(parts.take(3).toList(growable: false));
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     if (!image.isEmpty) 'image': image.toJson(),
     if (!video.isEmpty) 'video': video.toJson(),
     if (!audio.isEmpty) 'audio': audio.toJson(),

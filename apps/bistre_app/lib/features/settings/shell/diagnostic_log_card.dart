@@ -50,7 +50,6 @@ class MobileSettingsCard extends StatelessWidget {
     final visibleMatches = expanded || !hasOverflow
         ? matches
         : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
-    final hiddenCount = matches.length - kSettingsSearchCollapsedLimit;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -150,12 +149,11 @@ class MobileSettingsCard extends StatelessWidget {
                     if (hasOverflow && onToggleExpanded != null)
                       _mobileMatchChip(
                         theme,
-                        label: expanded
-                            ? l10n.t(L10nKey.settingsSearchShowLess)
-                            : l10n.t(
-                                L10nKey.settingsSearchShowMore,
-                                <String, Object?>{'count': hiddenCount},
-                              ),
+                        label: settingsSearchOverflowLabel(
+                          l10n,
+                          matches.length,
+                          expanded: expanded,
+                        ),
                         muted: true,
                         onPressed: onToggleExpanded!,
                       ),

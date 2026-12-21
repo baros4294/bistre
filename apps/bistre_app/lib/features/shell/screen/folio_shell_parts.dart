@@ -21,10 +21,10 @@ Map<String, Object?> resolveToastArgs(
   Map<String, Object?>? raw,
   BistreLocalizationController l10n,
 ) {
-  if (raw == null || raw.isEmpty) return const <String, Object?>{};
+  if (raw == null || raw.isEmpty) return const {};
   final durationMs = raw['durationMs'];
   if (durationMs is! int) return raw;
-  return <String, Object?>{
+  return {
     ...raw,
     'duration': l10n.formatDuration(durationMs, subSecondDecimals: true),
   };
@@ -44,8 +44,7 @@ class CompactTabBadge extends StatelessWidget {
   });
 
   final int count;
-  final bool backgroundStreaming;
-  final bool reduceMotionOverride;
+  final bool backgroundStreaming, reduceMotionOverride;
   final String semanticsLabel;
   final VoidCallback onPressed;
 
@@ -229,21 +228,19 @@ class UpdateTopBanner extends StatelessWidget {
     UpdateDownloadProgress p,
   ) {
     if (p.isVerifying) {
-      return l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
-        'version': p.version,
-      });
+      return l10n.t(L10nKey.settingsOtaVerifying, {'version': p.version});
     }
     final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
     if (p.totalBytes > 0) {
       final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
-      return l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+      return l10n.t(L10nKey.settingsOtaDownloadingProgress, {
         'version': p.version,
         'percent': '$pct',
         'downloaded': dl,
         'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
       });
     }
-    return l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+    return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
       'version': p.version,
       'downloaded': dl,
     });
@@ -295,14 +292,14 @@ class UpdateTopBanner extends StatelessWidget {
           barProgress = sample.isVerifying ? -1 : (sample.fraction ?? -1);
         } else if (pending != null) {
           icon = BistreUiIcon.check;
-          message = l10n.t(L10nKey.settingsOtaStagedReady, <String, Object?>{
+          message = l10n.t(L10nKey.settingsOtaStagedReady, {
             'version': pending,
           });
           actionLabel = l10n.t(L10nKey.settingsOtaInstall);
           actionEnabled = !ctrl.hasAnyActiveRun;
           onAction = () => unawaited(ctrl.installUpdate());
         } else if (check != null && check.updateAvailable) {
-          message = l10n.t(L10nKey.settingsUpdatesAvailable, <String, Object?>{
+          message = l10n.t(L10nKey.settingsUpdatesAvailable, {
             'version': check.latestVersion,
           });
           actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
@@ -426,11 +423,8 @@ class ShellChatColumn extends StatelessWidget {
     required this.composer,
   });
 
-  final bool centerEmpty;
-  final bool splitDocked;
-  final bool hideComposer;
-  final Widget feed;
-  final Widget composer;
+  final bool centerEmpty, splitDocked, hideComposer;
+  final Widget feed, composer;
 
   @override
   Widget build(BuildContext context) => SidebarDockSlideFollower(

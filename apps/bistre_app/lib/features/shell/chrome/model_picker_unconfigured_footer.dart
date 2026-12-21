@@ -10,15 +10,15 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 
-Widget _tile({
-  required BistreThemeData theme,
+Widget _tile(
+  BistreThemeData theme,
+  String label,
+  VoidCallback onTap,
+  Widget child, {
   Key? key,
-  required String label,
-  required VoidCallback onTap,
-  required Widget child,
   bool selected = false,
   bool? expanded,
-  double verticalPadding = 6,
+  double vPad = 6,
 }) => BistreInteractive(
   key: key,
   selected: selected,
@@ -29,16 +29,11 @@ Widget _tile({
     decoration: BoxDecoration(
       color: selected
           ? theme.accentBrass.withValues(alpha: 0.12)
-          : hovered
-          ? theme.hoverTint
-          : null,
+          : (hovered ? theme.hoverTint : null),
       borderRadius: BistreRadius.control,
     ),
     child: Padding(
-      padding: EdgeInsetsDirectional.symmetric(
-        horizontal: 10,
-        vertical: verticalPadding,
-      ),
+      padding: EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: vPad),
       child: child,
     ),
   ),
@@ -61,13 +56,10 @@ Widget buildModelPickerUnconfiguredFooter(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _tile(
-        theme: theme,
-        key: const Key('model_picker_unconfigured_toggle'),
-        label: label,
-        expanded: open,
-        verticalPadding: 7,
-        onTap: onToggle,
-        child: Row(
+        theme,
+        label,
+        onToggle,
+        Row(
           children: [
             Expanded(
               child: InkText(
@@ -85,6 +77,9 @@ Widget buildModelPickerUnconfiguredFooter(
             ),
           ],
         ),
+        key: const Key('model_picker_unconfigured_toggle'),
+        expanded: open,
+        vPad: 7,
       ),
       DisclosureReveal(
         open: open,
@@ -96,11 +91,10 @@ Widget buildModelPickerUnconfiguredFooter(
             children: [
               for (final p in providers)
                 _tile(
-                  theme: theme,
-                  key: ValueKey<String>('model_picker_unconfigured_${p.id}'),
-                  label: p.name,
-                  onTap: () => onSelectProvider(p),
-                  child: Row(
+                  theme,
+                  p.name,
+                  () => onSelectProvider(p),
+                  Row(
                     children: [
                       providerLabIcon(p, size: 14),
                       const SizedBox(width: 8),
@@ -120,6 +114,7 @@ Widget buildModelPickerUnconfiguredFooter(
                       ),
                     ],
                   ),
+                  key: ValueKey('model_picker_unconfigured_${p.id}'),
                 ),
             ],
           ),
@@ -148,27 +143,6 @@ Widget _modelBadge(String label, Color color) => DecoratedBox(
   ),
 );
 
-Widget _modelBadges(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  EngineProvider p,
-  bool showProviderName,
-  bool storesReplies,
-) => Padding(
-  padding: const EdgeInsetsDirectional.only(top: 3),
-  child: Wrap(
-    spacing: 5,
-    runSpacing: 4,
-    children: [
-      if (showProviderName) _modelBadge(p.name, theme.inkSecondary),
-      if (p.isLocal)
-        _modelBadge(l10n.t(L10nKey.chatModelLocal), theme.statusOk),
-      if (storesReplies)
-        _modelBadge(l10n.t(L10nKey.chatModelStored), theme.statusWarn),
-    ],
-  ),
-);
-
 /// Selectable ready-model row inside [ModelPickerPopover].
 Widget buildModelPickerOptionRow(
   BistreThemeData theme,
@@ -180,7 +154,7 @@ Widget buildModelPickerOptionRow(
   required bool storesReplies,
   required VoidCallback onSelect,
 }) {
-  final showProviderName =
+  final showName =
       showProviderBadge &&
       provider.customIconPath.trim().isEmpty &&
       LabIconCatalog.resolve(
@@ -189,19 +163,25 @@ Widget buildModelPickerOptionRow(
             providerName: provider.name,
           ) ==
           null;
-  final hasBadges = showProviderName || provider.isLocal || storesReplies;
+  final badges = [
+    if (showName) _modelBadge(provider.name, theme.inkSecondary),
+    if (provider.isLocal)
+      _modelBadge(l10n.t(L10nKey.chatModelLocal), theme.statusOk),
+    if (storesReplies)
+      _modelBadge(l10n.t(L10nKey.chatModelStored), theme.statusWarn),
+  ];
+  final hasBadges = badges.isNotEmpty;
+  final label = showProviderBadge
+      ? l10n.t(L10nKey.shellModelOnProvider, {
+          'model': l10n.isolate(modelId),
+          'provider': l10n.isolate(provider.name),
+        })
+      : modelId;
   return _tile(
-    theme: theme,
-    selected: selected,
-    verticalPadding: 7,
-    label: showProviderBadge
-        ? l10n.t(L10nKey.shellModelOnProvider, {
-            'model': l10n.isolate(modelId),
-            'provider': l10n.isolate(provider.name),
-          })
-        : modelId,
-    onTap: onSelect,
-    child: Row(
+    theme,
+    label,
+    onSelect,
+    Row(
       crossAxisAlignment: hasBadges
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
@@ -224,12 +204,9 @@ Widget buildModelPickerOptionRow(
                 overflow: TextOverflow.ellipsis,
               ),
               if (hasBadges)
-                _modelBadges(
-                  theme,
-                  l10n,
-                  provider,
-                  showProviderName,
-                  storesReplies,
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 3),
+                  child: Wrap(spacing: 5, runSpacing: 4, children: badges),
                 ),
             ],
           ),
@@ -243,5 +220,7 @@ Widget buildModelPickerOptionRow(
         ],
       ],
     ),
+    selected: selected,
+    vPad: 7,
   );
 }

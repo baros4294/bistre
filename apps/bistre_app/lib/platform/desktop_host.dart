@@ -39,28 +39,21 @@ class BistreDesktopHost {
   BistreDesktopHost._();
 
   static const MethodChannel _channel = MethodChannel('bistre/desktop_host');
-  static final Set<VoidCallback> _systemThemeListeners = <VoidCallback>{};
-  static final Set<void Function(DesktopWindowBounds bounds)>
-  _windowBoundsListeners = <void Function(DesktopWindowBounds bounds)>{};
-  static final Set<void Function(String pcmBase64)> _micPcmListeners =
-      <void Function(String pcmBase64)>{};
-  static final Set<void Function(List<String> paths)> _filesDroppedListeners =
-      <void Function(List<String> paths)>{};
-  static final Set<VoidCallback> _quickEntryListeners = <VoidCallback>{};
-  static final Set<VoidCallback> _mediaPlaybackFailedListeners =
-      <VoidCallback>{};
-  static final Set<VoidCallback> _hostPasteListeners = <VoidCallback>{};
+  static final _systemThemeListeners = <VoidCallback>{};
+  static final _windowBoundsListeners = <void Function(DesktopWindowBounds)>{};
+  static final _micPcmListeners = <void Function(String)>{};
+  static final _filesDroppedListeners = <void Function(List<String>)>{};
+  static final _quickEntryListeners = <VoidCallback>{};
+  static final _mediaPlaybackFailedListeners = <VoidCallback>{};
+  static final _hostPasteListeners = <VoidCallback>{};
   static bool _channelHandlerAttached = false;
   static File? _chimeTempFile;
-  static const String _kChimeTempPrefix = 'bistre_chime_';
-  static const int _kMaxStaleChimeSweep = 32;
-  static const int _kMaxTempDirScan = 512;
+  static const _kChimeTempPrefix = 'bistre_chime_';
+  static const _kMaxStaleChimeSweep = 32, _kMaxTempDirScan = 512;
 
   /// True while the saved quick entry shortcut is on but Windows refused it (another app
   /// holds it); Settings > Shortcuts says so.
-  static final ValueNotifier<bool> quickEntryRefused = ValueNotifier<bool>(
-    false,
-  );
+  static final ValueNotifier<bool> quickEntryRefused = ValueNotifier(false);
 
   static void _logNonFatal(String tag, Object error) => debugPrint(
     '[bistre] non-fatal $tag: ${CrashRecorder.redactSecrets('$error')}',
@@ -215,7 +208,7 @@ class BistreDesktopHost {
     if (!Platform.isWindows) return;
     final ok = await _invoke<bool?>(
       'setQuickEntryHotkey',
-      args: <String, Object?>{'combo': combo},
+      args: {'combo': combo},
       fallback: null,
     );
     // Only the host's `false` means another app holds the combo; the notice says so.
@@ -323,18 +316,17 @@ class BistreDesktopHost {
     required String title,
     required String filterLabel,
     required String filterSpec,
-  }) async {
-    if (!canSaveFiles) return null;
-    return _invoke<String?>(
-      'pickLocalFile',
-      args: <String, Object?>{
-        'title': title,
-        'filterLabel': filterLabel,
-        'filterSpec': filterSpec,
-      },
-      fallback: null,
-    );
-  }
+  }) async => canSaveFiles
+      ? _invoke<String?>(
+          'pickLocalFile',
+          args: {
+            'title': title,
+            'filterLabel': filterLabel,
+            'filterSpec': filterSpec,
+          },
+          fallback: null,
+        )
+      : null;
 
   /// Opens a native OS folder picker (Windows `IFileOpenDialog` `FOS_PICKFOLDERS`,
   /// Android `ACTION_OPEN_DOCUMENT_TREE`, Linux parent-attached `GtkFileChooserNative`).
@@ -342,7 +334,7 @@ class BistreDesktopHost {
     if (!canSaveFiles) return null;
     final chosen = await _invoke<String?>(
       'pickLocalFolder',
-      args: <String, Object?>{'title': title},
+      args: {'title': title},
       fallback: null,
     );
     return chosen != null && chosen.trim().isNotEmpty ? chosen.trim() : null;
@@ -374,7 +366,7 @@ class BistreDesktopHost {
     }
     if (Platform.isLinux) {
       // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
-      await _invokeHostOrLinux('showNotification', 'notify', <String, Object?>{
+      await _invokeHostOrLinux('showNotification', 'notify', {
         'title': title,
         'body': body,
         'play_sound': false,
@@ -491,19 +483,18 @@ class BistreDesktopHost {
     required String defaultName,
     required String filterLabel,
     required String filterSpec,
-  }) async {
-    if (!canSaveFiles) return null;
-    return _invoke<String?>(
-      'saveLocalFile',
-      args: <String, Object?>{
-        'title': title,
-        'defaultName': defaultName,
-        'filterLabel': filterLabel,
-        'filterSpec': filterSpec,
-      },
-      fallback: null,
-    );
-  }
+  }) async => canSaveFiles
+      ? _invoke<String?>(
+          'saveLocalFile',
+          args: {
+            'title': title,
+            'defaultName': defaultName,
+            'filterLabel': filterLabel,
+            'filterSpec': filterSpec,
+          },
+          fallback: null,
+        )
+      : null;
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
   /// `process_util::BLOCKED_OPEN_EXTENSIONS` and Windows runner `IsBlockedOpenExtension`).

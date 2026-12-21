@@ -39,9 +39,7 @@ class PinnedRepliesModal extends StatelessWidget {
     final maxW = (media.width * 0.92).clamp(280.0, 560.0);
 
     return BistreModalDialog(
-      title: l10n.t(L10nKey.chatPinnedTitle, <String, Object?>{
-        'count': pinned.length,
-      }),
+      title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
       maxWidth: maxW,
@@ -70,26 +68,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],
@@ -102,9 +88,9 @@ class PinnedRepliesModal extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineNode node,
   ) {
-    final roleLabel = node.role == 'user'
-        ? l10n.t(L10nKey.shellRoleUser)
-        : l10n.t(L10nKey.shellRoleAssistant);
+    final tr = l10n.t;
+    Widget action(L10nKey key, VoidCallback onPressed) =>
+        EngravedButton(label: tr(key), compact: true, onPressed: onPressed);
     return FolioSurface(
       borderRadius: 10,
       child: Column(
@@ -117,7 +103,11 @@ class PinnedRepliesModal extends StatelessWidget {
             runSpacing: BistreSpacing.s4,
             children: [
               InkText(
-                roleLabel,
+                tr(
+                  node.role == 'user'
+                      ? L10nKey.shellRoleUser
+                      : L10nKey.shellRoleAssistant,
+                ),
                 role: InkTextRole.labelStrong,
                 color: theme.accentBrass,
               ),
@@ -125,25 +115,17 @@ class PinnedRepliesModal extends StatelessWidget {
                 spacing: BistreSpacing.s4,
                 runSpacing: BistreSpacing.s4,
                 children: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatPinnedShow),
-                    compact: true,
-                    onPressed: () {
-                      onClose();
-                      unawaited(controller.revealNode(node.threadId, node.id));
-                    },
+                  action(L10nKey.chatPinnedShow, () {
+                    onClose();
+                    unawaited(controller.revealNode(node.threadId, node.id));
+                  }),
+                  action(
+                    L10nKey.chatActionCopy,
+                    () => unawaited(controller.copyText(node.content)),
                   ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActionCopy),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.copyText(node.content)),
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatUnpinReply),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(controller.togglePinNode(node.id)),
+                  action(
+                    L10nKey.chatUnpinReply,
+                    () => unawaited(controller.togglePinNode(node.id)),
                   ),
                 ],
               ),
@@ -281,7 +263,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               InkText(
                 usage.providerName.isEmpty
                     ? l10n.isolate(usage.modelId)
-                    : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                    : l10n.t(L10nKey.shellModelOnProvider, {
                         'model': l10n.isolate(usage.modelId),
                         'provider': l10n.isolate(usage.providerName),
                       }),
@@ -293,9 +275,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
             ],
             if (sources.isNotEmpty) ...[
               InkText(
-                l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-                  'count': sources.length,
-                }),
+                l10n.t(L10nKey.chatTurnSources, {'count': sources.length}),
                 role: InkTextRole.labelStrong,
                 color: theme.accentBrass,
               ),
@@ -405,15 +385,8 @@ class AttachmentViewerModal extends StatefulWidget {
   final VoidCallback onClose;
 
   /// Each action is shown only when set (the platform and file allow it).
-  final VoidCallback? onOpenFolder;
-  final VoidCallback? onOpenInApp;
-  final VoidCallback? onSaveCopy;
-  final VoidCallback? onCopyPicture;
-  final VoidCallback? onPlay;
-  final VoidCallback? onStop;
-
-  /// After the shown text was copied (the shell shows its notice).
-  final VoidCallback? onCopied;
+  final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
+  final VoidCallback? onPlay, onStop, onCopied;
 
   @override
   State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
@@ -514,7 +487,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
             overflow: TextOverflow.ellipsis,
           ),
           InkText(
-            l10n.joinMeta(<String>[att.mimeType, l10n.fileSize(att.sizeBytes)]),
+            l10n.joinMeta([att.mimeType, l10n.fileSize(att.sizeBytes)]),
             role: InkTextRole.captionMeta,
           ),
         ],
@@ -630,7 +603,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
           child: InkText(
-            l10n.t(L10nKey.viewerTextCut, <String, Object?>{
+            l10n.t(L10nKey.viewerTextCut, {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
             role: InkTextRole.captionMeta,

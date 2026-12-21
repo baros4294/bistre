@@ -40,21 +40,24 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Multi-key Vault Reveal & Management ---
 
-  Future<List<String>> loadProviderApiKeys(String providerId) async =>
-      catalog.pendingDeletes.effectiveApiKeys(providerId) ??
-      await runNonFatal(
-        'load_provider_api_keys',
-        () => gateway.getProviderApiKeys(providerId),
-        const <String>[],
-      );
+  Future<List<String>> loadProviderApiKeys(String providerId) async {
+    final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
+    if (pending != null) return pending;
+    return runNonFatal(
+      'load_provider_api_keys',
+      () => gateway.getProviderApiKeys(providerId),
+      const <String>[],
+    );
+  }
 
   int _ttsEpoch = 0;
 
   // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) => guardOr(
-    null,
-    () async => List<String>.of(await gateway.getProviderApiKeys(providerId)),
-  );
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
+      guardNullable(
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -79,9 +82,11 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> promoteProviderApiKey(String providerId, int index) async {
     await catalog.pendingDeletes.commitApiKeyNow(this, providerId);
     final existing = await _readProviderKeysOrFail(providerId);
-    if (existing == null || index <= 0 || index >= existing.length)
+    if (existing == null || index <= 0 || index >= existing.length) {
       return false;
-    existing.insert(0, existing.removeAt(index));
+    }
+    final promoted = existing.removeAt(index);
+    existing.insert(0, promoted);
     return saveProviderApiKey(providerId, existing.join('\n'));
   }
 
@@ -105,8 +110,9 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (await _loadCachedModelsEntry(providerId) && !session.disposed)
+    if (await _loadCachedModelsEntry(providerId) && !session.disposed) {
       notify(StoreMask.catalog);
+    }
   }
 
   Future<bool> _loadCachedModelsEntry(String providerId) async {
@@ -117,8 +123,9 @@ mixin FolioMediaMixin on FolioControllerBase {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, Object?> ||
           decoded['v'] != _kCachedModelsFormatVersion ||
-          decoded['models'] is! List<Object?>)
+          decoded['models'] is! List<Object?>) {
         return false;
+      }
       final list = <EngineProviderModel>[
         for (final item in decoded['models']! as List<Object?>)
           if (item case {'id': final String rawId})
@@ -192,23 +199,17 @@ mixin FolioMediaMixin on FolioControllerBase {
     }, notifySuccess ? L10nKey.toastExported : null);
   }
 
-  Future<int> importThreadsFromFile(String filePath) async {
-    try {
-      final raw = await readFileStringCapped(
-        File(filePath),
-        kMaxImportJsonBytes,
-      );
-      final count = await gateway.importThreadsJson(raw);
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await refreshHealthAndStorageStats(this);
-      showToast(L10nKey.toastImported);
-      notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
-      return count;
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return 0;
-    }
-  }
+  Future<int> importThreadsFromFile(
+    String filePath,
+  ) => guardToastOr<int>(0, () async {
+    final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
+    final count = await gateway.importThreadsJson(raw);
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await refreshHealthAndStorageStats(this);
+    showToast(L10nKey.toastImported);
+    notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
+    return count;
+  });
 
   Future<bool> exportSettingsToFile(
     String filePath, {
@@ -217,16 +218,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await File(filePath).writeAsString(await gateway.exportSettingsJson());
   }, notifySuccess ? L10nKey.toastExported : null);
 
-  Future<bool> importSettingsFromFile(String filePath) async {
-    try {
-      return await importSettingsJson(
-        await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
-      );
-    } catch (e) {
-      failControllerWithToast(this, e);
-      return false;
-    }
-  }
+  Future<bool> importSettingsFromFile(String filePath) => guardToastOr<bool>(
+    false,
+    () async => importSettingsJson(
+      await readFileStringCapped(File(filePath), kMaxImportJsonBytes),
+    ),
+  );
 
   /// Reloads every settings-backed collection after an import or reset so every view updates
   /// immediately without restarting Bistre.
@@ -239,19 +236,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
-      prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
-    }
+    final decodedUi = decodeKvJsonMap(rawUiPrefs);
+    prefs.uiPrefs = decodedUi != null
+        ? UiDisplayPrefs.fromJson(decodedUi)
+        : const UiDisplayPrefs();
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();
@@ -440,9 +428,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() => guardOr(0, () async {
+  Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
     final freed = await gateway.cleanUnusedStorageFiles();
     await refreshStorageFiles();
+    if (prefs.settingsOpen) clearSettingsDiagnostic();
     showToast(L10nKey.toastStorageCleaned);
     return freed;
   });
@@ -582,13 +571,21 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
+  bool _finishFallbackCompleter(bool transcribe) {
+    final pending = session.chatState.dictationFallbackCompleter;
+    session.chatState.dictationFallbackCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(transcribe);
+      return true;
+    }
+    return false;
+  }
+
   Future<void> pauseDictation() async {
     session.chatState.dictationSeq++;
     session.chatState.dictationPaused = true;
     media.dictatingActive = false;
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) pending.complete(false);
+    _finishFallbackCompleter(false);
     _notifyVoice();
     await BistreDesktopHost.stopVoiceDictation();
   }
@@ -600,19 +597,12 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<void> stopDictation() async {
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
-    await BistreDesktopHost.stopVoiceDictation();
+    if (!_finishFallbackCompleter(true)) {
+      await BistreDesktopHost.stopVoiceDictation();
+    }
   }
 
   Future<void> continueDictationIntoComposer() async {
@@ -709,21 +699,18 @@ mixin FolioMediaMixin on FolioControllerBase {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
+    session.chatState.liveVoiceHandsFree = !supportsRealtime;
+    media
+      ..liveVoiceError = null
+      ..liveVoiceTranscript = ''
+      ..liveVoiceState = supportsRealtime ? 'connecting' : 'listening';
     if (!supportsRealtime) {
-      session.chatState.liveVoiceHandsFree = true;
       media.liveVoiceSessionId = 'hands_free';
-      media.liveVoiceError = null;
-      media.liveVoiceTranscript = '';
-      media.liveVoiceState = 'listening';
       _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
-    session.chatState.liveVoiceHandsFree = false;
     media.liveVoiceConnecting = true;
-    media.liveVoiceError = null;
-    media.liveVoiceTranscript = '';
-    media.liveVoiceState = 'connecting';
     _notifyVoice();
     try {
       final assistant = activeAssistant;

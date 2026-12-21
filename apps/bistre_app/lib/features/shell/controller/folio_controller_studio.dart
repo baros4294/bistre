@@ -139,18 +139,16 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<String?> takeComposerPaste({
     required String textFileName,
     required String imageFileName,
-  }) async {
+  }) {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardControllerOrNull<String>(this, () async {
+    return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied =
-          await runControllerNonFatal<({List<String> files, Uint8List? png})?>(
-            this,
-            'clipboard_attachments',
-            BistreDesktopHost.clipboardAttachments,
-            null,
-          );
+      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+        'clipboard_attachments',
+        BistreDesktopHost.clipboardAttachments,
+        null,
+      );
       if (session.disposed) return null;
       if (copied != null && copied.files.isNotEmpty) {
         for (final f in copied.files) {
@@ -257,24 +255,23 @@ mixin FolioStudioMixin on FolioControllerBase {
     String? threadId,
   }) => nonFatalVoid('attachment_size', () async {
     final size = await File(path).length();
-    if (session.disposed) return;
-    if (media.updateAttachmentSizeFor(threadId, id, size)) {
+    if (!session.disposed &&
+        media.updateAttachmentSizeFor(threadId, id, size)) {
       notify(StoreMask.media);
     }
   });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
       runNonFatal('provider_overrides_load', () async {
-        final raw = await gateway.getKvMeta('provider.overrides:$providerId');
-        if (raw == null || raw.trim().isEmpty) return ('', '');
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) {
-          return (
-            decoded['headers_json'] as String? ?? '',
-            decoded['body_json'] as String? ?? '',
-          );
-        }
-        return ('', '');
+        final decoded = decodeKvJsonMap(
+          await gateway.getKvMeta('provider.overrides:$providerId'),
+        );
+        return decoded == null
+            ? ('', '')
+            : (
+                decoded['headers_json'] as String? ?? '',
+                decoded['body_json'] as String? ?? '',
+              );
       }, ('', ''));
 
   Future<void> saveProviderOverrides({
@@ -319,17 +316,27 @@ mixin FolioStudioMixin on FolioControllerBase {
     },
   );
 
-  Future<void> _mutateMemory(
-    Future<void> Function() action, {
+  Future<void> _mutateCatalog(
+    Future<void> Function() action,
+    Future<void> Function() reload, {
     L10nKey? toast,
   }) => guardVoid(() async {
     await action();
-    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-      await gateway.listMemoryEntries(),
-    );
+    await reload();
     if (toast != null) showToast(toast);
     notify(StoreMask.catalog);
   });
+
+  Future<void> _mutateMemory(
+    Future<void> Function() action, {
+    L10nKey? toast,
+  }) => _mutateCatalog(
+    action,
+    () async => catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+      await gateway.listMemoryEntries(),
+    ),
+    toast: toast,
+  );
 
   Future<void> addMemoryEntry({
     required String content,
@@ -372,14 +379,13 @@ mixin FolioStudioMixin on FolioControllerBase {
         );
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
-      guardVoid(() async {
-        await action();
-        catalog.cronJobs = catalog.pendingDeletes.filterCron(
+      _mutateCatalog(
+        action,
+        () async => catalog.cronJobs = catalog.pendingDeletes.filterCron(
           await gateway.listCronJobs(),
-        );
-        if (toast != null) showToast(toast);
-        notify(StoreMask.catalog);
-      });
+        ),
+        toast: toast,
+      );
 
   Future<void> createCronJob({
     required String name,

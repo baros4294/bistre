@@ -139,13 +139,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         InkText(
                           l10n.t(L10nKey.studioGoalMaxChecks),
                           role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronStart,
                           L10nKey.studioGoalDecreaseMaxChecks,
@@ -153,12 +153,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        const SizedBox(width: 6),
                         InkText(
                           '$_editMaxChecks',
                           role: InkTextRole.labelStrong,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
                           L10nKey.studioGoalIncreaseMaxChecks,
@@ -170,13 +168,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         EngravedButton(
                           label: l10n.t(L10nKey.threadCancel),
                           compact: true,
                           onPressed: () => setState(() => _editing = false),
                         ),
-                        const SizedBox(width: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.threadSave),
                           primary: true,
@@ -236,13 +234,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
                     InkText(
-                      l10n.t(
-                        L10nKey.studioGoalChecksProgress,
-                        <String, Object?>{
-                          'used': g.checkCount,
-                          'max': g.maxChecks,
-                        },
-                      ),
+                      l10n.t(L10nKey.studioGoalChecksProgress, {
+                        'used': g.checkCount,
+                        'max': g.maxChecks,
+                      }),
                       role: InkTextRole.captionMeta,
                     ),
                 ],
@@ -327,13 +322,18 @@ class _StudioBackgroundTasksSectionState
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioBgTasksStatusRunning,
-    'completed' => L10nKey.studioBgTasksStatusCompleted,
-    'killed' => L10nKey.studioBgTasksStatusKilled,
-    'timed_out' => L10nKey.studioBgTasksStatusTimedOut,
-    _ => L10nKey.studioBgTasksStatusFailed,
-  };
+  static (L10nKey, WaxSealStatus) _taskStatusMeta(String status) =>
+      switch (status) {
+        'running' => (L10nKey.studioBgTasksStatusRunning, WaxSealStatus.warn),
+        'completed' => (L10nKey.studioBgTasksStatusCompleted, WaxSealStatus.ok),
+        'killed' => (L10nKey.studioBgTasksStatusKilled, WaxSealStatus.neutral),
+        'timed_out' => (
+          L10nKey.studioBgTasksStatusTimedOut,
+          WaxSealStatus.error,
+        ),
+        'failed' => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.error),
+        _ => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.neutral),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -346,19 +346,15 @@ class _StudioBackgroundTasksSectionState
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         _studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
         ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < visible.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildTaskRow(context, theme, l10n, visible[i]),
-        ],
-        if (tasks.length > _collapsedVisibleLimit) ...[
-          const SizedBox(height: 6),
+        for (final task in visible) _buildTaskRow(context, theme, l10n, task),
+        if (tasks.length > _collapsedVisibleLimit)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: EngravedButton(
@@ -371,7 +367,6 @@ class _StudioBackgroundTasksSectionState
               onPressed: () => setState(() => _showAll = !_showAll),
             ),
           ),
-        ],
       ],
     );
   }
@@ -383,12 +378,7 @@ class _StudioBackgroundTasksSectionState
     EngineBackgroundTask task,
   ) {
     final expanded = _expandedIds.contains(task.id);
-    final badgeStatus = switch (task.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'timed_out' => WaxSealStatus.error,
-      'running' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = _taskStatusMeta(task.status);
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
 
     return FolioSurface(
@@ -409,7 +399,7 @@ class _StudioBackgroundTasksSectionState
               active: task.isRunning,
               title: title,
               expanded: expanded,
-              badgeLabel: l10n.t(_statusKey(task.status)),
+              badgeLabel: l10n.t(statusKey),
               badgeStatus: badgeStatus,
             ),
           ),
@@ -484,17 +474,14 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final subs = widget.subagents;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         _studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionSubagents),
           subs.length,
         ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < subs.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildSubagentRow(theme, l10n, subs[i]),
-        ],
+        for (final sub in subs) _buildSubagentRow(theme, l10n, sub),
       ],
     );
   }

@@ -7,7 +7,6 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -120,25 +119,28 @@ mixin FolioRunsMixin on FolioControllerBase {
     }
   }
 
-  void onTextDelta(String threadId, String delta, String nodeId) {
+  void _onDelta(
+    String threadId,
+    String delta,
+    String nodeId, {
+    required bool thinking,
+  }) {
     if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendText(threadId, delta, nodeId: nodeId);
+      thinking
+          ? liveTurn.appendThinking(threadId, delta, nodeId: nodeId)
+          : liveTurn.appendText(threadId, delta, nodeId: nodeId);
       return;
     }
     final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendText(delta);
+    thinking ? turn.appendThinking(delta) : turn.appendText(delta);
   }
 
-  void onThinkingDelta(String threadId, String delta, String nodeId) {
-    if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendThinking(threadId, delta, nodeId: nodeId);
-      return;
-    }
-    final turn = session.backgroundTurns[threadId];
-    if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendThinking(delta);
-  }
+  void onTextDelta(String threadId, String delta, String nodeId) =>
+      _onDelta(threadId, delta, nodeId, thinking: false);
+
+  void onThinkingDelta(String threadId, String delta, String nodeId) =>
+      _onDelta(threadId, delta, nodeId, thinking: true);
 
   static String _viewedKey(String threadId) =>
       'thread.last_viewed_rev:$threadId';
@@ -154,12 +156,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final entries = await nonFatalOr(
+    final entries = await runNonFatal(
       'unread_restore',
-      null,
       gateway.listUnreadDoneSummary,
+      const <EngineUnreadDoneEntry>[],
     );
-    if (entries == null || session.disposed) return;
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -189,7 +191,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -229,22 +230,23 @@ mixin FolioRunsMixin on FolioControllerBase {
         if (!session.agentRuns.any((r) => r.threadId == threadId && r.isActive))
           threadId,
     ];
-    if (stale.isEmpty) return;
     for (final threadId in stale) {
       session.endLiveRun(threadId);
     }
-    notify(StoreMask.run);
+    if (stale.isNotEmpty) {
+      notify(StoreMask.run);
+    }
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final waiting = await nonFatalOr(
+    final waiting = await runNonFatal(
       'pending_approvals',
-      null,
       gateway.pendingToolApprovals,
+      const <BistreEvent>[],
     );
-    if (waiting == null || session.disposed) return;
+    if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
@@ -356,7 +358,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   Future<void> _jumpToNodeWindow(
     String threadId,
     String nodeId,
-  ) => nonFatalVoid('reveal_node_window', () async {
+  ) => runNonFatal<void>('reveal_node_window', () async {
     const int kJumpBefore = 30;
     final window = await gateway.listNodesWindowAround(
       threadId: threadId,
@@ -376,14 +378,14 @@ mixin FolioRunsMixin on FolioControllerBase {
     threadStore.branchSelectionVersion++;
     if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
     notify(StoreMask.thread);
-  });
+  }, null);
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    try {
+    return guardOr<bool>(false, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
@@ -397,10 +399,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       }
       notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e, threadId: tid);
-      return false;
-    }
+    }, threadId: tid);
   }
 
   Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
@@ -445,12 +444,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await nonFatalVoid('android_fgs_sync', () async {
+    await runNonFatal<void>('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    });
+    }, null);
   }
 }

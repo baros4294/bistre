@@ -209,12 +209,25 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
+        final tr = l10n.t;
+        Widget btn(
+          L10nKey key,
+          Future<void> Function() run, {
+          bool primary = false,
+        }) => EngravedButton(
+          label: tr(key),
+          primary: primary,
+          compact: true,
+          onPressed: () => unawaited(run()),
+        );
         final status = widget.controller.androidTermuxStatus;
-        final badgeLabel = !status.installed
-            ? l10n.t(L10nKey.settingsAgentTermuxMissing)
-            : !status.permissionGranted
-            ? l10n.t(L10nKey.settingsAgentTermuxPermission)
-            : l10n.t(L10nKey.settingsAgentTermuxReady);
+        final badgeLabel = tr(
+          !status.installed
+              ? L10nKey.settingsAgentTermuxMissing
+              : !status.permissionGranted
+              ? L10nKey.settingsAgentTermuxPermission
+              : L10nKey.settingsAgentTermuxReady,
+        );
         final needsPlayWarning = status.installed && !status.permissionDeclared;
         final needsGrant =
             status.installed &&
@@ -223,7 +236,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
         return buildSettingsModalDialog(
           context,
           controller: widget.controller,
-          title: l10n.t(L10nKey.settingsAgentTermuxModalTitle),
+          title: tr(L10nKey.settingsAgentTermuxModalTitle),
           onClose: widget.onClose,
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
@@ -239,7 +252,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             ),
             const SizedBox(height: BistreSpacing.s12),
             InkText(
-              l10n.t(L10nKey.settingsAgentTermuxDesc),
+              tr(L10nKey.settingsAgentTermuxDesc),
               role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
@@ -247,7 +260,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
                 child: InkText(
-                  l10n.t(
+                  tr(
                     needsPlayWarning
                         ? L10nKey.settingsAgentTermuxModalPlayNote
                         : L10nKey.settingsAgentTermuxModalReinstallNote,
@@ -265,32 +278,25 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             ),
           ],
           actions: [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
-              compact: true,
-              onPressed: () =>
-                  unawaited(_copySetupCommand(status.setupCommand)),
+            btn(
+              L10nKey.settingsAgentTermuxCopyCmd,
+              () => _copySetupCommand(status.setupCommand),
             ),
             if (status.installed)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentTermuxOpenApp),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openTermuxApp()),
+              btn(
+                L10nKey.settingsAgentTermuxOpenApp,
+                BistrePowerGuardHost.openTermuxApp,
               ),
             if (needsGrant)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+              btn(
+                L10nKey.settingsSleepAndroidOpenAppInfo,
+                BistrePowerGuardHost.openAndroidAppSettings,
               ),
             if (needsGrant)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentTermuxGrant),
+              btn(
+                L10nKey.settingsAgentTermuxGrant,
+                _requestPermission,
                 primary: true,
-                compact: true,
-                onPressed: () => unawaited(_requestPermission()),
               ),
           ],
         );
