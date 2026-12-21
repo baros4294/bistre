@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -6,6 +7,7 @@ import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -623,6 +625,50 @@ void main() {
       });
     },
   );
+
+  testWidgets('command palette filters and triggers markdown export', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('bistre_export_pal_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final saves = <Map<String, Object?>>[];
+    mockHostChannel(t, (call) {
+      if (call.method == 'saveLocalFile') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        saves.add(args);
+        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
+      }
+      return call.method == 'commitSavedFile' ? true : null;
+    });
+    final gw = RecordingStubGateway();
+    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+    gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+    gw.on<String>('exportThread', (_) => '# Export Notes\n');
+    await withShell(t, gw: gw, (s) async {
+      s.controller.toggleCommandPalette();
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.descendant(
+          of: find.byType(CommandPalette),
+          matching: find.byType(EditableText),
+        ),
+        'export',
+      );
+      await t.pumpAndSettle();
+      for (final fmt in ChatExportFormat.values) {
+        expect(_txt(s.t(fmt.paletteKey)), findsOneWidget);
+      }
+      await _tap(t, _txt(s.t(L10nKey.paletteExportMarkdown)));
+      expect(
+        (
+          gw.callsTo('exportThread').last.named['format'],
+          saves.last['defaultName'],
+          saves.last['filterLabel'],
+        ),
+        ('markdown', 'Export-Notes.md', s.t(L10nKey.fileFilterMarkdown)),
+      );
+    });
+  });
 }
 
 class _SteppableStopwatch implements Stopwatch {

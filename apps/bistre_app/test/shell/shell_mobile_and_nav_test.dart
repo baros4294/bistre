@@ -678,4 +678,21 @@ void main() {
       }
     },
   );
+
+  test('export helpers map markdown, html, and json extensions/filters', () {
+    for (final (f, ext, k) in const [
+      ('markdown', 'md', L10nKey.fileFilterMarkdown),
+      ('html', 'html', L10nKey.fileFilterHtml),
+      ('json', 'json', L10nKey.fileFilterJson),
+    ]) {
+      expect(
+        (
+          exportFileExtension(f),
+          exportFileFilterKey(f),
+          defaultExportFileName('My Chat!', f),
+        ),
+        (ext, k, 'My-Chat.$ext'),
+      );
+    }
+  });
 }

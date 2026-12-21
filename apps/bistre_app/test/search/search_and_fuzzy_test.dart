@@ -9,10 +9,9 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -21,6 +20,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/ota_fixtures.dart' show openSettingsTab;
+import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -622,66 +623,74 @@ void main() {
         );
       },
     );
-
-    test('export helpers map markdown, html, and json extensions/filters', () {
-      for (final (f, ext, k) in const [
-        ('markdown', 'md', L10nKey.fileFilterMarkdown),
-        ('html', 'html', L10nKey.fileFilterHtml),
-        ('json', 'json', L10nKey.fileFilterJson),
-      ]) {
-        expect(
-          (
-            exportFileExtension(f),
-            exportFileFilterKey(f),
-            defaultExportFileName('My Chat!', f),
-          ),
-          (ext, k, 'My-Chat.$ext'),
-        );
-      }
-    });
-
-    testWidgets('command palette filters and triggers markdown export', (
-      t,
-    ) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_export_pal_');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final saves = <Map<String, Object?>>[];
-      mockHostChannel(t, (call) {
-        if (call.method == 'saveLocalFile') {
-          final args = Map<String, Object?>.from(call.arguments as Map);
-          saves.add(args);
-          return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-        }
-        return call.method == 'commitSavedFile' ? true : null;
-      });
-      final gw = RecordingStubGateway();
-      final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-      gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-      gw.on<String>('exportThread', (_) => '# Export Notes\n');
-      await withShell(t, gw: gw, (s) async {
-        s.controller.toggleCommandPalette();
-        await t.pumpAndSettle();
-        await t.enterText(
-          find.descendant(
-            of: find.byType(CommandPalette),
-            matching: find.byType(EditableText),
-          ),
-          'export',
-        );
-        await t.pumpAndSettle();
-        for (final fmt in ChatExportFormat.values) {
-          expect(find.text(s.t(fmt.paletteKey)), findsOneWidget);
-        }
-        await tapVisible(t, find.text(s.t(L10nKey.paletteExportMarkdown)));
-        expect(
-          (
-            gw.callsTo('exportThread').last.named['format'],
-            saves.last['defaultName'],
-            saves.last['filterLabel'],
-          ),
-          ('markdown', 'Export-Notes.md', s.t(L10nKey.fileFilterMarkdown)),
-        );
-      });
-    });
   });
+
+  testWidgets(
+    'Inline delete confirmation protects memory entries and scheduled tasks',
+    (t) async {
+      final memories = [
+        const EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise answers.',
+        ),
+      ];
+      final jobs = [
+        const EngineCronJob(
+          id: 'cron-1',
+          name: 'Morning digest',
+          scheduleExpr: '0 9 * * *',
+          prompt: 'Summarize open tasks.',
+        ),
+      ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
+        ..on<void>('deleteMemoryEntry', (c) {
+          memories.removeWhere((m) => m.id == c.arg(0));
+        })
+        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
+        ..on<void>('deleteCronJob', (c) {
+          jobs.removeWhere((j) => j.id == c.arg(0));
+        });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'memory');
+        final mv = find.byType(MemorySkillsSettingsView);
+        Finder btn(L10nKey k) => find.descendant(
+          of: mv,
+          matching: find.widgetWithText(EngravedButton, s.t(k)),
+        );
+        Finder ico(L10nKey k, Map<String, Object?> a) => find.descendant(
+          of: mv,
+          matching: iconButtonByLabel(s.l10n.t(k, a)),
+        );
+        final memDel = ico(L10nKey.memoryDelete, {
+          'content': 'Prefer concise answers.',
+        });
+        await scrollSettingsTo(t, memDel);
+        final r = await exerciseEscapeAndConfirm(
+          t,
+          memDel,
+          btn(L10nKey.memoryDeleteConfirm),
+          () => expect(c.memoryEntries.length, 1),
+        );
+        expect((r, c.memoryEntries.length), ((true, false), 0));
+        final cronDel = ico(L10nKey.automationsDelete, {
+          'name': 'Morning digest',
+        });
+        await scrollSettingsTo(t, cronDel);
+        await _tap(t, cronDel);
+        expect(c.cronJobs.length, 1);
+        final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
+        expect(cronConfirm, findsOneWidget);
+        await _tap(t, find.text('Morning digest'));
+        expect(cronConfirm, findsNothing);
+        await _tap(t, cronDel);
+        await _tap(t, cronConfirm);
+        expect(c.cronJobs, isEmpty);
+      });
+    },
+  );
 }
