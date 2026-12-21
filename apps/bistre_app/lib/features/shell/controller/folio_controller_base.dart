@@ -193,6 +193,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.threadGeneration == threadGen &&
       threadStore.branchGeneration == branchGen;
 
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      session.activeThreadIdsIn(candidateIds);
+
   /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
   void cleanupThreadState(String threadId) {
     session.clearThreadData(threadId);

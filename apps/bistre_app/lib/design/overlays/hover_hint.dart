@@ -23,14 +23,24 @@ class HoverHint extends StatefulWidget {
   static Offset? _suppressedAtPosition;
   static final Set<_HoverHintState> _mountedHints = <_HoverHintState>{};
 
-  /// Suppresses all hover hints while an overlay or popover is open.
-  static void beginOverlay() {
+  /// Scopes descendant [HoverHint]s to overlay [depth] so hints inside the
+  /// topmost active overlay stay enabled while lower layers stay suppressed.
+  static Widget overlayScope({required int depth, required Widget child}) =>
+      _HoverHintOverlayScope(depth: depth, child: child);
+
+  static int _overlayDepthOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_HoverHintOverlayScope>()?.depth ??
+      0;
+
+  /// Suppresses hover hints beneath the newly opened overlay and returns its depth.
+  static int beginOverlay() {
     _activeOverlayCount++;
-    _suppressedUntilMove = true;
+    _suppressedUntilMove = false;
     _suppressedAtPosition = null;
     for (final hint in _mountedHints.toList(growable: false)) {
       hint._leave();
     }
+    return _activeOverlayCount;
   }
 
   /// Ends overlay suppression; hints remain quiet until the pointer moves >= 4 px
@@ -65,6 +75,16 @@ class HoverHint extends StatefulWidget {
 
   @override
   State<HoverHint> createState() => _HoverHintState();
+}
+
+class _HoverHintOverlayScope extends InheritedWidget {
+  const _HoverHintOverlayScope({required this.depth, required super.child});
+
+  final int depth;
+
+  @override
+  bool updateShouldNotify(_HoverHintOverlayScope oldWidget) =>
+      depth != oldWidget.depth;
 }
 
 /// Shared `HardwareKeyboard` Escape-key listener guard used by `HoverHint` and
@@ -183,13 +203,17 @@ class _HoverHintState extends State<HoverHint> {
     _hide();
   }
 
+  bool get _isSuppressedByOverlay =>
+      mounted &&
+      HoverHint._overlayDepthOf(context) < HoverHint._activeOverlayCount;
+
   void _enter(Offset? position) {
     _triggerHovered = true;
     _exitTimer?.cancel();
     _exitTimer = null;
     if (_portal.isShowing) return;
     _timer?.cancel();
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     if (HoverHint._suppressedUntilMove) {
       HoverHint._suppressedAtPosition ??= position;
       return;
@@ -198,7 +222,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (HoverHint._activeOverlayCount > 0 || !HoverHint._suppressedUntilMove) {
+    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) {
       return;
     }
     final anchor = HoverHint._suppressedAtPosition;
@@ -259,7 +283,7 @@ class _HoverHintState extends State<HoverHint> {
       }
       _exitTimer?.cancel();
       _exitTimer = null;
-      if (_portal.isShowing || HoverHint._activeOverlayCount > 0) return;
+      if (_portal.isShowing || _isSuppressedByOverlay) return;
       _timer?.cancel();
       _timer = Timer(_delay, () => _show(preferAbove: false));
       return;
@@ -298,7 +322,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onTouchLongPress() {
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     _timer?.cancel();
     _exitTimer?.cancel();
     _touchOpened = true;
@@ -308,7 +332,7 @@ class _HoverHintState extends State<HoverHint> {
 
   void _show({required bool preferAbove}) {
     _timer = null;
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     final box = context.findRenderObject();
     final view = MediaQuery.maybeSizeOf(context);
     if (!mounted || box is! RenderBox || !box.hasSize || view == null) return;
@@ -330,7 +354,9 @@ class _HoverHintState extends State<HoverHint> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.message.isEmpty) return widget.child;
+    if (widget.message.isEmpty || Overlay.maybeOf(context) == null) {
+      return widget.child;
+    }
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _buildHint,

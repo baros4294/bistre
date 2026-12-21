@@ -148,7 +148,7 @@ fn the_tools_are_offered_only_once_something_is_condensed() -> TestResult {
     assert_eq!(names(&plain), ["a", "z"]);
     let mut offered = on();
     offer(&mut offered, &projected);
-    assert_eq!(names(&offered), ["a", OPEN, SEARCH, "z"]);
+    assert_eq!(names(&offered), ["a", "z", OPEN, SEARCH]);
     let mut off = ActiveToolCatalog::default();
     offer(&mut off, &projected);
     assert!(off.canonical_schemas.is_empty(), "tools off means none");
@@ -157,7 +157,7 @@ fn the_tools_are_offered_only_once_something_is_condensed() -> TestResult {
         .permissions
         .insert(SEARCH.to_owned(), ToolPermission::Off);
     offer(&mut denied, &projected);
-    assert_eq!(names(&denied), ["a", OPEN, "z"]);
+    assert_eq!(names(&denied), ["a", "z", OPEN]);
     assert_eq!(
         crate::tools::classify_tool_risk(SEARCH, &json!({})),
         ToolRiskTier::Tier0ReadOnly

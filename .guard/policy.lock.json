@@ -35,7 +35,7 @@
   ],
   "dir_file_count_allowlist": {},
   "subsystem_sloc_ratchets": {
-    "apps/bistre_app/lib": 79760,
+    "apps/bistre_app/lib": 79803,
     "apps/bistre_app/test/support": 4685,
     "crates/bistre-core": 62210,
     "crates/bistre-daemon": 2121,
@@ -84,7 +84,7 @@
     "apps/bistre_app/lib/features/shell/controller/folio_controller.dart": 510,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart": 776,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_extras.dart": 451,
-    "apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart": 784,
+    "apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart": 791,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_session.dart": 546,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart": 764,
     "apps/bistre_app/lib/features/shell/screen/folio_shell_screen.dart": 779,

@@ -1,4 +1,5 @@
 import '../../../../bridge/bistre_engine.dart';
+import '../../../chat/timeline/tool_timeline_view.dart';
 
 typedef LiveRunRecord = ({String threadId, String nodeId, String? parentRunId});
 
@@ -50,3 +51,43 @@ bool isSubagentRunId(
               (r.id == runId || r.subRunId == runId) &&
               ((r.parentRunId?.isNotEmpty ?? false) || r.spawnDepth > 0),
         ));
+
+/// Returns the subset of [candidateIds] with an active/starting run, active
+/// agent run, or running background task.
+List<String> findActiveThreadIdsIn(
+  Iterable<String> candidateIds,
+  Iterable<String> liveRunThreadIds,
+  Iterable<String> startingRuns,
+  List<EngineAgentRun> agentRuns,
+  List<EngineBackgroundTask> backgroundTasks,
+) {
+  final c = candidateIds is Set<String> ? candidateIds : candidateIds.toSet();
+  if (c.isEmpty) return const <String>[];
+  return <String>{
+    for (final id in liveRunThreadIds)
+      if (c.contains(id)) id,
+    for (final id in startingRuns)
+      if (c.contains(id)) id,
+    for (final r in agentRuns)
+      if (r.isActive && c.contains(r.threadId)) r.threadId,
+    for (final t in backgroundTasks)
+      if (t.status == 'running' && c.contains(t.threadId)) t.threadId,
+  }.toList(growable: false);
+}
+
+/// Returns true if [rows] already records a non-pending status for `(runId, callId)`.
+bool isToolActivityEntryTerminal(
+  List<ToolActivityEntry>? rows,
+  String runId,
+  String callId,
+) {
+  if (rows == null) return false;
+  for (final row in rows) {
+    if (row.id == callId &&
+        (runId.isEmpty || row.runId == runId) &&
+        row.status != 'awaiting_approval') {
+      return true;
+    }
+  }
+  return false;
+}

@@ -159,18 +159,21 @@ Future<void> runRefreshMemorySkillsAndCron(
 }) async {
   try {
     final root = workspaceRootPath ?? ctrl.threadStore.workspaceRootPath;
+    final (memories, jobs, skillsState, skills) = await (
+      ctrl.gateway.listMemoryEntries(),
+      ctrl.gateway.listCronJobs(),
+      ctrl.gateway.listSkillsState(threadId: ctrl.threadStore.activeThread?.id),
+      root.isNotEmpty
+          ? ctrl.gateway.discoverWorkspaceSkills(root)
+          : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
+    ).wait;
+    if (ctrl.session.disposed) return;
     ctrl.catalog.memoryEntries = ctrl.catalog.pendingDeletes.filterMemory(
-      await ctrl.gateway.listMemoryEntries(),
+      memories,
     );
-    ctrl.catalog.cronJobs = ctrl.catalog.pendingDeletes.filterCron(
-      await ctrl.gateway.listCronJobs(),
-    );
-    ctrl.catalog.skillsState = await ctrl.gateway.listSkillsState(
-      threadId: ctrl.threadStore.activeThread?.id,
-    );
-    ctrl.catalog.discoveredSkills = root.isNotEmpty
-        ? await ctrl.gateway.discoverWorkspaceSkills(root)
-        : const <EngineSkillIndex>[];
+    ctrl.catalog.cronJobs = ctrl.catalog.pendingDeletes.filterCron(jobs);
+    ctrl.catalog.skillsState = skillsState;
+    ctrl.catalog.discoveredSkills = skills;
     ctrl.notify(StoreMask.catalog);
   } catch (e) {
     ctrl.noteNonFatal('memory_cron_skills_refresh', e);

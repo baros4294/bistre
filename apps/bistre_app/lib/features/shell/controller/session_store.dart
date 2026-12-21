@@ -337,19 +337,13 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  bool isToolActivityTerminal(String threadId, String runId, String callId) {
-    if (resolvedApprovalKeys.contains(_approvalKey(runId, callId))) return true;
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return false;
-    for (final row in rows) {
-      if (row.id == callId &&
-          (runId.isEmpty || row.runId == runId) &&
-          row.status != 'awaiting_approval') {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool isToolActivityTerminal(String threadId, String runId, String callId) =>
+      resolvedApprovalKeys.contains(_approvalKey(runId, callId)) ||
+      isToolActivityEntryTerminal(
+        toolActivitiesByThread[threadId],
+        runId,
+        callId,
+      );
 
   void markThreadApprovalsResolved(String threadId) {
     final rows = toolActivitiesByThread[threadId];
@@ -460,6 +454,17 @@ class SessionStore extends ChangeNotifier {
       pendingSteeringByThread[threadId] = items;
     }
   }
+
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      findActiveThreadIdsIn(
+        candidateIds,
+        liveRuns.keys,
+        startingRuns,
+        agentRuns,
+        chatState.backgroundTasks,
+      );
 
   /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
   void clearThreadData(String threadId) {

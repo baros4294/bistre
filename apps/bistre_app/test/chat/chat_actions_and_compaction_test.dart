@@ -1,10 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -477,6 +480,94 @@ void main() {
           user.id,
         );
       });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = await seedConversation(gw, title: 'Notes');
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: 'New chat',
+        );
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        await ctrl.selectThread(thread.id);
+        final l10n = await pumpFresh(
+          t,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChatInspectorDrawer(controller: ctrl),
+          ),
+        );
+        final actionsToggle = find.text(
+          l10n.t(L10nKey.chatInspectorConversationActions),
+        );
+        await t.ensureVisible(actionsToggle);
+        await t.tap(actionsToggle);
+        await t.pumpAndSettle();
+
+        final clearBtn = find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.chatInspectorClearMessages),
+        );
+        final drawerLive = find.descendant(
+          of: find.byType(ChatInspectorDrawer),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(drawerLive), (true, ''));
+        await t.ensureVisible(clearBtn);
+        await t.tap(clearBtn);
+        await t.pump();
+        expect(liveState(drawerLive), (
+          true,
+          l10n.t(L10nKey.chatInspectorClearConfirm),
+        ));
+
+        await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+            ),
+          ),
+        );
+        final bumpLive = find.descendant(
+          of: find.byType(WalletCapBumpBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(bumpLive), (true, ''));
+        final input = find.descendant(
+          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'not-a-number');
+        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
+        await t.pump();
+        expect(liveState(bumpLive), (
+          true,
+          l10n.t(L10nKey.settingsBudgetInvalidAmount),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }
