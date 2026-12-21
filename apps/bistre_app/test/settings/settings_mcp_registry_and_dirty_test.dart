@@ -85,7 +85,7 @@ void main() {
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
-          await openSettingsTab(t, c, SettingsTab.agent);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.settingsAgentMcpRegistryOpen),
@@ -218,35 +218,30 @@ void main() {
           ),
         );
         String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
+        const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final label in <String>[
-          lbl(
-            L10nKey.providerKeyRemove,
-            'label',
-            s.t(L10nKey.providerKeyPrimaryBadge),
-          ),
+        for (final label in [
+          lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.agent);
-        for (final label in <String>[
-          lbl(L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
-          lbl(L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
-          lbl(L10nKey.memoryPin, 'content', 'Unpinned note'),
-          lbl(L10nKey.memoryUnpin, 'content', 'Pinned note'),
-          lbl(L10nKey.memoryDelete, 'content', 'Unpinned note'),
-          lbl(L10nKey.automationsDelete, 'name', 'Morning brief'),
+        for (final (sec, k, p, v) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          ('mcp', L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
+          ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          final btn = iconButtonByLabel(label);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
           lbl(
             L10nKey.settingsStorageDeleteFile,
@@ -477,7 +472,7 @@ void main() {
         final inputKey = find.byKey(
           const ValueKey<String>('mcp_import_json_input'),
         );
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final openBtn = find.widgetWithText(
           EngravedButton,
           s.t(L10nKey.settingsAgentImportMcpJson),
