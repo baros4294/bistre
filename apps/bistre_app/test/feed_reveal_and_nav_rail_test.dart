@@ -1,5 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -7,11 +12,16 @@ import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/settings_fixtures.dart' show seedProjectGateway;
 import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
@@ -197,6 +207,194 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'sidebar active and hovered row keeps title legible beside single overflow trigger',
+    (tester) async {
+      const title = 'Refactor SQLite WAL actor';
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final active = gw.seedThread(title: title, updatedAtMs: 2000);
+      gw.seedThread(title: 'Q4 product roadmap notes', updatedAtMs: 1000);
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(active.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byType(BistreOverflowMenuButton),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byType(BistreIconButton)),
+          findsOneWidget,
+        );
+
+        final titleFinder = find.descendant(
+          of: row,
+          matching: find.text(title),
+        );
+        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(row));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+      });
+    },
+  );
+
+  testWidgets(
+    'sidebar row overflow popover lists all 6 actions, supports arrow keys, Escape focus restore, and delete confirm',
+    (tester) async {
+      final (gw, _) = seedProjectGateway();
+      final target = gw.seedThread(
+        title: 'WAL Actor Design',
+        updatedAtMs: 5000,
+      );
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.saveUiPrefs(
+          const UiDisplayPrefs(confirmBeforeDeletingChat: true),
+          quiet: true,
+        );
+        await s.controller.selectThread(target.id);
+        await tester.pumpAndSettle();
+
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(FolioSidebar),
+            matching: find.text(target.title),
+          ),
+          matching: find.byType(ThreadListTile),
+        );
+        final trigger = find.descendant(
+          of: row,
+          matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+        );
+        final triggerFocus = Focus.of(
+          tester.element(
+            find.descendant(of: trigger, matching: find.byType(Center)),
+          ),
+        );
+        triggerFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BistreAnchoredPopover), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(BistreAnchoredPopover),
+            matching: find.byType(ContextMenuRow),
+          ),
+          findsNWidgets(6),
+        );
+
+        final firstFocus = FocusManager.instance.primaryFocus;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, isNot(equals(firstFocus)));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, equals(firstFocus));
+
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.threadConfirmDelete)), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreAnchoredPopover), findsNothing);
+        expect(triggerFocus.hasFocus, isTrue);
+        expect(s.controller.threads.any((t) => t.id == target.id), isTrue);
+
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadDelete)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.t(L10nKey.threadConfirmDelete)));
+        await tester.pumpAndSettle();
+        expect(s.controller.threads.any((t) => t.id == target.id), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    (tester) async {
+      for (final layout in const <ShellLayout>[
+        ShellLayout.desktop,
+        ShellLayout.phone,
+      ]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        gw.seedThread(title: 'Refactor SQLite WAL actor', updatedAtMs: 2000);
+
+        await withShell(
+          tester,
+          gw: gw,
+          layout: layout,
+          scale: 2.0,
+          locale: 'ar',
+          (s) async {
+            if (layout == ShellLayout.phone) {
+              await tester.tap(
+                find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)),
+              );
+              await tester.pumpAndSettle();
+            }
+
+            final sidebar = find.byType(FolioSidebar);
+            final sbRect = tester.getRect(sidebar);
+            final tabs = find.descendant(
+              of: sidebar,
+              matching: find.byType(BistreSegmentedControl<SidebarTab>),
+            );
+            final tabsRect = tester.getRect(tabs);
+            expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
+            expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+
+            for (final key in const <L10nKey>[
+              L10nKey.sidebarTabAssistant,
+              L10nKey.sidebarTabChat,
+              L10nKey.sidebarTabPinned,
+            ]) {
+              final tabRect = tester.getRect(
+                find.descendant(of: tabs, matching: find.text(s.t(key))),
+              );
+              expect(tabRect.left, greaterThanOrEqualTo(tabsRect.left));
+              expect(tabRect.right, lessThanOrEqualTo(tabsRect.right));
+            }
+
+            final filterBox = find
+                .ancestor(
+                  of: find.descendant(
+                    of: sidebar,
+                    matching: find.byType(QuillInput),
+                  ),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first;
+            final filterRect = tester.getRect(filterBox);
+            expect(filterRect.left, closeTo(sbRect.left + 12, 1.0));
+            expect(filterRect.right, closeTo(sbRect.right - 12, 1.0));
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    },
+  );
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {
