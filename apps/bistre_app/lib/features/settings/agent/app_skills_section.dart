@@ -91,11 +91,8 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
               EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFolder),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.folder,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                icon: BistreUiIcon.folder,
+                iconSize: 12,
                 onPressed: busy
                     ? null
                     : () => unawaited(
@@ -105,11 +102,8 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
               EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFile),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.paperclip,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                icon: BistreUiIcon.paperclip,
+                iconSize: 12,
                 onPressed: busy
                     ? null
                     : () => unawaited(

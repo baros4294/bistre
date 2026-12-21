@@ -8,6 +8,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
 
 /// Pure-Dart TeX math formula renderer backed by Bistre's bundled offline `NotoSansMath` font.
@@ -46,17 +47,11 @@ class MathFolioView extends StatefulWidget {
   State<MathFolioView> createState() => _MathFolioViewState();
 }
 
-class _MathFolioViewState extends State<MathFolioView> {
-  bool _copied = false;
-  Timer? _copiedTimer;
-
+class _MathFolioViewState extends State<MathFolioView>
+    with CopiedFeedbackMixin {
   void _copy() {
     widget.onCopyLatex(widget.latex);
-    setState(() => _copied = true);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
+    flashCopied();
   }
 
   @override
@@ -68,7 +63,6 @@ class _MathFolioViewState extends State<MathFolioView> {
 
   @override
   void dispose() {
-    _copiedTimer?.cancel();
     MathFontGate.ready.removeListener(_onFontReady);
     super.dispose();
   }
@@ -124,10 +118,10 @@ class _MathFolioViewState extends State<MathFolioView> {
             ),
             const SizedBox(width: 8),
             BistreIconButton(
-              icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+              icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
               size: 13,
               dimension: 28,
-              color: _copied ? theme.statusOk : theme.inkMuted,
+              color: copiedFeedback ? theme.statusOk : theme.inkMuted,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
               onPressed: _copy,
             ),

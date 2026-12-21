@@ -1,0 +1,7 @@
+# Windows-only Win32 FFI modules (`#[cfg(windows)]`) are not compiled on the
+# Linux `cargo-mutants` runner, so every mutant in them trivially passes Linux
+# tests as a false-positive miss.
+exclude_globs = [
+    "crates/bistre-crypto/src/fs_confinement_win32.rs",
+    "crates/bistre-crypto/src/pipe_identity_win32.rs",
+]

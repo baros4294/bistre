@@ -251,4 +251,13 @@ test('sample', () {
       expect(errs.single, contains('nonexistent-recipe'));
     },
   );
+
+  test(
+    'sprawl fix hint is non-empty and omits removed legacyPartOfAllowlist',
+    () {
+      final hint = fixHintForRule('sprawl');
+      expect(hint, isNotEmpty);
+      expect(hint, isNot(contains('legacyPartOfAllowlist')));
+    },
+  );
 }

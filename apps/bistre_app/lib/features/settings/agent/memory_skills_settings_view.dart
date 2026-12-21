@@ -214,6 +214,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         color: mem.pinned ? theme.accentBrass : theme.inkMuted,
                         semanticsLabel: l10n.t(
                           mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
+                          {'content': mem.content},
                         ),
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
@@ -222,7 +223,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         icon: BistreUiIcon.trash,
                         size: 14,
                         dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.memoryDelete),
+                        semanticsLabel: l10n.t(L10nKey.memoryDelete, {
+                          'content': mem.content,
+                        }),
                         onPressed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
                       ),
@@ -331,7 +334,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         icon: BistreUiIcon.trash,
                         size: 14,
                         dimension: 28,
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete),
+                        semanticsLabel: l10n.t(L10nKey.automationsDelete, {
+                          'name': job.name,
+                        }),
                         onPressed: () => unawaited(ctrl.deleteCronJob(job.id)),
                       ),
                     ],
