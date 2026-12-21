@@ -27,6 +27,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+import 'sidebar_row_overflow_cases.dart';
 
 Finder _txt(String s) => find.text(s);
 Finder _sem(String s) => find.bySemanticsLabel(s);
@@ -663,13 +664,18 @@ void main() {
             t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus;
         t.widget<ThreadListTile>(sidebarTile.first).focusNode?.requestFocus();
         await t.pumpAndSettle();
-        Finder renameBtn(String title) => find.descendant(
-          of: sidebarTile.first,
-          matching: iconButtonByLabel(
-            s.t(L10nKey.threadRenameNamed, {'title': title}),
-          ),
-        );
-        await tapSettled(t, renameBtn('Renamed Header'));
+        Future<void> startSidebarRename() async {
+          await tapSettled(
+            t,
+            find.descendant(
+              of: sidebarTile.first,
+              matching: iconButtonByLabel(s.t(L10nKey.shellHeaderChatActions)),
+            ),
+          );
+          await tapSettled(t, find.text(s.t(L10nKey.threadRename)));
+        }
+
+        await startSidebarRename();
         await t.enterText(
           inWidget<FolioSidebar>(find.byType(EditableText)).last,
           'Sidebar Renamed',
@@ -683,7 +689,7 @@ void main() {
           ('Sidebar Renamed', true),
         );
 
-        await tapSettled(t, renameBtn('Sidebar Renamed'));
+        await startSidebarRename();
         await tapSettled(
           t,
           inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadCancel))),
@@ -692,4 +698,6 @@ void main() {
       });
     },
   );
+
+  registerSidebarRowOverflowTests();
 }

@@ -142,7 +142,8 @@ class BistreIcon extends StatelessWidget {
 class BistreIconButton extends StatefulWidget {
   const BistreIconButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconBuilder,
     required this.semanticsLabel,
     required this.onPressed,
     this.tooltip,
@@ -154,7 +155,7 @@ class BistreIconButton extends StatefulWidget {
     this.expanded,
     this.selected,
     this.focusNode,
-  });
+  }) : assert(icon != null || iconBuilder != null);
 
   const BistreIconButton.close({
     super.key,
@@ -166,12 +167,14 @@ class BistreIconButton extends StatefulWidget {
     this.color,
     this.focusNode,
   }) : icon = BistreUiIcon.close,
+       iconBuilder = null,
        active = false,
        toggled = null,
        expanded = null,
        selected = null;
 
-  final BistreUiIcon icon;
+  final BistreUiIcon? icon;
+  final Widget Function(Color color)? iconBuilder;
   final String semanticsLabel;
   final String? tooltip;
   final VoidCallback? onPressed;
@@ -246,11 +249,9 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                         : null,
                   ),
                   child: Center(
-                    child: BistreIcon(
-                      widget.icon,
-                      size: widget.size,
-                      color: fg,
-                    ),
+                    child:
+                        widget.iconBuilder?.call(fg) ??
+                        BistreIcon(widget.icon!, size: widget.size, color: fg),
                   ),
                 ),
               );
