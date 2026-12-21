@@ -5,6 +5,7 @@ import 'package:bistre_guard/dead_code_audit.dart';
 import 'package:bistre_guard/git_hooks.dart';
 import 'package:bistre_guard/guard_violation.dart';
 import 'package:bistre_guard/ledger.dart';
+import 'package:bistre_guard/runner/guard_cli_report.dart';
 import 'package:bistre_guard/sha256.dart';
 import 'package:test/test.dart';
 
@@ -128,4 +129,52 @@ class OrphanClass {}
       );
     },
   );
+
+  test('resolveNativeGuardBinary rejects stale binaries when autoBuild is false', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_ast_stale_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final ext = Platform.isWindows ? '.exe' : '';
+    final srcFile = File('${tmp.path}/tools/bistre-lint-ast/src/main.rs')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('fn main() {}\n');
+    File('${tmp.path}/tools/bistre-lint-ast/Cargo.toml')
+        .writeAsStringSync('[package]\nname = "bistre-lint-ast"\n');
+    final releaseBin = File('${tmp.path}/target/release/bistre-lint-ast$ext')
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(const <int>[0]);
+    final debugBin = File('${tmp.path}/target/debug/bistre-lint-ast$ext')
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(const <int>[0]);
+
+    final now = DateTime.now();
+    final staleTime = now.subtract(const Duration(minutes: 5));
+    releaseBin.setLastModifiedSync(staleTime);
+    debugBin.setLastModifiedSync(staleTime);
+    srcFile.setLastModifiedSync(now);
+
+    expect(resolveNativeGuardBinary(tmp, autoBuild: false), isNull);
+
+    releaseBin.setLastModifiedSync(now.add(const Duration(seconds: 5)));
+    expect(
+      resolveNativeGuardBinary(tmp, autoBuild: false)?.path,
+      releaseBin.path,
+    );
+  });
+
+  test('git hooks use native pre-commit and content-hashed AOT pre-push runner', () {
+    final repoRoot = File('../../AGENTS.md').existsSync()
+        ? Directory('../..')
+        : Directory('.');
+    final preCommit = File('${repoRoot.path}/.githooks/pre-commit')
+        .readAsStringSync();
+    final prePush = File('${repoRoot.path}/.githooks/pre-push')
+        .readAsStringSync();
+
+    expect(preCommit, isNot(contains('.bistre-local/bin/bistre_guard')));
+    expect(preCommit, contains('bistre-lint-ast'));
+    expect(preCommit, contains('--pre-commit'));
+    expect(prePush, isNot(contains('.bistre-local/bin/bistre_guard')));
+    expect(prePush, contains('tools/bistre_guard/scripts/run_aot.sh'));
+    expect(prePush, contains('bistre_guard pre-push'));
+  });
 }

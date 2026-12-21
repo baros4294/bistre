@@ -4,6 +4,7 @@
 set -eu
 
 # Git for Windows prepends /usr/bin and /mingw64/bin, shadowing MSVC link.exe with GNU link.
+FIND_CMD="find"
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     front=""
@@ -19,6 +20,9 @@ case "$(uname -s)" in
     IFS="$old_ifs"
     PATH="${front}${back:+:$back}"
     export PATH
+    if [ -x /usr/bin/find ]; then
+      FIND_CMD="/usr/bin/find"
+    fi
     BIN="target/release/bistre-lint-ast.exe"
     ;;
   *)
@@ -26,7 +30,7 @@ case "$(uname -s)" in
     ;;
 esac
 
-if [ ! -x "$BIN" ] || [ -n "$(find tools/bistre-lint-ast/src tools/bistre-lint-ast/Cargo.toml -type f -newer "$BIN" 2>/dev/null | head -n 1)" ]; then
+if [ ! -x "$BIN" ] || [ -n "$("$FIND_CMD" tools/bistre-lint-ast/src tools/bistre-lint-ast/Cargo.toml -type f -newer "$BIN" 2>/dev/null | head -n 1)" ]; then
   cargo build --locked --release -p bistre-lint-ast >/dev/null
 fi
 
