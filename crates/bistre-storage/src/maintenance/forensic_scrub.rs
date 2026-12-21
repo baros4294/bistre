@@ -1,16 +1,18 @@
 //! Deferred trigram FTS5 forensic scrub, durable `kv_meta` pending flag, and coalesced
 //! single-writer actor dispatch (`D4-05`, `A-121`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreResult, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
 use crate::durability::{finalize_forensic_delete, fts_table_exists, map_sqlite_err};
+use crate::maintenance::post_boot::{clear_clean_shutdown_on, mark_clean_shutdown_on};
 use crate::read_pool::ReadPool;
 use crate::schema::run_reclaim_storage;
 use crate::{StorageHandle, WriterMessage};
@@ -98,6 +100,44 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     Ok(true)
 }
 
+const WRITER_QUEUE_CAP: usize = 256;
+
+/// Startup flags passed into [`run_writer_loop`].
+#[derive(Clone, Copy)]
+pub(crate) struct WriterLoopFlags {
+    pub(crate) fts_secure_delete: bool,
+    pub(crate) clean_shutdown_active: bool,
+}
+
+/// Spawns the dedicated single-writer actor thread and returns its bounded sender and join handle.
+pub(crate) fn spawn_writer_thread(
+    writer_conn: Connection,
+    db_path: PathBuf,
+    read_pool: ReadPool,
+    scrub_deadline: Arc<Mutex<Option<Instant>>>,
+    has_pre_migration_backups: Arc<AtomicBool>,
+    loop_flags: WriterLoopFlags,
+) -> BistreResult<(mpsc::SyncSender<WriterMessage>, JoinHandle<()>)> {
+    let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
+    let handle = thread::Builder::new()
+        .name("bistre-sqlite-writer".to_owned())
+        .spawn(move || {
+            run_writer_loop(
+                writer_conn,
+                &writer_rx,
+                &db_path,
+                &read_pool,
+                &scrub_deadline,
+                &has_pre_migration_backups,
+                loop_flags,
+            );
+        })
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
+        })?;
+    Ok((writer_tx, handle))
+}
+
 /// Dedicated single-writer actor loop with coalesced idle forensic-scrub dispatch.
 #[expect(
     clippy::too_many_arguments,
@@ -108,10 +148,12 @@ pub(crate) fn run_writer_loop(
     writer_rx: &mpsc::Receiver<WriterMessage>,
     db_path: &Path,
     read_pool: &ReadPool,
-    fts_secure_delete: bool,
     scrub_deadline: &Mutex<Option<Instant>>,
     has_pre_migration_backups: &AtomicBool,
+    flags: WriterLoopFlags,
 ) {
+    let fts_secure_delete = flags.fts_secure_delete;
+    let mut clean_shutdown_active = flags.clean_shutdown_active;
     loop {
         let wait = next_scrub_wait(scrub_deadline);
         let msg = match wait {
@@ -138,8 +180,19 @@ pub(crate) fn run_writer_loop(
             },
         };
         match msg {
-            WriterMessage::Execute(task) => task(&mut writer_conn),
-            WriterMessage::Shutdown(reply) => {
+            WriterMessage::Execute(task) => {
+                if clean_shutdown_active {
+                    match clear_clean_shutdown_on(&writer_conn) {
+                        Ok(()) => clean_shutdown_active = false,
+                        Err(err) => tracing::warn!(
+                            key = err.key.as_key(),
+                            "could not clear storage.clean_shutdown on first write"
+                        ),
+                    }
+                }
+                task(&mut writer_conn);
+            }
+            WriterMessage::Shutdown { reply, mark_clean } => {
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
                 if let Err(err) = run_pending_forensic_scrub_with_quiesce(
                     &writer_conn,
@@ -151,6 +204,12 @@ pub(crate) fn run_writer_loop(
                     tracing::warn!(
                         key = err.key.as_key(),
                         "pending forensic scrub during shutdown failed"
+                    );
+                }
+                if mark_clean && let Err(err) = mark_clean_shutdown_on(&writer_conn) {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        "could not persist storage.clean_shutdown marker"
                     );
                 }
                 let res = run_reclaim_storage(&writer_conn);
