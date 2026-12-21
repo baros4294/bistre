@@ -36,13 +36,14 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
 /// and Windows reserved DOS device names (`con`, `prn`, `aux`, `nul`, `com0..9`, `lpt0..9`) (`D2-08`).
 pub fn validate_skill_slug(name: &str) -> BistreResult<String> {
     let mut out = String::new();
-    for ch in name.trim().chars().flat_map(char::to_lowercase) {
-        if ch.is_alphanumeric() {
-            out.push(ch);
+    for ch in name.trim().chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
+            out.push(lower);
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
         }
-        if out.chars().count() >= MAX_SKILL_NAME_CHARS {
+        if out.len() >= MAX_SKILL_NAME_CHARS {
             break;
         }
     }

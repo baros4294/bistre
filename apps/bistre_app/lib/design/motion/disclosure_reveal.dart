@@ -23,10 +23,7 @@ class CriticallyDampedSpringSimulation extends Simulation {
        _y0 = start - end,
        _b = velocity + math.sqrt(stiffness / mass) * (start - end);
 
-  final double _end;
-  final double _omega;
-  final double _y0;
-  final double _b;
+  final double _end, _omega, _y0, _b;
 
   @override
   double x(double time) {
@@ -69,8 +66,7 @@ class _ClampedStartSimulation extends Simulation {
        super(tolerance: _inner.tolerance);
 
   final Simulation _inner;
-  final double _firstStepSec;
-  final double _stallThresholdSec;
+  final double _firstStepSec, _stallThresholdSec;
   double? _timeOffset;
 
   double _adjust(double time) {
@@ -268,8 +264,7 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
     required super.child,
   });
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
@@ -393,8 +388,7 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
     required Widget sliver,
   }) : super(child: sliver);
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderSliverClipReveal createRenderObject(BuildContext context) =>

@@ -19,10 +19,7 @@ final class MdInlineFlags {
     hasEscape: false,
   );
 
-  final bool hasCode;
-  final bool hasMath;
-  final bool hasLink;
-  final bool hasEscape;
+  final bool hasCode, hasMath, hasLink, hasEscape;
 
   bool get isPlain => !hasCode && !hasMath && !hasLink && !hasEscape;
 
@@ -79,13 +76,9 @@ final class MdScannedLine {
     required this.firstNonSpaceChar,
   });
 
-  final int startOffset;
-  final int endOffset;
-  final int contentEnd;
+  final int startOffset, endOffset, contentEnd;
   final String text;
-  final int leadingCols;
-  final int firstNonSpaceIdx;
-  final int firstNonSpaceChar;
+  final int leadingCols, firstNonSpaceIdx, firstNonSpaceChar;
 
   bool get isBlank => firstNonSpaceChar == 0;
 }
@@ -201,10 +194,8 @@ final class MdFenceOpenInfo {
 
   final int leadingCols;
   final String fenceChar;
-  final int fenceCodeUnit;
-  final int fenceLen;
-  final String info;
-  final String lang;
+  final int fenceCodeUnit, fenceLen;
+  final String info, lang;
 }
 
 /// Matches a CommonMark fenced code opener (`>= 3` backticks or tildes at `cols <= 3`).
@@ -340,11 +331,9 @@ final class MdListMarkerInfo {
     required this.rest,
   });
 
-  final int leadingCols;
-  final int contentCol;
+  final int leadingCols, contentCol;
   final bool ordered;
-  final String markerChar;
-  final String displayMarker;
+  final String markerChar, displayMarker;
   final int orderNumber;
   final String rest;
 }

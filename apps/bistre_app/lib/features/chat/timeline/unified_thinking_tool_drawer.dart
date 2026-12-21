@@ -64,12 +64,12 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final int liveThinkingVersion;
   final Object? liveThinkingStreamId;
   final int totalDurationMs;
-  final bool isStreaming;
-  final bool hasSignature;
-  final bool autoCollapse;
-  final bool renderMath;
-  final bool foldCodeBlocks;
-  final bool reduceMotionOverride;
+  final bool isStreaming,
+      hasSignature,
+      autoCollapse,
+      renderMath,
+      foldCodeBlocks,
+      reduceMotionOverride;
   final Widget? liveStatusWidget;
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
@@ -78,8 +78,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
   final FutureOr<void> Function(String)? onStop;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
   final ValueChanged<EngineNodeAttachment>? onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPathResolver;
 

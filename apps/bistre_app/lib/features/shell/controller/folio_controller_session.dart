@@ -6,7 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
-import 'kv_persistence_helper.dart';
+import 'folio_controller_models.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of
@@ -192,6 +192,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
         notify(StoreMask.sessionComposer);
+      case SubagentTranscriptUpdatedEvent() || SubagentMailboxUpdatedEvent():
+        notify(StoreMask.run);
+      case ContextStateInvalidatedEvent():
+        if (event.threadId == null ||
+            event.threadId == threadStore.activeThread?.id) {
+          notify(StoreMask.threadCtx);
+        }
       case UnknownEngineEvent():
         debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }
@@ -278,7 +285,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    return guardControllerBool(this, () async {
+    return guardOr<bool>(false, () async {
       await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
       final list = await gateway.listPendingSteering(targetThreadId);
       if (session.disposed) return false;
@@ -370,6 +377,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     session.activeThreadId = thread.id;
     catalog.activeAssistantId = thread.assistantId;
     commitStore();
+    catalog.library.checkpointsSlot.succeed(thread.id);
     session.setPendingSteeringFor(thread.id, steering);
     session.chatState
       ..excluded = const <String>{}
@@ -440,13 +448,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         draft: draft,
       ),
     );
-    if (hits != null && search.query == query) search.update(hits: hits);
+    if (hits != null && search.query == query) {
+      search.update(hits: hits, loading: false, clearError: true);
+    }
   }
 
   Future<void> selectThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     if (threadStore.activeThread?.id != target.id) {
       session.chatState.dictationSeq++;
@@ -488,9 +496,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   });
 
   Future<void> togglePinThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     await guardVoid(() async {
       final nextPinned = !target.isPinned;

@@ -51,14 +51,9 @@ class LiveTurn {
   }) : _text = text,
        _thinking = thinking;
 
-  final String threadId;
-  final String nodeId;
-  final String _text;
-  final String _thinking;
-  final int textVersion;
-  final int thinkingVersion;
-  final LiveTextRope? textRope;
-  final LiveTextRope? thinkingRope;
+  final String threadId, nodeId, _text, _thinking;
+  final int textVersion, thinkingVersion;
+  final LiveTextRope? textRope, thinkingRope;
 
   String get text => textRope?.text ?? _text;
   String get thinking => thinkingRope?.text ?? _thinking;
@@ -70,9 +65,7 @@ class LiveTurn {
 
   /// Precomputed whitespace-delimited word counts maintained incrementally by [LiveTurnNotifier]
   /// so streaming UI status bars never rescan the full buffer every 16 ms frame.
-  final int? textWordCount;
-  final int? thinkingWordCount;
-  final int? thinkingStartedAtMs;
+  final int? textWordCount, thinkingWordCount, thinkingStartedAtMs;
 
   /// Wall-clock start of the outer run (preserved across multi-step tool hops).
   final int? runStartedAtMs;

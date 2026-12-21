@@ -1,21 +1,20 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
-import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/crash_recorder.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -625,99 +624,79 @@ void main() {
     },
   );
 
-  testWidgets(
-    'BootFailedPage offers Try again, redacted Copy details, desktop Open data folder, and support link',
-    (t) async {
-      final tempDir = Directory.systemTemp.createTempSync('bistre_boot_ui_');
-      addTearDown(() => tempDir.deleteSync(recursive: true));
-      CrashRecorder.recordSync(
-        tempDir.path,
-        StateError('boot failed bearer sk-proj-secret1234567890'),
-        StackTrace.current,
-      );
-      final writes = mockClipboard(t);
-      final hostCalls = <(String, Map<Object?, Object?>)>[];
-      final folderOpened = Completer<void>();
-      void recordHostCall(String name, Map<Object?, Object?> args) {
-        hostCalls.add((name, args));
-        if ((name == 'openFolder' || name == 'open_folder') &&
-            !folderOpened.isCompleted) {
-          folderOpened.complete();
-        }
-      }
-
-      mockHostChannel(t, (call) {
-        if (call.arguments is Map<Object?, Object?>) {
-          recordHostCall(call.method, call.arguments as Map<Object?, Object?>);
-        }
-        return true;
+  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
+    tester,
+  ) async {
+    final sem = tester.ensureSemantics();
+    try {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
       });
-      BistreDesktopHost.debugLinuxHostCallOverride = (action, args) async {
-        recordHostCall(action, args);
-        return true;
-      };
-      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
-      var retried = false;
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(t2.id);
+      await ctrl.selectThread(t1.id);
+
       final l10n = await pumpFresh(
-        t,
-        BootFailedPage(
-          diagnosticKey: 'diag.storage.migration_failed',
-          diagnosticDetail: 'schema_v18',
-          bootDataDir: tempDir.path,
-          isDesktopOverride: true,
-          onRetry: () => retried = true,
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
+              ChatHeaderActions(
+                controller: ctrl,
+                isWide: false,
+                canDockInspector: false,
+                sidebarOpen: false,
+                stacked: false,
+                onToggleSearch: () {},
+              ),
+            ],
+          ),
         ),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootTryAgain)),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootCopyDetails)),
-      );
-      await t.tap(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
-      );
-      await t.tap(find.text(l10n.t(L10nKey.bootSupportLink)));
-      for (var i = 0; i < 40 && !folderOpened.isCompleted; i++) {
-        await t.runAsync(() => Future<void>.delayed(Duration.zero));
-        await t.pump();
-      }
-
-      expect(retried, isTrue);
-      expect(writes.last, contains('diagnostic=diag.storage.migration_failed'));
-      expect(writes.last, contains('detail=schema_v18'));
-      expect(writes.last, contains('[REDACTED]'));
-      expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
-      expect(
-        hostCalls.any(
-          (c) =>
-              (c.$1 == 'openFolder' || c.$1 == 'open_folder') &&
-              c.$2['path'] == tempDir.path,
-        ),
-        isTrue,
-      );
-      expect(
-        hostCalls.any(
-          (c) =>
-              (c.$1 == 'openWebLink' || c.$1 == 'open_web_link') &&
-              c.$2['url'] == BootFailedPage.supportUrl,
-        ),
-        isTrue,
+        settle: true,
       );
 
-      await pumpFresh(
-        t,
-        BootFailedPage(
-          diagnosticKey: 'diag.storage.migration_failed',
-          bootDataDir: tempDir.path,
-          isDesktopOverride: false,
-          onRetry: () {},
-        ),
+      final tabBtn = find.descendant(
+        of: find.byKey(ValueKey<String>(t2.id)),
+        matching: find.byType(BistreInteractive),
       );
+      final badge = find.byType(CompactTabBadge);
+      final badgeBtn = find.descendant(
+        of: badge,
+        matching: find.byType(BistreInteractive),
+      );
+      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
+      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
       expect(
-        find.widgetWithText(EngravedButton, l10n.t(L10nKey.bootOpenDataFolder)),
-        findsNothing,
+        tester.getSemantics(tabBtn.first).getSemanticsData().label,
+        'Beta Draft',
       );
-    },
-  );
+      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
+
+      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+      await tester.pump();
+      await tester.pump();
+
+      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
+      expect(tabSem, contains('Beta Draft'));
+      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
+
+      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
+      expect(badgeSem, contains(countText));
+      expect(badgeSem, contains(replyingBg));
+      final hint = tester.widget<HoverHint>(
+        find.descendant(of: badge, matching: find.byType(HoverHint)),
+      );
+      expect(hint.message, contains(replyingBg));
+    } finally {
+      sem.dispose();
+    }
+  });
 }

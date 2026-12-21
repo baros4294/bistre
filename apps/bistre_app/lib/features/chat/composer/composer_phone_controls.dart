@@ -31,11 +31,8 @@ class ComposerCircleAction extends StatelessWidget {
   final BistreUiIcon icon;
   final String semanticsLabel;
   final VoidCallback? onPressed;
-  final bool primary;
-  final bool muted;
-  final bool danger;
-  final double size;
-  final double iconSize;
+  final bool primary, muted, danger;
+  final double size, iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -121,8 +118,7 @@ class ComposerGhostChip extends StatelessWidget {
   });
 
   final Widget leading;
-  final String label;
-  final String semanticsLabel;
+  final String label, semanticsLabel;
   final VoidCallback onPressed;
   final bool active;
   final bool? expanded;
@@ -207,8 +203,7 @@ class ComposerTrayToggle extends StatelessWidget {
     required this.onToggle,
   });
 
-  final bool open;
-  final bool marked;
+  final bool open, marked;
   final VoidCallback onToggle;
 
   @override
@@ -269,17 +264,13 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   });
 
   final TextEditingController textController;
-  final bool hasAttachments;
-  final bool streaming;
-  final bool dictating;
-  final bool canDictate;
-  final bool canCaptureMic;
-  final bool liveVoiceActive;
-  final VoidCallback onSend;
-  final VoidCallback onSteerNow;
-  final VoidCallback onStop;
-  final VoidCallback onDictate;
-  final VoidCallback onToggleLive;
+  final bool hasAttachments,
+      streaming,
+      dictating,
+      canDictate,
+      canCaptureMic,
+      liveVoiceActive;
+  final VoidCallback onSend, onSteerNow, onStop, onDictate, onToggleLive;
 
   @override
   Widget build(BuildContext context) {
@@ -381,13 +372,8 @@ class ComposerSendActions extends StatelessWidget {
     required this.onDictate,
   });
 
-  final bool streaming;
-  final bool hasText;
-  final bool dictating;
-  final bool canDictate;
-  final VoidCallback onSend;
-  final VoidCallback onStop;
-  final VoidCallback onDictate;
+  final bool streaming, hasText, dictating, canDictate;
+  final VoidCallback onSend, onStop, onDictate;
 
   @override
   Widget build(BuildContext context) {

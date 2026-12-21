@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, Listenable, VoidCallback;
 
 import 'catalog_store.dart';
 import 'media_voice_store.dart';
@@ -41,6 +42,7 @@ final class ShellStoreBindings {
     UiPrefsStore prefs,
   ) : _session = session,
       _prefs = prefs,
+      _stores = <ChangeNotifier>[session, thread, catalog, media, prefs],
       _routes = <(int, VoidCallback)>[
         (StoreMask.session, session.notify),
         (StoreMask.feed, session.notifyFeed),
@@ -82,18 +84,19 @@ final class ShellStoreBindings {
 
   final SessionStore _session;
   final UiPrefsStore _prefs;
+  final List<ChangeNotifier> _stores;
   final List<(int, VoidCallback)> _routes;
 
-  final Listenable feed;
-  final Listenable feedUpdates;
-  final Listenable composer;
-  final Listenable header;
-  final Listenable sidebar;
-  final Listenable sidebarFilter;
-  final Listenable sidebarAssistants;
-  final Listenable workspace;
-  final Listenable modal;
-  final Listenable windowTitle;
+  final Listenable feed,
+      feedUpdates,
+      composer,
+      header,
+      sidebar,
+      sidebarFilter,
+      sidebarAssistants,
+      workspace,
+      modal,
+      windowTitle;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;
@@ -113,5 +116,12 @@ final class ShellStoreBindings {
       if ((mask & bit) != 0) notify();
     }
     onAggregate();
+  }
+
+  /// Disposes all five bound domain stores.
+  void dispose() {
+    for (final store in _stores) {
+      store.dispose();
+    }
   }
 }

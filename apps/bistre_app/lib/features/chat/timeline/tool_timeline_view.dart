@@ -28,22 +28,15 @@ class ToolActivityEntry {
     this.attachments = const <EngineNodeAttachment>[],
   });
 
-  final String id;
-  final String toolName;
-  final String summary;
+  final String id, toolName, summary;
 
   /// One of: `running`, `completed`, `failed`, `awaiting_approval`.
-  final String status;
-  final String argumentsJson;
-  final String riskTier;
-  final String outputText;
-  final String? diffText;
-  final String? checkpointId;
+  final String status, argumentsJson, riskTier, outputText;
+  final String? diffText, checkpointId;
   final int durationMs;
 
   /// The chat and run that own this call; approvals are answered to exactly this run.
-  final String threadId;
-  final String runId;
+  final String threadId, runId;
 
   /// Attachments produced by this tool call (e.g. workspace images returned by `read`).
   final List<EngineNodeAttachment> attachments;
@@ -280,8 +273,7 @@ class ToolDiffViewer extends StatefulWidget {
     this.maxHeight = 260,
   });
 
-  final String diffText;
-  final String callId;
+  final String diffText, callId;
   final double maxHeight;
 
   @override

@@ -160,14 +160,12 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     const BistreIcon.accent(BistreUiIcon.chat, size: 17),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: InkText(
-                          l10n.joinMeta(headingParts),
-                          role: InkTextRole.titleMedium,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      child: InkText(
+                        l10n.joinMeta(headingParts),
+                        role: InkTextRole.titleMedium,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        isHeader: true,
                       ),
                     ),
                     if (inlineActions) ...[
@@ -334,13 +332,9 @@ class _TabCard extends StatelessWidget {
   });
 
   final EngineThread thread;
-  final String assistantName;
-  final String modelLabel;
-  final bool selected;
-  final bool streaming;
-  final bool reduceMotionOverride;
-  final VoidCallback onSelect;
-  final VoidCallback onClose;
+  final String assistantName, modelLabel;
+  final bool selected, streaming, reduceMotionOverride;
+  final VoidCallback onSelect, onClose;
 
   @override
   Widget build(BuildContext context) {

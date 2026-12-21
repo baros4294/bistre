@@ -209,7 +209,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<bool> editReplyAsNewVersion(String nodeId, String content) async {
     final active = threadStore.activeThread;
     if (active == null || content.trim().isEmpty) return false;
-    return guardControllerBool(this, () async {
+    return guardBool(() async {
       final node = await gateway.editReply(
         threadId: active.id,
         nodeId: nodeId,
@@ -224,7 +224,6 @@ mixin FolioChatMixin on FolioControllerBase {
       }
       showToast(L10nKey.toastVersionSaved);
       notify(StoreMask.thread);
-      return true;
     });
   }
 

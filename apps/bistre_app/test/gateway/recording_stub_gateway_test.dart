@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
-import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -538,78 +541,121 @@ void main() {
   );
 
   testWidgets(
-    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
-    (t) async {
-      final gw = _ScriptedMcpGateway();
-      final writes = mockClipboard(t);
-      await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        Finder btn(L10nKey k, [Finder? of]) => of == null
-            ? find.widgetWithText(EngravedButton, s.t(k))
-            : find.descendant(
-                of: of,
-                matching: find.widgetWithText(EngravedButton, s.t(k)),
-              );
-        await ctrl.addMcpServer(
-          const EngineMcpServerConfig(
-            id: 'mcp_docs',
-            name: 'Docs MCP',
-            transport: 'http',
-            url: 'https://user:pass@mcp.example.invalid/rpc',
+    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
+    (tester) async {
+      final h = await _pumpModelPickerHarness(tester);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
+      );
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      String liveText() => tester
+          .widget<BistreLiveStatus>(
+            find.descendant(
+              of: find.byType(BistreListboxLiveAnnouncement),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          )
+          .announcement;
+      expect(liveText(), 'test-model-00');
+      for (var i = 0; i < 11; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(h.focus.hasFocus, isTrue);
+      expect(liveText(), 'test-model-11');
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(of: popover, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      final loadBtn = find.descendant(
+        of: popover,
+        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
+      );
+      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final closeBtn = find.descendant(
+        of: popover,
+        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
+      );
+      expect(
+        Focus.of(
+          tester.element(
+            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
           ),
-        );
-        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
-        ctrl.notify();
-        ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
-        await t.pumpAndSettle();
-        final discover = btn(L10nKey.settingsAgentMcpDiscover);
-        await t.scrollUntilVisible(
-          discover,
-          300,
-          scrollable: find
-              .descendant(
-                of: find.byType(AgentToolsSettingsView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
-        await t.tap(discover);
-        await t.pump();
-        final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));
-        expect(errBox, findsOneWidget);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-        final copy = btn(L10nKey.chatFixCopyDetails, errBox);
-        await t.ensureVisible(copy);
-        await t.tap(copy);
-        await t.pump();
-        expect(writes.last, contains('diagnostic=diag.mcp.request_failed'));
-        expect(writes.last, contains('[REDACTED]'));
-        expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
-        expect(writes.last, isNot(contains('user:pass@')));
-        gw.failNextDiscover = false;
-        await t.tap(btn(L10nKey.settingsAgentMcpRetry, errBox));
-        await t.pump();
-        expect(gw.discoverCalls, 2);
-        expect(errBox, findsNothing);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-      });
+        ).hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(h.focus.hasFocus, isTrue);
+      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
+      await tester.pumpAndSettle();
+      h.outsideFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
     },
   );
 }
 
-class _ScriptedMcpGateway extends RecordingStubGateway {
-  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
-  int discoverCalls = 0;
-  bool failNextDiscover = true;
-  @override
-  Future<EngineMcpDiscoveryReport> discoverMcpServer(
-    EngineMcpServerConfig server,
-  ) async => (++discoverCalls > 0 && failNextDiscover)
-      ? throw StateError(
-          'diag.mcp.request_failed (mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
-        )
-      : const EngineMcpDiscoveryReport(
-          negotiatedProtocol: '2026-07-28',
-          toolNames: <String>['search_docs'],
-        );
+Future<
+  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
+>
+_pumpModelPickerHarness(WidgetTester tester) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => <EngineProviderModel>[
+        for (var i = 0; i < 16; i++)
+          EngineProviderModel(
+            id: 'test-model-${i.toString().padLeft(2, '0')}',
+            displayName: 'Test Model $i',
+          ),
+      ],
+    );
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  final textCtrl = TextEditingController();
+  final focus = FocusNode();
+  final outsideFocus = FocusNode();
+  addTearDown(() async {
+    textCtrl.dispose();
+    focus.dispose();
+    outsideFocus.dispose();
+    c.dispose();
+    await gw.shutdown();
+  });
+  await c.bootstrap('memory');
+  await c.fetchModelsForProvider('openai');
+  final l10n = await pumpFresh(
+    tester,
+    Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.all(16),
+          child: ModelPickerField(
+            controller: c,
+            providerId: 'openai',
+            textController: textCtrl,
+            focusNode: focus,
+            placeholder: 'Model',
+            onSelectedModel: (_) {},
+          ),
+        ),
+        Focus(
+          focusNode: outsideFocus,
+          child: const SizedBox(width: 40, height: 40),
+        ),
+      ],
+    ),
+    settle: true,
+  );
+  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }

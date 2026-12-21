@@ -64,21 +64,18 @@ final class MdLink extends MdInline {
     this.title,
   });
   final List<MdInline> children;
-  final String url;
-  final String raw;
+  final String url, raw;
   final String? title;
 }
 
 final class MdImage extends MdInline {
   const MdImage({required this.alt, required this.url});
-  final String alt;
-  final String url;
+  final String alt, url;
 }
 
 final class MdInlineMath extends MdInline {
   const MdInlineMath({required this.latex, required this.raw});
-  final String latex;
-  final String raw;
+  final String latex, raw;
 }
 
 final class MdSubscript extends MdInline {
@@ -367,8 +364,7 @@ List<MdInline> parseMarkdownInlines(
       final leftFlanking = !nextWs && (!nextPunct || prevWs || prevPunct);
       final rightFlanking = !prevWs && (!prevPunct || nextWs || nextPunct);
 
-      final bool canOpen;
-      final bool canClose;
+      final bool canOpen, canClose;
       if (cu == 0x5F /* _ */ ) {
         // CommonMark intraword underscore rule: `foo_bar_baz` never opens/closes emphasis.
         canOpen = leftFlanking && (!rightFlanking || prevPunct);

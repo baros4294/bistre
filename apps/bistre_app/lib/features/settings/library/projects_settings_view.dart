@@ -38,21 +38,20 @@ class ProjectsSettingsView extends StatefulWidget {
 }
 
 class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _instructionsCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _instructionsFocus = FocusNode();
+  final TextEditingController _nameCtrl = TextEditingController(),
+      _instructionsCtrl = TextEditingController();
+  final FocusNode _nameFocus = FocusNode(), _instructionsFocus = FocusNode();
 
   /// The project shown; `''` while a new one is being written.
-  String _selectedId = '';
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  String _folderPath = '';
-  String _syncedName = '';
-  String _syncedInstructions = '';
-  String _syncedFolder = '';
-  bool _nameRequiredError = false;
-  bool _confirmDiscard = false;
+  String _selectedId = '',
+      _folderPath = '',
+      _syncedName = '',
+      _syncedInstructions = '',
+      _syncedFolder = '';
+  bool _mobileShowingDetail = false,
+      _lastWide = true,
+      _nameRequiredError = false,
+      _confirmDiscard = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -87,16 +86,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _syncFromController();
   }
 
-  bool get _isDirty {
-    if (_selectedId.isEmpty) {
-      return _nameCtrl.text.isNotEmpty ||
-          _instructionsCtrl.text.isNotEmpty ||
-          _folderPath.isNotEmpty;
-    }
-    return _nameCtrl.text != _syncedName ||
-        _instructionsCtrl.text != _syncedInstructions ||
-        _folderPath != _syncedFolder;
-  }
+  bool get _isDirty => _selectedId.isEmpty
+      ? _nameCtrl.text.isNotEmpty ||
+            _instructionsCtrl.text.isNotEmpty ||
+            _folderPath.isNotEmpty
+      : _nameCtrl.text != _syncedName ||
+            _instructionsCtrl.text != _syncedInstructions ||
+            _folderPath != _syncedFolder;
 
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
@@ -109,15 +105,18 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     createdAtMs: _selectedProject(ctrl)?.createdAtMs ?? 0,
   );
 
+  String _editorTitle(BistreLocalizationController l10n) => _selectedId.isEmpty
+      ? l10n.t(L10nKey.settingsProjectsNew)
+      : l10n.t(L10nKey.settingsProjectsEditTitle);
+
   void _flushDirtyExisting() {
     if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
       return;
     }
-    final ctrl = widget.controller;
     _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
     _syncedFolder = _folderPath;
-    unawaited(ctrl.saveProject(_draftProject(ctrl)));
+    unawaited(widget.controller.saveProject(_draftProject(widget.controller)));
   }
 
   void _discardDirty() {
@@ -307,13 +306,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return buildInlineEditorDialog(
         context,
         controller: ctrl,
-        title: _selectedId.isEmpty
-            ? l10n.t(L10nKey.settingsProjectsNew)
-            : l10n.t(L10nKey.settingsProjectsEditTitle),
+        title: _editorTitle(l10n),
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -395,11 +392,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.inlineModal) ...[
-          SettingsPageHeader(
-            title: creating
-                ? l10n.t(L10nKey.settingsProjectsNew)
-                : l10n.t(L10nKey.settingsProjectsEditTitle),
-          ),
+          SettingsPageHeader(title: _editorTitle(l10n)),
           const SizedBox(height: BistreSpacing.s16),
         ],
         if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))
@@ -466,14 +459,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         ],
         if (!widget.inlineModal) ...[
           const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(theme, l10n, ctrl),
+          _buildActionBar(l10n, ctrl),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {

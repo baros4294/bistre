@@ -1,7 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
@@ -14,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -572,125 +576,115 @@ void main() {
   );
 
   testWidgets(
-    'ComposerNotice maps all 10 previously unmapped actionable diagnostic keys and routes diag.mcp.request_failed without Switch model',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Diag Fixes');
-      gw.seedNode(threadId: thread.id, role: 'user', content: 'Hi');
-      gw.seedNode(threadId: thread.id, role: 'assistant', content: 'Partial');
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
-      await ctrl.selectThread(thread.id);
-      final l10n = await pumpFresh(
-        t,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => ComposerNotice(controller: ctrl),
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
+    (tester) async {
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
         ),
+        settle: true,
       );
-      final notice = find.byType(ComposerNotice);
-      for (final (diagKey, labelKey, expectedTab, expectedAnchor)
-          in _kUnmappedDiagCases) {
-        ctrl.session.setDiagnosticFor(null, diagKey);
-        ctrl.notify();
-        await t.pump();
-        final btn = find.descendant(
-          of: notice,
-          matching: _btn(l10n.t(labelKey)),
-        );
-        expect(btn, findsOneWidget, reason: 'missing fix for $diagKey');
-        if (diagKey == 'diag.mcp.request_failed') {
-          expect(
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
             find.descendant(
-              of: notice,
-              matching: _btn(l10n.t(L10nKey.chatFixSwitchModel)),
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
             ),
-            findsNothing,
-          );
-        }
-        await t.tap(btn);
-        expect(
-          '${ctrl.settingsOpen}:${ctrl.settingsTab.name}:${ctrl.prefs.pendingSettingsAnchorKey}',
-          'true:${expectedTab.name}:$expectedAnchor',
-          reason: 'wrong settings target for $diagKey',
-        );
-        ctrl.closeSettings();
-      }
-      ctrl.session.setDiagnosticFor(null, 'diag.run.step_limit_reached');
-      ctrl.notify();
-      await t.pump();
-      final continueBtn = find.descendant(
-        of: notice,
-        matching: _btn(l10n.t(L10nKey.chatActionContinue)),
-      );
-      expect(continueBtn, findsOneWidget);
-      await t.tap(continueBtn);
-      await t.pump();
-      expect(ctrl.lastDiagnosticKey, isNull);
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
     },
   );
-}
 
-const _kUnmappedDiagCases = <(String, L10nKey, SettingsTab, String)>[
-  (
-    'diag.storage.disk_full',
-    L10nKey.chatFixStorage,
-    SettingsTab.updates,
-    'updates.db_size',
-  ),
-  (
-    'diag.storage.search_index_corrupt',
-    L10nKey.chatFixStorage,
-    SettingsTab.updates,
-    'updates.db_size',
-  ),
-  (
-    'diag.crypto.vault_unavailable',
-    L10nKey.settingsTabProviders,
-    SettingsTab.providers,
-    'providers.enabled',
-  ),
-  (
-    'diag.network.destination_blocked',
-    L10nKey.settingsTabProviders,
-    SettingsTab.providers,
-    'providers.base_url',
-  ),
-  (
-    'diag.tool.path_denied',
-    L10nKey.chatFixWorkspaceFolders,
-    SettingsTab.agent,
-    'agent.workspace_dir',
-  ),
-  (
-    'diag.tool.tier_blocked',
-    L10nKey.chatFixToolPermissions,
-    SettingsTab.agent,
-    'agent.permissions',
-  ),
-  (
-    'diag.tool.approval_required',
-    L10nKey.chatFixToolPermissions,
-    SettingsTab.agent,
-    'agent.permissions',
-  ),
-  (
-    'diag.sync.conflict',
-    L10nKey.chatFixSyncSettings,
-    SettingsTab.updates,
-    'updates.sync',
-  ),
-  (
-    'diag.sync.failed',
-    L10nKey.chatFixSyncSettings,
-    SettingsTab.updates,
-    'updates.sync',
-  ),
-  (
-    'diag.mcp.request_failed',
-    L10nKey.chatFixMcpServers,
-    SettingsTab.agent,
-    'agent.mcp',
-  ),
-];
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
+}

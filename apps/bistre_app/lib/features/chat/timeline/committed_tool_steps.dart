@@ -23,12 +23,10 @@ class _StepMeta {
   });
 
   final List<_Call> calls;
-  final String resultCallId;
-  final String resultName;
+  final String resultCallId, resultName;
   final bool isError;
   final String riskTier;
-  final String? diffText;
-  final String? checkpointId;
+  final String? diffText, checkpointId;
   final int durationMs;
 
   static const empty = _StepMeta();
@@ -77,9 +75,7 @@ class _StepMeta {
 
 class _Call {
   _Call(this.id, this.name, this.argumentsJson);
-  final String id;
-  final String name;
-  final String argumentsJson;
+  final String id, name, argumentsJson;
 
   /// The arguments as a map, or empty when the model sent something else. Decoded once:
   /// calls are cached per node, and row labels read this on every build.

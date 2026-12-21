@@ -85,6 +85,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
+  bool get searchLoading => threadStore.search.loading;
+  Object? get searchError => threadStore.search.error;
+  String get appWorkspaceRootPath => threadStore.workspaceRootPath;
+  String get webSearchEndpoint => catalog.webSearchEndpoint;
+  List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
+  String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
+  List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
+  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
@@ -210,18 +218,13 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      await action();
-      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty))
-        clearSettingsDiagnostic();
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
-  }
+  Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
+      guardOr<void>(null, () async {
+        await action();
+        if (prefs.settingsOpen && (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+      }, threadId: threadId);
 
   Future<T> runNonFatal<T>(
     String where,
@@ -236,14 +239,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) async {
-    try {
-      return await run();
-    } catch (e) {
-      fail(e, threadId: tid);
-      return null;
-    }
-  }
+  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) =>
+      guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();
@@ -335,9 +332,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool get liveVoiceHandsFree;
   String? get lastDiagnosticDetail;
   List<ComposerAttachment> get attachments;
-  List<EngineCheckpoint> get checkpoints;
-  List<EngineMcpServerConfig> get mcpServers;
-  String get webSearchEndpoint;
   ({EngineProvider provider, String modelId})? get readAloudModel;
   String get sideQuestion;
   String? get sideAnswer;
@@ -507,11 +501,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (activeVoiceId != null)
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
     unawaited(flushPendingDeletes());
-    session.dispose();
-    threadStore.dispose();
-    catalog.dispose();
-    media.dispose();
-    prefs.dispose();
+    stores.dispose();
     super.dispose();
   }
 }

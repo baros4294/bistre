@@ -376,25 +376,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 constraints: const BoxConstraints(maxHeight: 280),
                 child: ScrollEdgeFade(
                   fadeColor: theme.bgElevated,
-                  child: filtered.length <= 6
-                      ? SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < filtered.length; i++) ...[
-                                if (i > 0) const SizedBox(height: 4),
-                                buildRow(filtered[i]),
-                              ],
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          padding: EdgeInsetsDirectional.zero,
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 4),
-                          itemBuilder: (context, i) => buildRow(filtered[i]),
-                        ),
+                  child: ListView.separated(
+                    shrinkWrap: filtered.length <= 6,
+                    padding: EdgeInsetsDirectional.zero,
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 4),
+                    itemBuilder: (context, i) => buildRow(filtered[i]),
+                  ),
                 ),
               ),
             ),

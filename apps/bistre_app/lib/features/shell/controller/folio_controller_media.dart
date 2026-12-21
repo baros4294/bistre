@@ -433,15 +433,13 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() async =>
-      await guardNullable<int>(() async {
-        final freed = await gateway.cleanUnusedStorageFiles();
-        await refreshStorageFiles();
-        if (prefs.settingsOpen) clearSettingsDiagnostic();
-        showToast(L10nKey.toastStorageCleaned);
-        return freed;
-      }) ??
-      0;
+  Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
+    final freed = await gateway.cleanUnusedStorageFiles();
+    await refreshStorageFiles();
+    if (prefs.settingsOpen) clearSettingsDiagnostic();
+    showToast(L10nKey.toastStorageCleaned);
+    return freed;
+  });
 
   // --- OS Dictation Mic ---
 
@@ -702,23 +700,18 @@ mixin FolioMediaMixin on FolioControllerBase {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
+    session.chatState.liveVoiceHandsFree = !supportsRealtime;
+    media
+      ..liveVoiceError = null
+      ..liveVoiceTranscript = ''
+      ..liveVoiceState = supportsRealtime ? 'connecting' : 'listening';
     if (!supportsRealtime) {
-      session.chatState.liveVoiceHandsFree = true;
-      media
-        ..liveVoiceSessionId = 'hands_free'
-        ..liveVoiceError = null
-        ..liveVoiceTranscript = ''
-        ..liveVoiceState = 'listening';
+      media.liveVoiceSessionId = 'hands_free';
       _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
-    session.chatState.liveVoiceHandsFree = false;
-    media
-      ..liveVoiceConnecting = true
-      ..liveVoiceError = null
-      ..liveVoiceTranscript = ''
-      ..liveVoiceState = 'connecting';
+    media.liveVoiceConnecting = true;
     _notifyVoice();
     try {
       final sysPrompt =

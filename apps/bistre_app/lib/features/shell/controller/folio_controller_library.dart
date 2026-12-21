@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
@@ -13,9 +15,46 @@ import 'kv_persistence_helper.dart';
 mixin FolioLibraryMixin on FolioControllerBase {
   /// The open chat's files, newest first (loaded by [refreshChatFiles]).
   List<EngineChatFile> get chatFiles =>
-      catalog.library.filesThreadId == threadStore.activeThread?.id
+      catalog.library.chatFilesSlot.threadId == threadStore.activeThread?.id
       ? catalog.library.chatFiles
       : const <EngineChatFile>[];
+
+  bool get chatFilesLoading => catalog.library.chatFilesSlot.loading;
+  Object? get chatFilesError => catalog.library.chatFilesSlot.error;
+  bool get checkpointsLoading => catalog.library.checkpointsSlot.loading;
+  Object? get checkpointsError => catalog.library.checkpointsSlot.error;
+
+  Future<int> _loadSlot<T>(
+    AsyncLoadSlot slot,
+    String op,
+    int mask,
+    Future<T> Function(String threadId) fetch,
+    void Function(T data) apply, {
+    bool notifyChanges = true,
+    int? generation,
+  }) async {
+    final threadId = threadStore.activeThread?.id;
+    if (threadId == null) return 0;
+    final seq = slot.begin();
+    bool stale() => !isCurrentThread(threadId, generation) || seq != slot.seq;
+    if (notifyChanges &&
+        SchedulerBinding.instance.schedulerPhase !=
+            SchedulerPhase.persistentCallbacks) {
+      notify(mask);
+    }
+    try {
+      final data = await fetch(threadId);
+      if (stale()) return 0;
+      apply(data);
+      slot.succeed(threadId);
+    } catch (e) {
+      noteNonFatal(op, e);
+      if (stale()) return 0;
+      slot.fail(e);
+    }
+    if (notifyChanges) notify(mask);
+    return mask;
+  }
 
   List<EngineSkillIndex> get appSkills => catalog.library.appSkills;
   bool get installingSkill => catalog.library.installingSkill;
@@ -51,30 +90,23 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
-  }) async {
-    final threadId = threadStore.activeThread?.id;
-    if (threadId == null) return 0;
-    return runNonFatal('chat_files', () async {
-      final files = await gateway.listChatFiles(threadId);
-      if (!isCurrentThread(threadId, generation)) return 0;
-      catalog.library
-        ..filesThreadId = threadId
-        ..chatFiles = files;
-      if (notifyOnComplete) notify(StoreMask.catalog);
-      return StoreMask.catalog;
-    }, 0);
-  }
+  }) => _loadSlot<List<EngineChatFile>>(
+    catalog.library.chatFilesSlot,
+    'chat_files',
+    StoreMask.catalog,
+    gateway.listChatFiles,
+    (files) => catalog.library.chatFiles = files,
+    notifyChanges: notifyOnComplete,
+    generation: generation,
+  );
 
-  Future<void> refreshCheckpoints() async {
-    final threadId = threadStore.activeThread?.id;
-    if (threadId == null) return;
-    await runNonFatal<void>('checkpoints_refresh', () async {
-      final cps = await gateway.listCheckpoints(threadId);
-      if (session.disposed || threadStore.activeThread?.id != threadId) return;
-      threadStore.checkpoints = cps;
-      notify(StoreMask.thread);
-    }, null);
-  }
+  Future<void> refreshCheckpoints() => _loadSlot<List<EngineCheckpoint>>(
+    catalog.library.checkpointsSlot,
+    'checkpoints_refresh',
+    StoreMask.thread,
+    gateway.listCheckpoints,
+    (cps) => threadStore.checkpoints = cps,
+  );
 
   Future<void> ensureLibraryLoaded() async {
     if (catalog.library.loaded) return;

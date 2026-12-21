@@ -70,26 +70,14 @@ class PinnedRepliesModal extends StatelessWidget {
             Flexible(
               child: ScrollEdgeFade(
                 fadeColor: theme.bgElevated,
-                child: pinned.length <= 6
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < pinned.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(height: BistreSpacing.s8),
-                              _pinnedCard(theme, l10n, pinned[i]),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: pinned.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: BistreSpacing.s8),
-                        itemBuilder: (_, index) =>
-                            _pinnedCard(theme, l10n, pinned[index]),
-                      ),
+                child: ListView.separated(
+                  shrinkWrap: pinned.length <= 6,
+                  itemCount: pinned.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: BistreSpacing.s8),
+                  itemBuilder: (_, index) =>
+                      _pinnedCard(theme, l10n, pinned[index]),
+                ),
               ),
             ),
         ],
@@ -455,12 +443,12 @@ class AttachmentViewerModal extends StatefulWidget {
   final VoidCallback onClose;
 
   /// Each action is shown only when set (the platform and file allow it).
-  final VoidCallback? onOpenFolder;
-  final VoidCallback? onOpenInApp;
-  final VoidCallback? onSaveCopy;
-  final VoidCallback? onCopyPicture;
-  final VoidCallback? onPlay;
-  final VoidCallback? onStop;
+  final VoidCallback? onOpenFolder,
+      onOpenInApp,
+      onSaveCopy,
+      onCopyPicture,
+      onPlay,
+      onStop;
 
   /// After the shown text was copied (the shell shows its notice).
   final VoidCallback? onCopied;

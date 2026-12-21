@@ -129,12 +129,8 @@ class _ChatTab extends StatelessWidget {
 
   final EngineThread thread;
   final FocusNode focusNode;
-  final bool selected;
-  final bool streaming;
-  final bool reduceMotionOverride;
-  final VoidCallback onSelect;
-  final VoidCallback onClose;
-  final VoidCallback onCloseOthers;
+  final bool selected, streaming, reduceMotionOverride;
+  final VoidCallback onSelect, onClose, onCloseOthers;
 
   @override
   Widget build(BuildContext context) {
@@ -193,22 +189,27 @@ class _ChatTab extends StatelessWidget {
                               StreamingPulseDot(
                                 color: theme.accentBrass,
                                 reduceMotionOverride: reduceMotionOverride,
+                                semanticsLabel: l10n.t(
+                                  L10nKey.sidebarRunRunning,
+                                ),
                               ),
                               const SizedBox(width: 6),
                             ],
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 200),
-                              child: OwnDirection(
-                                text: thread.title,
-                                child: InkText(
-                                  thread.title,
-                                  role: InkTextRole.captionMeta,
-                                  color: selected
-                                      ? theme.inkPrimary
-                                      : theme.inkSecondary,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
+                              child: ExcludeSemantics(
+                                child: OwnDirection(
+                                  text: thread.title,
+                                  child: InkText(
+                                    thread.title,
+                                    role: InkTextRole.captionMeta,
+                                    color: selected
+                                        ? theme.inkPrimary
+                                        : theme.inkSecondary,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                             ),

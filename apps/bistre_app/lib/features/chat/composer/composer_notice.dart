@@ -191,54 +191,62 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   static const _a = SettingsTab.agent;
   static const _u = SettingsTab.updates;
   static const _providersTab = (L10nKey.settingsTabProviders, _p, null);
-
-  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(
-    String diag,
-  ) => switch (diag) {
-    'diag.provider.not_configured' ||
-    'diag.provider.pinned_unavailable' ||
-    'diag.provider.model_required' ||
-    'diag.provider.auth_failed' ||
-    'diag.provider.quota_exhausted' ||
-    'diag.provider.reply_refused' ||
-    'diag.provider.body_invalid' ||
-    'diag.provider.headers_invalid' => _providersTab,
-    'diag.crypto.vault_unavailable' => (
+  static const _kSettingsLinks = <String, (L10nKey, SettingsTab, String?)>{
+    'diag.crypto.vault_unavailable': (
       L10nKey.settingsTabProviders,
       _p,
       'providers.enabled',
     ),
-    'diag.network.destination_blocked' => (
+    'diag.network.destination_blocked': (
       L10nKey.settingsTabProviders,
       _p,
       'providers.base_url',
     ),
-    'diag.hooks.approval_required' => (L10nKey.chatFixReviewHooks, _a, null),
-    'diag.mcp.request_failed' => (L10nKey.chatFixMcpServers, _a, 'agent.mcp'),
-    'diag.tool.path_denied' => (
+    'diag.hooks.approval_required': (L10nKey.chatFixReviewHooks, _a, null),
+    'diag.mcp.request_failed': (L10nKey.chatFixMcpServers, _a, 'agent.mcp'),
+    'diag.tool.path_denied': (
       L10nKey.chatFixWorkspaceFolders,
       _a,
       'agent.workspace_dir',
     ),
-    'diag.tool.tier_blocked' || 'diag.tool.approval_required' => (
+    'diag.tool.tier_blocked': (
       L10nKey.chatFixToolPermissions,
       _a,
       'agent.permissions',
     ),
-    'diag.storage.disk_full' || 'diag.storage.search_index_corrupt' => (
+    'diag.tool.approval_required': (
+      L10nKey.chatFixToolPermissions,
+      _a,
+      'agent.permissions',
+    ),
+    'diag.storage.disk_full': (L10nKey.chatFixStorage, _u, 'updates.db_size'),
+    'diag.storage.search_index_corrupt': (
       L10nKey.chatFixStorage,
       _u,
       'updates.db_size',
     ),
-    'diag.sync.conflict' ||
-    'diag.sync.failed' => (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
-    'diag.wallet.check_unavailable' => (
+    'diag.sync.conflict': (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
+    'diag.sync.failed': (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
+    'diag.wallet.check_unavailable': (
       L10nKey.chatFixSpendingLimit,
       SettingsTab.trust,
       null,
     ),
-    _ => null,
   };
+
+  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>
+      _kSettingsLinks[diag] ??
+      switch (diag) {
+        'diag.provider.not_configured' ||
+        'diag.provider.pinned_unavailable' ||
+        'diag.provider.model_required' ||
+        'diag.provider.auth_failed' ||
+        'diag.provider.quota_exhausted' ||
+        'diag.provider.reply_refused' ||
+        'diag.provider.body_invalid' ||
+        'diag.provider.headers_invalid' => _providersTab,
+        _ => null,
+      };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
   static Widget? _fixFor(

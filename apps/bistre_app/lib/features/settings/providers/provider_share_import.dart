@@ -128,10 +128,10 @@ class ProviderModelsList extends StatelessWidget {
   final List<EngineProviderModel> models;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
-  final ValueChanged<String> onFilterChanged;
-  final ValueChanged<String> onSelectModel;
-  final ValueChanged<String> onConfigureModel;
-  final ValueChanged<String> onHideModel;
+  final ValueChanged<String> onFilterChanged,
+      onSelectModel,
+      onConfigureModel,
+      onHideModel;
 
   @override
   Widget build(BuildContext context) {

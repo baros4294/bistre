@@ -28,9 +28,7 @@ class BootFailedPage extends StatefulWidget {
   static const String supportUrl = 'https://github.com/baros4294/bistre/issues';
 
   final VoidCallback onRetry;
-  final String? diagnosticKey;
-  final String? diagnosticDetail;
-  final String? bootDataDir;
+  final String? diagnosticKey, diagnosticDetail, bootDataDir;
   final bool? isDesktopOverride;
 
   /// Builds a secret-redacted startup diagnostic report without touching the Rust engine.
@@ -64,42 +62,46 @@ class _BootFailedPageState extends State<BootFailedPage> {
   bool _copied = false;
 
   Future<void> _copyDetails() async {
-    final text = BootFailedPage.buildDiagnosticReport(
-      diagnosticKey: widget.diagnosticKey,
-      diagnosticDetail: widget.diagnosticDetail,
-      bootDataDir: widget.bootDataDir,
+    await Clipboard.setData(
+      ClipboardData(
+        text: BootFailedPage.buildDiagnosticReport(
+          diagnosticKey: widget.diagnosticKey,
+          diagnosticDetail: widget.diagnosticDetail,
+          bootDataDir: widget.bootDataDir,
+        ),
+      ),
     );
-    await Clipboard.setData(ClipboardData(text: text));
     if (mounted) setState(() => _copied = true);
   }
 
-  Widget _buildActions(BistreLocalizationController l10n, String? dataDir) {
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      alignment: WrapAlignment.center,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.bootTryAgain),
-          primary: true,
-          onPressed: widget.onRetry,
-        ),
-        EngravedButton(
-          label: l10n.t(_copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails),
-          icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
-          iconSize: 13,
-          onPressed: () => unawaited(_copyDetails()),
-        ),
-        if (dataDir != null)
+  Widget _buildActions(BistreLocalizationController l10n, String? dataDir) =>
+      Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        alignment: WrapAlignment.center,
+        children: [
           EngravedButton(
-            label: l10n.t(L10nKey.bootOpenDataFolder),
-            icon: BistreUiIcon.folder,
-            iconSize: 13,
-            onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            label: l10n.t(L10nKey.bootTryAgain),
+            primary: true,
+            onPressed: widget.onRetry,
           ),
-      ],
-    );
-  }
+          EngravedButton(
+            label: l10n.t(
+              _copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails,
+            ),
+            icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+            iconSize: 13,
+            onPressed: () => unawaited(_copyDetails()),
+          ),
+          if (dataDir != null)
+            EngravedButton(
+              label: l10n.t(L10nKey.bootOpenDataFolder),
+              icon: BistreUiIcon.folder,
+              iconSize: 13,
+              onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {

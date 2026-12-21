@@ -10,10 +10,7 @@ class DesktopWindowBounds {
     required this.maximized,
   });
 
-  final int x;
-  final int y;
-  final int width;
-  final int height;
+  final int x, y, width, height;
   final bool maximized;
 
   String toJsonString() => jsonEncode(<String, Object?>{

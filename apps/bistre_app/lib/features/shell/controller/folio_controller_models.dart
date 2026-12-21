@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/async_panel_state.dart';
 import '../../../platform/power_guard_host.dart';
+import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -54,10 +56,7 @@ class ComposerAttachment {
     this.inlineReference = '',
   });
 
-  final String id;
-  final String name;
-  final String mimeType;
-  final String path;
+  final String id, name, mimeType, path;
   final int sizeBytes;
   final bool isImage;
   final String inlineReference;
@@ -72,8 +71,7 @@ class BranchSlotInfo {
   });
 
   final String parentKey;
-  final int index;
-  final int total;
+  final int index, total;
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
@@ -130,8 +128,7 @@ const int kMaxToolActivitiesPerThread = 200;
 class PromptPreset {
   const PromptPreset({required this.name, required this.text});
 
-  final String name;
-  final String text;
+  final String name, text;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -166,7 +163,8 @@ class FolioChatActionState {
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
-  String filesThreadId = '';
+  final AsyncLoadSlot chatFilesSlot = AsyncLoadSlot();
+  final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<PromptPreset> presets = const <PromptPreset>[];
@@ -188,8 +186,7 @@ class AndroidServicePlan {
 
   final bool run;
   final int activeCount;
-  final bool holdLocks;
-  final bool keepReady;
+  final bool holdLocks, keepReady;
 
   @override
   bool operator ==(Object other) =>
@@ -321,4 +318,31 @@ String defaultExportFileName(String? title, String format) {
       .trim()
       .replaceAll(' ', '-');
   return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
+}
+
+/// Shared async error-handling helpers for `FolioController` mixins.
+extension FolioControllerGuardExt on FolioControllerBase {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(false, () async {
+        await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+        return true;
+      }, threadId: threadId);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
+    try {
+      return await action();
+    } catch (e) {
+      fail(e, threadId: threadId);
+      return fallback;
+    }
+  }
 }

@@ -9,6 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -621,4 +622,80 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
+    (t) async {
+      final gw = _ScriptedMcpGateway();
+      final writes = mockClipboard(t);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        Finder btn(L10nKey k, [Finder? of]) => of == null
+            ? find.widgetWithText(EngravedButton, s.t(k))
+            : find.descendant(
+                of: of,
+                matching: find.widgetWithText(EngravedButton, s.t(k)),
+              );
+        await ctrl.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'mcp_docs',
+            name: 'Docs MCP',
+            transport: 'http',
+            url: 'https://user:pass@mcp.example.invalid/rpc',
+          ),
+        );
+        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
+        ctrl.notify();
+        ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
+        await t.pumpAndSettle();
+        final discover = btn(L10nKey.settingsAgentMcpDiscover);
+        await t.scrollUntilVisible(
+          discover,
+          300,
+          scrollable: find
+              .descendant(
+                of: find.byType(AgentToolsSettingsView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await t.tap(discover);
+        await t.pump();
+        final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));
+        expect(errBox, findsOneWidget);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+        final copy = btn(L10nKey.chatFixCopyDetails, errBox);
+        await t.ensureVisible(copy);
+        await t.tap(copy);
+        await t.pump();
+        expect(writes.last, contains('diagnostic=diag.mcp.request_failed'));
+        expect(writes.last, contains('[REDACTED]'));
+        expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
+        expect(writes.last, isNot(contains('user:pass@')));
+        gw.failNextDiscover = false;
+        await t.tap(btn(L10nKey.settingsAgentMcpRetry, errBox));
+        await t.pump();
+        expect(gw.discoverCalls, 2);
+        expect(errBox, findsNothing);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+      });
+    },
+  );
+}
+
+class _ScriptedMcpGateway extends RecordingStubGateway {
+  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
+  int discoverCalls = 0;
+  bool failNextDiscover = true;
+  @override
+  Future<EngineMcpDiscoveryReport> discoverMcpServer(
+    EngineMcpServerConfig server,
+  ) async => (++discoverCalls > 0 && failNextDiscover)
+      ? throw StateError(
+          'diag.mcp.request_failed (mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
+        )
+      : const EngineMcpDiscoveryReport(
+          negotiatedProtocol: '2026-07-28',
+          toolNames: <String>['search_docs'],
+        );
 }
