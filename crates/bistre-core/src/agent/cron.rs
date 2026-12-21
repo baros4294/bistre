@@ -153,6 +153,29 @@ fn reconcile_cron_job_statuses_in_place(
     Ok(transitioned)
 }
 
+fn persist_cron_run_state(
+    storage: &StorageHandle,
+    job_id: String,
+    run_id: Option<String>,
+    status: String,
+    context: &str,
+) {
+    if let Err(err) = storage.update_cron_job_run_state(job_id, run_id, status) {
+        tracing::warn!(key = err.key.as_key(), "{context}");
+    }
+}
+
+async fn prune_cron_worktrees_logged(
+    storage: &Arc<StorageHandle>,
+    data_dir: &std::path::Path,
+    keep: usize,
+    context: &str,
+) {
+    if let Err(err) = prune_completed_cron_worktrees(storage, data_dir, keep).await {
+        tracing::warn!(key = err.key.as_key(), "{context}");
+    }
+}
+
 fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &str) {
     let status = match storage.list_agent_runs(Some(thread_id), false, 1) {
         Ok(runs) => match runs.first() {
@@ -165,14 +188,13 @@ fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &
             format!("failed:{}", err.key.as_key())
         }
     };
-    if let Err(err) =
-        storage.update_cron_job_run_state(job_id.to_owned(), Some(thread_id.to_owned()), status)
-    {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "could not persist terminal cron status"
-        );
-    }
+    persist_cron_run_state(
+        storage,
+        job_id.to_owned(),
+        Some(thread_id.to_owned()),
+        status,
+        "could not persist terminal cron status",
+    );
     release_cron_claim(storage, job_id);
 }
 
@@ -204,58 +226,6 @@ pub fn poll_due_cron_jobs_with_misfire(
     Ok(poll_due_cron_jobs_with_misfire_inner(storage, now_unix_ms, policy)?.due_jobs)
 }
 
-fn process_due_cron_job(
-    storage: &StorageHandle,
-    db: &std::path::Path,
-    claims: &mut HashMap<(PathBuf, String), i64>,
-    mut job: CronJobRecord,
-    now_unix_ms: i64,
-    policy: MisfirePolicy,
-) -> BistreResult<(Option<CronJobRecord>, Option<i64>)> {
-    let claim_key = (db.to_path_buf(), job.id.clone());
-    let already_running = claims.contains_key(&claim_key) || is_inflight_status(&job.last_status);
-    match evaluate_misfire(&job.schedule_expr, job.next_run_ms, now_unix_ms, policy) {
-        Ok(decision) => {
-            let next_ms = match decision {
-                MisfireDecision::FireOnce { next_run_ms }
-                | MisfireDecision::SkipAndAdvance { next_run_ms } => next_run_ms,
-            };
-            if already_running {
-                // Never overlap a running job; advance next_run_ms past now cleanly.
-                job.next_run_ms = next_ms;
-                let updated = storage.upsert_cron_job(job)?;
-                return Ok((None, updated.enabled.then_some(updated.next_run_ms)));
-            }
-            match decision {
-                MisfireDecision::SkipAndAdvance { .. } => {
-                    job.next_run_ms = next_ms;
-                    let updated = storage.upsert_cron_job(job)?;
-                    Ok((None, updated.enabled.then_some(updated.next_run_ms)))
-                }
-                MisfireDecision::FireOnce { .. } => {
-                    job.next_run_ms = next_ms;
-                    "started".clone_into(&mut job.last_status);
-                    let claimed = storage.upsert_cron_job(job)?;
-                    let next_due = claimed.enabled.then_some(claimed.next_run_ms);
-                    claims.insert(claim_key, now_unix_ms);
-                    Ok((Some(claimed), next_due))
-                }
-            }
-        }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "cron job has an invalid schedule; turned off"
-            );
-            job.enabled = false;
-            "invalid_schedule".clone_into(&mut job.last_status);
-            let _disabled = storage.upsert_cron_job(job)?;
-            Ok((None, None))
-        }
-    }
-}
-
 fn poll_due_cron_jobs_with_misfire_inner(
     storage: &StorageHandle,
     now_unix_ms: i64,
@@ -268,25 +238,50 @@ fn poll_due_cron_jobs_with_misfire_inner(
     let db = storage.db_path().to_path_buf();
     let mut due_jobs = Vec::new();
     let mut next_due_ms: Option<i64> = None;
-    let mut record_next = |candidate: Option<i64>| {
-        if let Some(ms) = candidate {
-            next_due_ms = Some(next_due_ms.map_or(ms, |cur| cur.min(ms)));
-        }
-    };
 
-    for job in all {
+    for mut job in all {
         if !job.enabled {
             continue;
         }
-        if job.next_run_ms > now_unix_ms {
-            record_next(Some(job.next_run_ms));
-            continue;
-        }
-        let (claimed, next_due) =
-            process_due_cron_job(storage, &db, &mut claims, job, now_unix_ms, policy)?;
-        record_next(next_due);
-        if let Some(claimed_job) = claimed {
-            due_jobs.push(claimed_job);
+        let next_due = if job.next_run_ms > now_unix_ms {
+            Some(job.next_run_ms)
+        } else {
+            let claim_key = (db.clone(), job.id.clone());
+            let already_running =
+                claims.contains_key(&claim_key) || is_inflight_status(&job.last_status);
+            match evaluate_misfire(&job.schedule_expr, job.next_run_ms, now_unix_ms, policy) {
+                Ok(decision) => {
+                    let (MisfireDecision::FireOnce { next_run_ms }
+                    | MisfireDecision::SkipAndAdvance { next_run_ms }) = decision;
+                    let fire =
+                        !already_running && matches!(decision, MisfireDecision::FireOnce { .. });
+                    job.next_run_ms = next_run_ms;
+                    if fire {
+                        "started".clone_into(&mut job.last_status);
+                    }
+                    let updated = storage.upsert_cron_job(job)?;
+                    let next = updated.enabled.then_some(updated.next_run_ms);
+                    if fire {
+                        claims.insert(claim_key, now_unix_ms);
+                        due_jobs.push(updated);
+                    }
+                    next
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        detail = err.detail_code.as_deref().unwrap_or(""),
+                        "cron job has an invalid schedule; turned off"
+                    );
+                    job.enabled = false;
+                    "invalid_schedule".clone_into(&mut job.last_status);
+                    let _disabled = storage.upsert_cron_job(job)?;
+                    None
+                }
+            }
+        };
+        if let Some(ms) = next_due {
+            next_due_ms = Some(next_due_ms.map_or(ms, |cur| cur.min(ms)));
         }
     }
     Ok(CronPollOutcome {
@@ -306,17 +301,13 @@ impl InProcessEngine {
             match outcome {
                 Ok(thread_id) => Ok(thread_id),
                 Err(err) => {
-                    let failed_status = format!("failed:{}", err.key.as_key());
-                    if let Err(save_err) = self.storage.update_cron_job_run_state(
+                    persist_cron_run_state(
+                        &self.storage,
                         job.id.clone(),
                         job.last_run_id.clone(),
-                        failed_status,
-                    ) {
-                        tracing::warn!(
-                            key = save_err.key.as_key(),
-                            "could not record failed cron start status"
-                        );
-                    }
+                        format!("failed:{}", err.key.as_key()),
+                        "could not record failed cron start status",
+                    );
                     release_cron_claim(&self.storage, &job.id);
                     Err(err)
                 }
@@ -336,16 +327,13 @@ impl InProcessEngine {
             None
         };
         self.refresh_stale_mcp_tools();
-        if let Err(err) = self.storage.update_cron_job_run_state(
+        persist_cron_run_state(
+            &self.storage,
             job.id.clone(),
             Some(thread.id.clone()),
             "started".to_owned(),
-        ) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "could not persist started cron run id"
-            );
-        }
+            "could not persist started cron run id",
+        );
         self.send_with_stored_attachments_inner(
             thread.id.clone(),
             None,
@@ -373,8 +361,7 @@ impl InProcessEngine {
                 tracing::debug!("cron run_done watch sender dropped before completion signal");
             }
             let storage_for_status = Arc::clone(&storage);
-            let jid = job_id.clone();
-            let tid = thread_id.clone();
+            let (jid, tid) = (job_id.clone(), thread_id.clone());
             if tokio::task::spawn_blocking(move || {
                 reconcile_single_cron_job(&storage_for_status, &jid, &tid);
             })
@@ -384,14 +371,13 @@ impl InProcessEngine {
                 tracing::warn!("cron completion status reconciliation task failed");
                 release_cron_claim(&storage, &job_id);
             }
-            if let Err(err) =
-                prune_completed_cron_worktrees(&storage, &data_dir, MAX_SCHEDULED_WORKTREES).await
-            {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "completed cron worktree pruning failed"
-                );
-            }
+            prune_cron_worktrees_logged(
+                &storage,
+                &data_dir,
+                MAX_SCHEDULED_WORKTREES,
+                "completed cron worktree pruning failed",
+            )
+            .await;
         });
     }
 
@@ -405,18 +391,13 @@ impl InProcessEngine {
                 "cron_workspace_root_missing",
             )
         })?;
-        if let Err(err) = prune_completed_cron_worktrees(
+        prune_cron_worktrees_logged(
             &self.storage,
             &self.data_dir,
             MAX_SCHEDULED_WORKTREES.saturating_sub(1),
+            "pre-run cron worktree pruning failed",
         )
-        .await
-        {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "pre-run cron worktree pruning failed"
-            );
-        }
+        .await;
         create_isolated_cron_worktree(&self.storage, &self.data_dir, &root, job_id, thread_id).await
     }
 }

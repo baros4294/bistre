@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
@@ -186,13 +185,6 @@ fn deserialize_optional_expiry_ms<'de, D: serde::Deserializer<'de>>(
     }
 }
 
-fn manifest_now_unix_ms() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(dur) => i64::try_from(dur.as_millis()).unwrap_or(0),
-        Err(_) => 0,
-    }
-}
-
 fn known_targets<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<BTreeMap<OtaTarget, OtaAsset>, D::Error> {
@@ -314,7 +306,8 @@ pub(crate) fn build_release_manifest(
             },
         );
     }
-    let expires_at_unix_ms = Some(manifest_now_unix_ms().saturating_add(DEFAULT_MANIFEST_TTL_MS));
+    let expires_at_unix_ms =
+        Some(crate::turn_context::utc_now_unix_ms().saturating_add(DEFAULT_MANIFEST_TTL_MS));
     Ok(OtaManifestV2 {
         format: MANIFEST_FORMAT,
         semver,
@@ -336,7 +329,7 @@ pub(crate) fn verify_release_dir(
 ) -> BistreResult<OtaManifestV2> {
     bistre_crypto::verify_minisign_bytes(public_key_b64, manifest_bytes, signature_text)?;
     let manifest = OtaManifestV2::parse(manifest_bytes)?;
-    manifest.validate_freshness(manifest_now_unix_ms(), true)?;
+    manifest.validate_freshness(crate::turn_context::utc_now_unix_ms(), true)?;
     for target in OtaTarget::ALL {
         let asset = manifest.asset_for(Some(target))?;
         let name = asset.url.rsplit('/').next().unwrap_or_default();

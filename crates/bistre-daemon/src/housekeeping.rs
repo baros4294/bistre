@@ -25,7 +25,6 @@ pub(crate) fn unix_now_ms() -> i64 {
 }
 
 /// Why the housekeeping loop woke up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wake {
     Deadline,
     CronSchedule,
@@ -81,31 +80,6 @@ pub(crate) fn is_idle(
     }
 }
 
-async fn is_idle_async(
-    engine: &Arc<InProcessEngine>,
-    apps: &Arc<AttachedApps>,
-    active_scoped: bool,
-    tray_active: bool,
-) -> bool {
-    if !active_scoped || apps.any() || tray_active {
-        return false;
-    }
-    if engine.active_work_count() == 0 {
-        return true;
-    }
-    let eng = Arc::clone(engine);
-    let apps_c = Arc::clone(apps);
-    match tokio::task::spawn_blocking(move || is_idle(&eng, &apps_c, active_scoped, tray_active))
-        .await
-    {
-        Ok(idle) => idle,
-        Err(err) => {
-            tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
-            false
-        }
-    }
-}
-
 async fn run_due_cron_jobs(
     engine: &Arc<InProcessEngine>,
     data_dir: &Path,
@@ -153,21 +127,6 @@ async fn run_due_cron_jobs(
     outcome.next_due_ms
 }
 
-fn duration_until_cron(cached_next_cron_ms: Option<i64>, now_ms: i64) -> Duration {
-    cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
-        Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
-    })
-}
-
-fn should_poll_cron_on_deadline(
-    cached_next_cron_ms: Option<i64>,
-    now_ms: i64,
-    last_cron_poll: tokio::time::Instant,
-) -> bool {
-    cached_next_cron_ms.is_some_and(|due| now_ms >= due)
-        || last_cron_poll.elapsed() >= MAX_SCHEDULE_SLEEP
-}
-
 struct HousekeepingLoop {
     engine: Arc<InProcessEngine>,
     data_dir: PathBuf,
@@ -179,6 +138,30 @@ struct HousekeepingLoop {
     cron_wake: Arc<Notify>,
     cron_epoch: fn() -> u64,
     initial_delay: Duration,
+}
+
+impl HousekeepingLoop {
+    async fn is_idle_async(&self) -> bool {
+        let tray = self.tray_active.load(Ordering::Relaxed);
+        if !self.active_scoped || self.apps.any() || tray {
+            return false;
+        }
+        if self.engine.active_work_count() == 0 {
+            return true;
+        }
+        let (eng, apps, scoped) = (
+            Arc::clone(&self.engine),
+            Arc::clone(&self.apps),
+            self.active_scoped,
+        );
+        match tokio::task::spawn_blocking(move || is_idle(&eng, &apps, scoped, tray)).await {
+            Ok(idle) => idle,
+            Err(err) => {
+                tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
+                false
+            }
+        }
+    }
 }
 
 async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
@@ -199,43 +182,25 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             last_cron_poll = tokio::time::Instant::now();
             needs_cron_poll = false;
         }
-        let until_cron = duration_until_cron(cached_next_cron_ms, now_ms);
-        let idle = is_idle_async(
-            &ctx.engine,
-            &ctx.apps,
-            ctx.active_scoped,
-            ctx.tray_active.load(Ordering::Relaxed),
-        )
-        .await;
+        let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
+            Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
+        });
+        let idle = ctx.is_idle_async().await;
         let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
-        let woke = wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await;
-        match woke {
+        match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
             Wake::Closed => break,
             Wake::Deadline => {
-                if idle
-                    && is_idle_async(
-                        &ctx.engine,
-                        &ctx.apps,
-                        ctx.active_scoped,
-                        ctx.tray_active.load(Ordering::Relaxed),
-                    )
-                    .await
-                {
+                if idle && ctx.is_idle_async().await {
                     tracing::info!(
                         "active-scoped daemon idle after window close; shutting down cleanly"
                     );
                     ctx.shutdown.notify_waiters();
                     break;
                 }
-                needs_cron_poll = should_poll_cron_on_deadline(
-                    cached_next_cron_ms,
-                    unix_now_ms(),
-                    last_cron_poll,
-                );
+                needs_cron_poll = cached_next_cron_ms.is_some_and(|due| unix_now_ms() >= due)
+                    || last_cron_poll.elapsed() >= MAX_SCHEDULE_SLEEP;
             }
-            Wake::CronSchedule => {
-                needs_cron_poll = true;
-            }
+            Wake::CronSchedule => needs_cron_poll = true,
             Wake::Lifecycle if ctx.engine.update_handed_over() && !ctx.apps.any() => {
                 tracing::info!("update handed over and the app left; shutting down");
                 ctx.shutdown.notify_waiters();
