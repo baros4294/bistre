@@ -105,9 +105,9 @@ Future<void> hoverAndClickThreadDelete(
       matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
     ),
   );
-  await t.pumpAndSettle();
+  await t.pump();
   await t.tap(find.text(s.t(L10nKey.threadDelete)));
-  await t.pumpAndSettle();
+  await t.pump();
 }
 
 /// Writes a 1x1 PNG into a temp directory registered for tear-down cleanup.

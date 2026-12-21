@@ -152,7 +152,7 @@ void main() {
       final cDel = find.text(s.t(L10nKey.threadConfirmDelete));
       expect(cDel, findsOneWidget);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await t.pumpAndSettle();
+      await t.pump();
       final s2 = await pumpRichPrefsChat(
         t,
         const UiDisplayPrefs(),
