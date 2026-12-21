@@ -347,3 +347,51 @@ async fn a_running_daemon_is_used_instead_of_the_database() -> TestResult {
     super::ipc_hardening_tests::cleanup_unix_test_socket(&endpoint);
     Ok(())
 }
+
+/// Dictation WAV clips travel as base64 over IPC so 30 s clips stay well under the 4 MiB frame cap,
+/// while legacy JSON byte-array arguments still decode cleanly.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transcribe_dictation_audio_uses_base64_under_frame_cap() -> TestResult {
+    use base64::Engine as _;
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let endpoint = test_endpoint(dir.path());
+    let server = serve(
+        Arc::clone(&engine),
+        &endpoint,
+        Arc::new(AttachedApps::default()),
+    )?;
+    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
+
+    // 30 s of 16 kHz 16-bit mono PCM + 44-byte WAV header = 960,044 bytes.
+    let wav_30s = vec![0_u8; 44 + 30 * 16_000 * 2];
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&wav_30s);
+    let wire_json = serde_json::to_vec(&serde_json::json!([encoded]))?;
+    assert!(
+        wire_json.len() < 2 * 1024 * 1024,
+        "30 s base64 WAV RPC must stay well under the 4 MiB IPC frame limit (got {} bytes)",
+        wire_json.len()
+    );
+
+    // Base64 IPC call reaches engine transcription (fails with ProviderNotConfigured, not rpc_params/frame_too_large).
+    let err = ipc
+        .transcribe_dictation_audio(wav_30s)
+        .await
+        .expect_err("without configured dictation provider, engine returns ProviderNotConfigured");
+    assert_eq!(err.key, DiagnosticKey::ProviderNotConfigured);
+
+    // Legacy JSON integer-array payload still decodes cleanly via dispatch_engine_rpc.
+    let legacy_err = dispatch_engine_rpc(
+        engine.as_ref(),
+        "transcribe_dictation_audio",
+        serde_json::json!([[82, 73, 70, 70]]),
+    )
+    .await
+    .expect_err("legacy byte array should reach engine transcription");
+    assert_eq!(legacy_err.key, DiagnosticKey::ProviderNotConfigured);
+
+    ipc.shutdown().await?;
+    server.abort();
+    Ok(())
+}

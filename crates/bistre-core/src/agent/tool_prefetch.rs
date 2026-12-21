@@ -13,13 +13,16 @@ use serde_json::Value;
 
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission, parse_tool_arguments, permission_key};
+use crate::durability::{ToolReplaySafety, classify_tool_replay_safety};
 use crate::engine_runs::StreamServices;
 use crate::replay_policy::StoredToolCall;
 use crate::tools::classify_tool_risk;
 
-/// Pre-executes the leading contiguous run of auto-approved read-only calls (`read`, `grep`,
-/// `glob`, `web_fetch`, `web_search`) concurrently when `calls.len() >= 2` and no pre-tool
+/// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
+/// (`read`, `grep`, `glob`) concurrently when `calls.len() >= 2` and no pre-tool
 /// workspace hooks are active across any workspace root (`A-129`).
+/// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
+/// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context, approval policy, and call batch for read-only prefetch."
@@ -101,10 +104,9 @@ fn collect_prefetch_candidates(
 ) -> Vec<(usize, StoredToolCall, Value)> {
     let mut ready = Vec::new();
     for (idx, call) in calls.iter().enumerate() {
-        if !matches!(
-            call.name.as_str(),
-            "read" | "grep" | "glob" | "web_fetch" | "web_search"
-        ) || run_policy.decide(&call.name) == UnattendedApproval::Skip
+        if classify_tool_replay_safety(&call.name) != ToolReplaySafety::ReplaySafe
+            || !matches!(call.name.as_str(), "read" | "grep" | "glob")
+            || run_policy.decide(&call.name) == UnattendedApproval::Skip
         {
             break;
         }
@@ -162,4 +164,52 @@ fn prefetch_path_allowed(catalog: &ActiveToolCatalog, tool_name: &str, args: &Va
         return false;
     };
     !crate::tools::is_forbidden_secret_path(rel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_tools::ActiveToolCatalog;
+    use std::path::PathBuf;
+
+    fn test_call(id: &str, name: &str, args_json: &str) -> StoredToolCall {
+        StoredToolCall {
+            call_id: id.to_owned(),
+            name: name.to_owned(),
+            arguments_json: args_json.to_owned(),
+            thought_signature: None,
+        }
+    }
+
+    #[test]
+    fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let client = crate::http_clients::provider_client().expect("provider client");
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client).expect("engine");
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake).expect("stream services");
+        let mut catalog = ActiveToolCatalog::default();
+        catalog.trust_preset = TrustPreset::GuidedCraft;
+        catalog.workspace_roots = vec![PathBuf::from(dir.path())];
+        let policy = RunApprovalPolicy::load(&engine.storage, "r1");
+
+        let web_calls = vec![
+            test_call("c1", "web_fetch", r#"{"url":"https://example.com/a"}"#),
+            test_call("c2", "web_search", r#"{"query":"bistre"}"#),
+        ];
+        let web_ready =
+            collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &web_calls);
+        assert!(
+            web_ready.is_empty(),
+            "web_fetch/web_search must never prefetch before intent persistence"
+        );
+
+        let local_reads = vec![
+            test_call("c3", "read", r#"{"path":"a.txt"}"#),
+            test_call("c4", "glob", r#"{"pattern":"*.txt"}"#),
+        ];
+        let local_ready =
+            collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &local_reads);
+        assert_eq!(local_ready.len(), 2);
+    }
 }

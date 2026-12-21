@@ -484,3 +484,61 @@ async fn synthesize_speech_rotates_keyring_and_applies_custom_headers() -> TestR
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> TestResult {
+    use crate::test_support::{MockServer, Scripted, keys, provider};
+    let wav = wrap_pcm16_as_wav(&[0_u8; 64], 24_000);
+    let srv = MockServer::start(vec![
+        Scripted::bytes(&wav),
+        Scripted::bytes(b""),
+        Scripted::bytes(br#"{"error":"upstream failed"}"#),
+        Scripted::bytes(b"ID3\x04\x00\x00not-a-wav"),
+    ])
+    .await?;
+    let http = crate::providers::build_http_client()?;
+    let prof = provider(ProviderDialect::CustomOpenAi, &format!("{}/v1", srv.base()));
+    let compressed_preset = crate::media_pick::AudioPick {
+        output_format: Some("mp3".to_owned()),
+        ..crate::media_pick::AudioPick::default()
+    };
+    let opts = SpeechOptions {
+        audio: Some(&compressed_preset),
+        require_pcm_wav: true,
+        ..SpeechOptions::default()
+    };
+    let out = synthesize_speech_with_privacy(
+        &http,
+        &prof,
+        &keys(&["sk-test"]),
+        "test-tts-model",
+        "Read aloud",
+        &opts,
+    )
+    .await?;
+    assert_eq!(out, wav);
+
+    for expected_detail in [
+        "tts_empty_audio",
+        "tts_non_audio_payload",
+        "tts_invalid_wav",
+    ] {
+        let err = synthesize_speech_with_privacy(
+            &http,
+            &prof,
+            &keys(&["sk-test"]),
+            "test-tts-model",
+            "Read aloud",
+            &opts,
+        )
+        .await
+        .expect_err("invalid TTS payload must fail");
+        assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
+        assert_eq!(err.detail_code.as_deref(), Some(expected_detail));
+    }
+
+    let reqs = srv.finish().await;
+    let body = reqs.first().ok_or("no request")?.body_json()?;
+    assert_eq!(body.get("response_format"), Some(&json!("wav")));
+    Ok(())
+}

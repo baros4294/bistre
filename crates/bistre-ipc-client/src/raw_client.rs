@@ -218,6 +218,12 @@ impl IpcRawClient {
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
+    /// Calls a daemon RPC with a single base64-encoded binary argument.
+    pub async fn call_with_base64_arg(&self, method: &str, bytes: &[u8]) -> BistreResult<Value> {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        self.call_raw(method, serde_json::json!([encoded])).await
+    }
+
     /// Requests copied files or PNG bytes from the Linux clipboard via `bistre-daemon`.
     pub async fn linux_clipboard_attachments(
         &self,

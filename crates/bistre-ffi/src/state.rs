@@ -106,7 +106,7 @@ impl ActiveEngine {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
             Self::Ipc(client) => {
                 let payload = client
-                    .call_raw("transcribe_dictation_audio", json!([wav_bytes]))
+                    .call_with_base64_arg("transcribe_dictation_audio", &wav_bytes)
                     .await?;
                 serde_json::from_value(payload).map_err(|_| {
                     BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode")

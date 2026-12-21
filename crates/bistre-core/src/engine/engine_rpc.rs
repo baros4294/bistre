@@ -74,7 +74,11 @@ pub(crate) enum RpcMutability {
 }
 
 /// The methods written by hand on both sides, because their bytes travel as base64.
-const BYTE_METHODS: [&str; 2] = ["synthesize_speech", "get_checkpoint_blob"];
+const BYTE_METHODS: [&str; 3] = [
+    "synthesize_speech",
+    "get_checkpoint_blob",
+    "transcribe_dictation_audio",
+];
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait Mutability fn name(arg: Type, ...) -> Return;`. `subscribe_events` (a stream) and
@@ -317,7 +321,6 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn delete_cron_job(job_id: String) -> ();
             Work Mutating fn start_scheduled_run(job: CronJobRecord) -> String;
             Work Idempotent fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
-            Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
             Work Mutating fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating fn translate_node(
                 thread_id: String,
@@ -352,8 +355,12 @@ macro_rules! rpc_method_names {
     ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         /// Every method name the daemon answers once (the event stream is [`SUBSCRIBE_EVENTS`]).
         #[cfg(test)]
-        pub(crate) const ENGINE_RPC_METHODS: &[&str] =
-            &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1]];
+        pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[
+            $(stringify!($name),)*
+            BYTE_METHODS[0],
+            BYTE_METHODS[1],
+            BYTE_METHODS[2],
+        ];
         /// Exact `(method, wait, mutability)` metadata generated from `with_engine_rpc_table!`
         /// for parity tests against `bistre_protocol::classify_rpc_method`.
         #[cfg(test)]
@@ -361,6 +368,7 @@ macro_rules! rpc_method_names {
             $((stringify!($name), bistre_protocol::RpcWaitKind::$wait, bistre_protocol::RpcMutabilityKind::$mutability),)*
             (BYTE_METHODS[0], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
             (BYTE_METHODS[1], bistre_protocol::RpcWaitKind::Reply, bistre_protocol::RpcMutabilityKind::Idempotent),
+            (BYTE_METHODS[2], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
         ];
     };
 }
@@ -384,6 +392,14 @@ fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {
 
 fn to_base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn parse_dictation_wav_params(params: serde_json::Value) -> BistreResult<Vec<u8>> {
+    let (arg,): (serde_json::Value,) = parse_params(params)?;
+    if let Some(encoded) = arg.as_str() {
+        return from_base64(encoded);
+    }
+    parse_params(arg)
 }
 
 macro_rules! rpc_dispatch {
@@ -410,6 +426,10 @@ macro_rules! rpc_dispatch {
                     let (checkpoint_id,): (String,) = parse_params(params)?;
                     let blob = engine.get_checkpoint_blob(checkpoint_id).await?;
                     to_payload(&blob.map(|bytes| to_base64(&bytes)))
+                }
+                "transcribe_dictation_audio" => {
+                    let wav_bytes = parse_dictation_wav_params(params)?;
+                    to_payload(&engine.transcribe_dictation_audio(wav_bytes).await?)
                 }
                 _ => dispatch_sync_rpc(engine, method, params).await,
             }
@@ -741,6 +761,32 @@ impl EngineClient for LocalIpcEngine {
                 Err(RpcCallError::Remote(err)) => return Err(err),
             };
             encoded.map(|raw| from_base64(&raw)).transpose()
+        })
+    }
+
+    fn transcribe_dictation_audio(
+        &self,
+        wav_bytes: Vec<u8>,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(async move {
+            if let Some(local) = self.fallback_engine().await {
+                return local.transcribe_dictation_audio(wav_bytes).await;
+            }
+            let params = (to_base64(&wav_bytes),);
+            match self.call_rpc(BYTE_METHODS[2], RpcWait::Work, &params).await {
+                Ok(text) => Ok(text),
+                Err(RpcCallError::NotSent(err)) => {
+                    if let Some(local) = self.try_failover().await {
+                        return local.transcribe_dictation_audio(wav_bytes).await;
+                    }
+                    Err(err)
+                }
+                Err(RpcCallError::Transport(_)) => Err(BistreError::with_detail(
+                    DiagnosticKey::RunInterrupted,
+                    "ipc_mutating_rpc_interrupted",
+                )),
+                Err(err) => Err(err.into_error()),
+            }
         })
     }
 

@@ -419,6 +419,23 @@ void main() {
       expect(ctrl.settingsTab, SettingsTab.trust);
     },
   );
+
+  test(
+    'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
+    () {
+      expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
+        isTrue,
+      );
+      expect(
+        UiDisplayPrefs.fromJson(const <String, Object?>{
+          'desktopNotifySound': false,
+        }).desktopNotifySound,
+        isFalse,
+      );
+    },
+  );
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(

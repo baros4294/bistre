@@ -840,6 +840,13 @@ impl EngineClient for InProcessEngine {
         InProcessEngine::get_checkpoint_blob(self, checkpoint_id)
     }
 
+    fn transcribe_dictation_audio(
+        &self,
+        wav_bytes: Vec<u8>,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        InProcessEngine::transcribe_dictation_audio(self, wav_bytes)
+    }
+
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         InProcessEngine::subscribe_events(self)
     }

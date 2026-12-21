@@ -122,6 +122,7 @@ pub(crate) fn settle_tts_cost_micros(
 pub(crate) struct SpeechOptions<'a> {
     pub voice: Option<&'a str>,
     pub audio: Option<&'a crate::media_pick::AudioPick>,
+    pub require_pcm_wav: bool,
     pub private_requests: bool,
     pub allow_insecure_http: bool,
     pub auth_mode: AuthMode,
@@ -133,6 +134,7 @@ impl Default for SpeechOptions<'_> {
         Self {
             voice: None,
             audio: None,
+            require_pcm_wav: false,
             private_requests: true,
             allow_insecure_http: false,
             auth_mode: AuthMode::Native,
@@ -153,6 +155,7 @@ impl<'a> SpeechOptions<'a> {
         Ok(Self {
             voice,
             audio: None,
+            require_pcm_wav: false,
             private_requests: crate::privacy_policy::load_private_requests_fail_closed(storage),
             allow_insecure_http: adv.allow_insecure_http,
             auth_mode: adv.auth_mode,
@@ -350,6 +353,12 @@ async fn synthesize_gemini_tts(
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_b64"))?;
+    if raw.is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_empty_audio",
+        ));
+    }
     if raw.len() > MAX_TTS_AUDIO_BYTES {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -383,6 +392,8 @@ async fn synthesize_openai_tts(
     let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
     let wire_fmt = if openrouter {
         "pcm"
+    } else if speech_opts.require_pcm_wav {
+        "wav"
     } else {
         options
             .and_then(|o| o.output_format.as_deref())
@@ -428,6 +439,7 @@ async fn synthesize_openai_tts(
         MAX_TTS_AUDIO_BYTES,
     )
     .await?;
+    validate_tts_payload(&bytes, wire_fmt, speech_opts.require_pcm_wav)?;
     if wire_fmt == "pcm" {
         return Ok(wrap_pcm16_as_wav(
             &bytes,
@@ -435,6 +447,32 @@ async fn synthesize_openai_tts(
         ));
     }
     Ok(bytes)
+}
+
+fn validate_tts_payload(bytes: &[u8], wire_fmt: &str, require_pcm_wav: bool) -> BistreResult<()> {
+    if bytes.is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_empty_audio",
+        ));
+    }
+    let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
+    if matches!(trimmed, Some(b'{' | b'[' | b'<')) && std::str::from_utf8(bytes).is_ok() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ProviderRequestFailed,
+            "tts_non_audio_payload",
+        ));
+    }
+    if require_pcm_wav && wire_fmt == "wav" {
+        let valid_wav = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
+        if !valid_wav {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderRequestFailed,
+                "tts_invalid_wav",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
