@@ -304,6 +304,11 @@ fn check_bistre_lints_registration(repo_root: &Path, findings: &mut Vec<Finding>
 }
 
 pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    const TARGETS: &[&str] = &[
+        "AGENTS.md",
+        ".github/workflows/ci.yml",
+        ".github/scripts/ci_summary.py",
+    ];
     let Some(just_text) = read_string_opt(&repo_root.join("justfile")) else {
         return;
     };
@@ -320,11 +325,6 @@ pub(crate) fn check_just_recipe_parity(repo_root: &Path, findings: &mut Vec<Find
     if valid_recipes.is_empty() {
         return;
     }
-    const TARGETS: &[&str] = &[
-        "AGENTS.md",
-        ".github/workflows/ci.yml",
-        ".github/scripts/ci_summary.py",
-    ];
     for &rel in TARGETS {
         let Some(text) = read_string_opt(&repo_root.join(rel)) else {
             continue;

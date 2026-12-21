@@ -158,16 +158,16 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 unawaited(ctrl.setThreadGoal(objective, maxChecks: maxChecks)),
           ),
         ),
-      if (subagents.isNotEmpty)
-        padded(
-          SubagentInspectorSection(controller: ctrl, subagents: subagents),
-        ),
       if (bgTasks.isNotEmpty)
         padded(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
             onKillTask: ctrl.killBackgroundTask,
           ),
+        ),
+      if (subagents.isNotEmpty)
+        padded(
+          SubagentInspectorSection(controller: ctrl, subagents: subagents),
         ),
       if (steering.isNotEmpty)
         _CollapsibleStudioSection(

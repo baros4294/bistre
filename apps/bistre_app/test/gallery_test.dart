@@ -22,8 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart';
-import 'support/fake_context.dart'
-    show kTestChatModel, kTestLocalModel, kTestMiniModel;
+import 'support/fake_context.dart' show kTestChatModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 

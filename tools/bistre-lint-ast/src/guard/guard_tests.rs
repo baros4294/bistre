@@ -557,8 +557,11 @@ fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), 
     let mut bad_findings = Vec::new();
     crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut bad_findings);
     assert_eq!(bad_findings.len(), 1, "{bad_findings:?}");
-    assert_eq!(bad_findings[0].rule, "just-parity");
-    assert!(bad_findings[0].message.contains("dead-recipe"));
+    let first = bad_findings
+        .first()
+        .ok_or_else(|| "expected one just-parity finding".to_owned())?;
+    assert_eq!(first.rule, "just-parity");
+    assert!(first.message.contains("dead-recipe"));
     cleanup_dir(&tmp);
     Ok(())
 }

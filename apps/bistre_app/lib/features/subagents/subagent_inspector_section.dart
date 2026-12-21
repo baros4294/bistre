@@ -222,23 +222,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     int ceilingMicros,
   ) {
     final run = node.run;
-    final subRunId = node.effectiveSubRunId;
-    final busy = _busyIds.contains(subRunId);
-    final rtl = l10n.textDirection == TextDirection.rtl;
+    final busy = _busyIds.contains(node.effectiveSubRunId);
     final statusColor = subagentStatusColor(theme, run.status);
-    final heldByKey = subagentHeldByKey(run.heldBy);
-    final elapsed = formatSubagentElapsed(run, widget.controller.now());
-    final costStr = formatMicrosUsd(
-      run.costMicros,
-      showSubCent: true,
-      isolateLtr: rtl,
-    );
-    final costLabel = ceilingMicros > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, <String, Object?>{
-            'cost': costStr,
-            'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
-          })
-        : costStr;
     final approvals = _pendingApprovalsFor(run);
     final profileLabel = l10n.t(subagentProfileKey(run));
 
@@ -259,34 +244,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 8,
-                runSpacing: 2,
-                children: [
-                  InkText(
-                    l10n.t(subagentStatusKey(run.status)),
-                    role: InkTextRole.captionMeta,
-                    color: statusColor,
-                  ),
-                  if (heldByKey != null)
-                    InkText(
-                      l10n.t(heldByKey),
-                      role: InkTextRole.captionMeta,
-                      color: theme.accentBrass,
-                    ),
-                  InkText(
-                    elapsed,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
-                  InkText(
-                    costLabel,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkSecondary,
-                  ),
-                ],
-              ),
+              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
               for (final ap in approvals)
                 _buildApprovalCard(theme, l10n, profileLabel, ap),
               const SizedBox(height: 8),
@@ -295,6 +253,76 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildRowMeta(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineAgentRun run,
+    Color statusColor,
+    int ceilingMicros,
+  ) {
+    final rtl = l10n.textDirection == TextDirection.rtl;
+    final heldByKey = subagentHeldByKey(run.heldBy);
+    final elapsed = formatSubagentElapsed(run, widget.controller.now());
+    final costStr = formatMicrosUsd(
+      run.costMicros,
+      showSubCent: true,
+      isolateLtr: rtl,
+    );
+    final costLabel = ceilingMicros > 0
+        ? l10n.t(L10nKey.subagentCostOfCeiling, <String, Object?>{
+            'cost': costStr,
+            'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
+          })
+        : costStr;
+    final preview = run.partialThinkingBuffer.trim().isNotEmpty
+        ? run.partialThinkingBuffer.trim()
+        : run.partialTextBuffer.trim();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (preview.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          InkText(
+            preview,
+            role: InkTextRole.bodyCompact,
+            color: theme.inkSecondary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            InkText(
+              l10n.t(subagentStatusKey(run.status)),
+              role: InkTextRole.captionMeta,
+              color: statusColor,
+            ),
+            if (heldByKey != null)
+              InkText(
+                l10n.t(heldByKey),
+                role: InkTextRole.captionMeta,
+                color: theme.accentBrass,
+              ),
+            InkText(
+              elapsed,
+              role: InkTextRole.captionMeta,
+              color: theme.inkMuted,
+            ),
+            InkText(
+              costLabel,
+              role: InkTextRole.captionMeta,
+              color: theme.inkSecondary,
+            ),
+          ],
+        ),
+      ],
     );
   }
 
