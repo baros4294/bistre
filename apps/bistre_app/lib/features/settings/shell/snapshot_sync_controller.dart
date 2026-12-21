@@ -33,19 +33,16 @@ class SnapshotSyncController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> loadConfig() async {
-    try {
-      config = await _folio.gateway.getSyncConfig();
-      _emit();
-    } catch (e) {
-      _folio.noteNonFatal('load_sync_config', e);
-    }
-  }
+  Future<void> loadConfig() =>
+      _folio.nonFatalVoid('load_sync_config', () async {
+        config = await _folio.gateway.getSyncConfig();
+        _emit();
+      });
 
-  Future<T> _runBusy<T>({
-    required T fallbackValue,
-    required L10nKey errorKey,
-    required Future<T> Function() action,
+  Future<T> _runBusy<T>(
+    T fallbackValue,
+    Future<T> Function() action, {
+    L10nKey errorKey = L10nKey.diagSyncFailed,
   }) async {
     if (busy) return fallbackValue;
     busy = true;
@@ -61,77 +58,60 @@ class SnapshotSyncController extends ChangeNotifier {
     }
   }
 
-  Future<bool> saveConfig(EngineSyncConfigInput input) => _runBusy<bool>(
-    fallbackValue: false,
-    errorKey: L10nKey.diagSyncFailed,
-    action: () async {
-      config = await _folio.gateway.saveSyncConfig(input);
-      conflictManifest = null;
-      _folio.showToast(L10nKey.toastSyncSaved);
-      return true;
-    },
-  );
+  Future<bool> saveConfig(EngineSyncConfigInput input) =>
+      _runBusy<bool>(false, () async {
+        config = await _folio.gateway.saveSyncConfig(input);
+        conflictManifest = null;
+        _folio.showToast(L10nKey.toastSyncSaved);
+        return true;
+      });
 
   Future<EngineSyncTestResult?> testConnection() =>
-      _runBusy<EngineSyncTestResult?>(
-        fallbackValue: null,
-        errorKey: L10nKey.diagSyncFailed,
-        action: () async {
-          final result = await _folio.gateway.testSyncConnection();
-          _folio.showToast(L10nKey.toastSyncTestOk);
-          return result;
-        },
-      );
+      _runBusy<EngineSyncTestResult?>(null, () async {
+        final result = await _folio.gateway.testSyncConnection();
+        _folio.showToast(L10nKey.toastSyncTestOk);
+        return result;
+      });
 
   Future<EngineSyncPushResult?> pushSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
-  }) => _runBusy<EngineSyncPushResult?>(
-    fallbackValue: null,
-    errorKey: L10nKey.diagSyncFailed,
-    action: () async {
-      final clean = passphrase?.trim();
-      final result = await _folio.gateway.pushSyncSnapshot(
-        passphrase: clean != null && clean.isNotEmpty ? clean : null,
-        forceOverwrite: forceOverwrite,
-      );
-      if (result.isConflict) {
-        conflictManifest = result.remoteManifest;
-        _folio.showToast(L10nKey.diagSyncConflict, tone: ToastTone.error);
-        return result;
-      }
-      conflictManifest = null;
-      config = await _folio.gateway.getSyncConfig();
-      _folio.showToast(L10nKey.toastSyncPushed);
+  }) => _runBusy<EngineSyncPushResult?>(null, () async {
+    final clean = passphrase?.trim();
+    final result = await _folio.gateway.pushSyncSnapshot(
+      passphrase: clean != null && clean.isNotEmpty ? clean : null,
+      forceOverwrite: forceOverwrite,
+    );
+    if (result.isConflict) {
+      conflictManifest = result.remoteManifest;
+      _folio.showToast(L10nKey.diagSyncConflict, tone: ToastTone.error);
       return result;
-    },
-  );
+    }
+    conflictManifest = null;
+    config = await _folio.gateway.getSyncConfig();
+    _folio.showToast(L10nKey.toastSyncPushed);
+    return result;
+  });
 
-  Future<bool> pullSnapshot({String? passphrase}) => _runBusy<bool>(
-    fallbackValue: false,
-    errorKey: L10nKey.diagSyncFailed,
-    action: () async {
-      final clean = passphrase?.trim();
-      await _folio.gateway.pullSyncSnapshot(
-        passphrase: clean != null && clean.isNotEmpty ? clean : null,
-      );
-      conflictManifest = null;
-      await _reloadAfterRestore();
-      _folio.showToast(L10nKey.toastSyncPulled);
-      return true;
-    },
-  );
+  Future<bool> pullSnapshot({String? passphrase}) =>
+      _runBusy<bool>(false, () async {
+        final clean = passphrase?.trim();
+        await _folio.gateway.pullSyncSnapshot(
+          passphrase: clean != null && clean.isNotEmpty ? clean : null,
+        );
+        conflictManifest = null;
+        await _reloadAfterRestore();
+        _folio.showToast(L10nKey.toastSyncPulled);
+        return true;
+      });
 
-  Future<bool> restoreDatabaseFrom(String srcPath) => _runBusy<bool>(
-    fallbackValue: false,
-    errorKey: L10nKey.diagStorageIoError,
-    action: () async {
-      await _folio.gateway.restoreDatabase(srcPath);
-      await _reloadAfterRestore();
-      _folio.showToast(L10nKey.toastDatabaseRestored);
-      return true;
-    },
-  );
+  Future<bool> restoreDatabaseFrom(String srcPath) =>
+      _runBusy<bool>(false, () async {
+        await _folio.gateway.restoreDatabase(srcPath);
+        await _reloadAfterRestore();
+        _folio.showToast(L10nKey.toastDatabaseRestored);
+        return true;
+      }, errorKey: L10nKey.diagStorageIoError);
 
   void _reportError(Object error, {required L10nKey fallback}) {
     _folio.fail(error);

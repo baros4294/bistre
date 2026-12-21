@@ -56,7 +56,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return nonFatalOr('thread_grounding', 0, () async {
+    return runNonFatal('thread_grounding', () async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
@@ -67,7 +67,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.groundingByNode = byNode;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   /// Reloads the hooks of the current workspace folder.
@@ -138,9 +138,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() => nonFatalVoid(
-    'load_extended_prefs',
-    () async {
+  Future<void> loadExtendedKvPrefs() async {
+    try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
       final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
         gateway.getKvMeta('settings.default_models'),
@@ -182,8 +181,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!session.disposed) unawaited(refreshGitBranch());
       });
-    },
-  );
+    } catch (e) {
+      noteNonFatal('load_extended_prefs', e);
+    }
+  }
 
   /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) => persistOptimistic(
@@ -231,14 +232,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
       );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      nonFatalOr('load_provider_adv', const ProviderAdvancedConfig(), () async {
+      runNonFatal('load_provider_adv', () async {
         final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
         return decoded != null
             ? ProviderAdvancedConfig.fromJson(decoded)
             : const ProviderAdvancedConfig();
-      });
+      }, const ProviderAdvancedConfig());
 
   Future<bool> saveProviderAdvanced(
     String providerId,
@@ -333,7 +334,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
   /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
   Future<int> importMcpJsonText(String rawJson) =>
-      nonFatalOr('mcp_import', 0, () async {
+      runNonFatal('mcp_import', () async {
         final entries = parseMcpJsonEntries(rawJson);
         if (entries.isEmpty) return 0;
         for (final entry in entries) {
@@ -347,22 +348,23 @@ mixin FolioExtrasMixin on FolioControllerBase {
         }
         showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
         return entries.length;
-      });
+      }, 0);
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) => nonFatalOr(
-    'mcp_import',
-    0,
-    () async => importMcpJsonText(
-      await readFileStringCapped(File(filePath), kMaxMcpConfigBytes),
-    ),
-  );
+  Future<int> importMcpJsonFile(String filePath) =>
+      runNonFatal('mcp_import', () async {
+        final raw = await readFileStringCapped(
+          File(filePath),
+          kMaxMcpConfigBytes,
+        );
+        return importMcpJsonText(raw);
+      }, 0);
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
-      nonFatalOr('split_preview_nodes', const <EngineNode>[], () async {
+      runNonFatal('split_preview_nodes', () async {
         final page = await loadNodes(threadId);
         return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-      });
+      }, const <EngineNode>[]);
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
@@ -450,11 +452,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await nonFatalVoid('flush_pending_delete', () {
-        return ids.length == 1
+      await nonFatalVoid(
+        'flush_pending_delete',
+        () => ids.length == 1
             ? gateway.deleteThread(ids.first)
-            : gateway.deleteThreadsBatch(ids);
-      });
+            : gateway.deleteThreadsBatch(ids),
+      );
       if (!session.disposed) dismissToast();
     }
     await flushPendingNodeDeletes();
@@ -492,10 +495,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => nonFatalOr(
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => runNonFatal(
     'checkpoint_blob',
-    null,
     () => gateway.getCheckpointBlob(checkpointId),
+    null,
   );
 
   Future<void> toggleContextStartPin(String nodeId) async {

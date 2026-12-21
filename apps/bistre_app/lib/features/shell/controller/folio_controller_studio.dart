@@ -266,7 +266,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
-      nonFatalOr('provider_overrides_load', ('', ''), () async {
+      runNonFatal('provider_overrides_load', () async {
         final raw = await gateway.getKvMeta('provider.overrides:$providerId');
         if (raw == null || raw.trim().isEmpty) return ('', '');
         final decoded = jsonDecode(raw);
@@ -277,7 +277,7 @@ mixin FolioStudioMixin on FolioControllerBase {
           );
         }
         return ('', '');
-      });
+      }, ('', ''));
 
   Future<void> saveProviderOverrides({
     required String providerId,
@@ -305,15 +305,18 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshMemorySkillsAndCron() => nonFatalVoid(
     'memory_cron_skills_refresh',
     () async {
-      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-        await gateway.listMemoryEntries(),
-      );
-      catalog.cronJobs = catalog.pendingDeletes.filterCron(
-        await gateway.listCronJobs(),
-      );
-      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
-          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
-          : const <EngineSkillIndex>[];
+      final workspaceRoot = threadStore.workspaceRootPath;
+      final (memories, jobs, skills) = await (
+        gateway.listMemoryEntries(),
+        gateway.listCronJobs(),
+        workspaceRoot.isNotEmpty
+            ? gateway.discoverWorkspaceSkills(workspaceRoot)
+            : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
+      ).wait;
+      if (session.disposed) return;
+      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(memories);
+      catalog.cronJobs = catalog.pendingDeletes.filterCron(jobs);
+      catalog.discoveredSkills = skills;
       notify(StoreMask.catalog);
     },
   );
@@ -361,14 +364,14 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> deleteMemoryEntry(String entryId) async =>
       catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
 
-  Future<String> loadSkillBody(String skillPath) async {
-    if (threadStore.workspaceRootPath.isEmpty) return '';
-    return nonFatalOr(
-      'skill_body',
-      '',
-      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
-    );
-  }
+  Future<String> loadSkillBody(String skillPath) =>
+      threadStore.workspaceRootPath.isEmpty
+      ? Future<String>.value('')
+      : runNonFatal(
+          'skill_body',
+          () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+          '',
+        );
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
       guardVoid(() async {

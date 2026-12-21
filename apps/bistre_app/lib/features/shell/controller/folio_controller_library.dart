@@ -38,7 +38,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return nonFatalOr('chat_files', 0, () async {
+    return runNonFatal('chat_files', () async {
       final files = await gateway.listChatFiles(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       catalog.library
@@ -46,7 +46,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
         ..chatFiles = files;
       if (notifyOnComplete) notify(StoreMask.catalog);
       return StoreMask.catalog;
-    });
+    }, 0);
   }
 
   Future<void> refreshCheckpoints() async {
@@ -309,10 +309,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<EngineMcpRegistryPage?> searchMcpRegistry(
     String query, {
     String? cursor,
-  }) => nonFatalOr<EngineMcpRegistryPage?>(
+  }) => runNonFatal(
     'mcp_registry',
-    null,
     () => gateway.searchMcpRegistry(query, cursor: cursor),
+    null,
   );
 
   Future<EngineMcpDiscoveryReport?> discoverMcpServer(
@@ -330,6 +330,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       for (final t in threadStore.threads) t.id,
       ...threadStore.pendingThreadDeletes.keys,
     };
+    final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
     for (final id in ids) {
@@ -344,14 +345,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
     threadStore.nodes = const <EngineNode>[];
     threadStore.branchGeneration++;
     liveTurn.clear();
-    for (final id in ids) {
-      await gateway
-          .cancelActiveRun(id)
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('clear_all_cancel', e),
-          );
-    }
+    await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {
       await nonFatalVoid(
         'clear_all_delete',
@@ -361,10 +355,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    await nonFatalVoid('clear_all_stats', () async {
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-    });
+    await nonFatalVoid(
+      'clear_all_stats',
+      () => refreshHealthAndStorageStats(this),
+    );
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);

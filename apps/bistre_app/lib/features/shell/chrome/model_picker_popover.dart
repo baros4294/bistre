@@ -17,17 +17,11 @@ import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 import 'model_picker_unconfigured_footer.dart';
 
-class _ModelOption {
-  const _ModelOption({
-    required this.provider,
-    required this.modelId,
-    required this.vendorGroup,
-  });
-
-  final EngineProvider provider;
-  final String modelId;
-  final String vendorGroup;
-}
+typedef _ModelOption = ({
+  EngineProvider provider,
+  String modelId,
+  String vendorGroup,
+});
 
 /// Cross-provider searchable model picker popover for ready providers, with inline refresh
 /// and a collapsed disclosure footer for unconfigured providers.
@@ -99,7 +93,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           : const <String>[];
       for (final id in ids) {
         final vendor = id.contains('/') ? id.split('/').first.trim() : '';
-        out.add(_ModelOption(provider: p, modelId: id, vendorGroup: vendor));
+        out.add((provider: p, modelId: id, vendorGroup: vendor));
       }
     }
     _cachedOptions = out;

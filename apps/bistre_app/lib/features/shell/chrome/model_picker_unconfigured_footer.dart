@@ -43,39 +43,6 @@ Widget _tile({
   ),
 );
 
-Widget _unconfiguredProviderRow(
-  BistreThemeData theme,
-  EngineProvider p,
-  ValueChanged<EngineProvider> onSelectProvider,
-) => _tile(
-  theme: theme,
-  key: ValueKey<String>('model_picker_unconfigured_${p.id}'),
-  label: p.name,
-  onTap: () => onSelectProvider(p),
-  child: Row(
-    children: [
-      LabIcon(
-        iconSlug: p.iconSlug,
-        customIconPath: p.customIconPath,
-        dialect: p.dialect,
-        providerName: p.name,
-        size: 14,
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: InkText(
-          p.name,
-          role: InkTextRole.bodyCompact,
-          color: theme.inkSecondary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      BistreIcon(BistreUiIcon.chevronEnd, size: 12, color: theme.inkMuted),
-    ],
-  ),
-);
-
 /// Collapsed footer disclosure in [ModelPickerPopover] listing unconfigured (`!p.isReady`) providers.
 Widget buildModelPickerUnconfiguredFooter(
   BistreThemeData theme,
@@ -85,10 +52,9 @@ Widget buildModelPickerUnconfiguredFooter(
   required VoidCallback onToggle,
   required ValueChanged<EngineProvider> onSelectProvider,
 }) {
-  final label = l10n.t(
-    L10nKey.chatModelUnconfiguredDisclosure,
-    <String, Object?>{'count': providers.length},
-  );
+  final label = l10n.t(L10nKey.chatModelUnconfiguredDisclosure, {
+    'count': providers.length,
+  });
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,7 +94,38 @@ Widget buildModelPickerUnconfiguredFooter(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final p in providers)
-                _unconfiguredProviderRow(theme, p, onSelectProvider),
+                _tile(
+                  theme: theme,
+                  key: ValueKey<String>('model_picker_unconfigured_${p.id}'),
+                  label: p.name,
+                  onTap: () => onSelectProvider(p),
+                  child: Row(
+                    children: [
+                      LabIcon(
+                        iconSlug: p.iconSlug,
+                        customIconPath: p.customIconPath,
+                        dialect: p.dialect,
+                        providerName: p.name,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkText(
+                          p.name,
+                          role: InkTextRole.bodyCompact,
+                          color: theme.inkSecondary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      BistreIcon(
+                        BistreUiIcon.chevronEnd,
+                        size: 12,
+                        color: theme.inkMuted,
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ),
@@ -158,18 +155,18 @@ Widget _modelBadge(String label, Color color) => DecoratedBox(
 
 Widget _modelBadges(
   BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required EngineProvider provider,
-  required bool showProviderName,
-  required bool storesReplies,
-}) => Padding(
+  BistreLocalizationController l10n,
+  EngineProvider p,
+  bool showProviderName,
+  bool storesReplies,
+) => Padding(
   padding: const EdgeInsetsDirectional.only(top: 3),
   child: Wrap(
     spacing: 5,
     runSpacing: 4,
     children: [
-      if (showProviderName) _modelBadge(provider.name, theme.inkSecondary),
-      if (provider.isLocal)
+      if (showProviderName) _modelBadge(p.name, theme.inkSecondary),
+      if (p.isLocal)
         _modelBadge(l10n.t(L10nKey.chatModelLocal), theme.statusOk),
       if (storesReplies)
         _modelBadge(l10n.t(L10nKey.chatModelStored), theme.statusWarn),
@@ -203,7 +200,7 @@ Widget buildModelPickerOptionRow(
     selected: selected,
     verticalPadding: 7,
     label: showProviderBadge
-        ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+        ? l10n.t(L10nKey.shellModelOnProvider, {
             'model': l10n.isolate(modelId),
             'provider': l10n.isolate(provider.name),
           })
@@ -242,9 +239,9 @@ Widget buildModelPickerOptionRow(
                 _modelBadges(
                   theme,
                   l10n,
-                  provider: provider,
-                  showProviderName: showProviderName,
-                  storesReplies: storesReplies,
+                  provider,
+                  showProviderName,
+                  storesReplies,
                 ),
             ],
           ),

@@ -32,11 +32,9 @@ Future<bool> _runVerifiedFlow(
     final provider = ctrl.catalog.providers
         .where((p) => p.id == stagedId)
         .firstOrNull;
-    final active = ctrl.activeProvider;
-    if (provider != null && (active == null || !active.isReady)) {
-      final model = provider.defaultModel.trim().isNotEmpty
-          ? provider.defaultModel.trim()
-          : (pickDefaultTextModel(models) ?? '');
+    if (provider != null && !(ctrl.activeProvider?.isReady ?? false)) {
+      final dm = provider.defaultModel.trim();
+      final model = dm.isNotEmpty ? dm : (pickDefaultTextModel(models) ?? '');
       await ctrl.applySettingsPatch(
         (s) => s.copyWith(activeProviderId: stagedId, activeModelId: model),
         showSavedToast: false,
@@ -50,9 +48,10 @@ Future<bool> _runVerifiedFlow(
   } catch (e) {
     if (stagedId case final id?) {
       await ctrl.nonFatalVoid(rollbackTag, () => undo(id));
-      await ctrl.nonFatalVoid('rollback_list_providers', () async {
-        ctrl.catalog.providers = await ctrl.gateway.listProviders();
-      });
+      await ctrl.nonFatalVoid(
+        'rollback_list_providers',
+        () async => ctrl.catalog.providers = await ctrl.gateway.listProviders(),
+      );
     }
     ctrl.fail(e);
     return false;
