@@ -349,12 +349,10 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 250));
         shell.gateway.calls.clear();
 
+        final drawer = find.byType(ChatInspectorDrawer);
         final promptField = find
-            .descendant(
-              of: find.byType(ChatInspectorDrawer),
-              matching: find.byType(EditableText),
-            )
-            .at(1);
+            .descendant(of: drawer, matching: find.byType(EditableText))
+            .first;
         for (final text in const ['H', 'He', 'Hel', 'Hell', 'Hello prompt']) {
           await tester.enterText(promptField, text);
           await tester.pump(const Duration(milliseconds: 40));
@@ -371,11 +369,12 @@ void main() {
         );
 
         shell.gateway.calls.clear();
+        await tester.tap(
+          find.text(shell.t(L10nKey.chatInspectorGenerationParams)),
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
         final tempSlider = find
-            .descendant(
-              of: find.byType(ChatInspectorDrawer),
-              matching: find.byType(BistreSlider),
-            )
+            .descendant(of: drawer, matching: find.byType(BistreSlider))
             .first;
         await tester.ensureVisible(tempSlider);
         await tester.pump();

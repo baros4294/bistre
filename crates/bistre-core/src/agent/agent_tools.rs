@@ -190,6 +190,15 @@ fn normalize_tool_permission_key(raw: &str) -> &str {
     }
 }
 
+fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, raw: &str) {
+    let perm = ToolPermission::parse(raw);
+    out.insert(key.to_owned(), perm);
+    let canonical = normalize_tool_permission_key(key);
+    if canonical != key {
+        out.insert(canonical.to_owned(), perm);
+    }
+}
+
 /// Loads the per-tool permission map. A storage error or a value that is not a JSON object is
 /// an error: the caller then blocks every tool except Tier-0 reads, so a tool the user
 /// turned off never silently comes back.
@@ -211,12 +220,7 @@ pub(crate) fn load_tool_permissions(
     };
     for (k, v) in &map {
         if let Some(s) = v.as_str() {
-            let perm = ToolPermission::parse(s);
-            out.insert(k.clone(), perm);
-            let canonical = normalize_tool_permission_key(k);
-            if canonical != k {
-                out.insert(canonical.to_owned(), perm);
-            }
+            insert_tool_permission(&mut out, k, s);
         }
     }
     Ok(out)
@@ -357,12 +361,7 @@ fn apply_assistant_overrides(
         };
     if let Some(ov) = overrides.as_ref() {
         for (k, v) in &ov.tool_permissions {
-            let perm = ToolPermission::parse(v);
-            permissions.insert(k.clone(), perm);
-            let canonical = normalize_tool_permission_key(k);
-            if canonical != k {
-                permissions.insert(canonical.to_owned(), perm);
-            }
+            insert_tool_permission(permissions, k, v);
         }
     }
     overrides
@@ -790,14 +789,8 @@ async fn dispatch_single_tool(
         }
         "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
         "diff" => {
-            let before = args
-                .get("before")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let after = args
-                .get("after")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let before = crate::agent_context::req_str(args, "before")?;
+            let after = crate::agent_context::req_str(args, "after")?;
             let unified = compute_unified_diff(before, after);
             Ok(ToolExecutionOutput {
                 tool_name: "diff".to_owned(),

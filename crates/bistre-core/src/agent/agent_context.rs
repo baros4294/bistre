@@ -143,6 +143,16 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         .unwrap_or(TrustPreset::Off)
 }
 
+fn append_prompt_section(prompt: &mut String, section: &str) {
+    if section.is_empty() {
+        return;
+    }
+    if !prompt.trim().is_empty() {
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(section);
+}
+
 fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut String) {
     if roots.is_empty() {
         return;
@@ -152,12 +162,7 @@ fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut Strin
         roots,
         crate::process_util::preferred_shell(),
     );
-    if !harness.is_empty() {
-        if !prompt.trim().is_empty() {
-            prompt.push_str("\n\n");
-        }
-        prompt.push_str(&harness);
-    }
+    append_prompt_section(prompt, &harness);
 }
 
 /// Returns `true` when any bound workspace folder contains at least one indexed `SKILL.md`.
@@ -206,10 +211,7 @@ pub(crate) fn append_agent_prompt_context(
         }
         if !instr.is_empty() {
             let bounded = truncate_utf8(instr, MAX_WORKSPACE_INSTRUCTIONS_BYTES);
-            if !prompt.trim().is_empty() {
-                prompt.push_str("\n\n");
-            }
-            prompt.push_str(&bounded);
+            append_prompt_section(prompt, &bounded);
         }
 
         let mut skill_lines = String::new();
@@ -228,10 +230,7 @@ pub(crate) fn append_agent_prompt_context(
             }
             skill_lines.push_str(" (path: ");
             skill_lines.push_str(&sk.path);
-            skill_lines.push_str(
-                ")
-",
-            );
+            skill_lines.push_str(")\n");
         }
         if !skill_lines.is_empty() {
             let bounded = truncate_utf8(
@@ -240,10 +239,7 @@ pub(crate) fn append_agent_prompt_context(
                 ),
                 MAX_SKILLS_INDEX_BYTES,
             );
-            if !prompt.trim().is_empty() {
-                prompt.push_str("\n\n");
-            }
-            prompt.push_str(&bounded);
+            append_prompt_section(prompt, &bounded);
         }
     }
 
@@ -263,10 +259,7 @@ pub(crate) fn append_agent_prompt_context(
             if !mem.is_empty() {
                 let bounded =
                     truncate_utf8(format!("[Saved memory]\n{mem}"), MAX_SAVED_MEMORY_BYTES);
-                if !prompt.trim().is_empty() {
-                    prompt.push_str("\n\n");
-                }
-                prompt.push_str(&bounded);
+                append_prompt_section(prompt, &bounded);
             }
         }
         Err(err) => {
@@ -315,6 +308,25 @@ pub(crate) fn agent_memory_schema() -> Value {
     })
 }
 
+fn ok_tool_output(
+    tool_name: &str,
+    risk_tier: ToolRiskTier,
+    summary: String,
+    output_text: String,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
+        tool_name: tool_name.to_owned(),
+        risk_tier,
+        ok: true,
+        summary,
+        output_text,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    }
+}
+
 /// Executes `skill_load` against any bound workspace root (fail closed on path escape).
 pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<ToolExecutionOutput> {
     let raw_path = args
@@ -340,17 +352,12 @@ pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<To
         };
         match skills::load_skill_body(root, &full) {
             Ok(body) => {
-                return Ok(ToolExecutionOutput {
-                    tool_name: "skill_load".to_owned(),
-                    risk_tier: ToolRiskTier::Tier0ReadOnly,
-                    ok: true,
-                    summary: format!("Loaded skill {raw_path}"),
-                    output_text: body,
-                    diff_text: None,
-                    checkpoint_id: None,
-                    duration_ms: 0,
-                    media_attachments: Vec::new(),
-                });
+                return Ok(ok_tool_output(
+                    "skill_load",
+                    ToolRiskTier::Tier0ReadOnly,
+                    format!("Loaded skill {raw_path}"),
+                    body,
+                ));
             }
             Err(err) => last_err = err,
         }
@@ -369,33 +376,29 @@ pub(crate) fn run_agent_memory(
         .and_then(Value::as_str)
         .unwrap_or("list")
         .trim();
+    let scope_opt = args
+        .get("scope")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| matches!(*s, "thread" | "project" | "global"));
     match action {
         "list" => {
-            let scope = args
-                .get("scope")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| matches!(*s, "thread" | "project" | "global"));
-            let items = storage.list_memory_entries(scope)?;
+            let items = storage.list_memory_entries(scope_opt)?;
             let lines: Vec<String> = items
                 .iter()
                 .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
                 .collect();
-            Ok(ToolExecutionOutput {
-                tool_name: "agent_memory".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: format!("Listed {} memory entries", items.len()),
-                output_text: if lines.is_empty() {
-                    "(no saved memory entries)".to_owned()
-                } else {
-                    lines.join("\n")
-                },
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let output_text = if lines.is_empty() {
+                "(no saved memory entries)".to_owned()
+            } else {
+                lines.join("\n")
+            };
+            Ok(ok_tool_output(
+                "agent_memory",
+                ToolRiskTier::Tier0ReadOnly,
+                format!("Listed {} memory entries", items.len()),
+                output_text,
+            ))
         }
         "search" => {
             let query = args
@@ -404,35 +407,23 @@ pub(crate) fn run_agent_memory(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let scope = args
-                .get("scope")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| matches!(*s, "thread" | "project" | "global"));
-            let scope_id = match scope {
-                Some("thread") => Some(thread_id),
-                _ => None,
-            };
-            let items = storage.search_memory_entries(query, scope, scope_id, 12)?;
+            let scope_id = (scope_opt == Some("thread")).then_some(thread_id);
+            let items = storage.search_memory_entries(query, scope_opt, scope_id, 12)?;
             let lines: Vec<String> = items
                 .iter()
                 .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
                 .collect();
-            Ok(ToolExecutionOutput {
-                tool_name: "agent_memory".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: format!("Matched {} memory entries", items.len()),
-                output_text: if lines.is_empty() {
-                    "(no matching memory entries)".to_owned()
-                } else {
-                    lines.join("\n")
-                },
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let output_text = if lines.is_empty() {
+                "(no matching memory entries)".to_owned()
+            } else {
+                lines.join("\n")
+            };
+            Ok(ok_tool_output(
+                "agent_memory",
+                ToolRiskTier::Tier0ReadOnly,
+                format!("Matched {} memory entries", items.len()),
+                output_text,
+            ))
         }
         "save" => {
             let key = args
@@ -456,11 +447,7 @@ pub(crate) fn run_agent_memory(
             } else {
                 raw_content.to_owned()
             };
-            let scope = match args.get("scope").and_then(Value::as_str).map(str::trim) {
-                Some("thread") => "thread",
-                Some("project") => "project",
-                _ => "global",
-            };
+            let scope = scope_opt.unwrap_or("global");
             let scope_id = match scope {
                 "thread" => thread_id.to_owned(),
                 "project" => storage
@@ -479,20 +466,15 @@ pub(crate) fn run_agent_memory(
                 Some(thread_id.to_owned()),
                 pinned,
             )?;
-            Ok(ToolExecutionOutput {
-                tool_name: "agent_memory".to_owned(),
-                risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-                ok: true,
-                summary: format!("Saved memory `{}` ({scope})", saved.key),
-                output_text: format!(
+            Ok(ok_tool_output(
+                "agent_memory",
+                ToolRiskTier::Tier1ReversibleEdit,
+                format!("Saved memory `{}` ({scope})", saved.key),
+                format!(
                     "Saved memory entry {} ({}, scope={scope}).",
                     saved.id, saved.key
                 ),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            ))
         }
         "delete" => {
             let id = args
@@ -502,17 +484,12 @@ pub(crate) fn run_agent_memory(
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
             storage.delete_memory_entry(id.to_owned())?;
-            Ok(ToolExecutionOutput {
-                tool_name: "agent_memory".to_owned(),
-                risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-                ok: true,
-                summary: format!("Deleted memory `{id}`"),
-                output_text: format!("Deleted memory entry {id}."),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            Ok(ok_tool_output(
+                "agent_memory",
+                ToolRiskTier::Tier1ReversibleEdit,
+                format!("Deleted memory `{id}`"),
+                format!("Deleted memory entry {id}."),
+            ))
         }
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -531,7 +508,7 @@ pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) data_dir: Option<&'a Path>,
 }
 
-fn req_str<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
+pub(crate) fn req_str<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
