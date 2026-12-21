@@ -206,6 +206,7 @@ void main() {
         await tapVisible(t, find.bySemanticsLabel('Previous version'));
         has(const ['Reply draft #1', '1 / 2']);
         await pumpAct(t, c.toggleInspector);
+        await tapVisible(t, find.text('Conversation actions'));
         expect(find.text('Export Markdown'), findsOne);
         await pumpAct(t, c.toggleInspector);
         const mods = [LogicalKeyboardKey.controlLeft];
