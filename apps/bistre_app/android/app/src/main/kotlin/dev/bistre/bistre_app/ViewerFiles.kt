@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -85,9 +84,7 @@ object ViewerFiles {
         val file = runCatching { rawFile.canonicalFile }.getOrNull() ?: return false
         if (!file.isFile || file.name != "bistre.apk" || !file.path.startsWith(staging)) return false
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             val settingsIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),

@@ -153,17 +153,12 @@ object TermuxBridge {
     /**
      * Starts Termux `RunCommandService` reliably even when Termux is closed.
      * On Android 8+ (API 26+), `startService` throws `IllegalStateException` if Termux is in
-     * the background; `ContextCompat.startForegroundService` lets Termux promote its service.
+     * the background; `context.startForegroundService` lets Termux promote its service.
      */
     private fun startTermuxService(context: Context, intent: Intent): Pair<Boolean, String?> {
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ContextCompat.startForegroundService(context, intent)
-                true to null
-            } else {
-                val started = context.startService(intent) != null
-                started to if (started) null else "Termux RunCommandService could not be resolved."
-            }
+            context.startForegroundService(intent)
+            true to null
         } catch (e: IllegalStateException) {
             try {
                 val started = context.startService(intent) != null
