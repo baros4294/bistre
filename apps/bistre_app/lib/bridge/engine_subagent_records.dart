@@ -39,11 +39,11 @@ mixin FrbSubagentRpcMixin {
     ),
   );
 
-  Future<T> _subMap<T>(
+  Future<T> _subObj<T>(
     String method,
-    T Function(Map<String, Object?>) parse, [
-    List<Object?> params = const [],
-  ]) async => parse((await _subRaw(method, params))! as Map<String, Object?>);
+    List<Object?> params,
+    T Function(Map<String, Object?>) parse,
+  ) async => parse((await _subRaw(method, params))! as Map<String, Object?>);
 
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -65,32 +65,30 @@ mixin FrbSubagentRpcMixin {
     String mode = 'index',
     (int, int)? stepRange,
     int? maxChars,
-  }) => _subMap(
-    'list_subagent_transcript',
-    EngineSubagentTranscriptSlice.fromJson,
-    [
-      subRunId,
-      cursor,
-      mode,
-      stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
-      maxChars,
-    ],
-  );
+  }) => _subObj('list_subagent_transcript', [
+    subRunId,
+    cursor,
+    mode,
+    stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
+    maxChars,
+  ], EngineSubagentTranscriptSlice.fromJson);
 
   Future<EngineSubagentControlResult> controlSubagent(
     EngineSubagentControlRequest request,
-  ) => _subMap('control_subagent', EngineSubagentControlResult.fromJson, [
+  ) => _subObj('control_subagent', [
     request.toJson(),
-  ]);
+  ], EngineSubagentControlResult.fromJson);
 
-  Future<EngineWorktreeConflictResult> _subWorktree(String op, String id) =>
-      _subMap(op, EngineWorktreeConflictResult.fromJson, [id]);
+  Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId) =>
+      _subObj('apply_subagent_worktree', [
+        subRunId,
+      ], EngineWorktreeConflictResult.fromJson);
 
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
-      _subWorktree('apply_subagent_worktree', id);
-
-  Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
-      _subWorktree('discard_subagent_worktree', id);
+  Future<EngineWorktreeConflictResult> discardSubagentWorktree(
+    String subRunId,
+  ) => _subObj('discard_subagent_worktree', [
+    subRunId,
+  ], EngineWorktreeConflictResult.fromJson);
 
   Future<int> gcSubagentWorktrees() async =>
       ((await _subRaw('gc_subagent_worktrees'))! as num).toInt();
@@ -106,11 +104,11 @@ mixin FrbSubagentRpcMixin {
     required String slug,
     required bool enabled,
     String? threadId,
-  }) => _subMap('set_skill_enabled', EngineSkillStateEntry.fromJson, [
+  }) => _subObj('set_skill_enabled', [
     slug,
     enabled,
     threadId,
-  ]);
+  ], EngineSkillStateEntry.fromJson);
 }
 
 /// Compact metadata row returned by `list_subagent_transcript(mode: "index")`
@@ -252,22 +250,22 @@ class EngineSubagentControlResult {
   final int? mailboxSeq;
   final EngineSubagentTranscriptSlice? inspect;
 
-  static EngineSubagentControlResult fromJson(Map<String, Object?> m) {
-    final rawInspect = m['inspect'];
-    return EngineSubagentControlResult(
-      subRunId: jsonStr(m, 'sub_run_id'),
-      action: jsonStr(m, 'action'),
-      ok: jsonBool(m, 'ok'),
-      status: jsonStr(m, 'status', 'failed'),
-      heldBy: m['held_by'] as String?,
-      stopReason: m['stop_reason'] as String?,
-      mailboxSeq: jsonOptInt(m, 'mailbox_seq'),
-      message: jsonStr(m, 'message'),
-      inspect: rawInspect is Map<String, Object?>
-          ? EngineSubagentTranscriptSlice.fromJson(rawInspect)
-          : null,
-    );
-  }
+  static EngineSubagentControlResult fromJson(Map<String, Object?> m) =>
+      EngineSubagentControlResult(
+        subRunId: jsonStr(m, 'sub_run_id'),
+        action: jsonStr(m, 'action'),
+        ok: jsonBool(m, 'ok'),
+        status: jsonStr(m, 'status', 'failed'),
+        heldBy: m['held_by'] as String?,
+        stopReason: m['stop_reason'] as String?,
+        mailboxSeq: jsonOptInt(m, 'mailbox_seq'),
+        message: jsonStr(m, 'message'),
+        inspect: m['inspect'] is Map<String, Object?>
+            ? EngineSubagentTranscriptSlice.fromJson(
+                m['inspect']! as Map<String, Object?>,
+              )
+            : null,
+      );
 }
 
 /// Result of applying or discarding a subagent worktree patch.
@@ -313,8 +311,12 @@ class EngineSkillStateEntry {
   });
 
   final String slug, name, description, source;
-  final bool enabledGlobal, effectiveEnabled, loaded, notSent, readOnly;
-  final bool disableModelInvocation;
+  final bool enabledGlobal,
+      effectiveEnabled,
+      loaded,
+      notSent,
+      readOnly,
+      disableModelInvocation;
   final bool? enabledThread;
 
   static EngineSkillStateEntry fromJson(Map<String, Object?> m) =>

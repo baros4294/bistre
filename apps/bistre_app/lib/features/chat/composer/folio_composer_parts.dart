@@ -262,7 +262,7 @@ void runComposerSlashCommand({
     case '/clear':
       unawaited(ctrl.createNewFolio());
     case '/rewind':
-      unawaited(ctrl.rewindLastTurn());
+      ctrl.openRewindMenu();
     // These take the rest of the line: the command waits in the field for it.
     case '/goal' || '/btw' || '/guide' || '/draft':
       final typed = '$token ';

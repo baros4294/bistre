@@ -80,17 +80,26 @@ class EngineWalletSpendBreakdown {
   }
 }
 
-/// Wallet ledger export RPC mixed into [FrbBistreEngineGateway].
+/// Wallet spend breakdown & ledger export RPCs mixed into [FrbBistreEngineGateway].
 mixin FrbWalletRpcMixin {
-  Future<String> exportWalletLedger(DateTime? since, String format) async =>
+  Future<Object?> _walletRaw(String method, List<Object?> params) async =>
       jsonDecode(
-            await frb.rpcCall(
-              method: 'export_wallet_ledger',
-              paramsJson: jsonEncode([
-                since?.toUtc().millisecondsSinceEpoch ?? 0,
-                format,
-              ]),
-            ),
-          )!
+        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
+      );
+
+  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(
+    DateTime? since,
+  ) async => EngineWalletSpendBreakdown.fromJson(
+    (await _walletRaw('wallet_spend_breakdown', [
+          since?.toUtc().millisecondsSinceEpoch ?? 0,
+        ]))!
+        as Map<String, Object?>,
+  );
+
+  Future<String> exportWalletLedger(DateTime? since, String format) async =>
+      (await _walletRaw('export_wallet_ledger', [
+            since?.toUtc().millisecondsSinceEpoch ?? 0,
+            format,
+          ]))!
           as String;
 }

@@ -6,13 +6,6 @@ use bistre_protocol::{
     WalletSpendBreakdown, WorktreeConflictResult,
 };
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine_grounding::NodeGrounding;
-use crate::goal::ThreadGoal;
-use crate::hooks::WorkspaceHooksStatus;
-use crate::mcp::{McpDiscoveryReport, McpServerConfig};
-use crate::mcp_registry::McpRegistryPage;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -20,8 +13,17 @@ use crate::{
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
     SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast, ota_install::StagedInstall,
-    raw_exchange::RawExchange, skills::SkillIndexEntry,
+    UnreadDoneEntry, UpdateCheckResult, broadcast,
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine_grounding::NodeGrounding,
+    goal::ThreadGoal,
+    hooks::WorkspaceHooksStatus,
+    mcp::{McpDiscoveryReport, McpServerConfig},
+    mcp_registry::McpRegistryPage,
+    ota_install::StagedInstall,
+    raw_exchange::RawExchange,
+    skills::SkillIndexEntry,
 };
 
 /// Unified engine boundary implemented by:
@@ -29,7 +31,12 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
-pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
+pub trait EngineClient:
+    crate::sync::engine_ops::EngineSyncClient
+    + crate::tools::engine_ops::EngineRewindClient
+    + Send
+    + Sync
+{
     fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
     fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;
     fn list_projects(&self) -> EngineFuture<'_, Vec<ProjectRecord>>;
@@ -389,11 +396,6 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         output_text: String,
         image_base64: Option<String>,
     ) -> EngineFuture<'_, bool>;
-    fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> EngineFuture<'_, String>;
     fn list_checkpoints(
         &self,
         thread_id: String,

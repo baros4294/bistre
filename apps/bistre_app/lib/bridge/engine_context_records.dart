@@ -154,10 +154,8 @@ class EngineContextCategory {
   @override
   bool operator ==(Object other) =>
       other is EngineContextCategory &&
-      other.kind == kind &&
-      other.tokens == tokens &&
-      other.count == count &&
-      other.sent == sent;
+      (other.kind, other.tokens, other.count, other.sent) ==
+          (kind, tokens, count, sent);
 
   @override
   int get hashCode => Object.hash(kind, tokens, count, sent);
@@ -182,9 +180,7 @@ class EngineMcpToolUsage {
   @override
   bool operator ==(Object other) =>
       other is EngineMcpToolUsage &&
-      other.name == name &&
-      other.tokens == tokens &&
-      other.deferred == deferred;
+      (other.name, other.tokens, other.deferred) == (name, tokens, deferred);
 
   @override
   int get hashCode => Object.hash(name, tokens, deferred);

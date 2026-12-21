@@ -32,8 +32,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
   final VoidCallback onDismiss;
   final bool reduceMotionOverride;
   final Offset beginOffset;
-  final Key? copyKey;
-  final Key? dismissKey;
+  final Key? copyKey, dismissKey;
 
   Widget _buildActions(BistreLocalizationController l10n) {
     final allActions = <Widget>[
@@ -213,8 +212,7 @@ class BistreStatusMarkPainter extends CustomPainter {
   });
 
   final BistreStatusShape shape;
-  final Color color;
-  final Color innerColor;
+  final Color color, innerColor;
 
   static Paint _stroke(Color c, double w) => Paint()
     ..color = c

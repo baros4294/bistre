@@ -21,6 +21,10 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
 
+  bool get rewindMenuOpen => prefs.rewindMenuOpen;
+
+  String? get rewindCheckpointId => prefs.rewindCheckpointId;
+
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
 
@@ -39,6 +43,30 @@ mixin FolioStudioMixin on FolioControllerBase {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
     notify(StoreMask.prefs);
+  }
+
+  void openRewindMenu({String? checkpointId}) {
+    unawaited(refreshCheckpoints());
+    prefs.rewindMenuOpen = true;
+    prefs.rewindCheckpointId = checkpointId;
+    prefs.commandPaletteOpen = false;
+    notify(StoreMask.prefs);
+  }
+
+  /// Refreshes thread checkpoints and nodes after a confirmed turn or checkpoint rewind.
+  Future<void> applyRewindResult(EngineRewindResult res) async {
+    final active = threadStore.activeThread;
+    if (active == null || session.disposed) return;
+    threadStore.checkpoints = await gateway.listCheckpoints(active.id);
+    if (res.conversationRewound) {
+      threadStore.nodes = await gateway.listNodes(active.id);
+      threadStore.branchSelectionVersion++;
+      threadStore.branchGeneration++;
+    }
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+    showToast(L10nKey.rewindToastDone);
+    notify(StoreMask.thread | StoreMask.prefs);
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.

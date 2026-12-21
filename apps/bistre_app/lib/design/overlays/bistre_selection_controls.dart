@@ -17,8 +17,7 @@ class BistreSelectionControls extends TextSelectionControls
     with TextSelectionHandleControls {
   BistreSelectionControls();
 
-  static const double _handleHitSize = 32;
-  static const double _handleDotSize = 14;
+  static const double _handleHitSize = 32, _handleDotSize = 14;
 
   @override
   Widget buildHandle(
@@ -217,8 +216,7 @@ Offset computeBistreSelectionToolbarOffset({
           .clamp(minDy, double.infinity);
 
   final aboveDy = primaryAnchor.dy - toolbarSize.height - aboveGap;
-  final double dy;
-  final double anchorX;
+  final double dy, anchorX;
   if (aboveDy >= minDy && aboveDy <= maxDy) {
     dy = aboveDy;
     anchorX = primaryAnchor.dx;
@@ -247,8 +245,7 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
 
   final Offset primaryAnchor;
   final Offset? secondaryAnchor;
-  final double topInset;
-  final double bottomInset;
+  final double topInset, bottomInset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>

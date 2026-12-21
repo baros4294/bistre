@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'draft_cost_test_cases.dart';
 
 (bool, String) _liveState(WidgetTester t, Finder finder) {
   final node = t.getSemantics(finder);
@@ -655,4 +656,5 @@ void main() {
       }
     },
   );
+  registerDraftCostTests();
 }

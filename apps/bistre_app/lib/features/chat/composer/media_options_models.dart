@@ -219,13 +219,10 @@ class AudioMediaOptions {
         durationS: _optInt(json['duration_s'])?.clamp(1, 300),
       );
 
-  final String? voice;
+  final String? voice, outputFormat, instructions;
 
   /// Fixed-point playback speed (`1000` = `1.0x`, `250..=4000`, zero floats).
-  final int? speedMilli;
-  final String? outputFormat;
-  final String? instructions;
-  final int? durationS;
+  final int? speedMilli, durationS;
 
   bool get isEmpty => toJson().isEmpty;
 

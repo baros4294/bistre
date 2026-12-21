@@ -16,8 +16,7 @@ void recordInlineParseWorkSteps(int steps) {
 
 /// Per-document linear memoization table preventing O(N^2) unclosed delimiter rescans.
 final class MdInlineScanMemo {
-  bool noCloseParenMath = false;
-  bool noDoubleDollarClose = false;
+  bool noCloseParenMath = false, noDoubleDollarClose = false;
   bool noHtmlCommentClose = false;
   int noCloseParenDestFrom = -1;
   int noAngleDestFrom = -1;

@@ -164,8 +164,7 @@ class _MathExprWidget extends StatelessWidget {
     );
   }
 
-  static const String _radicalGlyph = '√';
-  static const String _openBracketGlyph = '[';
+  static const String _radicalGlyph = '√', _openBracketGlyph = '[';
   static const String _closeBracketGlyph = ']';
 
   Widget _buildNode(MathNode node) {

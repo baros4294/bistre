@@ -39,9 +39,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   final _ctrls = List.generate(4, (_) => TextEditingController());
   final _focus = List.generate(4, (_) => FocusNode());
   late String _selectedId;
-  bool _showKey = false;
-  bool _showCustomKey = false;
-  bool _saving = false;
+  bool _showKey = false, _showCustomKey = false, _saving = false;
   (int, String)? _fieldError;
   String? _errorMessage;
 

@@ -42,16 +42,14 @@ class ToolTimelineRow extends StatefulWidget {
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
   final FutureOr<void> Function(String)? onStop;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
 }
 
 class ToolTimelineRowState extends State<ToolTimelineRow> {
-  bool _expanded = false;
-  bool _showAllSearchHits = false;
+  bool _expanded = false, _showAllSearchHits = false;
   bool _submittingDecision = false;
 
   @override

@@ -28,7 +28,11 @@ typedef FrbEngineGateway = FrbBistreEngineGateway;
 /// Production FFI gateway backed by `flutter_rust_bridge 2.13` Native Assets and
 /// `bistre_core::dispatch_engine_rpc`.
 class FrbBistreEngineGateway
-    with FrbSyncRpcMixin, FrbWalletRpcMixin, FrbSubagentRpcMixin
+    with
+        FrbSyncRpcMixin,
+        FrbWalletRpcMixin,
+        FrbRewindRpcMixin,
+        FrbSubagentRpcMixin
     implements BistreEngineGateway {
   FrbBistreEngineGateway({ExternalLibrary? externalLibrary})
     : _externalLibrary = externalLibrary;
@@ -585,11 +589,6 @@ class FrbBistreEngineGateway
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since) =>
       _list('wallet_usage_by_purpose', EnginePurposeUsage.fromJson, [
         since.toUtc().millisecondsSinceEpoch,
-      ]);
-  @override
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since) =>
-      _obj('wallet_spend_breakdown', EngineWalletSpendBreakdown.fromJson, [
-        since?.toUtc().millisecondsSinceEpoch ?? 0,
       ]);
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>

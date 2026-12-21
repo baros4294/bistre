@@ -7,8 +7,7 @@ import 'dart:typed_data';
 /// and smooth exponential decay, capped well below full scale so completion alerts stay quiet.
 /// Cached once in memory (zero bundled audio assets, zero disk I/O).
 abstract final class CalmChime {
-  static const int sampleRateHz = 44100;
-  static const int durationMs = 580;
+  static const int sampleRateHz = 44100, durationMs = 580;
   static const double peakAmplitude = 0.24;
 
   static Uint8List? _cached;
