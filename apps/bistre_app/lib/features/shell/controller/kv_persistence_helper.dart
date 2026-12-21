@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -26,6 +27,23 @@ Future<void> copyRedactedDiagnostic(
     if (reason?.trim() case final r? when r.isNotEmpty) 'reason=$r',
   ];
   return ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
+}
+
+Map<String, Object?>? decodeKvJsonMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  return decoded is Map<String, Object?> ? decoded : null;
+}
+
+List<String>? decodeKvStringList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return null;
+  return decoded
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
 }
 
 void failControllerWithToast(
@@ -61,32 +79,6 @@ Future<bool> guardControllerBoolToast(
     if (!ctrl.session.disposed) onError?.call();
     failControllerWithToast(ctrl, e);
     return false;
-  }
-}
-
-Future<T?> guardControllerOrNull<T>(
-  FolioControllerBase ctrl,
-  Future<T?> Function() run,
-) async {
-  try {
-    return await run();
-  } catch (e) {
-    ctrl.fail(e);
-    return null;
-  }
-}
-
-Future<T> runControllerNonFatal<T>(
-  FolioControllerBase ctrl,
-  String tag,
-  Future<T> Function() run,
-  T fallback,
-) async {
-  try {
-    return await run();
-  } catch (e) {
-    ctrl.noteNonFatal(tag, e);
-    return fallback;
   }
 }
 

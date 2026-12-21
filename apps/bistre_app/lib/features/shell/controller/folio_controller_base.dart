@@ -488,6 +488,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   @override
   void dispose() {
     session.disposed = true;
+    session.chatState.dictationSeq++;
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();

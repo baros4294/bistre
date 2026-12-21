@@ -135,7 +135,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
-  ) => runControllerNonFatal<void>(this, 'cached_models_save', () async {
+  ) => tryNonFatal<void>('cached_models_save', null, () async {
     final payload = jsonEncode(<String, Object?>{
       'v': _kCachedModelsFormatVersion,
       'models': <Map<String, String>>[
@@ -144,7 +144,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       ],
     });
     await gateway.setKvMeta('provider.cached_models:$providerId', payload);
-  }, null);
+  });
 
   Future<void> removeModelForProvider(String providerId, String modelId) async {
     final current = List<EngineProviderModel>.of(
@@ -160,14 +160,18 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) => runControllerNonFatal(this, 'lookup_model_catalog_info', () async {
-    var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-    if (info == null) {
-      await gateway.refreshPrices();
-      info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-    }
-    return info;
-  }, null);
+  ) => tryNonFatal<EngineModelCatalogInfo?>(
+    'lookup_model_catalog_info',
+    null,
+    () async {
+      var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+      if (info == null) {
+        await gateway.refreshPrices();
+        info = await gateway.lookupModelCatalogInfo(providerId, modelId);
+      }
+      return info;
+    },
+  );
 
   // --- Export / Import & Storage File Manager ---
 
@@ -623,7 +627,6 @@ mixin FolioMediaMixin on FolioControllerBase {
       pending.complete(true);
       return;
     }
-    session.chatState.dictationSeq++;
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
@@ -678,11 +681,11 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wavBytes.isNotEmpty) {
-          await BistreDesktopHost.playWavBytes(
+          final played = await BistreDesktopHost.playWavBytes(
             wavBytes,
             waitForCompletion: true,
           );
-          return;
+          if (played) return;
         }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
