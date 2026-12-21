@@ -586,12 +586,12 @@ void main() {
             s.t(L10nKey.settingsBudgetApplyAmount),
           ),
         );
-        expect(t.widget<QuillInput>(hexInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(hexInput).errorText, hexErr);
         expect(_hasLiveRegion(find.text(hexErr)), isTrue);
 
         await t.enterText(editable, '#8B5014');
         await t.pump();
-        expect(t.widget<QuillInput>(hexInput).hasError, isFalse);
+        expect(t.widget<QuillInput>(hexInput).errorText, isNull);
         expect(find.text(hexErr), findsNothing);
         await tapScrolled(
           t,

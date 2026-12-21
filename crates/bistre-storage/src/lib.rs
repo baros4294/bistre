@@ -138,8 +138,6 @@ pub struct StorageHandle {
     latest_cursor: Arc<AtomicU64>,
     /// Bounded full-event ring buffer for lossless reconnect replay (`A-034`).
     event_ring: Arc<harness_recovery::EventReplayRing>,
-    /// Tracks whether the one-time bootstrap integrity check succeeded on this handle (`D3-02`).
-    integrity_verified: AtomicBool,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
     /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
@@ -231,7 +229,6 @@ impl StorageHandle {
             read_pool,
             latest_cursor: Arc::new(AtomicU64::new(seed_cursor)),
             event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
-            integrity_verified: AtomicBool::new(true),
             fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
             fts_secure_delete,
             write_commits: Arc::new(AtomicU64::new(0)),
@@ -244,12 +241,6 @@ impl StorageHandle {
     #[must_use]
     pub fn write_commit_count(&self) -> u64 {
         self.write_commits.load(Ordering::Acquire)
-    }
-
-    /// Whether the one-time bootstrap integrity verification completed during `open`.
-    #[must_use]
-    pub fn bootstrap_integrity_verified(&self) -> bool {
-        self.integrity_verified.load(Ordering::Acquire)
     }
 
     /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
@@ -337,11 +328,6 @@ impl StorageHandle {
     /// truncation (`wal_checkpoint(TRUNCATE)`) never gets pinned by cached statements.
     pub fn quiesce_read_pool(&self) -> ReadPoolQuiesceGuard {
         self.read_pool.quiesce()
-    }
-
-    /// Drops idle pooled readers immediately without blocking subsequent reads.
-    pub fn drain_read_pool(&self) {
-        self.read_pool.drain_idle();
     }
 
     /// Returns live WAL and count diagnostics.
