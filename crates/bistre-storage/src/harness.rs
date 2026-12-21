@@ -855,6 +855,7 @@ fn write_staged_chunks(
 #[path = "harness_records.rs"]
 mod records;
 
+pub use records::AttachmentRef;
 pub(crate) use records::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
 
 #[cfg(test)]

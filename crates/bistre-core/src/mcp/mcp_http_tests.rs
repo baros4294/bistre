@@ -470,7 +470,7 @@ fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
 }
 
 #[tokio::test]
-async fn discover_protected_resource_blocks_backslash_authority_ssrf() -> TestResult {
+async fn post_form_strict_blocks_backslash_authority_ssrf() -> TestResult {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -482,16 +482,12 @@ async fn discover_protected_resource_blocks_backslash_authority_ssrf() -> TestRe
     });
 
     let transport = McpHttpTransport::new();
-    let header =
-        format!(r#"Bearer resource_metadata="http://169.254.169.254:{port}\\@127.0.0.1/meta""#);
-    let err = crate::mcp::oauth::discover_protected_resource(
-        &transport,
-        "https://mcp.example.invalid",
-        Some(&header),
-    )
-    .await
-    .err()
-    .ok_or("backslash resource_metadata must fail closed")?;
+    let bad_url = format!(r"http://169.254.169.254:{port}\@127.0.0.1/token");
+    let err = transport
+        .post_form_strict(&bad_url, &[], 4096, true)
+        .await
+        .err()
+        .ok_or("backslash token endpoint must fail closed")?;
     assert_eq!(err.key, DiagnosticKey::NetworkDestinationBlocked);
     assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     server.abort();
