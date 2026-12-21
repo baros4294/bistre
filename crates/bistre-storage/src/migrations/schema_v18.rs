@@ -12,19 +12,9 @@ use rusqlite::{Connection, Transaction, params};
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS tool_execution_intents (
-    run_id TEXT NOT NULL,
-    tool_call_id TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL,
-    replay_safe INTEGER NOT NULL DEFAULT 0,
-    state TEXT NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (run_id, tool_call_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state
-    ON tool_execution_intents (state, updated_at_ms);
+const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id));
+CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);
 ";
 
 /// Lifecycle state of one persisted tool-execution intent row (`v18`).

@@ -7,20 +7,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// v14 -> v15 (additive): `WITHOUT ROWID` append-only streaming chunk journal for O(1) WAL writes.
-pub(crate) const SCHEMA_V15_AGENT_RUN_CHUNKS_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS agent_run_chunks (
-    run_id TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'text',
-    seq INTEGER NOT NULL,
-    chunk TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (run_id, kind, seq),
-    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status
-    ON agent_runs(thread_id, status, created_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent
-    ON nodes(thread_id, parent_id);
+pub(crate) const SCHEMA_V15_AGENT_RUN_CHUNKS_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS agent_run_chunks (run_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq), FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status ON agent_runs(thread_id, status, created_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes(thread_id, parent_id);
 ";
 
 pub(crate) const WAL_FLUSH_BYTES_HARD: usize = 65_536;
