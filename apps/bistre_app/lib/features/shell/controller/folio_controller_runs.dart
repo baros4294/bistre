@@ -7,7 +7,6 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -353,41 +352,37 @@ mixin FolioRunsMixin on FolioControllerBase {
       ..value = nodeId;
   }
 
-  Future<void> _jumpToNodeWindow(String threadId, String nodeId) async {
+  Future<void> _jumpToNodeWindow(
+    String threadId,
+    String nodeId,
+  ) => runNonFatal<void>('reveal_node_window', () async {
     const int kJumpBefore = 30;
-    try {
-      final window = await gateway.listNodesWindowAround(
-        threadId: threadId,
-        anchorNodeId: nodeId,
-        before: kJumpBefore + 1,
-      );
-      if (session.disposed ||
-          threadStore.activeThread?.id != threadId ||
-          window.isEmpty) {
-        return;
-      }
-      final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
-      final trimmed = hasEarlier ? window.sublist(1) : window;
-      threadStore.nodes = ThreadStore.mergeNodeWindow(
-        threadStore.nodes,
-        trimmed,
-      );
-      threadStore.hasEarlierNodes = hasEarlier;
-      threadStore.selectedChildIndex.remove('__root__');
-      threadStore.branchSelectionVersion++;
-      if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
-      notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('reveal_node_window', e);
+    final window = await gateway.listNodesWindowAround(
+      threadId: threadId,
+      anchorNodeId: nodeId,
+      before: kJumpBefore + 1,
+    );
+    if (session.disposed ||
+        threadStore.activeThread?.id != threadId ||
+        window.isEmpty) {
+      return;
     }
-  }
+    final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
+    final trimmed = hasEarlier ? window.sublist(1) : window;
+    threadStore.nodes = ThreadStore.mergeNodeWindow(threadStore.nodes, trimmed);
+    threadStore.hasEarlierNodes = hasEarlier;
+    threadStore.selectedChildIndex.remove('__root__');
+    threadStore.branchSelectionVersion++;
+    if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
+    notify(StoreMask.thread);
+  }, null);
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    return guardControllerBool(this, () async {
+    return guardOr<bool>(false, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
@@ -446,7 +441,7 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    await runControllerNonFatal<void>(this, 'android_fgs_sync', () async {
+    await runNonFatal<void>('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,

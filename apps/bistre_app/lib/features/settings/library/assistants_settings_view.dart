@@ -211,44 +211,33 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
 
   void _loadAssistant(EngineAssistant a) {
     _selectedId = a.id;
-    _creating = false;
-    _iconPickerOpen = false;
-    _nameRequiredError = false;
-    _maxTokensError = false;
-    _syncedName = a.name;
-    _syncedSubtitle = a.roleSubtitle;
-    _syncedPrompt = a.systemPrompt;
-    _syncedModel = a.defaultModelId;
-    _syncedMaxTokens = a.maxOutputTokens?.toString() ?? '';
-    _ctrl(_AssistantField.name).text = a.name;
-    _ctrl(_AssistantField.subtitle).text = a.roleSubtitle;
-    _ctrl(_AssistantField.prompt).text = a.systemPrompt;
+    _creating = _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
+    _syncedName = _ctrl(_AssistantField.name).text = a.name;
+    _syncedSubtitle = _ctrl(_AssistantField.subtitle).text = a.roleSubtitle;
+    _syncedPrompt = _ctrl(_AssistantField.prompt).text = a.systemPrompt;
+    _syncedModel = _ctrl(_AssistantField.model).text = a.defaultModelId;
+    _syncedMaxTokens = _ctrl(_AssistantField.maxTokens).text =
+        a.maxOutputTokens?.toString() ?? '';
     _ctrl(_AssistantField.greeting).clear();
     unawaited(_loadGreeting(a.id));
     _iconSlug = a.iconSlug;
     _ctrl(_AssistantField.emoji).text =
         AssistantIcon.emojiFromSlug(a.iconSlug) ?? '';
     _defaultProviderId = a.defaultProviderId;
-    _ctrl(_AssistantField.model).text = a.defaultModelId;
     _temperatureMilli = a.temperatureMilli;
     _topPMilli = a.topPMilli;
-    _ctrl(_AssistantField.maxTokens).text = _syncedMaxTokens;
     _toolConfig = widget.controller.assistantToolsFor(a.id);
   }
 
   void _startNew() {
     _selectedId = null;
     _creating = true;
-    _iconPickerOpen = false;
-    _nameRequiredError = false;
-    _maxTokensError = false;
+    _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
     for (final c in _fields.ctrls) {
       c.clear();
     }
-    _iconSlug = '';
-    _defaultProviderId = '';
-    _temperatureMilli = null;
-    _topPMilli = null;
+    _iconSlug = _defaultProviderId = '';
+    _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     restoreFocusNextFrame(_node(_AssistantField.name));
   }
@@ -405,6 +394,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (mounted) setState(() {});
   }
 
+  String _editorTitle(BistreLocalizationController l10n) => _creating
+      ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
+      : l10n.t(L10nKey.settingsAssistantsEditTitle);
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -414,9 +407,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       return buildInlineEditorDialog(
         context,
         controller: ctrl,
-        title: _creating
-            ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
-            : l10n.t(L10nKey.settingsAssistantsEditTitle),
+        title: _editorTitle(l10n),
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
@@ -443,65 +434,54 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     );
   }
 
-  Widget _assistantTile(
-    BistreThemeData theme,
-    EngineAssistant a, {
-    required bool selected,
-    required bool cardRow,
-    required VoidCallback onTap,
-  }) => SettingsEntityTile(
-    label: a.name,
-    subtitle: a.roleSubtitle,
-    selected: selected,
-    cardRow: cardRow,
-    leading: AssistantIcon(
-      iconSlug: a.iconSlug,
-      size: 17,
-      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
-    ),
-    onTap: onTap,
-  );
-
   Widget _buildList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool phone = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.sidebarAddAssistant),
-          primary: _creating && !phone,
-          icon: BistreUiIcon.plus,
-          iconColor: (_creating && !phone)
-              ? theme.onAccentWax
-              : theme.accentBrass,
-          onPressed: () => setState(() {
-            _startNew();
-            _mobileShowingDetail = true;
-          }),
-        ),
-        const SizedBox(height: BistreSpacing.s12),
-        if (ctrl.assistants.isNotEmpty)
-          ...buildSettingsEntityList<EngineAssistant>(
-            ctrl.assistants,
-            phone: phone,
-            itemBuilder: (a, cardRow) => _assistantTile(
-              theme,
-              a,
-              selected: !cardRow && !_creating && _selectedId == a.id,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.sidebarAddAssistant),
+        primary: _creating && !phone,
+        icon: BistreUiIcon.plus,
+        iconColor: (_creating && !phone)
+            ? theme.onAccentWax
+            : theme.accentBrass,
+        onPressed: () => setState(() {
+          _startNew();
+          _mobileShowingDetail = true;
+        }),
+      ),
+      const SizedBox(height: BistreSpacing.s12),
+      if (ctrl.assistants.isNotEmpty)
+        ...buildSettingsEntityList<EngineAssistant>(
+          ctrl.assistants,
+          phone: phone,
+          itemBuilder: (a, cardRow) {
+            final selected = !cardRow && !_creating && _selectedId == a.id;
+            return SettingsEntityTile(
+              label: a.name,
+              subtitle: a.roleSubtitle,
+              selected: selected,
               cardRow: cardRow,
+              leading: AssistantIcon(
+                iconSlug: a.iconSlug,
+                size: 17,
+                color: selected || cardRow
+                    ? theme.accentBrass
+                    : theme.inkSecondary,
+              ),
               onTap: () => setState(() {
                 _loadAssistant(a);
                 if (cardRow) _mobileShowingDetail = true;
               }),
-            ),
-          ),
-      ],
-    );
-  }
+            );
+          },
+        ),
+    ],
+  );
 
   Widget _milliSliderRow(
     BistreLocalizationController l10n,
@@ -547,11 +527,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.inlineModal) ...[
-          SettingsPageHeader(
-            title: _creating
-                ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
-                : l10n.t(L10nKey.settingsAssistantsEditTitle),
-          ),
+          SettingsPageHeader(title: _editorTitle(l10n)),
           const SizedBox(height: BistreSpacing.s16),
         ],
         if (widget.inlineModal ? _confirmDiscard : _isDirty)

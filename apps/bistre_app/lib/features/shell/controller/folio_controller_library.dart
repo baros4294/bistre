@@ -164,7 +164,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardControllerOrNull<String>(this, () async {
+    return guardOr<String?>(null, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),

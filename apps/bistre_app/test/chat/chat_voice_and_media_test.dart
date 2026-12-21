@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -598,6 +599,61 @@ void main() {
           expect(spoken, ['Hello from Bistre']);
         }
       });
+    },
+  );
+
+  testWidgets(
+    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        await pumpFresh(
+          tester,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('labeled-dot'),
+                  reduceMotionOverride: true,
+                  semanticsLabel: 'Replying',
+                ),
+              ),
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('decorative-dot'),
+                  reduceMotionOverride: true,
+                ),
+              ),
+            ],
+          ),
+        );
+        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
+        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
+        expect(
+          find.descendant(of: labeled, matching: find.byType(Semantics)),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(labeled).getSemanticsData().label,
+          'Replying',
+        );
+        expect(
+          find.descendant(
+            of: decorative,
+            matching: find.byType(ExcludeSemantics),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(decorative).getSemanticsData().label,
+          isEmpty,
+        );
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

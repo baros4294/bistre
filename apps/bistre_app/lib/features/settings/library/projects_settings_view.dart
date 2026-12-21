@@ -84,16 +84,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _syncFromController();
   }
 
-  bool get _isDirty {
-    if (_selectedId.isEmpty) {
-      return _fields.ctrls[0].text.isNotEmpty ||
-          _fields.ctrls[1].text.isNotEmpty ||
-          _folderPath.isNotEmpty;
-    }
-    return _fields.ctrls[0].text != _syncedName ||
-        _fields.ctrls[1].text != _syncedInstructions ||
-        _folderPath != _syncedFolder;
-  }
+  bool get _isDirty => _selectedId.isEmpty
+      ? _fields.ctrls[0].text.isNotEmpty ||
+            _fields.ctrls[1].text.isNotEmpty ||
+            _folderPath.isNotEmpty
+      : _fields.ctrls[0].text != _syncedName ||
+            _fields.ctrls[1].text != _syncedInstructions ||
+            _folderPath != _syncedFolder;
 
   EngineProject? _selectedProject(FolioController ctrl) =>
       ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
@@ -106,17 +103,20 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     createdAtMs: _selectedProject(ctrl)?.createdAtMs ?? 0,
   );
 
+  String _editorTitle(BistreLocalizationController l10n) => _selectedId.isEmpty
+      ? l10n.t(L10nKey.settingsProjectsNew)
+      : l10n.t(L10nKey.settingsProjectsEditTitle);
+
   void _flushDirtyExisting() {
     if (_selectedId.isEmpty ||
         !_isDirty ||
         _fields.ctrls[0].text.trim().isEmpty) {
       return;
     }
-    final ctrl = widget.controller;
     _syncedName = _fields.ctrls[0].text;
     _syncedInstructions = _fields.ctrls[1].text;
     _syncedFolder = _folderPath;
-    unawaited(ctrl.saveProject(_draftProject(ctrl)));
+    unawaited(widget.controller.saveProject(_draftProject(widget.controller)));
   }
 
   void _discardDirty() {
@@ -301,9 +301,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return buildInlineEditorDialog(
         context,
         controller: ctrl,
-        title: _selectedId.isEmpty
-            ? l10n.t(L10nKey.settingsProjectsNew)
-            : l10n.t(L10nKey.settingsProjectsEditTitle),
+        title: _editorTitle(l10n),
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
@@ -390,11 +388,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.inlineModal) ...[
-          SettingsPageHeader(
-            title: creating
-                ? l10n.t(L10nKey.settingsProjectsNew)
-                : l10n.t(L10nKey.settingsProjectsEditTitle),
-          ),
+          SettingsPageHeader(title: _editorTitle(l10n)),
           const SizedBox(height: BistreSpacing.s16),
         ],
         if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))

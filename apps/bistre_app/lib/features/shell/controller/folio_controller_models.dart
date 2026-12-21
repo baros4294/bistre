@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
+import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -315,4 +316,31 @@ String defaultExportFileName(String? title, String format) {
       .trim()
       .replaceAll(' ', '-');
   return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
+}
+
+/// Shared async error-handling helpers for `FolioController` mixins.
+extension FolioControllerGuardExt on FolioControllerBase {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(false, () async {
+        await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+        return true;
+      }, threadId: threadId);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
+    String? threadId,
+  }) async {
+    try {
+      return await action();
+    } catch (e) {
+      fail(e, threadId: threadId);
+      return fallback;
+    }
+  }
 }
