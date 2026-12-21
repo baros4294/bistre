@@ -8,9 +8,13 @@ import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dar
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
+import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -538,7 +542,50 @@ void main() {
       expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
     },
   );
+
+  testWidgets(
+    'Scoped sub-tabs isolate content across Agent, Appearance, and Updates',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        Finder f(L10nKey k) => find.text(s.t(k));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
+        expect(_anchorFinder('agent.mcp'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
+        expect(_anchorFinder('agent.mcp'), findsOneWidget);
+        expect(_anchorFinder('agent.persistent_mode'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMemorySchedules));
+        expect(find.byType(MemorySkillsSettingsView), findsOneWidget);
+
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        expect(find.byType(AppearancePreviewCard), findsOneWidget);
+        expect(find.byType(LanguageSettingsView), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabAppearanceProfileLanguage));
+        expect(find.byType(LanguageSettingsView), findsOneWidget);
+        await _tapSubTab(t, f(L10nKey.settingsTabShortcuts));
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+
+        await openSettingsTab(t, c, SettingsTab.updates);
+        expect(_anchorFinder('updates.current_version'), findsOneWidget);
+        expect(_anchorFinder('updates.data_dir'), findsNothing);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        expect(_anchorFinder('updates.data_dir'), findsOneWidget);
+        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesSync));
+        expect(find.byType(SnapshotSyncSection), findsOneWidget);
+      });
+    },
+  );
 }
+
+Future<void> _tapSubTab(WidgetTester t, Finder f) async {
+  await t.tap(f);
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
+}
+
+Finder _anchorFinder(String anchorKey) => find.byWidgetPredicate(
+  (w) => w is BistreSettingAnchor && w.anchorKey == anchorKey,
+);
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
   totalRequests: 4,

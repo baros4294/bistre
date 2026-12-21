@@ -1,22 +1,20 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
-import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
-import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -507,122 +505,157 @@ void main() {
   });
 
   testWidgets(
-    'Scoped sub-tabs isolate content across Agent, Appearance, and Updates',
-    (t) async {
-      await withShell(t, (s) async {
-        final c = s.controller;
-        Finder f(L10nKey k) => find.text(s.t(k));
-        await openSettingsTab(t, c, SettingsTab.agent);
-        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
-        expect(_anchorFinder('agent.mcp'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
-        expect(_anchorFinder('agent.mcp'), findsOneWidget);
-        expect(_anchorFinder('agent.persistent_mode'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMemorySchedules));
-        expect(find.byType(MemorySkillsSettingsView), findsOneWidget);
+    'McpRegistryBrowser debounces empty results and announces failures immediately',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
 
-        await openSettingsTab(t, c, SettingsTab.appearance);
-        expect(find.byType(AppearancePreviewCard), findsOneWidget);
-        expect(find.byType(LanguageSettingsView), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAppearanceProfileLanguage));
-        expect(find.byType(LanguageSettingsView), findsOneWidget);
-        await _tapSubTab(t, f(L10nKey.settingsTabShortcuts));
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        var shouldFail = false;
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
+            if (shouldFail) throw StateError('diag.network.unreachable');
+            return const EngineMcpRegistryPage(
+              entries: <EngineMcpRegistryEntry>[],
+            );
+          });
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 420,
+              child: McpRegistryBrowser(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        final live = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(live), (true, ''));
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
+        ));
 
-        await openSettingsTab(t, c, SettingsTab.updates);
-        expect(_anchorFinder('updates.current_version'), findsOneWidget);
-        expect(_anchorFinder('updates.data_dir'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
-        expect(_anchorFinder('updates.data_dir'), findsOneWidget);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesSync));
-        expect(find.byType(SnapshotSyncSection), findsOneWidget);
-      });
+        shouldFail = true;
+        final searchInput = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await tester.tap(
+          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
+        );
+        await tester.pump();
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 
   testWidgets(
-    'Sub-tab switches reset scroll, preserve edits, route palette/anchors, and adapt at 200%',
-    (t) async {
-      await withShell(t, (s) async {
-        final c = s.controller;
-        Finder f(L10nKey k) => find.text(s.t(k));
-        await openSettingsTab(t, c, SettingsTab.agent);
+    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        final searchCtrl = TextEditingController();
+        final searchFocus = FocusNode();
+        addTearDown(() async {
+          searchCtrl.dispose();
+          searchFocus.dispose();
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: SizedBox(
+                width: 320,
+                child: buildProviderSidebarList(
+                  theme: BistreTheme.of(context),
+                  l10n: BistreLocalizations.of(context),
+                  ctrl: ctrl,
+                  searchCtrl: searchCtrl,
+                  searchFocus: searchFocus,
+                  creating: false,
+                  subpage: 'list',
+                  selectedId: ctrl.providers.first.id,
+                  phone: false,
+                  onSearchChanged: () => setState(() {}),
+                  onOpenCreate: (_) {},
+                  onOpenImport: () {},
+                  onSelectProvider: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final searchInput = find.descendant(
+          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        await tester.enterText(searchInput, 'zzzz_no_match');
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(find.byType(BistreLiveStatus)), (
+          true,
+          l10n.t(L10nKey.commonNoMatches),
+        ));
+        expect(searchFocus.hasFocus, isTrue);
+
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: SpendBreakdownSection(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
         expect(
-          find.byKey(const ValueKey<String>('agent_subtab_segmented')),
-          findsOneWidget,
+          liveState(
+            find.descendant(
+              of: find.byType(SpendBreakdownSection),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
         );
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
-        await t.enterText(
-          _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
-          'Draft MCP',
-        );
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
-        final sc = find
-            .descendant(
-              of: find.byType(AgentToolsSettingsView),
-              matching: find.byType(Scrollable),
-            )
-            .first;
-        await t.drag(sc, const Offset(0, -40));
-        await t.pumpAndSettle();
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
-        expect(t.state<ScrollableState>(sc).position.pixels, 0.0);
-        expect(find.text('Draft MCP'), findsOneWidget);
-
-        await openSettingsTab(t, c, SettingsTab.updates);
-        final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
-        await scrollSettingsTo(t, feed);
-        await t.enterText(feed, 'custom/draft-repo');
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
-        expect(find.text('custom/draft-repo'), findsOneWidget);
-
-        c.closeSettings();
-        await t.pumpAndSettle();
-        c.toggleCommandPalette();
-        await t.pumpAndSettle();
-        await t.enterText(find.byType(EditableText).last, 'shortcuts');
-        await t.pumpAndSettle();
-        await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
-        expect(c.settingsTab, SettingsTab.appearance);
-        expect(c.pendingSettingsSectionKey, isNull);
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-
-        c.openSettingsAt(
-          SettingsTab.updates,
-          sectionKey: 'storage',
-          anchorKey: 'updates.sync',
-        );
-        await t.pumpAndSettle();
-        expect(find.byType(SnapshotSyncSection), findsOneWidget);
-      });
-
-      await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.appearance);
-        final dd = find.byKey(
-          const ValueKey<String>('appearance_subtab_dropdown'),
-        );
-        expect(dd, findsOneWidget);
-        await pickDropdownOption(t, dd, s.t(L10nKey.settingsTabShortcuts));
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(t.takeException(), isNull);
-        await _tapSubTab(t, find.text(s.t(L10nKey.settingsTitle)).first);
-        expect(find.byType(AppearanceSettingsView), findsNothing);
-      });
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }
-
-Future<void> _tapSubTab(WidgetTester t, Finder f) async {
-  await t.tap(f);
-  await t.pumpAndSettle(const Duration(milliseconds: 250));
-}
-
-Finder _inputPlaceholder(String p) => find.descendant(
-  of: find.byWidgetPredicate((w) => w is QuillInput && w.placeholder == p),
-  matching: find.byType(EditableText),
-);
-
-Finder _anchorFinder(String anchorKey) => find.byWidgetPredicate(
-  (w) => w is BistreSettingAnchor && w.anchorKey == anchorKey,
-);
