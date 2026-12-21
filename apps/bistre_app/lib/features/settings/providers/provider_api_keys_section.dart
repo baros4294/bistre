@@ -186,6 +186,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
                       ? L10nKey.providerFieldApiKeyPlaceholder
                       : L10nKey.providerKeyAddPlaceholder,
                 ),
+                semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
                 maxLines: showKey ? 3 : 1,
                 obscureText: !showKey,
                 submitOnEnter: false,

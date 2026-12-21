@@ -4376,9 +4376,30 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_key_label": {
+      "message": "Tên biến",
+      "context": "Accessible label for the MCP stdio environment variable name field",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.agent.mcp_env_key_placeholder": {
       "message": "VARIABLE_NAME",
       "context": "Placeholder for an MCP stdio environment variable name",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_required": {
+      "message": "Nhập tên biến và giá trị.",
+      "context": "Inline validation error when adding an MCP environment variable with both fields empty",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_env_val_label": {
+      "message": "Giá trị biến",
+      "context": "Accessible label for the MCP stdio environment variable value field",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -5008,6 +5029,13 @@
         }
       }
     },
+    "settings.appearance.custom_accent_hex": {
+      "message": "Màu nhấn tùy chỉnh",
+      "context": "Accessible label for the custom accent hex color text input in Appearance settings",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.appearance.customize_surfaces": {
       "message": "Tùy chỉnh màu sắc",
       "context": "Disclosure row expanding per-surface custom theme colors",
@@ -5083,6 +5111,20 @@
       "context": "Group header in font picker clarifying system fonts are read from the OS",
       "tone": "calm_editorial",
       "max_chars": 52,
+      "placeholders": {}
+    },
+    "settings.appearance.hex_color_label": {
+      "message": "Mã màu hex",
+      "context": "Accessible label for the hex color text input inside the color picker",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.appearance.invalid_hex_color": {
+      "message": "Nhập mã màu hex 6 chữ số như #8B5014",
+      "context": "Inline validation error when a user submits an invalid hex color string",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.appearance.layout": {

@@ -32,6 +32,7 @@ class ModelPickerField extends StatefulWidget {
     required this.focusNode,
     required this.placeholder,
     required this.onSelectedModel,
+    this.semanticsLabel,
   });
 
   final FolioController controller;
@@ -40,6 +41,7 @@ class ModelPickerField extends StatefulWidget {
   final FocusNode focusNode;
   final String placeholder;
   final ValueChanged<String> onSelectedModel;
+  final String? semanticsLabel;
 
   @override
   State<ModelPickerField> createState() => _ModelPickerFieldState();
@@ -258,6 +260,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               controller: widget.textController,
               focusNode: widget.focusNode,
               placeholder: widget.placeholder,
+              semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
               tapRegionGroupId: _tapGroup,
               maxLines: 1,
               onSubmitted: _submit,
@@ -267,7 +270,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                     : BistreUiIcon.chevronDown,
                 size: 13,
                 dimension: 28,
-                semanticsLabel: widget.placeholder,
+                semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
                 onPressed: _toggleFromChevron,
               ),
               onChanged: (_) {

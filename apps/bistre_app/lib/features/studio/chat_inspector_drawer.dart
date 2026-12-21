@@ -291,6 +291,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         providerId: ctrl.activeProvider?.id ?? '',
                         textController: _modelOverrideCtrl,
                         focusNode: _modelOverrideFocus,
+                        semanticsLabel: l10n.t(L10nKey.providerFieldModel),
                         placeholder: ctrl.activeModelId.isNotEmpty
                             ? ctrl.activeModelId
                             : l10n.t(L10nKey.providerFieldModelPlaceholder),
@@ -318,6 +319,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         focusNode: _promptFocus,
                         placeholder: l10n.t(
                           L10nKey.chatInspectorOverridePromptHint,
+                        ),
+                        semanticsLabel: l10n.t(
+                          L10nKey.chatInspectorOverridePrompt,
                         ),
                         minLines: 3,
                         submitOnEnter: false,

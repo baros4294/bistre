@@ -135,6 +135,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   controller: _objCtrl,
                   focusNode: _objFocus,
                   placeholder: l10n.t(L10nKey.studioSectionGoals),
+                  semanticsLabel: l10n.t(L10nKey.studioSectionGoals),
                   minLines: 2,
                   maxLines: 4,
                   onSubmitted: _commitEdit,
@@ -164,15 +165,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 6,
-                          ),
-                          child: InkText(
-                            '$_editMaxChecks',
-                            role: InkTextRole.labelStrong,
-                          ),
+                        const SizedBox(width: 6),
+                        InkText(
+                          '$_editMaxChecks',
+                          role: InkTextRole.labelStrong,
                         ),
+                        const SizedBox(width: 6),
                         BistreIconButton(
                           icon: BistreUiIcon.chevronEnd,
                           size: 12,

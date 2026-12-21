@@ -168,6 +168,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
   final FocusNode _hexFocus = FocusNode();
   bool _svFocused = false;
   bool _hueFocused = false;
+  bool _hexInvalid = false;
   String? _pendingFrameHex;
   bool _frameEmitScheduled = false;
 
@@ -211,7 +212,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       value: next.value.clamp(0.0, 1.0),
     );
     final hex = clamped.toHex();
-    setState(() => _hsv = clamped);
+    setState(() {
+      _hsv = clamped;
+      _hexInvalid = false;
+    });
     if (!_hexFocus.hasFocus && !isImeComposing(_hexCtrl.value)) {
       _hexCtrl.text = hex;
     }
@@ -244,12 +248,27 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
 
   void _onHexInputChanged(String raw) {
     final parsed = BistreAccentOption.tryParseHex(raw);
-    if (parsed == null) return;
+    if (parsed == null) {
+      if (_hexInvalid) setState(() => _hexInvalid = false);
+      return;
+    }
     final next = BistreHsv.fromColor(parsed);
     final hex = next.toHex();
-    setState(() => _hsv = next);
+    setState(() {
+      _hsv = next;
+      _hexInvalid = false;
+    });
     widget.onChanged(hex);
     widget.onChangeEnd?.call(hex);
+  }
+
+  void _onHexInputSubmitted() {
+    final parsed = BistreAccentOption.tryParseHex(_hexCtrl.text);
+    if (parsed == null) {
+      setState(() => _hexInvalid = true);
+      return;
+    }
+    _onHexInputChanged(_hexCtrl.text);
   }
 
   void _onSvPointer(
@@ -594,11 +613,15 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                   controller: _hexCtrl,
                   focusNode: _hexFocus,
                   placeholder: l10n.t(L10nKey.placeholderHexColor),
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsAppearanceHexColorLabel,
+                  ),
+                  hasError: _hexInvalid,
                   maxLines: 1,
                   compact: true,
                   submitOnEnter: false,
                   onChanged: _onHexInputChanged,
-                  onSubmitted: () => _onHexInputChanged(_hexCtrl.text),
+                  onSubmitted: _onHexInputSubmitted,
                 ),
               ),
             ),
@@ -612,6 +635,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
               ),
           ],
         ),
+        if (_hexInvalid)
+          QuillInlineError(
+            message: l10n.t(L10nKey.settingsAppearanceInvalidHexColor),
+          ),
       ],
     );
 

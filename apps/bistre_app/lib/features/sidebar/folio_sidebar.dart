@@ -290,6 +290,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                                 placeholder: l10n.t(
                                   L10nKey.sidebarFilterPlaceholder,
                                 ),
+                                semanticsLabel: l10n.t(
+                                  L10nKey.sidebarFilterPlaceholder,
+                                ),
                                 maxLines: 1,
                                 submitOnEnter: false,
                                 frameless: true,
@@ -620,6 +623,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 controller: _renameController,
                 focusNode: _renameFocus,
                 placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
+                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                 maxLines: 1,
                 compact: true,
                 onSubmitted: () => _commitRename(thread.id),

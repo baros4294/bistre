@@ -92,9 +92,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final providerId = widget.provider.id;
     setState(() => _cfg = next);
     await widget.controller.saveProviderAdvanced(providerId, next);
-    if (mounted && widget.provider.id == providerId) {
-      widget.onSaved(next);
-    }
+    if (mounted && widget.provider.id == providerId) widget.onSaved(next);
   }
 
   String _previewChatUrl(FolioController ctrl, EngineProvider p, String wire) {
@@ -184,6 +182,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               controller: _endpointCtrl,
               focusNode: _endpointFocus,
               placeholder: l10n.t(L10nKey.placeholderEndpointPath),
+              semanticsLabel: l10n.t(L10nKey.settingsProviderEndpointOverride),
               actionLabel: l10n.t(L10nKey.threadSave),
               actionEnabled: loaded,
               onSubmit: () => _patch(

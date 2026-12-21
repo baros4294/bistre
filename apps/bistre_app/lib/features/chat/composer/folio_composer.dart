@@ -405,6 +405,14 @@ class _FolioComposerState extends State<FolioComposer> {
     // action at the end (DESIGN §1.2).
     final compact = isCompactViewport(context);
 
+    final composerPlaceholder = ctrl.isStreaming
+        ? l10n.t(L10nKey.composerSteerPlaceholder)
+        : assistant != null &&
+              !(assistant.isBuiltin &&
+                  assistant.name.trim().toLowerCase() == 'default')
+        ? l10n.t(L10nKey.composerPlaceholderAssistant, {'name': assistant.name})
+        : l10n.t(L10nKey.shellComposerMessageBistre);
+
     final Widget composerField = Focus(
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent || isImeComposing(_textController.value)) {
@@ -472,15 +480,8 @@ class _FolioComposerState extends State<FolioComposer> {
           key: const Key('composer_input'),
           controller: _textController,
           focusNode: widget.focusNode,
-          placeholder: ctrl.isStreaming
-              ? l10n.t(L10nKey.composerSteerPlaceholder)
-              : assistant != null &&
-                    !(assistant.isBuiltin &&
-                        assistant.name.trim().toLowerCase() == 'default')
-              ? l10n.t(L10nKey.composerPlaceholderAssistant, {
-                  'name': assistant.name,
-                })
-              : l10n.t(L10nKey.shellComposerMessageBistre),
+          placeholder: composerPlaceholder,
+          semanticsLabel: composerPlaceholder,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           contentInsertionConfiguration: _contentInsertion,

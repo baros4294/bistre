@@ -72,6 +72,7 @@ void main() {
           controller: ctrl,
           focusNode: focus,
           placeholder: 'Message',
+          semanticsLabel: 'Message',
           onSubmitted: () => submits++,
         ),
       );

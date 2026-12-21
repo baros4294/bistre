@@ -216,6 +216,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                 controller: _customCtrl,
                 focusNode: _customFocus,
                 placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
                 maxLines: 1,
                 compact: true,
                 onSubmitted: _applyCustom,

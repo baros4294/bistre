@@ -58,6 +58,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   bool _prosePickerOpen = false;
   bool _monoPickerOpen = false;
   bool _moreDisplayOpen = false;
+  bool _hexInvalid = false;
   String _proseFilter = '';
   String _monoFilter = '';
   String _syncedName = '';
@@ -97,7 +98,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
   void deactivate() {
     _commitName();
     _commitTypedFontSize();
-    if (_hexCtrl.text.trim().toUpperCase() != _syncedHex) _applyCustomHex();
+    if (_hexCtrl.text.trim().toUpperCase() != _syncedHex) {
+      _applyCustomHex(reportError: false);
+    }
     super.deactivate();
   }
 
@@ -206,9 +209,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }
   }
 
-  void _applyCustomHex() {
+  void _applyCustomHex({bool reportError = true}) {
     final parsed = BistreAccentOption.tryParseHex(_hexCtrl.text);
-    if (parsed == null) return;
+    if (parsed == null) {
+      if (reportError && mounted && !_hexInvalid) {
+        setState(() => _hexInvalid = true);
+      }
+      return;
+    }
+    if (_hexInvalid && mounted) setState(() => _hexInvalid = false);
     final normalized =
         '#${_hexCtrl.text.trim().replaceFirst('#', '').toUpperCase()}';
     _hexCtrl.text = normalized;
@@ -296,6 +305,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               controller: _fontSizeCtrl,
                               focusNode: _fontSizeFocus,
                               placeholder: '',
+                              semanticsLabel: l10n.t(
+                                L10nKey.settingsAppearanceFontSize,
+                              ),
                               maxLines: 1,
                               submitOnEnter: false,
                               onSubmitted: _commitTypedFontSize,
@@ -382,6 +394,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           controller: _nameCtrl,
                           focusNode: _nameFocus,
                           placeholder: l10n.t(L10nKey.settingsProfileName),
+                          semanticsLabel: l10n.t(L10nKey.settingsProfileName),
                           maxLines: 1,
                           compact: true,
                           onSubmitted: _commitName,
@@ -523,6 +536,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                 contrastAgainst: theme.bgCanvas,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onChanged: (hex) {
+                                  if (_hexInvalid) {
+                                    setState(() => _hexInvalid = false);
+                                  }
                                   if (!_hexFocus.hasFocus &&
                                       !isImeComposing(_hexCtrl.value)) {
                                     _hexCtrl.text = hex;
@@ -545,9 +561,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                   placeholder: l10n.t(
                                     L10nKey.placeholderHexColor,
                                   ),
+                                  semanticsLabel: l10n.t(
+                                    L10nKey.settingsAppearanceCustomAccentHex,
+                                  ),
+                                  hasError: _hexInvalid,
                                   maxLines: 1,
                                   submitOnEnter: false,
-                                  onChanged: (_) => setState(() {}),
+                                  onChanged: (_) =>
+                                      setState(() => _hexInvalid = false),
                                   onSubmitted: _applyCustomHex,
                                 ),
                               ),
@@ -560,6 +581,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               ),
                             ],
                           ),
+                          if (_hexInvalid)
+                            SettingsInlineError(
+                              message: l10n.t(
+                                L10nKey.settingsAppearanceInvalidHexColor,
+                              ),
+                            ),
                         ],
                       ),
                     ),

@@ -577,45 +577,44 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        QuillInput(
-          controller: _editCtrl,
-          focusNode: _editFocus,
-          placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
-          maxLines: 6,
-          submitOnEnter: false,
-          onSubmitted: () => unawaited(_submitEdit()),
-        ),
-        const SizedBox(height: 8),
-        // Wraps so a long save label at phone width or 200% text moves to its own line.
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              compact: true,
-              onPressed: () => _setEditing(false),
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      QuillInput(
+        controller: _editCtrl,
+        focusNode: _editFocus,
+        placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
+        semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
+        maxLines: 6,
+        submitOnEnter: false,
+        onSubmitted: () => unawaited(_submitEdit()),
+      ),
+      const SizedBox(height: 8),
+      // Wraps so a long save label at phone width or 200% text moves to its own line.
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.threadCancel),
+            compact: true,
+            onPressed: () => _setEditing(false),
+          ),
+          EngravedButton(
+            label: l10n.t(
+              isAssistant
+                  ? L10nKey.chatActionSaveVersion
+                  : L10nKey.chatActionSaveResend,
             ),
-            EngravedButton(
-              label: l10n.t(
-                isAssistant
-                    ? L10nKey.chatActionSaveVersion
-                    : L10nKey.chatActionSaveResend,
-              ),
-              primary: true,
-              compact: true,
-              onPressed: _saving ? null : () => unawaited(_submitEdit()),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+            primary: true,
+            compact: true,
+            onPressed: _saving ? null : () => unawaited(_submitEdit()),
+          ),
+        ],
+      ),
+    ],
+  );
 
   Widget _buildMetricsFooter(
     BistreThemeData theme,

@@ -9,6 +9,7 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
 import 'ink_primitive_painters.dart';
+import 'quill_input_helpers.dart';
 
 export 'ink_primitive_painters.dart'
     show
@@ -16,19 +17,12 @@ export 'ink_primitive_painters.dart'
         FolioOverlayController,
         ImeSubmitGuard,
         WaxSealStatus;
-
-/// True while an OS IME (Vietnamese Telex/VNI, CJK, Korean Hangul) holds a non-empty
-/// active composing range. Ignores collapsed placeholder ranges.
-bool isImeComposing(TextEditingValue value) =>
-    value.composing.isValid && !value.composing.isCollapsed;
-
-/// Whether the currently focused `EditableText` has an active IME composition.
-bool isPrimaryFocusImeComposing() {
-  final ctx = FocusManager.instance.primaryFocus?.context;
-  if (ctx == null || !ctx.mounted) return false;
-  final editable = ctx.findAncestorWidgetOfExactType<EditableText>();
-  return editable != null && isImeComposing(editable.controller.value);
-}
+export 'quill_input_helpers.dart'
+    show
+        QuillInlineError,
+        QuillSelectionGestureDetectorBuilder,
+        isImeComposing,
+        isPrimaryFocusImeComposing;
 
 /// 1. `BistreScaffold`: Edge-to-edge inset-safe page shell (Android 15/16 compliant).
 class BistreScaffold extends StatelessWidget {
@@ -427,6 +421,7 @@ class QuillInput extends StatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.placeholder,
+    required this.semanticsLabel,
     required this.onSubmitted,
     this.onChanged,
     this.maxLines = 5,
@@ -437,14 +432,19 @@ class QuillInput extends StatefulWidget {
     this.compact = false,
     this.onTapOutside,
     this.tapRegionGroupId = EditableText,
-    this.semanticsLabel,
+    this.errorText,
+    this.hasError = false,
     this.contentInsertionConfiguration,
     this.trailing,
-  });
+  }) : assert(
+         semanticsLabel != '',
+         'QuillInput requires a non-empty semanticsLabel.',
+       );
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final String placeholder;
+  final String semanticsLabel;
   final VoidCallback onSubmitted;
   final ValueChanged<String>? onChanged;
   final int maxLines;
@@ -455,7 +455,8 @@ class QuillInput extends StatefulWidget {
   final bool compact;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
-  final String? semanticsLabel;
+  final String? errorText;
+  final bool hasError;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? trailing;
 
@@ -495,6 +496,10 @@ class _QuillInputState extends State<QuillInput>
   @override
   void initState() {
     super.initState();
+    assert(
+      widget.semanticsLabel.trim().isNotEmpty,
+      'QuillInput requires a non-empty semanticsLabel.',
+    );
     _focused = widget.focusNode.hasFocus;
     _wasEmpty = widget.controller.text.isEmpty;
     _imeGuard.observeComposing(isImeComposing(widget.controller.value));
@@ -548,11 +553,9 @@ class _QuillInputState extends State<QuillInput>
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     _idleCursor.wake(focused: _focused);
-    if (event.logicalKey != LogicalKeyboardKey.enter) {
-      return KeyEventResult.ignored;
-    }
     // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
-    if (isImeComposing(widget.controller.value)) {
+    if (event.logicalKey != LogicalKeyboardKey.enter ||
+        isImeComposing(widget.controller.value)) {
       return KeyEventResult.ignored;
     }
     final keys = HardwareKeyboard.instance;
@@ -600,7 +603,7 @@ class _QuillInputState extends State<QuillInput>
             ),
           ),
         Semantics(
-          label: widget.semanticsLabel ?? widget.placeholder,
+          label: widget.semanticsLabel,
           child: EditableText(
             key: _editableTextKey,
             controller: widget.controller,
@@ -669,13 +672,17 @@ class _QuillInputState extends State<QuillInput>
               trailing,
             ],
           );
+    final err = widget.errorText;
+    final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
       surface = DecoratedBox(
         decoration: BoxDecoration(
           color: theme.bgElevated,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: _focused ? theme.accentBrass : theme.borderControl,
+            color: hasError
+                ? theme.statusErr
+                : (_focused ? theme.accentBrass : theme.borderControl),
             width: _focused ? 1.8 : 1,
           ),
         ),
@@ -702,11 +709,20 @@ class _QuillInputState extends State<QuillInput>
     }
     if (trailing == null) surface = wrapEditor(surface);
 
-    return Focus(
+    final field = Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: _handleKeyEvent,
       child: surface,
+    );
+    if (err == null || err.isEmpty) return field;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        field,
+        QuillInlineError(message: err),
+      ],
     );
   }
 }

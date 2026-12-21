@@ -680,6 +680,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                 textController: _ctrl(_AssistantField.model),
                 focusNode: _node(_AssistantField.model),
                 placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
+                semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) =>
                     setState(() => _ctrl(_AssistantField.model).text = id),
               ),
