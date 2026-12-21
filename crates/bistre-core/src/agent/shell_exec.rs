@@ -138,12 +138,31 @@ fn has_flag_prefix(arg: &str, flags: &[&str]) -> bool {
     })
 }
 
+fn has_short_flag(arg: &str, blocked_shorts: &[char]) -> bool {
+    arg.strip_prefix('-')
+        .filter(|rest| !rest.is_empty() && !rest.starts_with('-'))
+        .is_some_and(|rest| rest.chars().any(|ch| blocked_shorts.contains(&ch)))
+}
+
+fn has_blocked_flag(argv: &[&str], long_flags: &[&str], short_flags: &[char]) -> bool {
+    argv.iter()
+        .any(|a| has_flag_prefix(a, long_flags) || has_short_flag(a, short_flags))
+}
+
+fn has_long_flag_or_abbrev(arg: &str, blocked_longs: &[&str], allowed_exact: &[&str]) -> bool {
+    has_flag_prefix(arg, blocked_longs)
+        || arg.split('=').next().is_some_and(|name| {
+            name.starts_with("--")
+                && name.len() > 2
+                && !allowed_exact.contains(&name)
+                && blocked_longs.iter().any(|b| b.starts_with(name))
+        })
+}
+
 fn has_dangerous_git_arg(argv: &[&str]) -> bool {
-    const BLOCKED_GIT_FLAGS: &[&str] = &[
-        "-c",
+    const BLOCKED_GIT_LONG_FLAGS: &[&str] = &[
         "--config",
         "--config-env",
-        "-C",
         "--git-dir",
         "--work-tree",
         "--exec-path",
@@ -154,12 +173,11 @@ fn has_dangerous_git_arg(argv: &[&str]) -> bool {
         "--textconv",
         "--paginate",
         "--pager",
-        "-o",
+        "--open-files-in-pager",
     ];
     argv.iter().any(|arg| {
-        has_flag_prefix(arg, BLOCKED_GIT_FLAGS)
-            || (arg.starts_with("-c") && arg.len() > 2)
-            || (arg.starts_with("-C") && arg.len() > 2)
+        has_long_flag_or_abbrev(arg, BLOCKED_GIT_LONG_FLAGS, &["--text"])
+            || has_short_flag(arg, &['c', 'C', 'o', 'O'])
     })
 }
 
@@ -168,18 +186,10 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         return None;
     }
     match exe {
-        "rg" => {
-            let bad = argv
-                .iter()
-                .any(|a| has_flag_prefix(a, &["--pre", "--pre-glob", "--preprocessor"]));
-            (!bad).then(|| "rg".to_owned())
-        }
-        "fd" => {
-            let bad = argv
-                .iter()
-                .any(|a| has_flag_prefix(a, &["-x", "--exec", "-X", "--exec-batch"]));
-            (!bad).then(|| "fd".to_owned())
-        }
+        "rg" => (!has_blocked_flag(argv, &["--pre", "--pre-glob", "--preprocessor"], &[]))
+            .then(|| "rg".to_owned()),
+        "fd" => (!has_blocked_flag(argv, &["--exec", "--exec-batch"], &['x', 'X']))
+            .then(|| "fd".to_owned()),
         "git" => validate_git_args(argv),
         "cargo" => validate_cargo_args(argv),
         "go" => validate_go_args(argv),
@@ -215,111 +225,89 @@ fn validate_cargo_args(argv: &[&str]) -> Option<String> {
         sub,
         "test" | "check" | "clippy" | "build" | "doc" | "fmt" | "tree" | "metadata" | "nextest"
     );
-    let bad = argv.iter().any(|a| {
-        has_flag_prefix(a, &["--config", "--config-env", "-Z"])
-            || (a.starts_with("-Z") && a.len() > 2)
-    });
+    let bad = has_blocked_flag(argv, &["--config", "--config-env"], &['Z']);
     (safe_sub && !bad).then(|| format!("cargo {sub}"))
 }
 
 fn validate_go_args(argv: &[&str]) -> Option<String> {
+    const BLOCKED: &[&str] = &[
+        "-exec",
+        "--exec",
+        "-toolexec",
+        "--toolexec",
+        "-overlay",
+        "--overlay",
+        "-modfile",
+        "--modfile",
+    ];
     let sub = *argv.first()?;
     let safe_sub = matches!(
         sub,
         "test" | "vet" | "build" | "list" | "doc" | "version" | "fmt"
     );
-    let bad = argv.iter().any(|a| {
-        has_flag_prefix(
-            a,
-            &[
-                "-exec",
-                "--exec",
-                "-toolexec",
-                "--toolexec",
-                "-overlay",
-                "-modfile",
-            ],
-        )
-    });
-    (safe_sub && !bad).then(|| format!("go {sub}"))
+    (safe_sub && !has_blocked_flag(argv, BLOCKED, &[])).then(|| format!("go {sub}"))
 }
 
 fn validate_build_runner_args(exe: &str, argv: &[&str]) -> Option<String> {
+    const BLOCKED_LONG: &[&str] = &[
+        "--file",
+        "--justfile",
+        "--eval",
+        "--environment-overrides",
+        "--directory",
+    ];
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let bad = argv.iter().any(|a| {
         a.contains('=')
-            || has_flag_prefix(
-                a,
-                &[
-                    "-f",
-                    "--file",
-                    "--justfile",
-                    "-e",
-                    "--eval",
-                    "--environment-overrides",
-                    "-C",
-                    "--directory",
-                    "-P",
-                ],
-            )
+            || has_long_flag_or_abbrev(a, BLOCKED_LONG, &[])
+            || has_short_flag(a, &['f', 'e', 'C', 'P'])
     });
     (!bad).then(|| format!("{exe} {sub}"))
 }
 
 fn validate_pytest_args(argv: &[&str]) -> Option<String> {
     let bad = argv.iter().any(|a| {
-        has_flag_prefix(
-            a,
-            &[
-                "-o",
-                "--override-ini",
-                "-c",
-                "-p",
-                "--confcutdir",
-                "--rootdir",
-            ],
-        )
+        has_long_flag_or_abbrev(a, &["--override-ini", "--confcutdir", "--rootdir"], &[])
+            || has_short_flag(a, &['o', 'c', 'p'])
     });
     let first = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     (!bad).then(|| format!("pytest {first}"))
 }
 
 fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
+    const BLOCKED_NPM: &[&str] = &[
+        "--script-shell",
+        "--scripts-prepend-node-path",
+        "--userconfig",
+        "--globalconfig",
+        "--registry",
+    ];
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let blocked = match exe {
         "npm" | "pnpm" | "yarn" => {
             !matches!(sub, "test" | "ls" | "list" | "outdated" | "why" | "info")
-                || argv.iter().any(|a| {
-                    has_flag_prefix(
-                        a,
-                        &[
-                            "--script-shell",
-                            "--scripts-prepend-node-path",
-                            "--userconfig",
-                            "--globalconfig",
-                            "--registry",
-                        ],
-                    )
-                })
+                || has_blocked_flag(argv, BLOCKED_NPM, &[])
         }
         "dotnet" => argv
             .iter()
             .any(|a| a.starts_with("-p:") || a.starts_with("/p:") || a.starts_with("--property:")),
-        "gradle" | "gradlew" => argv.iter().any(|a| {
-            has_flag_prefix(a, &["-I", "--init-script", "-b", "--build-file", "-D"])
-                || a.starts_with("-D")
-        }),
-        "rustc" | "rustup" => argv
-            .iter()
-            .any(|a| has_flag_prefix(a, &["-C", "-L", "--sysroot", "--remap-path-prefix"])),
-        "flutter" | "dart" => !matches!(sub, "test" | "analyze" | "format" | "doctor" | "pub"),
+        "gradle" | "gradlew" => {
+            has_blocked_flag(argv, &["--init-script", "--build-file"], &['I', 'b', 'D'])
+        }
+        "rustc" | "rustup" => {
+            has_blocked_flag(argv, &["--sysroot", "--remap-path-prefix"], &['C', 'L'])
+        }
+        "flutter" | "dart" => match sub {
+            "test" | "analyze" | "format" | "doctor" => false,
+            "pub" => !matches!(
+                argv.get(1).copied(),
+                Some("get" | "deps" | "outdated" | "upgrade")
+            ),
+            _ => true,
+        },
         _ => true,
     };
-    if blocked {
-        None
-    } else {
-        Some(format!("{exe} {sub}"))
-    }
+    (!blocked).then(|| format!("{exe} {sub}"))
 }
 
 /// Validates command syntax and safe-flag rules for direct-argv execution (`3D-P0-2`).
