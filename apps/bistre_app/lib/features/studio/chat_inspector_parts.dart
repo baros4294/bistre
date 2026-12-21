@@ -190,19 +190,23 @@ class InspectorUsageSpendSection extends StatelessWidget {
     final hasUsage = totalInputTokens > 0 || totalOutputTokens > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
       children: [
         InkText(
           l10n.t(L10nKey.chatInspectorUsageSpendLimit),
           role: InkTextRole.captionMeta,
           isHeader: true,
         ),
-        if (hasUsage) _buildUsageReadout(theme, l10n),
+        if (hasUsage) ...[
+          const SizedBox(height: 8),
+          _buildUsageReadout(theme, l10n),
+        ],
+        const SizedBox(height: 10),
         InkText(
           l10n.t(L10nKey.settingsBudgetChatLimit),
           role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
+        const SizedBox(height: 6),
         _buildLimitInput(l10n),
       ],
     );

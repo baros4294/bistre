@@ -188,7 +188,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreUiIcon? icon,
     Color? iconColor,
     bool? expanded,
-    double iconSize = 14,
+    double? iconSize,
   }) => EngravedButton(
     label: BistreLocalizations.of(context).t(key),
     primary: primary,
@@ -388,7 +388,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
                 children: [
                   Wrap(
                     spacing: 8,
@@ -415,18 +414,23 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         ),
                     ],
                   ),
-                  if (check.releaseNotes.isNotEmpty)
+                  if (check.releaseNotes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
                     InkText(
                       check.releaseNotes,
                       role: InkTextRole.bodyCompact,
                       color: theme.inkSecondary,
                     ),
-                  if (ctrl.hasAnyActiveRun || check.activeRunsBlocking)
+                  ],
+                  if (ctrl.hasAnyActiveRun || check.activeRunsBlocking) ...[
+                    const SizedBox(height: 8),
                     InkText(
                       tr(L10nKey.settingsOtaActiveRunsNotice),
                       role: InkTextRole.captionMeta,
                       color: theme.statusWarn,
                     ),
+                  ],
+                  const SizedBox(height: 10),
                   ValueListenableBuilder<UpdateDownloadProgress?>(
                     valueListenable: ctrl.updateDownloadProgress,
                     builder: (_, progress, _) =>
