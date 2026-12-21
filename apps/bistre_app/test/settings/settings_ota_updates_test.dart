@@ -14,6 +14,7 @@ import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -228,19 +229,30 @@ void main() {
         );
         expect(c.settings.walletDailyCeilingMicros, 25000000);
 
-        await t.enterText(inputs.at(1), '4.50');
-        await tapVisible(t, applies.at(1));
-        expect(c.activeChatSpendLimitMicros, 4500000);
-        await t.enterText(inputs.at(1), '99.00');
-        await t.pump();
-        await c.setActiveChatSpendLimitMicros(2000000);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(inputs.at(1)).controller.text, '2.00');
-
         final maskSwitch = switchByLabel(s.t(L10nKey.settingsTrustMaskTitles));
         expect(c.settings.maskWindowTitleAndNotifications, isFalse);
         await tapScrolled(t, maskSwitch);
         expect(c.settings.maskWindowTitleAndNotifications, isTrue);
+
+        c.closeSettings();
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        final chatLimitInput = find
+            .descendant(of: drawer, matching: find.byType(EditableText))
+            .at(1);
+        final chatApply = find.descendant(
+          of: drawer,
+          matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(chatLimitInput, '4.50');
+        await tapVisible(t, chatApply);
+        expect(c.activeChatSpendLimitMicros, 4500000);
+        await t.enterText(chatLimitInput, '99.00');
+        await t.pump();
+        await c.setActiveChatSpendLimitMicros(2000000);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(chatLimitInput).controller.text, '2.00');
       });
     },
   );

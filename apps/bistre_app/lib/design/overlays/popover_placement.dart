@@ -119,6 +119,7 @@ abstract final class PopoverPlacement {
     required double width,
     required bool alignStart,
   }) {
+    if (!anchor.mounted) return 0;
     final box = anchor.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return 0;
     final screen = MediaQuery.sizeOf(anchor).width;
@@ -144,6 +145,9 @@ abstract final class PopoverPlacement {
     bool preferAbove = false,
     bool preferBelow = false,
   }) {
+    if (!anchor.mounted) {
+      return (openBelow: preferBelow, maxHeight: preferredMaxHeight);
+    }
     final screenH = MediaQuery.sizeOf(anchor).height;
     final padding = MediaQuery.paddingOf(anchor);
     final usableBottom =
@@ -203,7 +207,9 @@ abstract final class PopoverPlacement {
     );
     final maxH = math.min(preferredMaxHeight, math.max(0.0, maxY - minY));
     final baseDx = rtl ? gap : -gap;
-    final box = anchorContext?.findRenderObject();
+    final box = anchorContext != null && anchorContext.mounted
+        ? anchorContext.findRenderObject()
+        : null;
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
         width: math.min(preferredWidth, fullW),
@@ -393,8 +399,11 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
                 ? textScaledWidth(context, widget.minWidth!)
                 : widget.minWidth!,
           );
+    final anchor = widget.anchorContext.mounted
+        ? widget.anchorContext
+        : context;
     final v = PopoverPlacement.verticalPlacementFor(
-      widget.anchorContext,
+      anchor,
       preferredMaxHeight:
           widget.preferredMaxHeight * math.max(1.0, textScaleOf(context)),
       minAboveBeforeFlip: widget.minAboveBeforeFlip,
@@ -407,11 +416,13 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
         maxWidth: maxW,
         maxHeight: v.maxHeight,
       ),
-      shift: PopoverPlacement.popoverShiftFor(
-        widget.anchorContext,
-        width: maxW,
-        alignStart: widget.alignStart,
-      ),
+      shift: widget.anchorContext.mounted
+          ? PopoverPlacement.popoverShiftFor(
+              widget.anchorContext,
+              width: maxW,
+              alignStart: widget.alignStart,
+            )
+          : 0,
       openBelow: v.openBelow,
     );
   }
