@@ -9,7 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -20,6 +20,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/ota_fixtures.dart' show openSettingsTab;
+import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -624,78 +626,71 @@ void main() {
   });
 
   testWidgets(
-    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
+    'Inline delete confirmation protects memory entries and scheduled tasks',
     (t) async {
-      final gw = _ScriptedMcpGateway();
-      final writes = mockClipboard(t);
+      final memories = [
+        const EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise answers.',
+        ),
+      ];
+      final jobs = [
+        const EngineCronJob(
+          id: 'cron-1',
+          name: 'Morning digest',
+          scheduleExpr: '0 9 * * *',
+          prompt: 'Summarize open tasks.',
+        ),
+      ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
+        ..on<void>('deleteMemoryEntry', (c) {
+          memories.removeWhere((m) => m.id == c.arg(0));
+        })
+        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
+        ..on<void>('deleteCronJob', (c) {
+          jobs.removeWhere((j) => j.id == c.arg(0));
+        });
       await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        Finder btn(L10nKey k, [Finder? of]) => of == null
-            ? find.widgetWithText(EngravedButton, s.t(k))
-            : find.descendant(
-                of: of,
-                matching: find.widgetWithText(EngravedButton, s.t(k)),
-              );
-        await ctrl.addMcpServer(
-          const EngineMcpServerConfig(
-            id: 'mcp_docs',
-            name: 'Docs MCP',
-            transport: 'http',
-            url: 'https://user:pass@mcp.example.invalid/rpc',
-          ),
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'memory');
+        final mv = find.byType(MemorySkillsSettingsView);
+        Finder btn(L10nKey k) => find.descendant(
+          of: mv,
+          matching: find.widgetWithText(EngravedButton, s.t(k)),
         );
-        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
-        ctrl.notify();
-        ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
-        await t.pumpAndSettle();
-        final discover = btn(L10nKey.settingsAgentMcpDiscover);
-        await t.scrollUntilVisible(
-          discover,
-          300,
-          scrollable: find
-              .descendant(
-                of: find.byType(AgentToolsSettingsView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
+        Finder ico(L10nKey k, Map<String, Object?> a) => find.descendant(
+          of: mv,
+          matching: iconButtonByLabel(s.l10n.t(k, a)),
         );
-        await t.tap(discover);
-        await t.pump();
-        final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));
-        expect(errBox, findsOneWidget);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-        final copy = btn(L10nKey.chatFixCopyDetails, errBox);
-        await t.ensureVisible(copy);
-        await t.tap(copy);
-        await t.pump();
-        expect(writes.last, contains('diagnostic=diag.mcp.request_failed'));
-        expect(writes.last, contains('[REDACTED]'));
-        expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
-        expect(writes.last, isNot(contains('user:pass@')));
-        gw.failNextDiscover = false;
-        await t.tap(btn(L10nKey.settingsAgentMcpRetry, errBox));
-        await t.pump();
-        expect(gw.discoverCalls, 2);
-        expect(errBox, findsNothing);
-        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+        final memDel = ico(L10nKey.memoryDelete, {
+          'content': 'Prefer concise answers.',
+        });
+        await scrollSettingsTo(t, memDel);
+        final r = await exerciseEscapeAndConfirm(
+          t,
+          memDel,
+          btn(L10nKey.memoryDeleteConfirm),
+          () => expect(c.memoryEntries.length, 1),
+        );
+        expect((r, c.memoryEntries.length), ((true, false), 0));
+        final cronDel = ico(L10nKey.automationsDelete, {
+          'name': 'Morning digest',
+        });
+        await scrollSettingsTo(t, cronDel);
+        await _tap(t, cronDel);
+        expect(c.cronJobs.length, 1);
+        final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
+        expect(cronConfirm, findsOneWidget);
+        await _tap(t, find.text('Morning digest'));
+        expect(cronConfirm, findsNothing);
+        await _tap(t, cronDel);
+        await _tap(t, cronConfirm);
+        expect(c.cronJobs, isEmpty);
       });
     },
   );
-}
-
-class _ScriptedMcpGateway extends RecordingStubGateway {
-  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
-  int discoverCalls = 0;
-  bool failNextDiscover = true;
-  @override
-  Future<EngineMcpDiscoveryReport> discoverMcpServer(
-    EngineMcpServerConfig server,
-  ) async => (++discoverCalls > 0 && failNextDiscover)
-      ? throw StateError(
-          'diag.mcp.request_failed (mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
-        )
-      : const EngineMcpDiscoveryReport(
-          negotiatedProtocol: '2026-07-28',
-          toolNames: <String>['search_docs'],
-        );
 }
