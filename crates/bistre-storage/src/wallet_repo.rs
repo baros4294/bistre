@@ -117,18 +117,15 @@ fn find_unsettled_node_spend(
         params![&res.thread_id, min_ms],
         |row| row.get(0),
     )?;
-    let mut check_settled = tx
-        .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-        )
-        .map_err(map_sqlite_err)?;
     for meta in metas {
         let Some(spend) = extract_committed_meta_spend(&meta, &res.provider_id) else {
             continue;
         };
-        let settled: bool = check_settled
-            .query_row([&spend.request_id], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
+        let settled = crate::durability::query_exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+            &spend.request_id,
+        )?;
         if !settled {
             return Ok(Some(spend));
         }
@@ -379,12 +376,7 @@ fn query_micros<P: rusqlite::Params>(
     sql: &str,
     p: P,
 ) -> BistreResult<MoneyMicros> {
-    let total: i64 = conn
-        .prepare_cached(sql)
-        .map_err(map_sqlite_err)?
-        .query_row(p, |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    Ok(MoneyMicros::from_micros(total))
+    crate::query_one(conn, sql, p, |row| row.get(0)).map(MoneyMicros::from_micros)
 }
 
 pub(crate) fn thread_spend_micros_on(

@@ -13,8 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BistreError, BistreResult, BootSnapshot, DiagnosticKey, GenerationParams,
-    NodeRecord, ProviderProfile, ThreadSummary,
+    BackgroundTaskRecord, BistreResult, BootSnapshot, GenerationParams, NodeRecord,
+    ProviderProfile, ThreadSummary,
 };
 use bistre_storage::StorageHandle;
 pub use bistre_storage::{CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry};
@@ -118,16 +118,8 @@ pub(crate) struct PreparedTurn {
 impl InProcessEngine {
     /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
     pub(crate) fn prepare_thread_turn(&self, thread_id: &str) -> BistreResult<PreparedTurn> {
-        let settings = self.storage.load_settings()?;
-        let thread = self
-            .storage
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let assistant = self
-            .storage
-            .list_assistants()?
-            .into_iter()
-            .find(|a| a.id == thread.assistant_id);
+        let (settings, thread, assistant) =
+            crate::context_breakdown::load_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, api_key, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         self.enforce_wallet_shield(&settings, &provider)?;

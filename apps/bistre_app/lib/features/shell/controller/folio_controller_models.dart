@@ -320,49 +320,42 @@ String defaultExportFileName(String? title, String format) {
 
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
-  Future<bool> guardBool(
-    Future<void> Function() action, {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(
+        () async {
+          await action();
+          return true;
+        },
+        false,
+        threadId: threadId,
+      );
+
+  Future<T> guardOr<T>(
+    Future<T> Function() action,
+    T fallback, {
     String? threadId,
   }) async {
     try {
-      await action();
-      return true;
+      return await action();
     } catch (e) {
       fail(e, threadId: threadId);
-      return false;
-    }
-  }
-
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      fail(e);
       return fallback;
     }
   }
 
-  Future<void> nonFatalVoid(
-    String where,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
-
-  Future<T> nonFatalOr<T>(
-    String where,
-    T fallback,
+  Future<T> tryNonFatal<T>(
+    String tag,
     Future<T> Function() action,
+    T fallback,
   ) async {
     try {
       return await action();
     } catch (e) {
-      noteNonFatal(where, e);
+      noteNonFatal(tag, e);
       return fallback;
     }
   }
+
+  Future<void> tryNonFatalVoid(String tag, Future<void> Function() action) =>
+      tryNonFatal<void>(tag, action, null);
 }

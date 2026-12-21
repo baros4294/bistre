@@ -66,11 +66,7 @@ class DailySpendStrip extends StatelessWidget {
                 for (var i = 0; i < days.length; i++) ...[
                   if (i > 0) const SizedBox(width: 4),
                   Expanded(
-                    child: _DailySpendBar(
-                      row: days[i],
-                      maxCost: maxCost,
-                      rtl: rtl,
-                    ),
+                    child: _buildBar(theme, l10n, days[i], maxCost, rtl),
                   ),
                 ],
               ],
@@ -80,27 +76,17 @@ class DailySpendStrip extends StatelessWidget {
       ),
     );
   }
-}
 
-class _DailySpendBar extends StatelessWidget {
-  const _DailySpendBar({
-    required this.row,
-    required this.maxCost,
-    required this.rtl,
-  });
-
-  final EngineDailySpendRow row;
-  final int maxCost;
-  final bool rtl;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+  Widget _buildBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineDailySpendRow row,
+    int maxCost,
+    bool rtl,
+  ) {
     final ratio = maxCost <= 0
         ? 0.0
         : (row.costMicros / maxCost).clamp(0.0, 1.0);
-    final barHeight = 4.0 + ratio * 36.0;
     final costText = formatMicrosUsd(
       row.costMicros,
       showSubCent: true,
@@ -114,7 +100,6 @@ class _DailySpendBar extends StatelessWidget {
         'requests': row.requests,
       },
     );
-
     return Semantics(
       label: hint,
       child: HoverHint(
@@ -122,7 +107,7 @@ class _DailySpendBar extends StatelessWidget {
         child: Align(
           alignment: Alignment.bottomCenter,
           child: Container(
-            height: barHeight,
+            height: 4.0 + ratio * 36.0,
             decoration: BoxDecoration(
               color: row.costMicros > 0
                   ? theme.accentBrass

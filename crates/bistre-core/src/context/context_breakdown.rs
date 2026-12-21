@@ -118,39 +118,13 @@ fn schema_name(schema: &Value) -> &str {
     schema.get("name").and_then(Value::as_str).unwrap_or("")
 }
 
-fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
-    opt.map(str::trim)
-        .filter(|s| !s.is_empty())
+fn first_non_empty(candidates: [Option<&str>; 4]) -> Option<String> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
         .map(str::to_owned)
-}
-
-/// The model a thread's next turn uses: its override, else its assistant's default, else the
-/// active model from Settings.
-fn model_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_model: &str,
-) -> Option<String> {
-    non_empty_trimmed(thread.model_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_model_id.as_str())))
-        // Settings > Default models before the last pick, as the run resolves it.
-        .or_else(|| non_empty_trimmed(Some(global_model)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_model_id)))
-}
-
-/// The provider a thread's next turn uses: its override, else its assistant's default, else
-/// Settings > Default models, else the active pick.
-fn provider_for(
-    thread: &bistre_protocol::ThreadSummary,
-    assistant: Option<&bistre_protocol::AssistantRecord>,
-    settings: &bistre_protocol::AppSettings,
-    global_provider: &str,
-) -> Option<String> {
-    non_empty_trimmed(thread.provider_id_override.as_deref())
-        .or_else(|| non_empty_trimmed(assistant.map(|a| a.default_provider_id.as_str())))
-        .or_else(|| non_empty_trimmed(Some(global_provider)))
-        .or_else(|| non_empty_trimmed(Some(&settings.active_provider_id)))
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -167,6 +141,60 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     totals
 }
 
+pub(crate) fn load_thread_and_assistant(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<(
+    bistre_protocol::AppSettings,
+    bistre_protocol::ThreadSummary,
+    Option<bistre_protocol::AssistantRecord>,
+)> {
+    let settings = storage.load_settings()?;
+    let thread = storage
+        .get_thread(thread_id)?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let assistant = storage
+        .list_assistants()?
+        .into_iter()
+        .find(|a| a.id == thread.assistant_id);
+    Ok((settings, thread, assistant))
+}
+
+fn assemble_categories(
+    history: &[NodeRecord],
+    model_ref: Option<&str>,
+    prompt_tokens: (u64, u64, u64),
+    tools: &ToolRows,
+    att: (u64, u32),
+    draft: &str,
+) -> Vec<ContextCategory> {
+    use ContextCategoryKind as K;
+    let msg_tokens = compaction::estimate_branch_tokens_for_model("", history, model_ref);
+    let msg_count = u32::try_from(history.len()).unwrap_or(u32::MAX);
+    let draft_tokens = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
+    crate::context::cost::build_categories(&[
+        (K::Messages, msg_tokens, Some(msg_count), true),
+        (
+            K::BuiltInTools,
+            tools.built_in.0,
+            Some(tools.built_in.1),
+            true,
+        ),
+        (K::McpTools, tools.mcp_sent.0, Some(tools.mcp_sent.1), true),
+        (K::SystemPrompt, prompt_tokens.0, None, true),
+        (K::ProjectInstructions, prompt_tokens.1, None, true),
+        (K::WorkspaceInstructions, prompt_tokens.2, None, true),
+        (K::Attachments, att.0, Some(att.1), true),
+        (K::Draft, draft_tokens, None, true),
+        (
+            K::DeferredMcpTools,
+            tools.deferred.0,
+            Some(tools.deferred.1),
+            false,
+        ),
+    ])
+}
+
 /// Builds the breakdown for the branch ending at `leaf_id`. `rates_for` resolves the model's
 /// pricing and context window from core's price registry.
 pub(crate) fn branch_context_breakdown(
@@ -177,33 +205,25 @@ pub(crate) fn branch_context_breakdown(
     draft: &str,
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
-    let thread = storage
-        .get_thread(thread_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let settings = storage.load_settings()?;
-    let assistant = storage
-        .list_assistants()?
-        .into_iter()
-        .find(|a| a.id == thread.assistant_id);
-    let base_prompt = match thread.system_prompt_override.clone() {
-        Some(prompt) => prompt,
-        None => assistant
+    let (settings, thread, assistant) = load_thread_and_assistant(storage, thread_id)?;
+    let base_prompt = thread.system_prompt_override.clone().unwrap_or_else(|| {
+        assistant
             .as_ref()
-            .map_or_else(String::new, |a| a.system_prompt.clone()),
-    };
+            .map_or_else(String::new, |a| a.system_prompt.clone())
+    });
     let defaults = crate::provider_prefs::load_default_models(storage);
-    let provider_id = provider_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
-        &defaults.global_provider_id,
-    );
-    let model = model_for(
-        &thread,
-        assistant.as_ref(),
-        &settings,
-        &defaults.global_model_id,
-    );
+    let provider_id = first_non_empty([
+        thread.provider_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_provider_id.as_str()),
+        Some(defaults.global_provider_id.as_str()),
+        Some(settings.active_provider_id.as_str()),
+    ]);
+    let model = first_non_empty([
+        thread.model_id_override.as_deref(),
+        assistant.as_ref().map(|a| a.default_model_id.as_str()),
+        Some(defaults.global_model_id.as_str()),
+        Some(settings.active_model_id.as_str()),
+    ]);
     let model_ref = model.as_deref();
     let rates = model_ref.and_then(rates_for);
     let limit_tokens = model_ref.and_then(|m| {
@@ -222,21 +242,15 @@ pub(crate) fn branch_context_breakdown(
     let workspace_tokens = compaction::estimate_tokens_for_model(&effective_prompt, model_ref)
         .saturating_sub(system_tokens)
         .saturating_sub(project_tokens);
-
     let tools = tool_rows(storage, &thread, &history, model_ref)?;
-    let categories =
-        crate::context::cost::build_categories(&crate::context::cost::CategoryInputs {
-            messages: compaction::estimate_branch_tokens_for_model("", &history, model_ref),
-            turns: u32::try_from(history.len()).unwrap_or(u32::MAX),
-            built_in: tools.built_in,
-            mcp_sent: tools.mcp_sent,
-            deferred: tools.deferred,
-            system_tokens,
-            project_tokens,
-            workspace_tokens,
-            attachments: attachment_totals(&history, data_dir),
-            draft_tokens: compaction::estimate_tokens_for_model(draft.trim(), model_ref),
-        });
+    let categories = assemble_categories(
+        &history,
+        model_ref,
+        (system_tokens, project_tokens, workspace_tokens),
+        &tools,
+        attachment_totals(&history, data_dir),
+        draft,
+    );
     let reserve = u64::from(compaction::auto_compact_reserve_percent(
         settings.auto_compact_at_percent,
     ));
@@ -414,16 +428,7 @@ impl crate::InProcessEngine {
         thread_id: &str,
         draft: &str,
     ) -> BistreResult<InspectedRequest> {
-        let settings = self.storage.load_settings()?;
-        let thread = self
-            .storage
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let assistant = self
-            .storage
-            .list_assistants()?
-            .into_iter()
-            .find(|a| a.id == thread.assistant_id);
+        let (settings, thread, assistant) = load_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);

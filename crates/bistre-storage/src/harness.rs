@@ -323,15 +323,13 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                    [&run_id],
-                    map_agent_run_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+                [&run_id],
+                map_agent_run_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
             let touch_buffers =
@@ -350,14 +348,12 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        let mut run = stmt
-            .query_row([run_id], map_agent_run_row)
-            .optional()
-            .map_err(map_sqlite_err)?;
-        drop(stmt);
+        let mut run = crate::query_opt(
+            &conn,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }
@@ -620,33 +616,27 @@ impl StorageHandle {
         let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
-        let mut stmt = conn
-            .prepare_cached(
+        let mut out = Vec::with_capacity(capped);
+        while out.len() < capped {
+            let rows = crate::query_all(
+                &conn,
                 "SELECT cursor, thread_id, event_json, created_at_ms
                  FROM engine_events_log
                  WHERE cursor > ?1
                  ORDER BY cursor ASC
                  LIMIT ?2",
-            )
-            .map_err(map_sqlite_err)?;
-
-        let mut out = Vec::with_capacity(capped);
-        while out.len() < capped {
-            let rows = stmt
-                .query_map(params![scan_after, batch_size], |row| {
-                    let cursor_raw: i64 = row.get(0)?;
-                    let thread_id: Option<String> = row.get(1)?;
-                    let event_json: String = row.get(2)?;
-                    let created_at_ms: i64 = row.get(3)?;
-                    Ok((cursor_raw, thread_id, event_json, created_at_ms))
-                })
-                .map_err(map_sqlite_err)?;
-
-            let mut scanned = 0_usize;
-            for item in rows {
-                let (cursor_raw, thread_id, event_json, created_at_ms) =
-                    item.map_err(map_sqlite_err)?;
-                scanned += 1;
+                params![scan_after, batch_size],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                },
+            )?;
+            let scanned = rows.len();
+            for (cursor_raw, thread_id, event_json, created_at_ms) in rows {
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
                     Ok(event) => {

@@ -116,16 +116,12 @@ impl StorageHandle {
     /// transaction so a failure mid-import rolls back every thread cleanly (`D3-05`).
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
-        self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_node_change_tx(move |tx| {
             let mut imported_count = 0_u32;
             for bundle in &threads {
-                insert_imported_thread(&tx, bundle, now)?;
+                insert_imported_thread(tx, bundle, now)?;
                 imported_count = imported_count.saturating_add(1);
             }
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(imported_count)
         })
     }
@@ -141,17 +137,13 @@ impl StorageHandle {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            upsert_kv_meta_on(&tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
-            apply_kv_mutations(&tx, &input.kv_sets, &input.kv_deletes)?;
-            apply_assistants(&tx, &input.assistants, now)?;
-            apply_projects(&tx, &input.projects, now)?;
-            apply_memories(&tx, &input.memories, now)?;
-            apply_cron_jobs(&tx, &input.cron_jobs)?;
-            tx.commit().map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
+            upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
+            apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
+            apply_assistants(tx, &input.assistants, now)?;
+            apply_projects(tx, &input.projects, now)?;
+            apply_memories(tx, &input.memories, now)?;
+            apply_cron_jobs(tx, &input.cron_jobs)?;
             Ok(input.settings)
         })
     }

@@ -49,12 +49,12 @@ impl StorageHandle {
     /// Loads only the raw pre-image bytes for one checkpoint when Rewind is invoked.
     pub fn get_checkpoint_blob(&self, checkpoint_id: &str) -> BistreResult<Option<Vec<u8>>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT pre_image_blob FROM workspace_checkpoints WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([checkpoint_id], |row| row.get::<_, Vec<u8>>(0))
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            "SELECT pre_image_blob FROM workspace_checkpoints WHERE id = ?1",
+            [checkpoint_id],
+            |row| row.get(0),
+        )
     }
 
     /// Returns every thread with a finished, non-cancelled run whose latest node revision
@@ -95,36 +95,27 @@ impl StorageHandle {
     /// Returns aggregated counts, token totals, and settled spend for one thread (`A-076`).
     pub fn list_thread_summary(&self, thread_id: &str) -> BistreResult<ThreadNodeSummary> {
         let conn = self.open_reader()?;
-        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) = {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT COUNT(*),
-                            COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0),
-                            COALESCE(MAX(rowid), 0)
-                     FROM nodes WHERE thread_id = ?1",
-                )
-                .map_err(map_sqlite_err)?;
-            stmt.query_row([thread_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .map_err(map_sqlite_err)?
-        };
-        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT COALESCE(SUM(input_tokens), 0),
-                            COALESCE(SUM(output_tokens), 0),
-                            COALESCE(SUM(cost_micros), 0)
-                     FROM wallet_ledger
-                     WHERE thread_id = ?1 AND status != 'reserved'",
-                )
-                .map_err(map_sqlite_err)?;
-            stmt.query_row([thread_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .map_err(map_sqlite_err)?
-        };
+        let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
+            crate::query_one(
+                &conn,
+                "SELECT COUNT(*),
+                        COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0),
+                        COALESCE(MAX(rowid), 0)
+                 FROM nodes WHERE thread_id = ?1",
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+        let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
+            &conn,
+            "SELECT COALESCE(SUM(input_tokens), 0),
+                    COALESCE(SUM(output_tokens), 0),
+                    COALESCE(SUM(cost_micros), 0)
+             FROM wallet_ledger
+             WHERE thread_id = ?1 AND status != 'reserved'",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
         Ok(ThreadNodeSummary {
             thread_id: thread_id.to_owned(),
@@ -213,15 +204,13 @@ impl StorageHandle {
         after: u32,
     ) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
-        let anchor_rowid: i64 = {
-            let mut stmt = conn
-                .prepare_cached("SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2")
-                .map_err(map_sqlite_err)?;
-            stmt.query_row(params![thread_id, anchor_node_id], |row| row.get(0))
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-        };
+        let anchor_rowid: i64 = crate::query_opt(
+            &conn,
+            "SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2",
+            params![thread_id, anchor_node_id],
+            |row| row.get(0),
+        )?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let before_cap = i64::from(before.min(MAX_WINDOW_SIDE));
         let after_cap = i64::from(after.min(MAX_WINDOW_SIDE));
         crate::query_all(

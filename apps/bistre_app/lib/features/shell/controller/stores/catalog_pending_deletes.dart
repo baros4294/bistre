@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../folio_controller_base.dart';
+import '../folio_controller_models.dart';
 import '../kv_persistence_helper.dart';
 import 'pending_delete_queue.dart';
 
@@ -181,9 +182,9 @@ class CatalogPendingDeletes {
     int? removeIndex,
   }) async {
     if (_apiKeys.containsKey(pid)) await commitApiKeyNow(c, pid);
-    final existing = await guardControllerOrNull(
-      c,
+    final existing = await c.guardOr(
       () async => List<String>.of(await c.gateway.getProviderApiKeys(pid)),
+      null,
     );
     if (existing == null) return false;
     final rem = removeIndex == null ? <String>[] : List<String>.of(existing);
@@ -326,7 +327,7 @@ class CatalogPendingDeletes {
     var flushed = false;
     Future<void> run(String tag, Future<void> Function() fn) async {
       flushed = true;
-      await runControllerNonFatal<void>(c, tag, fn, null);
+      await c.tryNonFatalVoid(tag, fn);
     }
 
     for (final id in _assistants.drain()) {

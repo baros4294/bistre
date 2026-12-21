@@ -6,82 +6,20 @@ use bistre_storage::StorageHandle;
 
 use crate::context_breakdown::{ContextCategory, ContextCategoryKind};
 
-/// Token counts fed into [`build_categories`].
-pub(crate) struct CategoryInputs {
-    pub(crate) messages: u64,
-    pub(crate) turns: u32,
-    pub(crate) built_in: (u64, u32),
-    pub(crate) mcp_sent: (u64, u32),
-    pub(crate) deferred: (u64, u32),
-    pub(crate) system_tokens: u64,
-    pub(crate) project_tokens: u64,
-    pub(crate) workspace_tokens: u64,
-    pub(crate) attachments: (u64, u32),
-    pub(crate) draft_tokens: u64,
-}
-
-/// Converts per-section token counts and tool totals into non-empty `ContextCategory` rows.
-pub(crate) fn build_categories(inputs: &CategoryInputs) -> Vec<ContextCategory> {
-    [
-        (
-            ContextCategoryKind::Messages,
-            inputs.messages,
-            Some(inputs.turns),
-            true,
-        ),
-        (
-            ContextCategoryKind::BuiltInTools,
-            inputs.built_in.0,
-            Some(inputs.built_in.1),
-            true,
-        ),
-        (
-            ContextCategoryKind::McpTools,
-            inputs.mcp_sent.0,
-            Some(inputs.mcp_sent.1),
-            true,
-        ),
-        (
-            ContextCategoryKind::SystemPrompt,
-            inputs.system_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::ProjectInstructions,
-            inputs.project_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::WorkspaceInstructions,
-            inputs.workspace_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::Attachments,
-            inputs.attachments.0,
-            Some(inputs.attachments.1),
-            true,
-        ),
-        (ContextCategoryKind::Draft, inputs.draft_tokens, None, true),
-        (
-            ContextCategoryKind::DeferredMcpTools,
-            inputs.deferred.0,
-            Some(inputs.deferred.1),
-            false,
-        ),
-    ]
-    .into_iter()
-    .filter(|(_, tokens, _, _)| *tokens > 0)
-    .map(|(kind, tokens, count, sent)| ContextCategory {
-        kind,
-        tokens,
-        count,
-        sent,
-    })
-    .collect()
+/// Converts `(kind, tokens, count, sent)` rows into non-empty `ContextCategory` entries.
+pub(crate) fn build_categories(
+    rows: &[(ContextCategoryKind, u64, Option<u32>, bool)],
+) -> Vec<ContextCategory> {
+    rows.iter()
+        .copied()
+        .filter(|(_, tokens, _, _)| *tokens > 0)
+        .map(|(kind, tokens, count, sent)| ContextCategory {
+            kind,
+            tokens,
+            count,
+            sent,
+        })
+        .collect()
 }
 
 /// The model's context window: the provider's per-model override, else `rates.context_tokens`.
@@ -121,8 +59,26 @@ pub(crate) fn estimate_request_cost(
     } else {
         0
     };
-    let (paid_tools, service_tier) =
-        resolve_surcharge_inputs(storage, thread_id, provider_id, rates, tools_enabled)?;
+    let (paid_tools, service_tier) = if let Some(pid) = provider_id {
+        let prov_adv = crate::provider_prefs::load_provider_advanced(storage, pid);
+        let dialect = storage
+            .list_providers()?
+            .into_iter()
+            .find(|p| p.id == pid)
+            .map(|p| prov_adv.speaking(&p).dialect);
+        let paid_tools = dialect.map_or_else(crate::paid_tools::PaidTools::default, |d| {
+            crate::paid_tools::paid_tools(
+                &prov_adv,
+                d,
+                Some(rates),
+                tools_enabled,
+                crate::turn_context::spending_capped(storage, thread_id),
+            )
+        });
+        (paid_tools, prov_adv.service_tier)
+    } else {
+        (crate::paid_tools::PaidTools::default(), ServiceTier::Auto)
+    };
     // `total_sent` already includes active tool schema tokens, so pass `schema_tokens = 0`
     // to avoid double-counting schemas while still charging paid tools and service-tier deltas.
     let surcharge = crate::wallet::estimate_preflight_tool_and_tier_surcharge(
@@ -135,34 +91,6 @@ pub(crate) fn estimate_request_cost(
     Ok(Some(
         MoneyMicros::from_micros(base_cost.max(0)).saturating_add(surcharge),
     ))
-}
-
-fn resolve_surcharge_inputs(
-    storage: &StorageHandle,
-    thread_id: &str,
-    provider_id: Option<&str>,
-    rates: &crate::registry::ModelRates,
-    tools_enabled: bool,
-) -> BistreResult<(crate::paid_tools::PaidTools, ServiceTier)> {
-    let Some(pid) = provider_id else {
-        return Ok((crate::paid_tools::PaidTools::default(), ServiceTier::Auto));
-    };
-    let prov_adv = crate::provider_prefs::load_provider_advanced(storage, pid);
-    let dialect = storage
-        .list_providers()?
-        .into_iter()
-        .find(|p| p.id == pid)
-        .map(|p| prov_adv.speaking(&p).dialect);
-    let paid_tools = dialect.map_or_else(crate::paid_tools::PaidTools::default, |d| {
-        crate::paid_tools::paid_tools(
-            &prov_adv,
-            d,
-            Some(rates),
-            tools_enabled,
-            crate::turn_context::spending_capped(storage, thread_id),
-        )
-    });
-    Ok((paid_tools, prov_adv.service_tier))
 }
 
 #[cfg(test)]

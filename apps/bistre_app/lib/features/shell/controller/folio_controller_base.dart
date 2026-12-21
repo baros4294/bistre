@@ -200,16 +200,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      await action();
-    } catch (e) {
-      fail(e, threadId: threadId);
-    }
-  }
+  Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
+      guardOr<void>(action, null, threadId: threadId);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();

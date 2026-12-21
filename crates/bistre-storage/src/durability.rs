@@ -8,7 +8,7 @@ use std::time::Duration;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadSummary, restrict_file_permissions,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::CheckpointStats;
 
@@ -140,10 +140,7 @@ pub(crate) fn immediate_tx(conn: &mut Connection) -> BistreResult<rusqlite::Tran
 
 /// Runs a cached single-parameter `SELECT EXISTS(...)` query.
 pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreResult<bool> {
-    conn.prepare_cached(sql)
-        .map_err(map_sqlite_err)?
-        .query_row([arg], |r| r.get(0))
-        .map_err(map_sqlite_err)
+    crate::query_one(conn, sql, [arg], |r| r.get(0))
 }
 
 /// Maps `rusqlite::Error` to distinct typed storage errors without swallowing `SQLITE_FULL`,
@@ -269,15 +266,13 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
 }
 
 pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
-    let found: Option<String> = conn
-        .query_row(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    Ok(found.is_some())
+    Ok(crate::query_opt(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [table],
+        |r| r.get::<_, String>(0),
+    )?
+    .is_some())
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`, retrying with bounded backoff
@@ -315,11 +310,12 @@ pub(crate) fn checkpoint_truncate_checked(
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
-    let fk_violations: i64 = conn
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
-            r.get(0)
-        })
-        .map_err(map_sqlite_err)?;
+    let fk_violations: i64 = crate::query_one(
+        conn,
+        "SELECT COUNT(*) FROM pragma_foreign_key_check",
+        [],
+        |r| r.get(0),
+    )?;
     if fk_violations != 0 {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageIoError,

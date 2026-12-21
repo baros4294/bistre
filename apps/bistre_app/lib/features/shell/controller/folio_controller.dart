@@ -350,17 +350,12 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() async {
-    try {
-      session.agentRuns = await gateway.listAgentRuns(
-        limit: SessionStore.kAgentRunsPageLimit,
-      );
-      return true;
-    } catch (e) {
-      noteNonFatal('list_agent_runs', e);
-      return false;
-    }
-  }
+  Future<bool> refreshAgentRuns() => tryNonFatal('list_agent_runs', () async {
+    session.agentRuns = await gateway.listAgentRuns(
+      limit: SessionStore.kAgentRunsPageLimit,
+    );
+    return true;
+  }, false);
 
   // --- Quick Entry & Projects ---
 
@@ -388,28 +383,20 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<void> loadProjects() async {
-    try {
-      catalog.projects = await gateway.listProjects();
-    } catch (e) {
-      noteNonFatal('load_projects', e);
-    }
-  }
+  Future<void> loadProjects() => tryNonFatalVoid('load_projects', () async {
+    catalog.projects = await gateway.listProjects();
+  });
 
-  Future<EngineProject?> saveProject(EngineProject project) async {
-    try {
-      final saved = await gateway.saveProject(project);
-      catalog.projects = await gateway.listProjects();
-      if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
-      syncChatFolder();
-      showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.thread | StoreMask.catalog);
-      return saved;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  Future<EngineProject?> saveProject(EngineProject project) =>
+      guardOr(() async {
+        final saved = await gateway.saveProject(project);
+        catalog.projects = await gateway.listProjects();
+        if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
+        syncChatFolder();
+        showToast(L10nKey.toastSettingsSaved);
+        notify(StoreMask.thread | StoreMask.catalog);
+        return saved;
+      }, null);
 
   Future<void> deleteProject(String projectId) => guardVoid(() async {
     await gateway.deleteProject(projectId);

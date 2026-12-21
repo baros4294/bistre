@@ -16,10 +16,31 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/file_transfer_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'daily_spend_strip.dart';
+import 'usage_by_purpose_section.dart';
 
-enum SpendBreakdownRange { today, week, month, allTime }
+enum SpendBreakdownRange {
+  today(L10nKey.settingsBudgetBreakdownRangeToday, 'spend_range_today'),
+  week(L10nKey.settingsBudgetBreakdownRange7d, 'spend_range_7d'),
+  month(L10nKey.settingsBudgetBreakdownRange30d, 'spend_range_30d'),
+  allTime(L10nKey.settingsBudgetBreakdownRangeAll, 'spend_range_all');
 
-enum SpendBreakdownGrouping { model, provider, purpose }
+  const SpendBreakdownRange(this.label, this.keyName);
+  final L10nKey label;
+  final String keyName;
+}
+
+enum SpendBreakdownGrouping {
+  model(L10nKey.settingsBudgetBreakdownGroupModel, 'spend_group_model'),
+  provider(
+    L10nKey.settingsBudgetBreakdownGroupProvider,
+    'spend_group_provider',
+  ),
+  purpose(L10nKey.settingsBudgetBreakdownGroupPurpose, 'spend_group_purpose');
+
+  const SpendBreakdownGrouping(this.label, this.keyName);
+  final L10nKey label;
+  final String keyName;
+}
 
 /// On-demand settled spend breakdown by Model, Provider, or Purpose across Today, 7 days,
 /// 30 days, and All time inside Safety & Budget settings.
@@ -116,44 +137,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     }
   }
 
-  static L10nKey _rangeLabel(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => L10nKey.settingsBudgetBreakdownRangeToday,
-    SpendBreakdownRange.week => L10nKey.settingsBudgetBreakdownRange7d,
-    SpendBreakdownRange.month => L10nKey.settingsBudgetBreakdownRange30d,
-    SpendBreakdownRange.allTime => L10nKey.settingsBudgetBreakdownRangeAll,
-  };
-
-  static String _rangeKeyName(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => 'spend_range_today',
-    SpendBreakdownRange.week => 'spend_range_7d',
-    SpendBreakdownRange.month => 'spend_range_30d',
-    SpendBreakdownRange.allTime => 'spend_range_all',
-  };
-
-  static L10nKey _groupLabel(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => L10nKey.settingsBudgetBreakdownGroupModel,
-    SpendBreakdownGrouping.provider =>
-      L10nKey.settingsBudgetBreakdownGroupProvider,
-    SpendBreakdownGrouping.purpose =>
-      L10nKey.settingsBudgetBreakdownGroupPurpose,
-  };
-
-  static String _groupKeyName(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => 'spend_group_model',
-    SpendBreakdownGrouping.provider => 'spend_group_provider',
-    SpendBreakdownGrouping.purpose => 'spend_group_purpose',
-  };
-
-  static L10nKey _purposeLabel(EngineSpendPurpose p) => switch (p) {
-    EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-    EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-    EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-    EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-    EngineSpendPurpose.translation =>
-      L10nKey.settingsDefaultModelsUsageTranslation,
-    EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-  };
-
   String _providerName(String providerId) {
     for (final p in widget.controller.providers) {
       if (p.id == providerId && p.name.isNotEmpty) return p.name;
@@ -165,41 +148,32 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     EngineWalletSpendBreakdown data,
     BistreLocalizationController l10n,
     bool rtl,
-  ) => switch (_group) {
-    SpendBreakdownGrouping.model =>
-      data.byModel
-          .map(
-            (r) => (
-              label: rtl ? l10n.isolateLtr(r.key) : r.key,
-              requests: r.requests,
-              tokens: r.totalTokens,
-              costMicros: r.costMicros,
-            ),
-          )
-          .toList(growable: false),
-    SpendBreakdownGrouping.provider =>
-      data.byProvider
-          .map(
-            (r) => (
-              label: _providerName(r.key),
-              requests: r.requests,
-              tokens: r.totalTokens,
-              costMicros: r.costMicros,
-            ),
-          )
-          .toList(growable: false),
-    SpendBreakdownGrouping.purpose =>
-      data.byPurpose
-          .map(
-            (u) => (
-              label: l10n.t(_purposeLabel(u.purpose)),
-              requests: u.requests,
-              tokens: u.totalTokens,
-              costMicros: u.costMicros,
-            ),
-          )
-          .toList(growable: false),
-  };
+  ) {
+    if (_group == SpendBreakdownGrouping.purpose) {
+      return [
+        for (final u in data.byPurpose)
+          (
+            label: l10n.t(spendPurposeLabel(u.purpose)),
+            requests: u.requests,
+            tokens: u.totalTokens,
+            costMicros: u.costMicros,
+          ),
+      ];
+    }
+    final isModel = _group == SpendBreakdownGrouping.model;
+    final src = isModel ? data.byModel : data.byProvider;
+    return [
+      for (final r in src)
+        (
+          label: isModel
+              ? (rtl ? l10n.isolateLtr(r.key) : r.key)
+              : _providerName(r.key),
+          requests: r.requests,
+          tokens: r.totalTokens,
+          costMicros: r.costMicros,
+        ),
+    ];
+  }
 
   Widget _buildFilters(
     BistreLocalizationController l10n,
@@ -221,8 +195,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               children: [
                 for (final r in SpendBreakdownRange.values)
                   InkChip(
-                    key: ValueKey<String>(_rangeKeyName(r)),
-                    label: l10n.t(_rangeLabel(r)),
+                    key: ValueKey<String>(r.keyName),
+                    label: l10n.t(r.label),
                     selected: _range == r,
                     onSelected: () => _selectRange(r),
                   ),
@@ -247,8 +221,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               children: [
                 for (final g in SpendBreakdownGrouping.values)
                   InkChip(
-                    key: ValueKey<String>(_groupKeyName(g)),
-                    label: l10n.t(_groupLabel(g)),
+                    key: ValueKey<String>(g.keyName),
+                    label: l10n.t(g.label),
                     selected: _group == g,
                     onSelected: () => setState(() => _group = g),
                   ),
@@ -258,18 +232,16 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                EngravedButton(
-                  key: const ValueKey<String>('spend_export_csv'),
-                  label: l10n.t(L10nKey.settingsBudgetExportCsv),
-                  compact: true,
-                  onPressed: () => unawaited(_exportLedger('csv')),
-                ),
-                EngravedButton(
-                  key: const ValueKey<String>('spend_export_json'),
-                  label: l10n.t(L10nKey.settingsBudgetExportJson),
-                  compact: true,
-                  onPressed: () => unawaited(_exportLedger('json')),
-                ),
+                for (final (fmt, label) in const [
+                  ('csv', L10nKey.settingsBudgetExportCsv),
+                  ('json', L10nKey.settingsBudgetExportJson),
+                ])
+                  EngravedButton(
+                    key: ValueKey<String>('spend_export_$fmt'),
+                    label: l10n.t(label),
+                    compact: true,
+                    onPressed: () => unawaited(_exportLedger(fmt)),
+                  ),
               ],
             ),
           ],

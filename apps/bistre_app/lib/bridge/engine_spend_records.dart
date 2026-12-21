@@ -27,19 +27,16 @@ class EngineSpendBreakdownRow {
 }
 
 /// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
-class EngineDailySpendRow {
+class EngineDailySpendRow extends EngineSpendBreakdownRow {
   const EngineDailySpendRow({
-    required this.dayUtc,
-    required this.requests,
-    required this.inputTokens,
-    required this.outputTokens,
-    required this.costMicros,
-  });
+    required String dayUtc,
+    required super.requests,
+    required super.inputTokens,
+    required super.outputTokens,
+    required super.costMicros,
+  }) : super(key: dayUtc);
 
-  final String dayUtc;
-  final int requests, inputTokens, outputTokens, costMicros;
-
-  int get totalTokens => inputTokens + outputTokens;
+  String get dayUtc => key;
 
   static EngineDailySpendRow fromJson(Map<String, Object?> m) =>
       EngineDailySpendRow(

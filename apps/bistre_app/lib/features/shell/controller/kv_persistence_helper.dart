@@ -39,32 +39,6 @@ Future<bool> guardControllerBoolToast(
   }
 }
 
-Future<T?> guardControllerOrNull<T>(
-  FolioControllerBase ctrl,
-  Future<T?> Function() run,
-) async {
-  try {
-    return await run();
-  } catch (e) {
-    ctrl.fail(e);
-    return null;
-  }
-}
-
-Future<T> runControllerNonFatal<T>(
-  FolioControllerBase ctrl,
-  String tag,
-  Future<T> Function() run,
-  T fallback,
-) async {
-  try {
-    return await run();
-  } catch (e) {
-    ctrl.noteNonFatal(tag, e);
-    return fallback;
-  }
-}
-
 void showExtendableUndoToast(
   FolioControllerBase ctrl,
   L10nKey key, {

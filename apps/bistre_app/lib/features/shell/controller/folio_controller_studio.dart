@@ -141,40 +141,45 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    try {
-      // Copied files or a picture are read first; when that read fails (no `wl-paste`
-      // or `xclip` on Linux, a host error), plain text still pastes.
-      ({List<String> files, Uint8List? png})? copied;
-      try {
-        copied = await BistreDesktopHost.clipboardAttachments();
-      } catch (e) {
-        noteNonFatal('clipboard_attachments', e);
-      }
-      if (session.disposed) return null;
-      if (copied != null && copied.files.isNotEmpty) {
-        for (final f in copied.files) {
-          attachLocalFile(f, threadId: targetThreadId);
+    return guardOr(
+      () async {
+        // Copied files or a picture are read first; when that read fails (no `wl-paste`
+        // or `xclip` on Linux, a host error), plain text still pastes.
+        final copied = await tryNonFatal(
+          'clipboard_attachments',
+          BistreDesktopHost.clipboardAttachments,
+          null,
+        );
+        if (session.disposed) return null;
+        if (copied != null && copied.files.isNotEmpty) {
+          for (final f in copied.files) {
+            attachLocalFile(f, threadId: targetThreadId);
+          }
+          return null;
         }
+        final png = copied?.png;
+        if (png != null) {
+          await _stageAndAttachPasted(
+            '$imageFileName.png',
+            png,
+            targetThreadId,
+          );
+          return null;
+        }
+        final text =
+            (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+        if (session.disposed) return null;
+        if (text.length <= kPasteAsFileChars) return text;
+        await _stageAndAttachPasted(
+          '$textFileName.txt',
+          utf8.encode(text),
+          targetThreadId,
+        );
         return null;
-      }
-      final png = copied?.png;
-      if (png != null) {
-        await _stageAndAttachPasted('$imageFileName.png', png, targetThreadId);
-        return null;
-      }
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-      if (session.disposed) return null;
-      if (text.length <= kPasteAsFileChars) return text;
-      await _stageAndAttachPasted(
-        '$textFileName.txt',
-        utf8.encode(text),
-        targetThreadId,
-      );
-      return null;
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-      return null;
-    }
+      },
+      null,
+      threadId: targetThreadId,
+    );
   }
 
   /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).
@@ -257,34 +262,26 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) async {
-    try {
-      final size = await File(path).length();
-      if (session.disposed) return;
-      if (media.updateAttachmentSizeFor(threadId, id, size)) {
-        notify(StoreMask.media);
-      }
-    } catch (e) {
-      noteNonFatal('attachment_size', e);
+  }) => tryNonFatalVoid('attachment_size', () async {
+    final size = await File(path).length();
+    if (session.disposed) return;
+    if (media.updateAttachmentSizeFor(threadId, id, size)) {
+      notify(StoreMask.media);
     }
-  }
+  });
 
-  Future<(String, String)> loadProviderOverrides(String providerId) async {
-    try {
-      final raw = await gateway.getKvMeta('provider.overrides:$providerId');
-      if (raw == null || raw.trim().isEmpty) return ('', '');
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        return (
-          decoded['headers_json'] as String? ?? '',
-          decoded['body_json'] as String? ?? '',
-        );
-      }
-    } catch (e) {
-      noteNonFatal('provider_overrides_load', e);
-    }
-    return ('', '');
-  }
+  Future<(String, String)> loadProviderOverrides(String providerId) =>
+      tryNonFatal('provider_overrides_load', () async {
+        final raw = await gateway.getKvMeta('provider.overrides:$providerId');
+        if (raw == null || raw.trim().isEmpty) return ('', '');
+        final decoded = jsonDecode(raw);
+        return decoded is Map<String, Object?>
+            ? (
+                decoded['headers_json'] as String? ?? '',
+                decoded['body_json'] as String? ?? '',
+              )
+            : ('', '');
+      }, ('', ''));
 
   Future<void> saveProviderOverrides({
     required String providerId,
@@ -309,26 +306,21 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() async {
-    try {
+  Future<void> refreshMemorySkillsAndCron() => tryNonFatalVoid(
+    'memory_cron_skills_refresh',
+    () async {
       catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
         await gateway.listMemoryEntries(),
       );
       catalog.cronJobs = catalog.pendingDeletes.filterCron(
         await gateway.listCronJobs(),
       );
-      if (threadStore.workspaceRootPath.isNotEmpty) {
-        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-          threadStore.workspaceRootPath,
-        );
-      } else {
-        catalog.discoveredSkills = const <EngineSkillIndex>[];
-      }
+      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
+          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
+          : const <EngineSkillIndex>[];
       notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('memory_cron_skills_refresh', e);
-    }
-  }
+    },
+  );
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
@@ -373,18 +365,14 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> deleteMemoryEntry(String entryId) async =>
       catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
 
-  Future<String> loadSkillBody(String skillPath) async {
-    if (threadStore.workspaceRootPath.isEmpty) return '';
-    try {
-      return await gateway.loadSkillBody(
-        threadStore.workspaceRootPath,
-        skillPath,
-      );
-    } catch (e) {
-      noteNonFatal('skill_body', e);
-      return '';
-    }
-  }
+  Future<String> loadSkillBody(String skillPath) async =>
+      threadStore.workspaceRootPath.isEmpty
+      ? ''
+      : tryNonFatal(
+          'skill_body',
+          () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+          '',
+        );
 
   Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
       guardVoid(() async {

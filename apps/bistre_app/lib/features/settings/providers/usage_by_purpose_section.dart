@@ -21,19 +21,20 @@ class UsageByPurposeSection extends StatefulWidget {
   State<UsageByPurposeSection> createState() => _UsageByPurposeSectionState();
 }
 
+/// Maps a spend purpose enum value to its localized label key.
+L10nKey spendPurposeLabel(EngineSpendPurpose purpose) => switch (purpose) {
+  EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
+  EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
+  EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
+  EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
+  EngineSpendPurpose.translation =>
+    L10nKey.settingsDefaultModelsUsageTranslation,
+  EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
+};
+
 class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
   late final Future<List<EnginePurposeUsage>?> _usage = widget.controller
       .loadUsageByPurpose();
-
-  static L10nKey _label(EngineSpendPurpose purpose) => switch (purpose) {
-    EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-    EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-    EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-    EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-    EngineSpendPurpose.translation =>
-      L10nKey.settingsDefaultModelsUsageTranslation,
-    EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +52,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
             children: [
               for (final u in rows)
                 BistreSettingRow(
-                  label: l10n.t(_label(u.purpose)),
+                  label: l10n.t(spendPurposeLabel(u.purpose)),
                   trailing: InkText(
                     l10n.t(
                       L10nKey.settingsDefaultModelsUsageValue,
