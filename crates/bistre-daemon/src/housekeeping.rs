@@ -8,8 +8,34 @@ use std::time::Duration;
 
 use bistre_core::InProcessEngine;
 use bistre_core::daemon_serve::AttachedApps;
-use bistre_protocol::EngineEvent;
-use tokio::sync::Notify;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
+use tokio::sync::{Notify, watch};
+
+pub(crate) fn default_data_dir() -> BistreResult<PathBuf> {
+    let env_path = |key: &str| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    #[cfg(windows)]
+    if let Some(dir) = env_path("LOCALAPPDATA")
+        .map(|p| p.join("Bistre").join("data"))
+        .or_else(|| env_path("USERPROFILE").map(|p| p.join("AppData\\Local\\Bistre\\data")))
+    {
+        return Ok(dir);
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = env_path("XDG_DATA_HOME")
+        .map(|p| p.join("bistre"))
+        .or_else(|| env_path("HOME").map(|p| p.join(".local/share/bistre")))
+    {
+        return Ok(dir);
+    }
+    Err(BistreError::with_detail(
+        DiagnosticKey::InvalidInput,
+        "daemon_data_dir_unresolved",
+    ))
+}
 
 /// Longest the daemon sleeps before re-reading cron schedules (the app process may edit them).
 pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_secs(300);
@@ -130,7 +156,7 @@ async fn run_due_cron_jobs(
 struct HousekeepingLoop {
     engine: Arc<InProcessEngine>,
     data_dir: PathBuf,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     apps: Arc<AttachedApps>,
     active_scoped: bool,
     tray_active: Arc<AtomicBool>,
@@ -194,7 +220,9 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
                     tracing::info!(
                         "active-scoped daemon idle after window close; shutting down cleanly"
                     );
-                    ctx.shutdown.notify_waiters();
+                    if ctx.shutdown.send(true).is_err() {
+                        tracing::debug!("shutdown receiver already dropped");
+                    }
                     break;
                 }
                 needs_cron_poll = cached_next_cron_ms.is_some_and(|due| unix_now_ms() >= due)
@@ -203,7 +231,9 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             Wake::CronSchedule => needs_cron_poll = true,
             Wake::Lifecycle if ctx.engine.update_handed_over() && !ctx.apps.any() => {
                 tracing::info!("update handed over and the app left; shutting down");
-                ctx.shutdown.notify_waiters();
+                if ctx.shutdown.send(true).is_err() {
+                    tracing::debug!("shutdown receiver already dropped");
+                }
                 break;
             }
             Wake::Lifecycle => {}
@@ -217,7 +247,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
 pub(crate) fn spawn_idle_and_cron_task(
     engine: Arc<InProcessEngine>,
     data_dir: PathBuf,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     apps: Arc<AttachedApps>,
     active_scoped: bool,
     tray_active: Arc<AtomicBool>,
@@ -407,7 +437,8 @@ mod tests {
             Some(bistre_core::VaultKey::generate()?),
         )?);
         let apps = Arc::new(AttachedApps::default());
-        let shutdown = Arc::new(Notify::new());
+        let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+        let shutdown = Arc::new(shutdown_tx);
         let tray_active = Arc::new(AtomicBool::new(false));
         let cron_wake = Arc::new(Notify::new());
         let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);

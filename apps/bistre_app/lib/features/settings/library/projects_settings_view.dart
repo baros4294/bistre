@@ -110,8 +110,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   );
 
   void _flushDirtyExisting() {
-    if (_selectedId.isEmpty || !_isDirty) return;
-    if (_nameCtrl.text.trim().isEmpty) return;
+    if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
+      return;
+    }
     final ctrl = widget.controller;
     _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
