@@ -64,6 +64,9 @@ pub fn resolve_endpoint(dialect: ProviderDialect, raw_base: &str) -> ResolvedEnd
 /// are remote hosts and stay subject to Wallet Shield and pricing.
 pub fn is_loopback_url(url: &str) -> bool {
     let trimmed = url.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return false;
+    }
     let Some((scheme, after_scheme)) = trimmed.split_once("://") else {
         return false;
     };
@@ -71,7 +74,7 @@ pub fn is_loopback_url(url: &str) -> bool {
         return false;
     }
     let authority = after_scheme
-        .split(['/', '?', '#'])
+        .split(['/', '\\', '?', '#'])
         .next()
         .unwrap_or_default();
     if authority.is_empty() {
@@ -110,21 +113,36 @@ pub const OPENROUTER_KEYED_MODELS_PATH: &str = "/models/user";
 /// Whether `base_url` is `OpenRouter` (HTTPS on its host or a subdomain), the only target that
 /// gets `OpenRouter`-only request fields.
 pub fn is_openrouter_base(base_url: &str) -> bool {
-    let Some(rest) = base_url.trim().strip_prefix("https://") else {
+    let trimmed = base_url.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return false;
+    }
+    let Some((scheme, after_scheme)) = trimmed.split_once("://") else {
         return false;
     };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_port = authority.rsplit('@').next().unwrap_or_default();
-    let host = host_port
-        .split(':')
+    if !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let authority = after_scheme
+        .split(['/', '\\', '?', '#'])
         .next()
-        .unwrap_or_default()
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
-    host == OPENROUTER_HOST
-        || host
+        .unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let host = if let Some((h, port)) = authority.split_once(':') {
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        h
+    } else {
+        authority
+    };
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    normalized == OPENROUTER_HOST
+        || normalized
             .strip_suffix(OPENROUTER_HOST)
-            .is_some_and(|sub| sub.ends_with('.'))
+            .is_some_and(|sub| sub.len() > 1 && sub.ends_with('.') && !sub.starts_with('.'))
 }
 
 impl ProviderDialect {
@@ -233,6 +251,12 @@ mod tests {
             "https://openrouter.ai.evil.example/api/v1",
             "https://evil.example/openrouter.ai",
             "https://openrouter.ai@evil.example/v1",
+            "https://user@openrouter.ai/api/v1",
+            r"https://remote.invalid\@openrouter.ai/api/v1",
+            r"https://remote.invalid\@eu.openrouter.ai/api/v1",
+            r"https://remote-marker.invalid\@openrouter.ai/api/v1",
+            "https://.openrouter.ai/api/v1",
+            "https://openrouter.ai:abc/api/v1",
             "http://127.0.0.1:11434/v1",
             "",
         ] {
@@ -257,6 +281,10 @@ mod tests {
             "http://127.0.0.1.nip.io",
             "https://localhost@evil.com",
             "http://evil.com/?localhost",
+            r"http://169.254.169.254\@127.0.0.1/marker",
+            r"http://remote.invalid\@localhost/v1",
+            r"http://remote.invalid\@[::1]/v1",
+            "http://169.254.169.254/\n@127.0.0.1/marker",
             "ftp://127.0.0.1",
             "file:///localhost",
             "localhost:8080",

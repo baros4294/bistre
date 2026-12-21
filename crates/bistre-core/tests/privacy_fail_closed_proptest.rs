@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex};
 use bistre_core::credentials::KeyRing;
 use bistre_core::privacy_policy::{
     CachedCapability, ProviderSharePayload, active_capabilities, apply_cached_capabilities,
-    apply_next_heal_with_extracted, clear_raw_exchange, endpoint_hash, enforce_privacy_invariants,
-    filter_cross_origin_redirect_headers, get_raw_exchange, import_settings_json, is_public_ip,
-    live_ws_target, merge_extra_body_preserving_privacy, record_request_if_allowed, redact_secrets,
+    apply_next_heal_with_extracted, apply_openrouter_media_privacy, clear_raw_exchange,
+    endpoint_hash, enforce_privacy_invariants, filter_cross_origin_redirect_headers,
+    get_raw_exchange, import_settings_json, is_public_ip, live_ws_target,
+    merge_extra_body_preserving_privacy, record_request_if_allowed, redact_secrets,
     require_secure_provider_url,
 };
 use bistre_core::remote_cleanup::{INITIAL_RETRY_BACKOFF_MS, drain_pending_remote_deletions};
@@ -202,6 +203,37 @@ fn https_by_default_blocks_remote_http_allows_loopback_and_opt_in() {
     assert!(require_secure_provider_url("http://localhost:11434/v1", false).is_ok());
     assert!(require_secure_provider_url("http://api.example.com/v1", true).is_ok());
     assert!(require_secure_provider_url("ftp://api.example.com/v1", true).is_err());
+
+    for bypass in [
+        r"http://remote-marker.invalid\@127.0.0.1/v1",
+        r"http://169.254.169.254\@127.0.0.1/v1",
+        r"http://remote.invalid\@localhost/v1",
+        r"http://remote.invalid\@[::1]/v1",
+    ] {
+        let err = require_secure_provider_url(bypass, false).err();
+        assert_eq!(
+            err.as_ref().map(|e| e.key),
+            Some(DiagnosticKey::NetworkDestinationBlocked),
+            "{bypass}"
+        );
+    }
+
+    let mut body = json!({ "model": "test-chat-model" });
+    enforce_privacy_invariants(
+        &mut body,
+        ProviderDialect::CustomOpenAi,
+        r"https://remote-marker.invalid\@openrouter.ai/api/v1",
+        true,
+    );
+    assert!(body.get("provider").is_none());
+
+    let mut media_body = json!({ "model": "test-chat-model" });
+    apply_openrouter_media_privacy(
+        &mut media_body,
+        r"https://remote-marker.invalid\@openrouter.ai/api/v1",
+        true,
+    );
+    assert!(media_body.get("provider").is_none());
 }
 
 /// Verifies `raw_exchange` fails closed under `Private requests` (`A-071`) and both `raw_exchange`

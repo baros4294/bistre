@@ -437,3 +437,63 @@ async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> Te
     assert!(exported.contains("@acme/mcp") && exported.contains("8080"));
     Ok(())
 }
+
+#[test]
+fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
+    let spec = McpHeaderSpec {
+        method: "tools/list",
+        tool_name: None,
+        session_id: None,
+        protocol_version: MCP_PROTOCOL_2026,
+        has_json_body: true,
+    };
+    for bad in [
+        r"http://169.254.169.254\@127.0.0.1/mcp",
+        r"http://remote.invalid\@localhost/mcp",
+        r"http://remote.invalid\@[::1]/mcp",
+        "http://remote.invalid/mcp",
+    ] {
+        let err = mcp_headers(bad, Some("tok-secret"), &spec).err();
+        assert_eq!(
+            err.as_ref().map(|e| e.key),
+            Some(DiagnosticKey::NetworkDestinationBlocked),
+            "{bad}"
+        );
+        assert_eq!(
+            err.and_then(|e| e.detail_code).as_deref(),
+            Some("mcp_bearer_requires_https_or_loopback"),
+            "{bad}"
+        );
+    }
+    assert!(mcp_headers("https://mcp.example.invalid/mcp", Some("tok-secret"), &spec).is_ok());
+    assert!(mcp_headers("http://127.0.0.1:8080/mcp", Some("tok-secret"), &spec).is_ok());
+}
+
+#[tokio::test]
+async fn discover_protected_resource_blocks_backslash_authority_ssrf() -> TestResult {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let hits_bg = std::sync::Arc::clone(&hits);
+    let server = tokio::spawn(async move {
+        if let Ok((_sock, _)) = listener.accept().await {
+            hits_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+
+    let transport = McpHttpTransport::new();
+    let header =
+        format!(r#"Bearer resource_metadata="http://169.254.169.254:{port}\\@127.0.0.1/meta""#);
+    let err = crate::mcp::oauth::discover_protected_resource(
+        &transport,
+        "https://mcp.example.invalid",
+        Some(&header),
+    )
+    .await
+    .err()
+    .ok_or("backslash resource_metadata must fail closed")?;
+    assert_eq!(err.key, DiagnosticKey::NetworkDestinationBlocked);
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    server.abort();
+    Ok(())
+}
