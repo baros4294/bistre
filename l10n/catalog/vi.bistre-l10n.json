@@ -1299,6 +1299,25 @@
       "max_chars": 25,
       "placeholders": {}
     },
+    "chat.effort.adaptive_hint": {
+      "message": "Để mô hình tự chọn mức suy luận phù hợp",
+      "context": "Hover hint for the Adaptive thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "chat.effort.fixed_hint": {
+      "message": "Luôn dùng mức suy luận {level} cho câu trả lời",
+      "context": "Hover hint for a single fixed thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "level": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.effort_extra": {
       "message": "Rất cao",
       "context": "Thinking effort above High",
@@ -1631,6 +1650,22 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.media.choice_hint": {
+      "message": "Đặt {option} thành {value}",
+      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Quality"
+        },
+        "value": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.media.count": {
       "message": "Số lượng",
       "context": "Number of images to generate per turn",
@@ -1658,6 +1693,18 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "chat.media.default_hint": {
+      "message": "Để mô hình tự chọn {option}",
+      "context": "Hover hint for the Default chip in a media options group",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Shape"
+        }
+      }
     },
     "chat.media.fps": {
       "message": "Tốc độ khung hình",
@@ -2028,6 +2075,13 @@
       "max_chars": 19,
       "placeholders": {}
     },
+    "chat.nav.prompts_only_hint": {
+      "message": "Chỉ hiển thị tin nhắn của bạn trong danh sách nhảy nhanh",
+      "context": "Hover hint for the Prompts filter chip in the message jump list",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.nav.top": {
       "message": "Lên đầu",
       "context": "Jump to top of conversation tooltip",
@@ -2195,11 +2249,25 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.search_all_scope_hint": {
+      "message": "Tìm tin nhắn trên mọi cuộc trò chuyện đã lưu",
+      "context": "Hover hint for the All chats search scope chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.search_thread_scope": {
       "message": "Chat này",
       "context": "Search only inside the active chat",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.search_thread_scope_hint": {
+      "message": "Chỉ tìm tin nhắn trong cuộc trò chuyện đang mở",
+      "context": "Hover hint for the This chat search scope chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "chat.show_earlier_messages": {
@@ -2332,11 +2400,25 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "chat.svg.preview_hint": {
+      "message": "Hiển thị trực tiếp hình vẽ SVG ngoại tuyến trong thẻ",
+      "context": "Hover hint for switching an SVG code card to rendered preview",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.svg.source": {
       "message": "Mã nguồn",
       "context": "Button on an SVG card to toggle back to source code",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.svg.source_hint": {
+      "message": "Chuyển lại xem mã nguồn SVG gốc",
+      "context": "Hover hint for switching an SVG preview card back to source markup",
+      "tone": "concise_action",
+      "max_chars": 72,
       "placeholders": {}
     },
     "chat.table.copy_csv": {
@@ -4226,6 +4308,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "provider.setup.local_option_hint": {
+      "message": "Kết nối máy chủ cục bộ hoặc tùy chỉnh tương thích OpenAI",
+      "context": "Hover hint for the Local or custom server starter chip",
+      "tone": "concise_action",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "Khóa API (tùy chọn)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
@@ -4239,6 +4328,18 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "provider.setup.starter_hint": {
+      "message": "Thiết lập {provider} bằng khóa API của bạn",
+      "context": "Hover hint for a starter provider chip on the quick setup card",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
     },
     "provider.setup.title": {
       "message": "Kết nối nhà cung cấp AI",
@@ -4516,6 +4617,20 @@
       "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_bearer_hint": {
+      "message": "Gửi mã thông báo cố định trong tiêu đề Authorization",
+      "context": "Hover hint for the Bearer token MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_oauth_hint": {
+      "message": "Đăng nhập bằng mã truy cập OAuth 2.1 có tự động làm mới",
+      "context": "Hover hint for the OAuth 2.1 MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
       "placeholders": {}
     },
     "settings.agent.mcp_add": {
@@ -5933,6 +6048,18 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.budget.breakdown_group_hint": {
+      "message": "Nhóm các dòng chi tiêu theo {group}",
+      "context": "Hover hint for a spend breakdown grouping chip",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "group": {
+          "type": "string",
+          "example": "Model"
+        }
+      }
+    },
     "settings.budget.breakdown_group_model": {
       "message": "Mô hình",
       "context": "Spend breakdown grouping chip: group settled spend by model",
@@ -5982,6 +6109,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.budget.breakdown_range_hint": {
+      "message": "Lọc tổng chi tiêu đã chốt theo {range}",
+      "context": "Hover hint for a spend breakdown time range chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "range": {
+          "type": "string",
+          "example": "30 days"
+        }
+      }
+    },
     "settings.budget.breakdown_range_today": {
       "message": "Hôm nay",
       "context": "Spend breakdown time range chip: today (since UTC midnight)",
@@ -6025,6 +6164,18 @@
       "tone": "diagnostic",
       "max_chars": 96,
       "placeholders": {}
+    },
+    "settings.budget.quick_cap_hint": {
+      "message": "Đặt giới hạn chi tiêu hằng ngày thành {amount}",
+      "context": "Hover hint for a daily spending limit preset chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "amount": {
+          "type": "string",
+          "example": "$10"
+        }
+      }
     },
     "settings.budget.today_spend": {
       "message": "Chi tiêu hôm nay",
@@ -10600,6 +10751,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "usage.scope.last_request_hint": {
+      "message": "Hiển thị token và chi phí của riêng lần gọi API cuối",
+      "context": "Hover hint for the Last request chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "usage.scope.whole_turn": {
       "message": "Cả lượt ({count})",
       "context": "Scope pill option showing summed metrics across all requests in a turn",
@@ -10611,6 +10769,13 @@
           "example": "3"
         }
       }
+    },
+    "usage.scope.whole_turn_hint": {
+      "message": "Cộng dồn token và chi phí của mọi lần gọi trong lượt trả lời này",
+      "context": "Hover hint for the Whole turn chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 88,
+      "placeholders": {}
     },
     "usage.unit.days": {
       "message": "{value}ng",
