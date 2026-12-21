@@ -238,3 +238,146 @@ pub fn should_auto_approve_tool(
         }
     }
 }
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context for Android Termux shell execution."
+)]
+async fn dispatch_android_shell(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    services: &crate::engine_runs::StreamServices,
+    catalog: &super::agent_tools::ActiveToolCatalog,
+    helper: &crate::delegate::HelperContext<'_>,
+    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    args: &serde_json::Value,
+) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
+    use bistre_protocol::{BistreError, DiagnosticKey};
+    use serde_json::Value;
+
+    if !storage.load_settings()?.termux_bridge_enabled {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "termux_bridge_disabled",
+        ));
+    }
+    let cmd = args
+        .get("command")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+    let timeout_secs = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .unwrap_or(60);
+    services
+        .host_actions
+        .execute_termux_shell(
+            events_tx,
+            helper.cancel_flag,
+            thread_id,
+            run_id,
+            cmd,
+            catalog.workspace_root.as_deref(),
+            timeout_secs,
+        )
+        .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit run context for shell dispatch with progress and backgrounding."
+)]
+pub(super) async fn dispatch_shell_tool(
+    storage: &std::sync::Arc<bistre_storage::StorageHandle>,
+    services: &crate::engine_runs::StreamServices,
+    catalog: &super::agent_tools::ActiveToolCatalog,
+    helper: &crate::delegate::HelperContext<'_>,
+    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    thread_id: &str,
+    run_id: &str,
+    node_id: Option<&str>,
+    call: &crate::replay_policy::StoredToolCall,
+    risk: bistre_protocol::ToolRiskTier,
+    args: &serde_json::Value,
+) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
+    use bistre_protocol::{BistreError, DiagnosticKey};
+    use serde_json::Value;
+
+    let _build_permit = if let Some(cmd) = args.get("command").and_then(Value::as_str)
+        && crate::agent::subagent::scheduler::AdaptiveScheduler::is_heavy_build_command(cmd)
+    {
+        Some(services.subagent_scheduler.acquire_build_permit().await)
+    } else {
+        None
+    };
+
+    if !cfg!(target_os = "android") {
+        let force_bg = args
+            .get("background")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let is_daemon = args
+            .get("is_daemon")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
+        let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
+        if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
+            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
+            })?;
+            let cmd = args
+                .get("command")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+            let label = args.get("label").and_then(Value::as_str);
+            let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
+            return services
+                .bg_tasks
+                .run_or_background_shell(
+                    ws,
+                    thread_id,
+                    run_id,
+                    cmd,
+                    label,
+                    wait_ms,
+                    force_bg,
+                    is_daemon,
+                    helper.cancel_flag,
+                )
+                .await;
+        }
+    }
+    if cfg!(target_os = "android") {
+        return dispatch_android_shell(
+            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+        )
+        .await;
+    }
+    let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
+    let target = crate::shell_progress::ShellProgressTarget {
+        events_tx,
+        thread_id,
+        run_id,
+        call_id: &call.call_id,
+        arguments_json: &call.arguments_json,
+        summary: crate::tool_batch::running_tool_summary(&call.name, args),
+        risk,
+    };
+    let (out, ()) = tokio::join!(
+        super::agent_tools::dispatch_single_tool(
+            storage,
+            services,
+            catalog,
+            thread_id,
+            run_id,
+            node_id,
+            &call.name,
+            args,
+            Some(tx),
+        ),
+        crate::shell_progress::forward_shell_progress(rx, target),
+    );
+    out
+}

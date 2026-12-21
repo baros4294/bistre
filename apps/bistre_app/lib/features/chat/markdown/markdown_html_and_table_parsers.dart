@@ -15,8 +15,7 @@ export 'markdown_table_parser.dart'
 
 /// Per-document unclosed-HTML memoization preventing O(L^2) rescans to EOF.
 final class MdHtmlScanState {
-  bool noHtmlCommentClose = false;
-  bool noDetailsClose = false;
+  bool noHtmlCommentClose = false, noDetailsClose = false;
   final Set<String> unclosedGenericTags = <String>{};
 }
 

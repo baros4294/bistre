@@ -226,12 +226,10 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
     required super.child,
   });
 
-  final String langLabel;
-  final int completedVersion;
+  final String langLabel, svgCode;
+  final int completedVersion, tailVersion;
   final List<Widget> completedChunks;
-  final int tailVersion;
   final Widget? tailWidget;
-  final String svgCode;
 
   @override
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
@@ -426,8 +424,7 @@ class _RenderCodeChunkStack extends RenderBox
   BoxConstraints? _lastConstraints;
   int _cachedPrefixCount = 0;
   RenderBox? _lastPrefixChild;
-  double _cachedPrefixHeight = 0;
-  double _cachedPrefixMaxWidth = 0;
+  double _cachedPrefixHeight = 0, _cachedPrefixMaxWidth = 0;
 
   set completedCount(int value) {
     if (_completedCount == value) return;

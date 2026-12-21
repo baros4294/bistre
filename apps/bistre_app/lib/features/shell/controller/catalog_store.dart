@@ -34,18 +34,15 @@ class CatalogStore extends ChangeNotifier {
   int walletDailySpendMicros = 0;
 
   EngineUpdateCheck? updateCheck;
-  bool checkingUpdates = false;
-  bool stagingUpdate = false;
+  bool checkingUpdates = false, stagingUpdate = false;
   bool installingUpdate = false;
   final ValueNotifier<UpdateDownloadProgress?> updateDownloadProgress =
       ValueNotifier<UpdateDownloadProgress?>(null);
 
   /// Narrow notifier for composer-relevant catalog state (providers, assistants, model/context info).
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
-  String? pendingUpdateVersion;
+  String? pendingUpdateVersion, lastOtaDiagnostic, lastOtaDetail;
   bool updateBannerDismissed = false;
-  String? lastOtaDiagnostic;
-  String? lastOtaDetail;
 
   final FolioLibraryState library = FolioLibraryState();
   String webSearchEndpoint = '';

@@ -44,8 +44,7 @@ class CompactTabBadge extends StatelessWidget {
   });
 
   final int count;
-  final bool backgroundStreaming;
-  final bool reduceMotionOverride;
+  final bool backgroundStreaming, reduceMotionOverride;
   final String semanticsLabel;
   final VoidCallback onPressed;
 
@@ -431,11 +430,8 @@ class ShellChatColumn extends StatelessWidget {
     required this.composer,
   });
 
-  final bool centerEmpty;
-  final bool splitDocked;
-  final bool hideComposer;
-  final Widget feed;
-  final Widget composer;
+  final bool centerEmpty, splitDocked, hideComposer;
+  final Widget feed, composer;
 
   @override
   Widget build(BuildContext context) => SidebarDockSlideFollower(

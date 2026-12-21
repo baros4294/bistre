@@ -196,8 +196,6 @@ class BistreSettingRow extends StatelessWidget {
   final String? description, anchorKey;
   final Widget? trailing, bottom;
   final double bottomSpacing;
-
-  /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
 
   @override

@@ -16,8 +16,7 @@ class MathFractionBox extends MultiChildRenderObjectWidget {
   }) : super(children: <Widget>[numerator, denominator]);
 
   final Color barColor;
-  final double barHeight;
-  final double gap;
+  final double barHeight, gap;
 
   @override
   RenderMathFractionBox createRenderObject(BuildContext context) =>
@@ -51,9 +50,7 @@ class RenderMathFractionBox extends RenderBox
        _gap = gap;
 
   Color _barColor;
-  double _barHeight;
-  double _gap;
-  double _barY = 0;
+  double _barHeight, _gap, _barY = 0;
 
   set barColor(Color value) {
     if (_barColor == value) return;
@@ -189,8 +186,7 @@ final class MathTextNode extends MathNode {
 
 final class MathFracNode extends MathNode {
   const MathFracNode(this.num, this.den);
-  final List<MathNode> num;
-  final List<MathNode> den;
+  final List<MathNode> num, den;
 }
 
 final class MathSqrtNode extends MathNode {
@@ -201,8 +197,7 @@ final class MathSqrtNode extends MathNode {
 final class MathScriptNode extends MathNode {
   const MathScriptNode({required this.base, this.sup, this.sub});
   final MathNode base;
-  final List<MathNode>? sup;
-  final List<MathNode>? sub;
+  final List<MathNode>? sup, sub;
 }
 
 final class MathMatrixNode extends MathNode {

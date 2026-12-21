@@ -224,12 +224,7 @@ class AudioMediaOptions {
   /// Fixed-point playback speed (`1000` = `1.0x`, `250..=4000`, zero floats).
   final int? speedMilli, durationS;
 
-  bool get isEmpty =>
-      voice == null &&
-      speedMilli == null &&
-      outputFormat == null &&
-      instructions == null &&
-      durationS == null;
+  bool get isEmpty => toJson().isEmpty;
 
   AudioMediaOptions copyWith({
     String? voice,

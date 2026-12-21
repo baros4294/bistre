@@ -341,9 +341,8 @@ class BudgetTodaySpendCard extends StatelessWidget {
   });
 
   final String spendBadgeLabel;
-  final bool isUnlimited;
+  final bool isUnlimited, reduceMotionOverride;
   final double ratio;
-  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
