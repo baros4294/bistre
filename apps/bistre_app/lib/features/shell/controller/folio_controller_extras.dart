@@ -491,6 +491,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       if (!session.disposed) dismissToast();
     }
     await flushPendingNodeDeletes();
+    await catalog.pendingDeletes.flushAll(this);
   }
 
   Future<void> renameThread(String threadId, String newTitle) async {

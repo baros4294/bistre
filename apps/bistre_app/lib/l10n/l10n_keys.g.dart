@@ -1310,6 +1310,7 @@ enum L10nKey {
   skillsInstallLink('skills.install_link'),
   skillsLinkPlaceholder('skills.link_placeholder'),
   skillsRemove('skills.remove'),
+  skillsRemoveConfirm('skills.remove_confirm'),
   skillsTitle('skills.title'),
   studioBgTasksDaemonBadge('studio.bg_tasks.daemon_badge'),
   studioBgTasksSeeAll('studio.bg_tasks.see_all'),

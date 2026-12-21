@@ -9390,6 +9390,13 @@
         }
       }
     },
+    "skills.remove_confirm": {
+      "message": "Xác nhận gỡ",
+      "context": "Second-press confirmation label before removing an installed skill from disk",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "Kỹ năng không gian làm việc",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
@@ -10490,7 +10497,7 @@
     },
     "tool.rewind": {
       "message": "Hoàn tác",
-      "context": "1-click restore file from pre-edit checkpoint",
+      "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
       "placeholders": {}

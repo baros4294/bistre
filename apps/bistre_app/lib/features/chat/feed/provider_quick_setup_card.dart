@@ -41,6 +41,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   bool _showKey = false;
   bool _showCustomKey = false;
   bool _saving = false;
+  (int, String)? _fieldError;
   String? _errorMessage;
 
   @override
@@ -80,12 +81,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     if (_selectedId == id) return;
     setState(() {
       _selectedId = id;
+      _fieldError = null;
       _errorMessage = null;
     });
   }
 
-  void _clearError() {
-    if (_errorMessage != null) setState(() => _errorMessage = null);
+  void _clearFieldError(int index) {
+    final clearField = _fieldError?.$1 == index;
+    if (!clearField && _errorMessage == null) return;
+    setState(() {
+      if (clearField) _fieldError = null;
+      _errorMessage = null;
+    });
   }
 
   static bool _isValidServerUrl(String raw) {
@@ -95,8 +102,11 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         (uri?.host.isNotEmpty ?? false);
   }
 
-  bool _fail(String message, int focusIndex) {
-    setState(() => _errorMessage = message);
+  bool _failField(String message, int focusIndex) {
+    setState(() {
+      _fieldError = (focusIndex, message);
+      _errorMessage = null;
+    });
     _focus[focusIndex].requestFocus();
     return true;
   }
@@ -107,7 +117,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final selected = _resolveSelected(_starterProviders());
     if (selected != null) {
       final key = _ctrls[0].text.trim();
-      if (key.isEmpty && _fail(l10n.t(L10nKey.providerSetupErrorKey), 0)) {
+      if (key.isEmpty && _failField(l10n.t(L10nKey.providerSetupErrorKey), 0)) {
         return;
       }
       await _runSave(
@@ -118,7 +128,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     }
     final url = _ctrls[1].text.trim();
     if (!_isValidServerUrl(url) &&
-        _fail(l10n.t(L10nKey.providerSetupErrorUrl), 1)) {
+        _failField(l10n.t(L10nKey.providerSetupErrorUrl), 1)) {
       return;
     }
     final host = Uri.tryParse(url)?.host.trim() ?? '';
@@ -143,6 +153,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   ) async {
     setState(() {
       _saving = true;
+      _fieldError = null;
       _errorMessage = null;
     });
     final ok = await action();
@@ -159,9 +170,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     });
   }
 
-  Widget _field(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+  Widget _buildField(
     int index,
     String keyName,
     String label,
@@ -169,90 +178,91 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     bool? revealed,
     String? toggleKey,
     VoidCallback? onToggle,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
-      const SizedBox(height: BistreSpacing.s8),
-      QuillInput(
-        key: Key(keyName),
-        controller: _ctrls[index],
-        focusNode: _focus[index],
-        placeholder: placeholder,
-        semanticsLabel: label,
-        obscureText: revealed == false,
-        maxLines: 1,
-        onChanged: (_) => _clearError(),
-        onSubmitted: () => unawaited(_submit()),
-        trailing: onToggle == null
-            ? null
-            : BistreIconButton(
-                key: Key(toggleKey!),
-                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                size: 16,
-                dimension: 28,
-                semanticsLabel: l10n.t(
-                  revealed
-                      ? L10nKey.providerActionHideKey
-                      : L10nKey.providerActionShowKey,
+  }) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkText(label, role: InkTextRole.labelStrong, color: theme.inkPrimary),
+        const SizedBox(height: BistreSpacing.s8),
+        QuillInput(
+          key: Key(keyName),
+          controller: _ctrls[index],
+          focusNode: _focus[index],
+          placeholder: placeholder,
+          semanticsLabel: label,
+          errorText: _fieldError?.$1 == index ? _fieldError!.$2 : null,
+          obscureText: revealed == false,
+          maxLines: 1,
+          onChanged: (_) => _clearFieldError(index),
+          onSubmitted: () => unawaited(_submit()),
+          trailing: onToggle == null
+              ? null
+              : BistreIconButton(
+                  key: Key(toggleKey!),
+                  icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                  size: 16,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(
+                    revealed
+                        ? L10nKey.providerActionHideKey
+                        : L10nKey.providerActionShowKey,
+                  ),
+                  onPressed: onToggle,
                 ),
-                onPressed: onToggle,
-              ),
-      ),
-    ],
-  );
+        ),
+      ],
+    );
+  }
 
-  List<Widget> _buildFields(
+  Widget _buildFields(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineProvider? selected,
-  ) => selected != null
-      ? [
-          _field(
-            theme,
-            l10n,
-            0,
-            'quick_setup_api_key_input',
-            l10n.t(L10nKey.providerFieldApiKey),
-            l10n.t(L10nKey.providerSetupKeyPlaceholder, {
-              'provider': selected.name,
-            }),
-            revealed: _showKey,
-            toggleKey: 'quick_setup_toggle_key',
-            onToggle: () => setState(() => _showKey = !_showKey),
-          ),
-        ]
-      : [
-          _field(
-            theme,
-            l10n,
-            1,
-            'quick_setup_server_url_input',
-            l10n.t(L10nKey.providerFieldBaseUrl),
-            l10n.t(L10nKey.providerSetupServerUrlPlaceholder),
-          ),
-          const SizedBox(height: BistreSpacing.s12),
-          _field(
-            theme,
-            l10n,
-            2,
-            'quick_setup_model_input',
-            l10n.t(L10nKey.providerFieldModel),
-            l10n.t(L10nKey.providerFieldModelPlaceholder),
-          ),
-          const SizedBox(height: BistreSpacing.s12),
-          _field(
-            theme,
-            l10n,
-            3,
-            'quick_setup_custom_api_key_input',
-            l10n.t(L10nKey.providerSetupOptionalApiKey),
-            l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
-            revealed: _showCustomKey,
-            toggleKey: 'quick_setup_toggle_custom_key',
-            onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
-          ),
-        ];
+  ) {
+    if (selected != null) {
+      return _buildField(
+        0,
+        'quick_setup_api_key_input',
+        l10n.t(L10nKey.providerFieldApiKey),
+        l10n.t(L10nKey.providerSetupKeyPlaceholder, {
+          'provider': selected.name,
+        }),
+        revealed: _showKey,
+        toggleKey: 'quick_setup_toggle_key',
+        onToggle: () => setState(() => _showKey = !_showKey),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildField(
+          1,
+          'quick_setup_server_url_input',
+          l10n.t(L10nKey.providerFieldBaseUrl),
+          l10n.t(L10nKey.providerSetupServerUrlPlaceholder),
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        _buildField(
+          2,
+          'quick_setup_model_input',
+          l10n.t(L10nKey.providerFieldModel),
+          l10n.t(L10nKey.providerFieldModelPlaceholder),
+        ),
+        const SizedBox(height: BistreSpacing.s12),
+        _buildField(
+          3,
+          'quick_setup_custom_api_key_input',
+          l10n.t(L10nKey.providerSetupOptionalApiKey),
+          l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
+          revealed: _showCustomKey,
+          toggleKey: 'quick_setup_toggle_custom_key',
+          onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
+        ),
+      ],
+    );
+  }
 
   Widget _buildFooter(
     BistreThemeData theme,
@@ -376,30 +386,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           const SizedBox(height: BistreSpacing.s24),
           _buildProviderChips(theme, l10n, starters, selected),
           const SizedBox(height: BistreSpacing.s24),
-          ..._buildFields(theme, l10n, selected),
+          _buildFields(theme, l10n, selected),
           if (_errorMessage case final err?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            Semantics(
-              liveRegion: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  BistreIcon(
-                    BistreUiIcon.info,
-                    size: 14,
-                    color: theme.statusErr,
-                  ),
-                  const SizedBox(width: BistreSpacing.s8),
-                  Expanded(
-                    child: InkText(
-                      err,
-                      role: InkTextRole.captionMeta,
-                      color: theme.statusErr,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            const SizedBox(height: BistreSpacing.s4),
+            QuillInlineError(message: err),
           ],
           const SizedBox(height: BistreSpacing.s24),
           _buildFooter(theme, l10n),

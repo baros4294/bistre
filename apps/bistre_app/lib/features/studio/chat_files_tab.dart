@@ -212,6 +212,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                       },
                     ),
                     EngravedButton(
+                      key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
                       label: l10n.t(L10nKey.toolRewind),
                       compact: true,
                       leading: BistreIcon(
