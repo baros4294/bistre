@@ -616,7 +616,6 @@ mixin FolioMediaMixin on FolioControllerBase {
       pending.complete(true);
       return;
     }
-    session.chatState.dictationSeq++;
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
@@ -671,11 +670,11 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wavBytes.isNotEmpty) {
-          await BistreDesktopHost.playWavBytes(
+          final played = await BistreDesktopHost.playWavBytes(
             wavBytes,
             waitForCompletion: true,
           );
-          return;
+          if (played) return;
         }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
