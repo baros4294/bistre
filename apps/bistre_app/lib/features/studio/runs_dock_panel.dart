@@ -309,19 +309,17 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
             ),
             const FolioDivider(),
             Expanded(
-              child: ScrollEdgeFade(
+              child: ScrollEdgeFade.singleChild(
                 fadeColor: theme.bgSurface,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsetsDirectional.only(bottom: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < sections.length; i++) ...[
-                        if (i > 0) const FolioDivider(),
-                        sections[i],
-                      ],
+                padding: const EdgeInsetsDirectional.only(bottom: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < sections.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      sections[i],
                     ],
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -480,7 +478,6 @@ class _NextRequestSectionBody extends StatelessWidget {
         InkText(
           req.url,
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -489,15 +486,13 @@ class _NextRequestSectionBody extends StatelessWidget {
           constraints: const BoxConstraints(maxHeight: 240),
           child: ColoredBox(
             color: theme.bgCanvas,
-            child: ScrollEdgeFade(
+            child: ScrollEdgeFade.singleChild(
               fadeColor: theme.bgCanvas,
-              child: SingleChildScrollView(
-                padding: const EdgeInsetsDirectional.all(8),
-                child: InkText(
-                  req.bodyJson,
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkSecondary,
-                ),
+              padding: const EdgeInsetsDirectional.all(8),
+              child: InkText(
+                req.bodyJson,
+                role: InkTextRole.codeBlock,
+                color: theme.inkSecondary,
               ),
             ),
           ),
@@ -619,7 +614,6 @@ class GroundingSourceRow extends StatelessWidget {
                       child: InkText(
                         source.host,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -631,7 +625,6 @@ class GroundingSourceRow extends StatelessWidget {
                           'turn': turnNumber,
                         }),
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                       ),
                     ],
                   ],

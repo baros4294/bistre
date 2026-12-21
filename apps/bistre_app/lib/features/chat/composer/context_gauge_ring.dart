@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -200,20 +199,15 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       preferredMaxHeight: 420,
       minAboveBeforeFlip: 260,
       alignStart: false,
-      padding: EdgeInsetsDirectional.zero,
-      child: ScrollEdgeFade(
-        child: SingleChildScrollView(
-          padding: BistreAnchoredPopover.defaultPadding,
-          child: ContextBreakdownPanel(
-            breakdown: _withDraft ?? widget.usage,
-            limitTokens: widget.limitTokens,
-            sessionSpendMicros: widget.sessionSpendMicros,
-            uploadedFilesCount: widget.uploadedFilesCount,
-            onClose: _hidePopover,
-            onShorten: widget.onShorten,
-            onOpenPrices: widget.onOpenPrices,
-          ),
-        ),
+      scrollable: true,
+      child: ContextBreakdownPanel(
+        breakdown: _withDraft ?? widget.usage,
+        limitTokens: widget.limitTokens,
+        sessionSpendMicros: widget.sessionSpendMicros,
+        uploadedFilesCount: widget.uploadedFilesCount,
+        onClose: _hidePopover,
+        onShorten: widget.onShorten,
+        onOpenPrices: widget.onOpenPrices,
       ),
     );
   }

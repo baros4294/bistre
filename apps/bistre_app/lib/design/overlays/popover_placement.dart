@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../motion/bistre_motion_widgets.dart';
+import '../motion/scroll_edge_fade.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'hover_hint.dart';
 import 'overlay_focus_trap.dart';
@@ -95,12 +97,19 @@ abstract final class PopoverPlacement {
   /// Space kept between a popover and the window edge.
   static const double margin = 12;
 
-  /// [preferred] capped to the window width less the margins.
-  static double popoverWidthFor(BuildContext context, double preferred) =>
-      math.max(
-        0,
-        math.min(preferred, MediaQuery.sizeOf(context).width - 2 * margin),
-      );
+  /// [preferred] scaled for the current text size (up to [kMaxTextScaledWidthFactor])
+  /// when [scaleWithText] is true, then capped to the window width less the margins.
+  static double popoverWidthFor(
+    BuildContext context,
+    double preferred, {
+    bool scaleWithText = true,
+  }) => math.max(
+    0,
+    math.min(
+      scaleWithText ? textScaledWidth(context, preferred) : preferred,
+      MediaQuery.sizeOf(context).width - 2 * margin,
+    ),
+  );
 
   /// Horizontal offset for a popover of [width] whose start ([alignStart]) or end edge is
   /// aligned with the same edge of the trigger owning [anchor], so it stays fully on screen.
@@ -233,6 +242,7 @@ class BistreAnchoredPopover extends StatefulWidget {
     required this.preferredWidth,
     required this.child,
     this.minWidth,
+    this.scaleWidthWithText = true,
     this.preferredMaxHeight = 460,
     this.minAboveBeforeFlip = 360,
     this.alignStart = true,
@@ -240,6 +250,7 @@ class BistreAnchoredPopover extends StatefulWidget {
     this.preferBelow = false,
     this.reduceMotionOverride = false,
     this.padding = defaultPadding,
+    this.scrollable = false,
     this.surfaceKey,
     this.borderRadius = BistreRadius.r12,
     this.verticalGap = 8,
@@ -255,6 +266,7 @@ class BistreAnchoredPopover extends StatefulWidget {
   final VoidCallback onDismiss;
   final double preferredWidth;
   final double? minWidth;
+  final bool scaleWidthWithText;
   final double preferredMaxHeight;
   final double minAboveBeforeFlip;
   final bool alignStart;
@@ -262,6 +274,7 @@ class BistreAnchoredPopover extends StatefulWidget {
   final bool preferBelow;
   final bool reduceMotionOverride;
   final EdgeInsetsGeometry padding;
+  final bool scrollable;
   final Key? surfaceKey;
   final double borderRadius;
   final double verticalGap;
@@ -363,40 +376,61 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.of(context);
+  ({BoxConstraints box, double shift, bool openBelow}) _resolvePlacement(
+    BuildContext context,
+  ) {
     final maxW = PopoverPlacement.popoverWidthFor(
       context,
       widget.preferredWidth,
+      scaleWithText: widget.scaleWidthWithText,
     );
     final minW = widget.minWidth == null
         ? maxW
-        : math.min(maxW, widget.minWidth!);
-    final shift = PopoverPlacement.popoverShiftFor(
-      widget.anchorContext,
-      width: maxW,
-      alignStart: widget.alignStart,
-    );
+        : math.min(
+            maxW,
+            widget.scaleWidthWithText
+                ? textScaledWidth(context, widget.minWidth!)
+                : widget.minWidth!,
+          );
     final v = PopoverPlacement.verticalPlacementFor(
       widget.anchorContext,
-      preferredMaxHeight: widget.preferredMaxHeight,
+      preferredMaxHeight:
+          widget.preferredMaxHeight * math.max(1.0, textScaleOf(context)),
       minAboveBeforeFlip: widget.minAboveBeforeFlip,
       preferAbove: widget.preferAbove,
       preferBelow: widget.preferBelow,
     );
+    return (
+      box: BoxConstraints(
+        minWidth: minW,
+        maxWidth: maxW,
+        maxHeight: v.maxHeight,
+      ),
+      shift: PopoverPlacement.popoverShiftFor(
+        widget.anchorContext,
+        width: maxW,
+        alignStart: widget.alignStart,
+      ),
+      openBelow: v.openBelow,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final dir = Directionality.of(context);
+    final p = _resolvePlacement(context);
     final follower = CompositedTransformFollower(
       link: widget.link,
       showWhenUnlinked: false,
-      targetAnchor: _anchorEdge(v.openBelow, true).resolve(dir),
-      followerAnchor: _anchorEdge(v.openBelow, false).resolve(dir),
+      targetAnchor: _anchorEdge(p.openBelow, true).resolve(dir),
+      followerAnchor: _anchorEdge(p.openBelow, false).resolve(dir),
       offset: Offset(
-        shift,
-        v.openBelow ? widget.verticalGap : -widget.verticalGap,
+        p.shift,
+        p.openBelow ? widget.verticalGap : -widget.verticalGap,
       ),
       child: FolioFadeSlide(
-        beginOffset: Offset(0, v.openBelow ? -0.05 : 0.05),
+        beginOffset: Offset(0, p.openBelow ? -0.05 : 0.05),
         fade: false,
         reduceMotionOverride: widget.reduceMotionOverride,
         child: BistreOverlayFocusTrap(
@@ -407,18 +441,21 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
           onDismiss: _dismiss,
           child: _wrapSurface(
             ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: minW,
-                maxWidth: maxW,
-                maxHeight: v.maxHeight,
-              ),
+              constraints: p.box,
               child: FolioSurface(
                 key: widget.surfaceKey,
                 tone: FolioTone.elevated,
                 borderRadius: widget.borderRadius,
-                padding: widget.padding,
+                padding: widget.scrollable
+                    ? EdgeInsetsDirectional.zero
+                    : widget.padding,
                 boxShadow: theme.floatingShadow,
-                child: widget.child,
+                child: widget.scrollable
+                    ? ScrollEdgeFade.singleChild(
+                        padding: widget.padding,
+                        child: widget.child,
+                      )
+                    : widget.child,
               ),
             ),
           ),

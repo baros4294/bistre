@@ -207,33 +207,30 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                   child: InkText(
                     l10n.t(L10nKey.commonNoMatches),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 )
               else
                 ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: widget.maxHeight),
-                  child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      controller: _scrollCtrl,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var index = 0; index < filtered.length; index++)
-                            Padding(
-                              key: _itemKeys.putIfAbsent(index, GlobalKey.new),
-                              padding: EdgeInsetsDirectional.only(
-                                top: index == 0 ? 0 : 2,
-                              ),
-                              child: _buildItemRow(
-                                theme,
-                                filtered[index],
-                                index == safeIdx,
-                              ),
+                  child: ScrollEdgeFade.singleChild(
+                    controller: _scrollCtrl,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var index = 0; index < filtered.length; index++)
+                          Padding(
+                            key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+                            padding: EdgeInsetsDirectional.only(
+                              top: index == 0 ? 0 : 2,
                             ),
-                        ],
-                      ),
+                            child: _buildItemRow(
+                              theme,
+                              filtered[index],
+                              index == safeIdx,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -297,7 +294,6 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                       InkText(
                         subtitle,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

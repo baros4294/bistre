@@ -128,7 +128,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
               'count': keys.length,
             }),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         EngravedButton(
           label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
@@ -188,7 +187,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         InkText(
           l10n.t(L10nKey.settingsAgentMcpEnvHint),
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
         ),
         if (keys.isNotEmpty) ...[
           const SizedBox(height: 6),

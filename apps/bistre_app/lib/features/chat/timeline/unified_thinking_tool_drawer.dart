@@ -304,7 +304,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   child: InkText(
                     durationLabel,
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -322,7 +321,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   child: InkText(
                     l10n.t(L10nKey.chatPeekSignatureVerified),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -514,7 +512,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   'count': hiddenCount,
                 }),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
             ),
             EngravedButton(

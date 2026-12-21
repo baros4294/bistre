@@ -149,7 +149,6 @@ class ThinkingLevelsChecklist extends StatelessWidget {
             InkText(
               l10n.t(_descriptionKey(stop.$1)),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             ),
           ],
         ),

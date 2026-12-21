@@ -146,7 +146,6 @@ class BootFailedPage extends StatelessWidget {
                       InkText(
                         detail,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         textAlign: TextAlign.center,
                       ),
                     ],

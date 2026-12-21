@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -129,7 +128,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final norm = normalizeThinkingValue(widget.value);
     final lower = norm.toLowerCase();
@@ -186,7 +184,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                     child: InkText(
                       l10n.t(L10nKey.chatThinkingFaster),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -196,7 +193,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                     child: InkText(
                       l10n.t(L10nKey.chatThinkingThorough),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                       textAlign: TextAlign.end,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -211,7 +207,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         InkText(
           l10n.t(L10nKey.chatThinkingCustomLabel),
           role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
         ),
         const SizedBox(height: BistreSpacing.s4),
         Row(
@@ -319,55 +314,49 @@ class _ThinkingControlState extends State<ThinkingControl> {
       preferredMaxHeight: 340,
       minAboveBeforeFlip: 280,
       reduceMotionOverride: widget.reduceMotionOverride,
-      padding: EdgeInsetsDirectional.zero,
-      child: ScrollEdgeFade(
-        child: SingleChildScrollView(
-          padding: BistreAnchoredPopover.defaultPadding,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      scrollable: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.chatReasoningEffort),
-                      role: InkTextRole.labelStrong,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+              Expanded(
+                child: InkText(
+                  l10n.t(L10nKey.chatReasoningEffort),
+                  role: InkTextRole.labelStrong,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (explicit) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    color: theme.accentBrass,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (explicit) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: theme.accentBrass,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: BistreSpacing.s8),
-              ThinkingEffortPicker(
-                value: widget.value,
-                onChanged: widget.onChanged,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                disabledLevels: widget.disabledLevels,
-              ),
-              const SizedBox(height: BistreSpacing.s8),
-              InkText(
-                l10n.t(L10nKey.chatThinkingHint),
-                role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
-              ),
+                ),
+              ],
             ],
           ),
-        ),
+          const SizedBox(height: BistreSpacing.s8),
+          ThinkingEffortPicker(
+            value: widget.value,
+            onChanged: widget.onChanged,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            disabledLevels: widget.disabledLevels,
+          ),
+          const SizedBox(height: BistreSpacing.s8),
+          InkText(
+            l10n.t(L10nKey.chatThinkingHint),
+            role: InkTextRole.captionMeta,
+          ),
+        ],
       ),
     );
   }

@@ -239,89 +239,86 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
           ),
         ],
       ),
-      body: ScrollEdgeFade(
+      body: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The plain summary first: model, tokens, time, cost.
-              if (widget.node.usageMeta case final usage?) ...[
-                InkText(
-                  usage.providerName.isEmpty
-                      ? l10n.isolate(usage.modelId)
-                      : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
-                          'model': l10n.isolate(usage.modelId),
-                          'provider': l10n.isolate(usage.providerName),
-                        }),
-                  role: InkTextRole.labelStrong,
-                ),
-                const SizedBox(height: BistreSpacing.s8),
-                UsageBreakdownRows(usage: usage),
-                const SizedBox(height: BistreSpacing.s16),
-              ],
-              if (sources.isNotEmpty) ...[
-                InkText(
-                  l10n.t(L10nKey.chatTurnSources, <String, Object?>{
-                    'count': sources.length,
-                  }),
-                  role: InkTextRole.labelStrong,
-                  color: theme.accentBrass,
-                ),
-                const SizedBox(height: BistreSpacing.s8),
-                for (final source in sources) ...[
-                  GroundingSourceRow(
-                    source: source,
-                    onOpenLink: () => widget.controller.openLink(source.url),
-                    onCopyLink: () =>
-                        unawaited(widget.controller.copyText(source.url)),
-                  ),
-                  const SizedBox(height: BistreSpacing.s4),
-                ],
-                const SizedBox(height: BistreSpacing.s12),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: InkText(
-                      l10n.t(L10nKey.chatTurnRawMetadata),
-                      role: InkTextRole.labelStrong,
-                    ),
-                  ),
-                  BistreIconButton(
-                    icon: _showRaw
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    size: 14,
-                    semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
-                    onPressed: () => setState(() => _showRaw = !_showRaw),
-                  ),
-                ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The plain summary first: model, tokens, time, cost.
+            if (widget.node.usageMeta case final usage?) ...[
+              InkText(
+                usage.providerName.isEmpty
+                    ? l10n.isolate(usage.modelId)
+                    : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                        'model': l10n.isolate(usage.modelId),
+                        'provider': l10n.isolate(usage.providerName),
+                      }),
+                role: InkTextRole.labelStrong,
               ),
-              DisclosureReveal(
-                open: _showRaw,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s8,
-                  ),
-                  child: FolioSurface(
-                    borderRadius: 8,
-                    child: InkText(pretty, role: InkTextRole.codeBlock),
-                  ),
-                ),
-              ),
-              if (_exchange case final exchange?)
-                FutureBuilder<EngineRawExchange?>(
-                  future: exchange,
-                  builder: (context, snap) => _RawExchangeRows(
-                    loading: snap.connectionState != ConnectionState.done,
-                    exchange: snap.data,
-                    onCopy: (text) =>
-                        unawaited(widget.controller.copyText(text)),
-                  ),
-                ),
+              const SizedBox(height: BistreSpacing.s8),
+              UsageBreakdownRows(usage: usage),
+              const SizedBox(height: BistreSpacing.s16),
             ],
-          ),
+            if (sources.isNotEmpty) ...[
+              InkText(
+                l10n.t(L10nKey.chatTurnSources, <String, Object?>{
+                  'count': sources.length,
+                }),
+                role: InkTextRole.labelStrong,
+                color: theme.accentBrass,
+              ),
+              const SizedBox(height: BistreSpacing.s8),
+              for (final source in sources) ...[
+                GroundingSourceRow(
+                  source: source,
+                  onOpenLink: () => widget.controller.openLink(source.url),
+                  onCopyLink: () =>
+                      unawaited(widget.controller.copyText(source.url)),
+                ),
+                const SizedBox(height: BistreSpacing.s4),
+              ],
+              const SizedBox(height: BistreSpacing.s12),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: InkText(
+                    l10n.t(L10nKey.chatTurnRawMetadata),
+                    role: InkTextRole.labelStrong,
+                  ),
+                ),
+                BistreIconButton(
+                  icon: _showRaw
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  size: 14,
+                  semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
+                  onPressed: () => setState(() => _showRaw = !_showRaw),
+                ),
+              ],
+            ),
+            DisclosureReveal(
+              open: _showRaw,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  top: BistreSpacing.s8,
+                ),
+                child: FolioSurface(
+                  borderRadius: 8,
+                  child: InkText(pretty, role: InkTextRole.codeBlock),
+                ),
+              ),
+            ),
+            if (_exchange case final exchange?)
+              FutureBuilder<EngineRawExchange?>(
+                future: exchange,
+                builder: (context, snap) => _RawExchangeRows(
+                  loading: snap.connectionState != ConnectionState.done,
+                  exchange: snap.data,
+                  onCopy: (text) => unawaited(widget.controller.copyText(text)),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -392,7 +389,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final exchange = widget.exchange;
     return Padding(
@@ -403,7 +399,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           ? InkText(
               l10n.t(L10nKey.chatTurnRawGone),
               role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -431,7 +426,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                     child: InkText(
                       l10n.t(L10nKey.chatTurnRawTruncated),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                     ),
                   ),
               ],
@@ -605,7 +599,6 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                     l10n.fileSize(att.sizeBytes),
                   ]),
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               ],
             ),
@@ -710,16 +703,14 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       Flexible(
         child: Stack(
           children: [
-            ScrollEdgeFade(
+            ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
-              child: SingleChildScrollView(
-                child: FolioSurface(
-                  borderRadius: 8,
-                  child: SelectableRegion(
-                    selectionControls: _selection,
-                    contextMenuBuilder: buildBistreSelectableContextMenu,
-                    child: InkText(text, role: InkTextRole.codeBlock),
-                  ),
+              child: FolioSurface(
+                borderRadius: 8,
+                child: SelectableRegion(
+                  selectionControls: _selection,
+                  contextMenuBuilder: buildBistreSelectableContextMenu,
+                  child: InkText(text, role: InkTextRole.codeBlock),
                 ),
               ),
             ),
@@ -747,7 +738,6 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
             role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
           ),
         ),
     ],

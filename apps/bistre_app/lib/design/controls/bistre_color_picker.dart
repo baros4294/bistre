@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../motion/scroll_edge_fade.dart';
 import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
@@ -120,16 +119,13 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
       reduceMotionOverride: widget.reduceMotionOverride,
       surfaceKey: const ValueKey<String>('bistre_color_picker_popover'),
       verticalGap: 6,
-      child: ScrollEdgeFade(
-        child: SingleChildScrollView(
-          child: BistreColorPicker(
-            color: widget.color,
-            contrastAgainst: widget.contrastAgainst,
-            compact: true,
-            onChanged: widget.onChanged,
-            onChangeEnd: widget.onChangeEnd,
-          ),
-        ),
+      scrollable: true,
+      child: BistreColorPicker(
+        color: widget.color,
+        contrastAgainst: widget.contrastAgainst,
+        compact: true,
+        onChanged: widget.onChanged,
+        onChangeEnd: widget.onChangeEnd,
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -57,15 +58,15 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     var total = 0.0;
     for (var i = 0; i < keys.length; i++) {
       if (i > 0) total += 4;
-      final tp = TextPainter(
-        text: TextSpan(text: keys[i], style: style),
-        maxLines: 1,
-        textDirection: dir,
-        textScaler: scaler,
-      )..layout();
       // 16 px horizontal padding + 2 px border.
-      total += tp.width + 18;
-      tp.dispose();
+      total +=
+          measureSingleLineWidth(
+            keys[i],
+            style,
+            textDirection: dir,
+            textScaler: scaler,
+          ) +
+          18;
     }
     return total;
   }
@@ -297,7 +298,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                         InkText(
                           l10n.t(L10nKey.shortcutsEscapeFixed),
                           role: InkTextRole.captionMeta,
-                          color: theme.inkMuted,
                         ),
                       ],
                     ),
@@ -377,7 +377,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                   InkText(
                     l10n.t(L10nKey.shortcutsQuickEntryHint),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                   ValueListenableBuilder<bool>(
                     valueListenable: BistreDesktopHost.quickEntryRefused,
@@ -447,11 +446,7 @@ class _ShortcutRow extends StatelessWidget {
     }
     if (combo.isEmpty) {
       return ExcludeSemantics(
-        child: InkText(
-          emptyLabel,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-        ),
+        child: InkText(emptyLabel, role: InkTextRole.captionMeta),
       );
     }
     return ExcludeSemantics(child: _KeycapStrip(combo: combo));

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
@@ -245,7 +247,11 @@ void main() {
         );
         expect(pop, findsOneWidget);
         final rect = tester.getRect(pop);
-        expect(rect.width, lessThanOrEqualTo(268.5));
+        final expectedMaxW = math.min(
+          268.0 * scale.clamp(1.0, kMaxTextScaledWidthFactor),
+          size.width - 2 * PopoverPlacement.margin,
+        );
+        expect(rect.width, lessThanOrEqualTo(expectedMaxW + 0.5));
         expect(rect.left, greaterThanOrEqualTo(0));
         expect(rect.right, lessThanOrEqualTo(size.width + 0.5));
 
@@ -437,6 +443,56 @@ void main() {
         ),
       );
       expect(width, 300 - 2 * PopoverPlacement.margin);
+    });
+
+    testWidgets('popoverWidthFor scales with textScaledWidth up to 1.6x', (
+      tester,
+    ) async {
+      late double desktop100;
+      late double desktop200;
+      late double phone200;
+      await tester.pumpWidget(
+        Column(
+          children: [
+            MediaQuery(
+              data: const MediaQueryData(size: Size(1280, 800)),
+              child: Builder(
+                builder: (context) {
+                  desktop100 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+            MediaQuery(
+              data: const MediaQueryData(
+                size: Size(1280, 800),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: Builder(
+                builder: (context) {
+                  desktop200 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+            MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 740),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: Builder(
+                builder: (context) {
+                  phone200 = PopoverPlacement.popoverWidthFor(context, 360);
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(desktop100, 360);
+      expect(desktop200, 360 * kMaxTextScaledWidthFactor);
+      expect(phone200, 360 - 2 * PopoverPlacement.margin);
     });
   });
 

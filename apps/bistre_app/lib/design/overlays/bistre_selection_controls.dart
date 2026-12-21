@@ -172,20 +172,18 @@ Widget _bistreContextMenu(
           horizontal: BistreSpacing.s8,
           vertical: BistreSpacing.s4,
         ),
-        child: ScrollEdgeFade(
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: BistreSpacing.s4,
-              runSpacing: BistreSpacing.s4,
-              children: [
-                for (final (label, onPressed) in visible)
-                  EngravedButton(
-                    label: label,
-                    compact: true,
-                    onPressed: onPressed,
-                  ),
-              ],
-            ),
+        child: ScrollEdgeFade.singleChild(
+          child: Wrap(
+            spacing: BistreSpacing.s4,
+            runSpacing: BistreSpacing.s4,
+            children: [
+              for (final (label, onPressed) in visible)
+                EngravedButton(
+                  label: label,
+                  compact: true,
+                  onPressed: onPressed,
+                ),
+            ],
           ),
         ),
       ),

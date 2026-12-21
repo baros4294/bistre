@@ -188,7 +188,6 @@ class _TriggerRow extends StatelessWidget {
                       InkText(
                         item.description,
                         role: InkTextRole.captionMeta,
-                        color: theme.inkMuted,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

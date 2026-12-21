@@ -217,7 +217,6 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                   child: InkText(
                     l10n.t(titleKey),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 ),
                 for (final token in tokens)

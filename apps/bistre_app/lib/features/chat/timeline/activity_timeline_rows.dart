@@ -240,7 +240,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   InkText(
                     l10n.formatDuration(e.durationMs, subSecondDecimals: true),
                     role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
                   ),
                 ],
                 if (e.checkpointId case final cpId?
@@ -376,7 +375,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     InkText(
                       shown[i].host,
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -493,14 +491,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   }) {
     final content = ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      child: ScrollEdgeFade(
+      child: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgCanvas,
-        child: SingleChildScrollView(
-          child: InkText(
-            text,
-            role: InkTextRole.codeBlock,
-            color: color ?? theme.inkSecondary,
-          ),
+        child: InkText(
+          text,
+          role: InkTextRole.codeBlock,
+          color: color ?? theme.inkSecondary,
         ),
       ),
     );

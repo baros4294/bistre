@@ -248,7 +248,6 @@ class SettingsEntityTile extends StatelessWidget {
                 InkText(
                   subtitle,
                   role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

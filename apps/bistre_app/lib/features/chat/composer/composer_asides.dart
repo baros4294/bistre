@@ -255,9 +255,9 @@ class _SideAnswerCard extends StatelessWidget {
           ? answerView
           : ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxBodyHeight),
-              child: ScrollEdgeFade(
+              child: ScrollEdgeFade.singleChild(
                 fadeColor: theme.bgElevated,
-                child: SingleChildScrollView(child: answerView),
+                child: answerView,
               ),
             ),
     );
@@ -272,9 +272,9 @@ class _SideAnswerCard extends StatelessWidget {
       ],
     );
     if (!compact) return content;
-    return ScrollEdgeFade(
+    return ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
-      child: SingleChildScrollView(child: content),
+      child: content,
     );
   }
 

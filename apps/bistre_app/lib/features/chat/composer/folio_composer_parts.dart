@@ -222,7 +222,6 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
                     InkText(
                       l10n.tRawKey(widget.reasonDetail!),
                       role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

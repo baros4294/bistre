@@ -515,7 +515,6 @@ List<Widget> buildProviderFooterActions({
             : InkText(
                 l10n.t(L10nKey.providerShareStripNote),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
       ),
     Padding(

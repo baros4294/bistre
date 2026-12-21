@@ -374,7 +374,6 @@ class _PassageItemState extends State<PassageItem>
               InkText(
                 l10n.t(L10nKey.chatExcludedNote),
                 role: InkTextRole.captionMeta,
-                color: theme.inkMuted,
               ),
               const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
