@@ -274,12 +274,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                 : widget.destructive
                 ? theme.statusErr
                 : theme.inkPrimary;
-            final fgScale = !enabled || widget.primary
-                ? 1.0
-                : (_pressed ? 0.84 : (hovered ? 0.93 : 1.0));
-            final fg = fgScale == 1.0
+            final fg = !enabled || widget.primary || (!_pressed && !hovered)
                 ? baseFg
-                : baseFg.withValues(alpha: baseFg.a * fgScale);
+                : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
             final outline = !enabled
                 ? theme.borderHairline
                 : widget.primary
