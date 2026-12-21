@@ -195,7 +195,7 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "a07f9388127fcb556e0dab833d7f943032e56b7623a5e759d484c35080bf0d03",
+    "justfile": "e22f7943dd633600207e9ebcc67d21d2df4431fbc54e13ed614ea4fb4c0f6d54",
     "tools/bistre-lint-ast/Cargo.toml": "75e78d2b2f50a71cedfa06f3751eb4393f30f5cb560ca09ccea38f02eafa6fec",
     "tools/bistre-lint-ast/src/attr_checks.rs": "b0350d388f0849e8e6c6a4a4afd656c5d1b2f3fde3f3e170ed5e1e03b4facd57",
     "tools/bistre-lint-ast/src/checks.rs": "b16f2974549d7e7ac5c5f016dd2eded5d2bcc273ab9ea5389dd1781a4de24eac",
