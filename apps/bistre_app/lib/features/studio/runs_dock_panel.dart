@@ -38,7 +38,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerUpdated);
+    widget.controller.addListener(_syncNextRequestForActiveThread);
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -47,19 +47,17 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   void didUpdateWidget(covariant RunsDockPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerUpdated);
-      widget.controller.addListener(_onControllerUpdated);
+      oldWidget.controller.removeListener(_syncNextRequestForActiveThread);
+      widget.controller.addListener(_syncNextRequestForActiveThread);
       _syncNextRequestForActiveThread();
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerUpdated);
+    widget.controller.removeListener(_syncNextRequestForActiveThread);
     super.dispose();
   }
-
-  void _onControllerUpdated() => _syncNextRequestForActiveThread();
 
   void _syncNextRequestForActiveThread() {
     final tid = widget.controller.activeThread?.id;
@@ -363,6 +361,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
       children: [
         PressableArea(
           label: title,
+          expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
           child: Padding(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -145,6 +146,7 @@ class _PassageItemState extends State<PassageItem>
     with AutomaticKeepAliveClientMixin<PassageItem> {
   bool _hovered = false;
   bool _focused = false;
+  bool _actionFocusWithin = false;
 
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
   bool _revealed = false;
@@ -806,6 +808,7 @@ class _PassageItemState extends State<PassageItem>
             _longOpen ? L10nKey.chatActionShowLess : L10nKey.chatActionShowMore,
           ),
           compact: true,
+          expanded: _longOpen,
           onPressed: () => setState(() => _longOpen = !_longOpen),
         ),
       ],
@@ -830,6 +833,7 @@ class _PassageItemState extends State<PassageItem>
     VoidCallback? onPressed, {
     double size = 13,
     bool active = false,
+    bool? expanded,
     Color? color,
   }) => onPressed == null
       ? null
@@ -838,6 +842,7 @@ class _PassageItemState extends State<PassageItem>
           size: size,
           dimension: 28,
           active: active,
+          expanded: expanded,
           color: color,
           semanticsLabel: l10n.t(key),
           onPressed: onPressed,
@@ -849,100 +854,99 @@ class _PassageItemState extends State<PassageItem>
     bool isAssistant,
   ) {
     final branch = widget.branchInfo;
-    // Controls appear when needed (DESIGN §1.1): hidden at rest on pointer
-    // devices, revealed on hover or keyboard focus (focusing a hidden button reveals the bar).
+    // Controls appear when needed (DESIGN §1.1): hidden visually at rest on pointer
+    // devices while remaining in the semantics tree, revealed on hover or focus-within.
     final alwaysShow =
         branch != null ||
         _hovered ||
         _focused ||
+        _actionFocusWithin ||
         _editing ||
         _revealed ||
         widget.showActionsAtRest;
 
-    // A hidden action never takes a tap (Regenerate is a paid call); Visibility keeps stable
-    // layout height with zero `AnimatedOpacity` saveLayer per message row.
-    final bar = IgnorePointer(
-      ignoring: !alwaysShow,
-      child: Visibility(
-        visible: alwaysShow,
-        maintainSize: true,
-        maintainAnimation: true,
-        maintainState: true,
-        // The actions wrap onto a second line when they are wider than the row (a phone at
-        // 200% text with every action open).
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (branch != null && widget.onBranchDelta != null) ...[
-              PassageBranchPager(
-                index: branch.index,
-                total: branch.total,
-                onDelta: widget.onBranchDelta!,
-              ),
-              const SizedBox(width: 6),
-            ],
-            if (!isAssistant && widget.onEditResend != null && !_editing)
-              ?_actionBtn(
-                l10n,
-                BistreUiIcon.edit,
-                L10nKey.chatActionEdit,
-                _startEdit,
-                size: 14,
-              ),
-            ?_actionBtn(
-              l10n,
-              _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
-              _copiedMessage
-                  ? L10nKey.chatActionCopied
-                  : L10nKey.chatActionCopy,
-              _copyMessage,
-              size: 14,
-              active: _copiedMessage,
-              color: _copiedMessage ? theme.accentBrass : null,
+    // A hidden action never takes a pointer tap (Regenerate is a paid call);
+    // RestAccessibleActions keeps stable layout height, zero saveLayer, and rest-state a11y.
+    final bar = RestAccessibleActions(
+      visible: alwaysShow,
+      collapseWhenHidden: false,
+      onFocusWithinChanged: (v) {
+        if (_actionFocusWithin != v) setState(() => _actionFocusWithin = v);
+      },
+      // The actions wrap onto a second line when they are wider than the row (a phone at
+      // 200% text with every action open).
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (branch != null && widget.onBranchDelta != null) ...[
+            PassageBranchPager(
+              index: branch.index,
+              total: branch.total,
+              onDelta: widget.onBranchDelta!,
             ),
-            ?_actionBtn(
-              l10n,
-              widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
-              widget.isSpeaking
-                  ? L10nKey.chatActionStop
-                  : L10nKey.chatActionListen,
-              widget.onSpeak,
-              size: 14,
-              active: widget.isSpeaking,
-              color: widget.isSpeaking ? theme.accentWax : null,
-            ),
-            if (widget.onRegenerate case final regenerate?)
-              ?_actionBtn(
-                l10n,
-                _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
-                _regenerateArmed
-                    ? L10nKey.chatActionRegenerateConfirm
-                    : L10nKey.chatActionRegenerate,
-                () {
-                  if (widget.prefs.confirmBeforeRegenerating &&
-                      !_regenerateArmed) {
-                    setState(() => _regenerateArmed = true);
-                    return;
-                  }
-                  setState(() => _regenerateArmed = false);
-                  regenerate();
-                },
-                size: 14,
-                active: _regenerateArmed,
-                color: _regenerateArmed ? theme.accentWax : null,
-              ),
-            if (_moreActionsOpen)
-              ..._buildMoreActions(theme, l10n, isAssistant),
-            ?_actionBtn(
-              l10n,
-              _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
-              L10nKey.chatActionMore,
-              () => setState(() => _moreActionsOpen = !_moreActionsOpen),
-              active: _moreActionsOpen,
-            ),
+            const SizedBox(width: 6),
           ],
-        ),
+          if (!isAssistant && widget.onEditResend != null && !_editing)
+            ?_actionBtn(
+              l10n,
+              BistreUiIcon.edit,
+              L10nKey.chatActionEdit,
+              _startEdit,
+              size: 14,
+            ),
+          ?_actionBtn(
+            l10n,
+            _copiedMessage ? BistreUiIcon.check : BistreUiIcon.copy,
+            _copiedMessage
+                ? L10nKey.chatActionCopied
+                : L10nKey.chatActionCopy,
+            _copyMessage,
+            size: 14,
+            active: _copiedMessage,
+            color: _copiedMessage ? theme.accentBrass : null,
+          ),
+          ?_actionBtn(
+            l10n,
+            widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
+            widget.isSpeaking
+                ? L10nKey.chatActionStop
+                : L10nKey.chatActionListen,
+            widget.onSpeak,
+            size: 14,
+            active: widget.isSpeaking,
+            color: widget.isSpeaking ? theme.accentWax : null,
+          ),
+          if (widget.onRegenerate case final regenerate?)
+            ?_actionBtn(
+              l10n,
+              _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
+              _regenerateArmed
+                  ? L10nKey.chatActionRegenerateConfirm
+                  : L10nKey.chatActionRegenerate,
+              () {
+                if (widget.prefs.confirmBeforeRegenerating &&
+                    !_regenerateArmed) {
+                  setState(() => _regenerateArmed = true);
+                  return;
+                }
+                setState(() => _regenerateArmed = false);
+                regenerate();
+              },
+              size: 14,
+              active: _regenerateArmed,
+              color: _regenerateArmed ? theme.accentWax : null,
+            ),
+          if (_moreActionsOpen) ..._buildMoreActions(theme, l10n, isAssistant),
+          ?_actionBtn(
+            l10n,
+            _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
+            L10nKey.chatActionMore,
+            () => setState(() => _moreActionsOpen = !_moreActionsOpen),
+            active: _moreActionsOpen,
+            expanded: _moreActionsOpen,
+          ),
+        ],
       ),
     );
     return BistreLiveStatus(

@@ -442,6 +442,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                   EngravedButton(
                     label: l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
                     compact: true,
+                    expanded: _registryOpen,
                     trailing: BistreIcon(
                       _registryOpen
                           ? BistreUiIcon.chevronUp

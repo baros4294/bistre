@@ -218,7 +218,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               minSize: minTapTarget,
                               child: BistreInteractive(
                                 semanticsLabel: g.objective,
-                                toggled: _expanded,
+                                expanded: _expanded,
                                 pressScale: 1.0,
                                 onTap: () =>
                                     setState(() => _expanded = !_expanded),
@@ -326,6 +326,36 @@ class StudioBackgroundTasksSection extends StatefulWidget {
       _StudioBackgroundTasksSectionState();
 }
 
+Widget _studioItemHeaderRow(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required bool active,
+  required String title,
+  required bool expanded,
+  required String badgeLabel,
+  required WaxSealStatus badgeStatus,
+}) => Row(
+  children: [
+    BistreIcon(
+      icon,
+      size: 13,
+      color: active ? theme.accentBrass : theme.inkMuted,
+    ),
+    const SizedBox(width: 8),
+    Expanded(
+      child: InkText(
+        title,
+        role: InkTextRole.bodyCompact,
+        color: theme.inkPrimary,
+        maxLines: expanded ? 3 : 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+    const SizedBox(width: 6),
+    WaxSealBadge(label: badgeLabel, status: badgeStatus),
+  ],
+);
+
 class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
   static const int _collapsedVisibleLimit = 3;
@@ -403,32 +433,18 @@ class _StudioBackgroundTasksSectionState
         children: [
           PressableArea(
             label: title,
+            expanded: expanded,
             onPressed: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);
             }),
-            child: Row(
-              children: [
-                BistreIcon(
-                  BistreUiIcon.terminal,
-                  size: 13,
-                  color: task.isRunning ? theme.accentBrass : theme.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                    maxLines: expanded ? 3 : 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                WaxSealBadge(
-                  label: l10n.t(_statusKey(task.status)),
-                  status: badgeStatus,
-                ),
-              ],
+            child: _studioItemHeaderRow(
+              theme,
+              icon: BistreUiIcon.terminal,
+              active: task.isRunning,
+              title: title,
+              expanded: expanded,
+              badgeLabel: l10n.t(_statusKey(task.status)),
+              badgeStatus: badgeStatus,
             ),
           ),
           if (task.isDaemon || task.isRunning) ...[
@@ -538,9 +554,9 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       'plan' => l10n.t(L10nKey.modePlan),
       _ => l10n.t(L10nKey.studioSectionSubagents),
     };
-    final title = run.partialThinkingBuffer.trim().isNotEmpty
-        ? run.partialThinkingBuffer.trim()
-        : modeLabel;
+    final thinking = run.partialThinkingBuffer.trim();
+    final preview = run.partialTextBuffer.trim();
+    final title = thinking.isNotEmpty ? thinking : modeLabel;
     final badgeStatus = switch (run.status) {
       'completed' => WaxSealStatus.ok,
       'failed' || 'indeterminate_halt' => WaxSealStatus.error,
@@ -550,9 +566,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
       _ => WaxSealStatus.neutral,
     };
     final meta = l10n.joinMeta(<String>[
-      l10n.t(L10nKey.studioRunStep, <String, Object?>{
-        'step': run.stepIndex + 1,
-      }),
+      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
         run.costMicros,
         showSubCent: true,
@@ -563,36 +577,21 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            BistreIcon(
-              BistreUiIcon.server,
-              size: 12,
-              color: run.isActive ? theme.accentBrass : theme.inkMuted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: InkText(
-                title,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkPrimary,
-                maxLines: expanded ? 3 : 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 6),
-            WaxSealBadge(
-              label: l10n.t(_statusKey(run.status)),
-              status: badgeStatus,
-            ),
-          ],
+        _studioItemHeaderRow(
+          theme,
+          icon: BistreUiIcon.server,
+          active: run.isActive,
+          title: title,
+          expanded: expanded,
+          badgeLabel: l10n.t(_statusKey(run.status)),
+          badgeStatus: badgeStatus,
         ),
         const SizedBox(height: 4),
         InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
-        if (expanded && run.partialTextBuffer.trim().isNotEmpty) ...[
+        if (expanded && preview.isNotEmpty) ...[
           const SizedBox(height: 6),
           InkText(
-            run.partialTextBuffer.trim(),
+            preview,
             role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
             maxLines: 6,
@@ -605,9 +604,10 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-      child: run.partialTextBuffer.trim().isNotEmpty
+      child: preview.isNotEmpty
           ? PressableArea(
               label: title,
+              expanded: expanded,
               onPressed: () => setState(() {
                 if (!_expandedIds.remove(run.id)) _expandedIds.add(run.id);
               }),

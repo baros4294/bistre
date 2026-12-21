@@ -207,6 +207,7 @@ class EngravedButton extends StatefulWidget {
     this.trailing,
     this.compact = false,
     this.semanticsLabel,
+    this.expanded,
   });
 
   final String label;
@@ -222,6 +223,7 @@ class EngravedButton extends StatefulWidget {
   final bool destructive;
   final Widget? leading;
   final bool compact;
+  final bool? expanded;
 
   @override
   State<EngravedButton> createState() => _EngravedButtonState();
@@ -250,6 +252,7 @@ class _EngravedButtonState extends State<EngravedButton> {
           showDefaultFocusRing: false,
           onTap: widget.onPressed,
           semanticsLabel: widget.semanticsLabel ?? widget.label,
+          expanded: widget.expanded,
           pressScale: 0.96,
           hoverScale: 1.012,
           builder: (context, hovered, focused) {

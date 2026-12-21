@@ -78,6 +78,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
               child: PressFeedback(
                 child: PressableArea(
                   label: widget.semanticsLabel,
+                  expanded: _open,
                   borderRadius: const BorderRadius.all(Radius.circular(999)),
                   onPressed: _toggle,
                   child: SizedBox.square(
@@ -296,6 +297,35 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     commit: true,
   );
 
+  BistreHsv _steppedValue(double delta) => BistreHsv(
+    hue: _hsv.hue,
+    saturation: _hsv.saturation,
+    value: (_hsv.value + delta).clamp(0.0, 1.0),
+  );
+
+  void _commitValueStep(double delta) =>
+      _updateHsv(_steppedValue(delta), coalesce: false, commit: true);
+
+  Widget _buildDragSurface({
+    required void Function(Offset pos, {required bool coalesce, bool commit})
+    onPointer,
+    required Widget child,
+  }) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (_) {},
+    onPanUpdate: (_) {},
+    onPanEnd: (_) {},
+    child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => onPointer(e.localPosition, coalesce: false),
+      onPointerMove: (e) => onPointer(e.localPosition, coalesce: true),
+      onPointerUp: (e) =>
+          onPointer(e.localPosition, coalesce: false, commit: true),
+      onPointerCancel: (_) => _finishDrag(),
+      child: child,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -314,8 +344,13 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
+          slider: true,
           label: l10n.t(L10nKey.settingsAppearanceColorSv),
           value: _hsv.toHex(),
+          increasedValue: _steppedValue(0.05).toHex(),
+          decreasedValue: _steppedValue(-0.05).toHex(),
+          onIncrease: () => _commitValueStep(0.05),
+          onDecrease: () => _commitValueStep(-0.05),
           child: FocusableActionDetector(
             onShowFocusHighlight: (v) => setState(() => _svFocused = v),
             shortcuts: const <ShortcutActivator, Intent>{
@@ -356,74 +391,53 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final padSize = Size(constraints.maxWidth, padHeight);
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: (_) {},
-                  onPanUpdate: (_) {},
-                  onPanEnd: (_) {},
-                  child: Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (e) => _onSvPointer(
-                      e.localPosition,
-                      padSize,
-                      dir,
-                      coalesce: false,
-                    ),
-                    onPointerMove: (e) => _onSvPointer(
-                      e.localPosition,
-                      padSize,
-                      dir,
-                      coalesce: true,
-                    ),
-                    onPointerUp: (e) {
+                return _buildDragSurface(
+                  onPointer: (pos, {required coalesce, commit = false}) =>
                       _onSvPointer(
-                        e.localPosition,
+                        pos,
                         padSize,
                         dir,
-                        coalesce: false,
-                        commit: true,
-                      );
-                    },
-                    onPointerCancel: (_) => _finishDrag(),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _svFocused
-                              ? theme.accentBrass
-                              : theme.borderControl,
-                          width: _svFocused ? 2 : 1,
-                        ),
+                        coalesce: coalesce,
+                        commit: commit,
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
-                        child: SizedBox(
-                          width: padSize.width,
-                          height: padSize.height,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              // Gradient layer repaints only when hue changes.
-                              RepaintBoundary(
-                                child: CustomPaint(
-                                  size: padSize,
-                                  painter: _SvGradientPainter(
-                                    hue: _hsv.hue,
-                                    textDirection: dir,
-                                  ),
-                                ),
-                              ),
-                              CustomPaint(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: _svFocused
+                            ? theme.accentBrass
+                            : theme.borderControl,
+                        width: _svFocused ? 2 : 1,
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: SizedBox(
+                        width: padSize.width,
+                        height: padSize.height,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // Gradient layer repaints only when hue changes.
+                            RepaintBoundary(
+                              child: CustomPaint(
                                 size: padSize,
-                                painter: _SvThumbPainter(
-                                  saturation: _hsv.saturation,
-                                  value: _hsv.value,
-                                  thumbStroke: thumbStroke,
+                                painter: _SvGradientPainter(
+                                  hue: _hsv.hue,
                                   textDirection: dir,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            CustomPaint(
+                              size: padSize,
+                              painter: _SvThumbPainter(
+                                saturation: _hsv.saturation,
+                                value: _hsv.value,
+                                thumbStroke: thumbStroke,
+                                textDirection: dir,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -496,76 +510,55 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final barSize = Size(constraints.maxWidth, 18);
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: (_) {},
-                  onPanUpdate: (_) {},
-                  onPanEnd: (_) {},
-                  child: Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (e) => _onHuePointer(
-                      e.localPosition,
-                      barSize,
-                      dir,
-                      coalesce: false,
-                    ),
-                    onPointerMove: (e) => _onHuePointer(
-                      e.localPosition,
-                      barSize,
-                      dir,
-                      coalesce: true,
-                    ),
-                    onPointerUp: (e) {
+                return _buildDragSurface(
+                  onPointer: (pos, {required coalesce, commit = false}) =>
                       _onHuePointer(
-                        e.localPosition,
+                        pos,
                         barSize,
                         dir,
-                        coalesce: false,
-                        commit: true,
-                      );
-                    },
-                    onPointerCancel: (_) => _finishDrag(),
-                    child: SizedBox(
-                      height: 36,
-                      child: Center(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: _hueFocused
-                                  ? theme.accentBrass
-                                  : theme.borderControl,
-                              width: _hueFocused ? 2 : 1,
-                            ),
+                        coalesce: coalesce,
+                        commit: commit,
+                      ),
+                  child: SizedBox(
+                    height: 36,
+                    child: Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: _hueFocused
+                                ? theme.accentBrass
+                                : theme.borderControl,
+                            width: _hueFocused ? 2 : 1,
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: SizedBox(
-                              width: barSize.width,
-                              height: barSize.height,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  // Static rainbow spectrum: cached once on GPU.
-                                  RepaintBoundary(
-                                    child: CustomPaint(
-                                      size: barSize,
-                                      painter: _HueSpectrumPainter(
-                                        textDirection: dir,
-                                      ),
-                                    ),
-                                  ),
-                                  CustomPaint(
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: SizedBox(
+                            width: barSize.width,
+                            height: barSize.height,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                // Static rainbow spectrum: cached once on GPU.
+                                RepaintBoundary(
+                                  child: CustomPaint(
                                     size: barSize,
-                                    painter: _HueThumbPainter(
-                                      hue: _hsv.hue,
-                                      thumbStroke: theme.bgElevated,
-                                      thumbOuter: theme.inkPrimary,
+                                    painter: _HueSpectrumPainter(
                                       textDirection: dir,
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                                CustomPaint(
+                                  size: barSize,
+                                  painter: _HueThumbPainter(
+                                    hue: _hsv.hue,
+                                    thumbStroke: theme.bgElevated,
+                                    thumbOuter: theme.inkPrimary,
+                                    textDirection: dir,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

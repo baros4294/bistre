@@ -229,8 +229,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
   /// Speech to text once; the words join the draft (never while an IME composes).
   Future<void> _dictate() async {
-    final ctrl = widget.controller;
-    final spoken = await ctrl.dictateVoiceOnce();
+    final spoken = await widget.controller.dictateVoiceOnce();
     if (spoken == null || !mounted || isImeComposing(_textController.value)) {
       return;
     }
@@ -243,11 +242,10 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Sends the typed text into the reply in progress right away.
   Future<void> _steerNow() async {
     final flushed = flushImeComposition(_textController);
-    final ctrl = widget.controller;
     final raw = _textController.text;
     final text = raw.trim();
     if (text.isEmpty) return;
-    final ok = await ctrl.steerActiveRunNow(text);
+    final ok = await widget.controller.steerActiveRunNow(text);
     if (ok && mounted) {
       BistreHaptics.confirm();
       _clearSentText(raw, armStaleGuard: flushed);
@@ -304,9 +302,8 @@ class _FolioComposerState extends State<FolioComposer> {
       textController: _textController,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
-    )) {
+    ))
       return;
-    }
     final ok = await widget.controller.submitPassage(text);
     if (ok && mounted) {
       BistreHaptics.confirm();
@@ -480,7 +477,7 @@ class _FolioComposerState extends State<FolioComposer> {
               : assistant != null &&
                     !(assistant.isBuiltin &&
                         assistant.name.trim().toLowerCase() == 'default')
-              ? l10n.t(L10nKey.composerPlaceholderAssistant, <String, Object?>{
+              ? l10n.t(L10nKey.composerPlaceholderAssistant, {
                   'name': assistant.name,
                 })
               : l10n.t(L10nKey.shellComposerMessageBistre),
@@ -562,12 +559,9 @@ class _FolioComposerState extends State<FolioComposer> {
                               Row(
                                 children: [
                                   WaxSealBadge(
-                                    label: l10n.t(
-                                      L10nKey.composerSteerQueued,
-                                      <String, Object?>{
-                                        'count': ctrl.pendingSteering.length,
-                                      },
-                                    ),
+                                    label: l10n.t(L10nKey.composerSteerQueued, {
+                                      'count': ctrl.pendingSteering.length,
+                                    }),
                                     status: WaxSealStatus.warn,
                                   ),
                                 ],
@@ -675,68 +669,11 @@ class _FolioComposerState extends State<FolioComposer> {
                                       (MediaQuery.sizeOf(context).width - 64)
                                           .clamp(120.0, 280.0),
                                 ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: theme.bgSurface,
-                                    borderRadius: BistreRadius.control,
-                                    border: Border.all(
-                                      color: theme.borderHairline,
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding:
-                                        const EdgeInsetsDirectional.fromSTEB(
-                                          8,
-                                          3,
-                                          4,
-                                          3,
-                                        ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: PressableArea(
-                                            label: att.name,
-                                            onPressed: () =>
-                                                ctrl.openAttachmentPreview(att),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                BistreIcon(
-                                                  BistreUiIcon.paperclip,
-                                                  size: 11,
-                                                  color: theme.accentBrass,
-                                                ),
-                                                const SizedBox(width: 5),
-                                                Flexible(
-                                                  child: InkText(
-                                                    att.name,
-                                                    role:
-                                                        InkTextRole.captionMeta,
-                                                    color: theme.inkPrimary,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        BistreIconButton(
-                                          icon: BistreUiIcon.close,
-                                          size: 10,
-                                          dimension: 18,
-                                          semanticsLabel: l10n.t(
-                                            L10nKey.shellRemove,
-                                          ),
-                                          onPressed: () =>
-                                              ctrl.removeAttachment(att.id),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                child: _buildAttachmentChip(
+                                  theme,
+                                  l10n,
+                                  ctrl,
+                                  att,
                                 ),
                               ),
                           ],
@@ -965,4 +902,68 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
   }
+
+  Widget _buildAttachmentChip(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    ComposerAttachment att,
+  ) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: theme.bgSurface,
+      borderRadius: BistreRadius.control,
+      border: Border.all(color: theme.borderHairline),
+    ),
+    child: Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 4, 0),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: TapTargetExpander(
+              minSize: minTapTarget,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                child: PressableArea(
+                  label: att.name,
+                  onPressed: () => ctrl.openAttachmentPreview(att),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 0, 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        BistreIcon(
+                          BistreUiIcon.paperclip,
+                          size: 11,
+                          color: theme.accentBrass,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: InkText(
+                            att.name,
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkPrimary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          BistreIconButton(
+            icon: BistreUiIcon.close,
+            size: 10,
+            dimension: 18,
+            semanticsLabel: l10n.t(L10nKey.shellRemove),
+            onPressed: () => ctrl.removeAttachment(att.id),
+          ),
+        ],
+      ),
+    ),
+  );
 }

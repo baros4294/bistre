@@ -156,12 +156,16 @@ class PressableArea extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.expanded,
+    this.selected,
   });
 
   final String label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;
+  final bool? expanded;
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -169,6 +173,9 @@ class PressableArea extends StatelessWidget {
     return BistreInteractive(
       onTap: onPressed,
       semanticsLabel: label,
+      expanded: expanded,
+      selected: selected,
+      showDefaultFocusRing: false,
       pressScale: 1.0,
       builder: (_, _, focused) => DecoratedBox(
         position: DecorationPosition.foreground,

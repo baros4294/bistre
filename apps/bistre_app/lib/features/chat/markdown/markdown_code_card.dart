@@ -266,6 +266,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                                     : BistreUiIcon.chevronUp,
                                 size: 13,
                                 dimension: 26,
+                                expanded: !_folded,
                                 semanticsLabel: _folded
                                     ? l10n.t(L10nKey.chatCodeUnfold)
                                     : l10n.t(L10nKey.chatCodeFold),

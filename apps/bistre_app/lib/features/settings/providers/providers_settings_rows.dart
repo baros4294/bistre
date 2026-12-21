@@ -35,19 +35,18 @@ class ProviderListRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final p = provider;
     return SettingsEntityTile(
-      label: p.name,
-      subtitle: p.defaultModel,
-      muted: !p.isEnabled,
+      label: provider.name,
+      subtitle: provider.defaultModel,
+      muted: !provider.isEnabled,
       selected: selected,
       cardRow: cardRow,
       onTap: onTap,
       leading: LabIcon(
-        iconSlug: p.iconSlug,
-        customIconPath: p.customIconPath,
-        dialect: p.dialect,
-        providerName: p.name,
+        iconSlug: provider.iconSlug,
+        customIconPath: provider.customIconPath,
+        dialect: provider.dialect,
+        providerName: provider.name,
         size: 18,
       ),
       trailing: SizedBox.square(
@@ -56,7 +55,7 @@ class ProviderListRow extends StatelessWidget {
           decoration: BoxDecoration(
             color: isActiveGlobal
                 ? theme.accentWax
-                : (p.isReady ? theme.statusOk : theme.borderHairline),
+                : (provider.isReady ? theme.statusOk : theme.borderHairline),
             shape: BoxShape.circle,
           ),
         ),
@@ -85,14 +84,16 @@ class SelectableModelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return SettingsHoverTile(
-      label: model.id,
+    return BistreActionRow(
+      selected: selected,
       repaintBoundary: true,
-      onTap: onTap,
-      builder: (_, hovered) => DecoratedBox(
+      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
         decoration: BoxDecoration(
           color: selected || hovered ? theme.hoverTint : null,
           borderRadius: BistreRadius.control,
+          border: hasFocusWithin
+              ? Border.all(color: theme.accentBrass, width: 1.5)
+              : null,
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -102,22 +103,35 @@ class SelectableModelRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: InkText(
-                  model.id,
-                  role: InkTextRole.captionMeta,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: BistreInteractive(
+                  semanticsLabel: model.id,
+                  selected: selected,
+                  onTap: onTap,
+                  builder: (_, _, _) => Row(
+                    children: [
+                      Expanded(
+                        child: InkText(
+                          model.id,
+                          role: InkTextRole.captionMeta,
+                          color: selected
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (selected) ...[
+                        BistreIcon(
+                          BistreUiIcon.check,
+                          size: 13,
+                          color: theme.accentBrass,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-              if (selected) ...[
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
-                const SizedBox(width: 4),
-              ],
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 12,
@@ -242,55 +256,53 @@ Widget buildProviderEmptyState(
   BistreLocalizationController l10n, {
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
   required VoidCallback onOpenImport,
-}) {
-  return FolioSurface(
-    tone: FolioTone.elevated,
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-    borderRadius: 14,
-    boxShadow: theme.cardShadow,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkText(
-          l10n.t(L10nKey.providerEmptyTitle),
-          role: InkTextRole.titleMedium,
-        ),
-        const SizedBox(height: 6),
-        InkText(
-          l10n.t(L10nKey.providerEmptyBody),
-          role: InkTextRole.bodyCompact,
-          color: theme.inkSecondary,
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.providerAddButton),
-              primary: true,
-              leading: BistreIcon(
-                BistreUiIcon.plus,
-                size: 14,
-                color: theme.onAccentWax,
-              ),
-              onPressed: () => onOpenCreate(null),
+}) => FolioSurface(
+  tone: FolioTone.elevated,
+  padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
+  borderRadius: 14,
+  boxShadow: theme.cardShadow,
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      InkText(
+        l10n.t(L10nKey.providerEmptyTitle),
+        role: InkTextRole.titleMedium,
+      ),
+      const SizedBox(height: 6),
+      InkText(
+        l10n.t(L10nKey.providerEmptyBody),
+        role: InkTextRole.bodyCompact,
+        color: theme.inkSecondary,
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.providerAddButton),
+            primary: true,
+            leading: BistreIcon(
+              BistreUiIcon.plus,
+              size: 14,
+              color: theme.onAccentWax,
             ),
-            EngravedButton(
-              label: l10n.t(L10nKey.providerImportShareCode),
-              leading: BistreIcon(
-                BistreUiIcon.download,
-                size: 13,
-                color: theme.inkSecondary,
-              ),
-              onPressed: onOpenImport,
+            onPressed: () => onOpenCreate(null),
+          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.providerImportShareCode),
+            leading: BistreIcon(
+              BistreUiIcon.download,
+              size: 13,
+              color: theme.inkSecondary,
             ),
-          ],
-        ),
-      ],
-    ),
-  );
-}
+            onPressed: onOpenImport,
+          ),
+        ],
+      ),
+    ],
+  ),
+);
 
 /// The add-a-provider panel of the Providers page.
 class ProviderCreatePanel extends StatefulWidget {
@@ -333,9 +345,9 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   @override
   void didUpdateWidget(covariant ProviderCreatePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialPreset != widget.initialPreset &&
-        widget.initialPreset != null) {
-      _applyPreset(widget.initialPreset);
+    if (widget.initialPreset case final tpl?
+        when tpl != oldWidget.initialPreset) {
+      _applyPreset(tpl);
     }
   }
 
@@ -395,9 +407,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
         BistreSettingsSection(
           children: [
             ProviderIconRow(
-              searchFieldKey: const ValueKey<String>(
-                'provider_create_icon_search',
-              ),
+              searchFieldKey: const ValueKey('provider_create_icon_search'),
               iconSlug: _iconSlug,
               open: _iconPickerOpen,
               onToggle: () =>
@@ -414,21 +424,16 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
             SettingsDropdownRow<String>(
-              dropdownKey: const ValueKey<String>(
-                'provider_add_format_dropdown',
-              ),
+              dropdownKey: const ValueKey('provider_add_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _dialect,
               onSelected: (v) => setState(() => _dialect = v),
-              options: settingsDropdownOptions<String>(
-                l10n,
-                const <(String, L10nKey)>[
-                  ('openai', L10nKey.providerDialectOpenai),
-                  ('google_gemini', L10nKey.providerDialectGemini),
-                  ('anthropic', L10nKey.providerDialectAnthropic),
-                  ('custom_openai', L10nKey.providerDialectCustom),
-                ],
-              ),
+              options: settingsDropdownOptions<String>(l10n, const [
+                ('openai', L10nKey.providerDialectOpenai),
+                ('google_gemini', L10nKey.providerDialectGemini),
+                ('anthropic', L10nKey.providerDialectAnthropic),
+                ('custom_openai', L10nKey.providerDialectCustom),
+              ]),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldBaseUrl),
@@ -466,9 +471,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                         iconSlug: _iconSlug,
                         apiKey: _keyCtrl.text,
                       );
-                      if (created != null && mounted) {
-                        widget.onCreated(created);
-                      }
+                      if (created != null && mounted) widget.onCreated(created);
                     },
                   ),
                   const SizedBox(width: 10),
@@ -499,60 +502,56 @@ List<Widget> buildProviderFooterActions({
   required bool confirmDelete,
   required VoidCallback onSave,
   required VoidCallback onDeletePressed,
-}) {
-  return <Widget>[
-    if (provider.hasApiKey)
-      SettingsToggleRow(
-        label: l10n.t(L10nKey.providerShareWithKey),
-        description: l10n.t(L10nKey.providerShareWithKeyHint),
-        value: shareWithKey,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: onShareWithKeyChanged,
-        bottom: shareWithKey
-            ? SettingsNoticeBox(
-                message: l10n.t(L10nKey.providerShareKeyWarning),
-              )
-            : InkText(
-                l10n.t(L10nKey.providerShareStripNote),
-                role: InkTextRole.captionMeta,
-              ),
-      ),
-    Padding(
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      child: BistreActionBar(
-        primary: EngravedButton(
-          label: l10n.t(L10nKey.providerActionSaveConfig),
-          primary: true,
-          onPressed: onSave,
-        ),
-        secondary: [
-          EngravedButton(
-            label: l10n.t(L10nKey.providerShareConfig),
-            leading: BistreIcon(
-              BistreUiIcon.copy,
-              size: 13,
-              color: theme.inkSecondary,
+}) => <Widget>[
+  if (provider.hasApiKey)
+    SettingsToggleRow(
+      label: l10n.t(L10nKey.providerShareWithKey),
+      description: l10n.t(L10nKey.providerShareWithKeyHint),
+      value: shareWithKey,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onChanged: onShareWithKeyChanged,
+      bottom: shareWithKey
+          ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
+          : InkText(
+              l10n.t(L10nKey.providerShareStripNote),
+              role: InkTextRole.captionMeta,
             ),
-            onPressed: () => unawaited(
-              ctrl.copyProviderShareCode(
-                provider,
-                includeApiKey: shareWithKey && provider.hasApiKey,
-              ),
-            ),
-          ),
-          EngravedButton(
-            label: confirmDelete
-                ? l10n.t(L10nKey.providerDeleteConfirm)
-                : l10n.t(L10nKey.providerDeleteButton),
-            leading: BistreIcon(
-              BistreUiIcon.trash,
-              size: 13,
-              color: theme.statusErr,
-            ),
-            onPressed: onDeletePressed,
-          ),
-        ],
-      ),
     ),
-  ];
-}
+  Padding(
+    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+    child: BistreActionBar(
+      primary: EngravedButton(
+        label: l10n.t(L10nKey.providerActionSaveConfig),
+        primary: true,
+        onPressed: onSave,
+      ),
+      secondary: [
+        EngravedButton(
+          label: l10n.t(L10nKey.providerShareConfig),
+          leading: BistreIcon(
+            BistreUiIcon.copy,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed: () => unawaited(
+            ctrl.copyProviderShareCode(
+              provider,
+              includeApiKey: shareWithKey && provider.hasApiKey,
+            ),
+          ),
+        ),
+        EngravedButton(
+          label: confirmDelete
+              ? l10n.t(L10nKey.providerDeleteConfirm)
+              : l10n.t(L10nKey.providerDeleteButton),
+          leading: BistreIcon(
+            BistreUiIcon.trash,
+            size: 13,
+            color: theme.statusErr,
+          ),
+          onPressed: onDeletePressed,
+        ),
+      ],
+    ),
+  ),
+];

@@ -389,12 +389,14 @@ class FolioProgressBar extends StatefulWidget {
     this.color,
     this.height = 2.5,
     this.reduceMotionOverride = false,
+    this.semanticsLabel,
   });
 
   final double? progress;
   final Color? color;
   final double height;
   final bool reduceMotionOverride;
+  final String? semanticsLabel;
 
   @override
   State<FolioProgressBar> createState() => _FolioProgressBarState();
@@ -484,40 +486,50 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       heightFactor: 1.0,
       child: ColoredBox(color: fill),
     );
-    return SizedBox(
-      height: widget.height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: theme.borderHairline),
-        child: ClipRect(
-          child: _isIndeterminate
-              ? Align(
-                  alignment: _reduceMotion
-                      ? AlignmentDirectional.center
-                      : AlignmentDirectional.centerStart,
-                  child: _reduceMotion
-                      ? fillBar(0.35)
-                      : AnimatedBuilder(
-                          animation: _controller,
-                          builder: (context, child) {
-                            // 30%-wide bar travels across the track purely via GPU transform.
-                            final travel = -1.0 + 4.333 * _controller.value;
-                            return FractionalTranslation(
-                              translation: Offset(isRtl ? -travel : travel, 0),
-                              child: child,
-                            );
-                          },
-                          child: fillBar(0.30),
-                        ),
-                )
-              : AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) => Transform.scale(
-                    scaleX: _currentDeterminate.clamp(0.0, 1.0),
-                    alignment: AlignmentDirectional.centerStart,
-                    child: child,
+    final semanticValue = _isIndeterminate
+        ? null
+        : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
+    return Semantics(
+      label: widget.semanticsLabel,
+      value: semanticValue,
+      child: SizedBox(
+        height: widget.height,
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: theme.borderHairline),
+          child: ClipRect(
+            child: _isIndeterminate
+                ? Align(
+                    alignment: _reduceMotion
+                        ? AlignmentDirectional.center
+                        : AlignmentDirectional.centerStart,
+                    child: _reduceMotion
+                        ? fillBar(0.35)
+                        : AnimatedBuilder(
+                            animation: _controller,
+                            builder: (context, child) {
+                              // 30%-wide bar travels across the track purely via GPU transform.
+                              final travel = -1.0 + 4.333 * _controller.value;
+                              return FractionalTranslation(
+                                translation: Offset(
+                                  isRtl ? -travel : travel,
+                                  0,
+                                ),
+                                child: child,
+                              );
+                            },
+                            child: fillBar(0.30),
+                          ),
+                  )
+                : AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) => Transform.scale(
+                      scaleX: _currentDeterminate.clamp(0.0, 1.0),
+                      alignment: AlignmentDirectional.centerStart,
+                      child: child,
+                    ),
+                    child: SizedBox.expand(child: ColoredBox(color: fill)),
                   ),
-                  child: SizedBox.expand(child: ColoredBox(color: fill)),
-                ),
+          ),
         ),
       ),
     );

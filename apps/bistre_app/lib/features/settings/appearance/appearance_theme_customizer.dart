@@ -153,6 +153,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
         label: l10n.t(L10nKey.settingsAppearancePickColor),
         compact: true,
+        expanded: _open,
         trailing: BistreIcon(
           _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
           size: 12,
@@ -257,46 +258,67 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onChanged: (hex) =>
             _updateOverrides(overrides.withToken(tokenKey, hex)),
-        triggerBuilder: (context, isOpen, toggle) => PressableArea(
-          key: ValueKey<String>('surface_token_$tokenKey'),
-          label: l10n.t(labelKey),
-          onPressed: toggle,
-          child: DecoratedBox(
+        triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
+          builder: (_, hovered, hasFocusWithin) => DecoratedBox(
             decoration: BoxDecoration(
-              color: isOpen ? theme.hoverTint : theme.bgElevated,
+              color: isOpen || hovered ? theme.hoverTint : theme.bgElevated,
               borderRadius: BistreRadius.control,
               border: Border.all(
-                color: isOpen ? theme.accentBrass : theme.borderHairline,
+                color: isOpen || hasFocusWithin
+                    ? theme.accentBrass
+                    : theme.borderHairline,
               ),
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
               child: Row(
                 children: [
-                  SizedBox.square(
-                    dimension: 22,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: liveColor,
-                        borderRadius: BistreRadius.chip,
-                        border: Border.all(color: theme.borderHairline),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
-                    child: InkText(
-                      l10n.t(labelKey),
-                      role: InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                    ),
-                  ),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText(
-                      hexLabel,
-                      role: InkTextRole.captionMeta,
-                      color: isOverridden ? theme.accentWax : theme.inkMuted,
+                    child: PressableArea(
+                      key: ValueKey<String>('surface_token_$tokenKey'),
+                      label: l10n.t(labelKey),
+                      expanded: isOpen,
+                      onPressed: toggle,
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            dimension: 22,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: liveColor,
+                                borderRadius: BistreRadius.chip,
+                                border: Border.all(color: theme.borderHairline),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: InkText(
+                              l10n.t(labelKey),
+                              role: InkTextRole.bodyCompact,
+                              color: theme.inkPrimary,
+                            ),
+                          ),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: InkText(
+                              hexLabel,
+                              role: InkTextRole.captionMeta,
+                              color: isOverridden
+                                  ? theme.accentWax
+                                  : theme.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          BistreIcon(
+                            isOpen
+                                ? BistreUiIcon.chevronUp
+                                : BistreUiIcon.chevronDown,
+                            size: 12,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (isOverridden) ...[
@@ -312,13 +334,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                       onPressed: () =>
                           _updateOverrides(overrides.withToken(tokenKey, null)),
                     ),
-                  ] else
-                    const SizedBox(width: 6),
-                  BistreIcon(
-                    isOpen ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                    size: 12,
-                    color: theme.inkMuted,
-                  ),
+                  ],
                 ],
               ),
             ),

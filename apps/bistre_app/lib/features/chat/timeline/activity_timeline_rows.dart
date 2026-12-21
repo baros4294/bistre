@@ -58,9 +58,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.entry.id != widget.entry.id ||
-        oldWidget.entry.status != widget.entry.status) {
+        oldWidget.entry.status != widget.entry.status)
       _submittingDecision = false;
-    }
   }
 
   Future<void> _submitDecision(
@@ -82,9 +81,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
       );
     } finally {
-      if (mounted && _submittingDecision) {
+      if (mounted && _submittingDecision)
         setState(() => _submittingDecision = false);
-      }
     }
   }
 
@@ -108,12 +106,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final target = extractToolTarget(e, args);
     final cleanOutput = e.outputText.trim();
 
-    final pendingDiff = awaiting && (e.diffText == null || e.diffText!.isEmpty)
-        ? synthesizePendingEditDiff(e.toolName, args)
-        : null;
-    final effectiveDiff = (e.diffText != null && e.diffText!.trim().isNotEmpty)
-        ? e.diffText!.trim()
-        : pendingDiff;
+    final rawDiff = e.diffText?.trim() ?? '';
+    final effectiveDiff = rawDiff.isNotEmpty
+        ? rawDiff
+        : (awaiting ? synthesizePendingEditDiff(e.toolName, args) : null);
     final hasDiff = effectiveDiff != null && effectiveDiff.isNotEmpty;
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)
@@ -151,97 +147,120 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       _ => theme.inkMuted,
     };
 
-    VoidCallback? rowTap;
-    if (isWebFetch &&
-        !failed &&
-        fetchUrl.isNotEmpty &&
-        widget.onOpenLink != null) {
-      rowTap = () => widget.onOpenLink!(fetchUrl);
-    } else if (canExpand) {
-      rowTap = () => setState(() => _expanded = !_expanded);
-    }
+    final VoidCallback? rowTap =
+        isWebFetch &&
+            !failed &&
+            fetchUrl.isNotEmpty &&
+            widget.onOpenLink != null
+        ? () => widget.onOpenLink!(fetchUrl)
+        : canExpand
+        ? () => setState(() => _expanded = !_expanded)
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ActivityRowTap(
-          semanticsLabel: target.isEmpty ? label : '$label $target',
-          toggled: canExpand ? _expanded : null,
-          onPressed: rowTap,
+        Semantics(
+          container: true,
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
             child: Row(
               children: [
-                BistreIcon(
-                  failed
-                      ? BistreUiIcon.info
-                      : awaiting
-                      ? BistreUiIcon.shield
-                      : toolIconFor(e.toolName),
-                  size: 12,
-                  color: iconColor,
-                ),
-                const SizedBox(width: 6),
-                if (mcpNs != null) ...[
-                  _compactPill(theme, mcpNs, theme.inkMuted),
-                  const SizedBox(width: 5),
-                ],
-                InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: failed ? theme.statusErr : theme.inkPrimary,
-                ),
-                if (target.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: InkText(
-                      target,
-                      role: InkTextRole.captionMeta,
-                      color: isWebFetch && !failed
-                          ? theme.accentBrass
-                          : theme.inkMuted,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: ActivityRowTap(
+                    semanticsLabel: target.isEmpty ? label : '$label $target',
+                    expanded: canExpand ? _expanded : null,
+                    onPressed: rowTap,
+                    child: Row(
+                      children: [
+                        BistreIcon(
+                          failed
+                              ? BistreUiIcon.info
+                              : awaiting
+                              ? BistreUiIcon.shield
+                              : toolIconFor(e.toolName),
+                          size: 12,
+                          color: iconColor,
+                        ),
+                        const SizedBox(width: 6),
+                        if (mcpNs != null) ...[
+                          _compactPill(theme, mcpNs),
+                          const SizedBox(width: 5),
+                        ],
+                        InkText(
+                          label,
+                          role: InkTextRole.captionMeta,
+                          color: failed ? theme.statusErr : theme.inkPrimary,
+                        ),
+                        if (target.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: InkText(
+                              target,
+                              role: InkTextRole.captionMeta,
+                              color: isWebFetch && !failed
+                                  ? theme.accentBrass
+                                  : theme.inkMuted,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        if (matchCount != null) ...[
+                          const SizedBox(width: 6),
+                          _compactPill(
+                            theme,
+                            l10n.t(
+                              lower == 'grep'
+                                  ? L10nKey.chatActivityMatchesCount
+                                  : L10nKey.chatActivityFilesCount,
+                              {'count': matchCount},
+                            ),
+                          ),
+                        ],
+                        if (isWebSearch && searchHits.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          _compactPill(
+                            theme,
+                            l10n.t(L10nKey.chatActivityResultsCount, {
+                              'count': searchHits.length,
+                            }),
+                          ),
+                        ],
+                        if (diffCounts != null &&
+                            (diffCounts.added > 0 ||
+                                diffCounts.removed > 0)) ...[
+                          const SizedBox(width: 6),
+                          _diffCountBadges(theme, l10n, diffCounts),
+                        ],
+                        if (e.durationMs > 0) ...[
+                          const SizedBox(width: 6),
+                          InkText(
+                            l10n.formatDuration(
+                              e.durationMs,
+                              subSecondDecimals: true,
+                            ),
+                            role: InkTextRole.captionMeta,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                        if (canExpand &&
+                            (!running || fullShellCmd.isNotEmpty)) ...[
+                          const SizedBox(width: 4),
+                          BistreIcon(
+                            _expanded
+                                ? BistreUiIcon.chevronDown
+                                : BistreUiIcon.chevronEnd,
+                            size: 11,
+                            color: theme.inkMuted,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ] else
-                  const Spacer(),
-                if (matchCount != null) ...[
-                  const SizedBox(width: 6),
-                  _compactPill(
-                    theme,
-                    l10n.t(
-                      lower == 'grep'
-                          ? L10nKey.chatActivityMatchesCount
-                          : L10nKey.chatActivityFilesCount,
-                      <String, Object?>{'count': matchCount},
-                    ),
-                    theme.inkMuted,
-                  ),
-                ],
-                if (isWebSearch && searchHits.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  _compactPill(
-                    theme,
-                    l10n.t(L10nKey.chatActivityResultsCount, <String, Object?>{
-                      'count': searchHits.length,
-                    }),
-                    theme.inkMuted,
-                  ),
-                ],
-                if (diffCounts != null &&
-                    (diffCounts.added > 0 || diffCounts.removed > 0)) ...[
-                  const SizedBox(width: 6),
-                  _diffCountBadges(theme, l10n, diffCounts),
-                ],
-                if (e.durationMs > 0) ...[
-                  const SizedBox(width: 6),
-                  InkText(
-                    l10n.formatDuration(e.durationMs, subSecondDecimals: true),
-                    role: InkTextRole.captionMeta,
-                  ),
-                ],
+                ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null) ...[
                   const SizedBox(width: 6),
@@ -251,61 +270,58 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     onPressed: () => widget.onRewindCheckpoint!(cpId),
                   ),
                 ],
-                if (canExpand && (!running || fullShellCmd.isNotEmpty)) ...[
-                  const SizedBox(width: 4),
-                  BistreIcon(
-                    _expanded
-                        ? BistreUiIcon.chevronDown
-                        : BistreUiIcon.chevronEnd,
-                    size: 11,
-                    color: theme.inkMuted,
-                  ),
-                ],
               ],
             ),
           ),
         ),
         if (awaiting) ...[
           const SizedBox(height: 6),
-          if (hasDiff) ...[
+          if (hasDiff)
             ToolDiffViewer(
               diffText: effectiveDiff,
               callId: e.id,
               maxHeight: 210,
-            ),
-            const SizedBox(height: 8),
-          ] else if (fullShellCmd.isNotEmpty) ...[
-            _shellCommandBox(theme, l10n, fullShellCmd),
-            const SizedBox(height: 8),
-          ] else if (cleanOutput.isNotEmpty) ...[
+            )
+          else if (fullShellCmd.isNotEmpty)
+            _shellCommandBox(theme, l10n, fullShellCmd)
+          else if (cleanOutput.isNotEmpty)
             _monoScrollBox(theme, clipText(cleanOutput, 1200)),
+          if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
             const SizedBox(height: 8),
-          ],
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              if (widget.onApproveOnce case final cb?)
-                _approvalBtn(
-                  l10n,
+              for (final (key, cb, primary, destructive, boundary) in [
+                (
                   L10nKey.toolApproveOnce,
-                  cb,
-                  e.id,
-                  primary: true,
+                  widget.onApproveOnce,
+                  true,
+                  false,
+                  false,
                 ),
-              if (widget.onApproveChat case final cb?)
-                _approvalBtn(l10n, L10nKey.toolApproveChat, cb, e.id),
-              if (widget.onDeny case final cb?)
-                _approvalBtn(l10n, L10nKey.toolDeny, cb, e.id, boundary: true),
-              if (widget.onStop case final cb?)
-                _approvalBtn(
-                  l10n,
-                  L10nKey.toolStop,
-                  cb,
-                  e.id,
-                  destructive: true,
-                  boundary: true,
+                (
+                  L10nKey.toolApproveChat,
+                  widget.onApproveChat,
+                  false,
+                  false,
+                  false,
                 ),
+                (L10nKey.toolDeny, widget.onDeny, false, false, true),
+                (L10nKey.toolStop, widget.onStop, false, true, true),
+              ])
+                if (cb != null)
+                  EngravedButton(
+                    label: l10n.t(key),
+                    primary: primary,
+                    destructive: destructive,
+                    compact: true,
+                    onPressed: _submittingDecision
+                        ? null
+                        : () => unawaited(
+                            _submitDecision(cb, e.id, boundary: boundary),
+                          ),
+                  ),
             ],
           ),
         ] else if (_expanded && canExpand) ...[
@@ -336,8 +352,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     BistreLocalizationController l10n,
     List<ParsedWebSearchHit> hits,
   ) {
-    final limit = _showAllSearchHits ? hits.length : 10;
-    final shown = hits.length > limit ? hits.sublist(0, limit) : hits;
+    final shown = _showAllSearchHits || hits.length <= 10
+        ? hits
+        : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 16, top: 2, bottom: 2),
@@ -389,7 +406,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               child: Padding(
                 padding: const EdgeInsetsDirectional.only(top: 4),
                 child: EngravedButton(
-                  label: l10n.t(L10nKey.chatActivityShowMore, <String, Object?>{
+                  label: l10n.t(L10nKey.chatActivityShowMore, {
                     'count': remaining,
                   }),
                   compact: true,
@@ -402,21 +419,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
   }
 
-  Widget _compactPill(BistreThemeData theme, String text, Color fg) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.full,
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 6,
-          vertical: 1,
-        ),
-        child: InkText(text, role: InkTextRole.captionMeta, color: fg),
-      ),
-    );
-  }
+  Widget _compactPill(BistreThemeData theme, String text) => Container(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: theme.bgSurface,
+      borderRadius: BistreRadius.full,
+    ),
+    child: InkText(text, role: InkTextRole.captionMeta, color: theme.inkMuted),
+  );
 
   Widget _diffCountBadges(
     BistreThemeData theme,
@@ -439,24 +449,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           color: theme.statusErr,
         ),
     ],
-  );
-
-  Widget _approvalBtn(
-    BistreLocalizationController l10n,
-    L10nKey key,
-    FutureOr<void> Function(String) cb,
-    String entryId, {
-    bool primary = false,
-    bool destructive = false,
-    bool boundary = false,
-  }) => EngravedButton(
-    label: l10n.t(key),
-    primary: primary,
-    destructive: destructive,
-    compact: true,
-    onPressed: _submittingDecision
-        ? null
-        : () => unawaited(_submitDecision(cb, entryId, boundary: boundary)),
   );
 
   Widget _shellCommandBox(

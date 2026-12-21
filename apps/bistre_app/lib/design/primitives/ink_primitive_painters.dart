@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
@@ -313,15 +314,21 @@ class _VectorPicturePainter extends CustomPainter {
 /// [hideNow] removes it at once. Reduce motion removes it at once too.
 class FolioOverlayController extends OverlayPortalController {
   _FolioOverlayFadeState? _fade;
+  final ValueNotifier<bool> _openNotifier = ValueNotifier<bool>(false);
+
+  /// Emits whether this overlay is currently open (false as soon as [hide] starts).
+  ValueListenable<bool> get openListenable => _openNotifier;
 
   @override
   void show() {
     _fade?._resetVisible();
+    _openNotifier.value = true;
     super.show();
   }
 
   @override
   void hide() {
+    _openNotifier.value = false;
     final fade = _fade;
     if (fade == null || !isShowing) {
       super.hide();
@@ -335,7 +342,10 @@ class FolioOverlayController extends OverlayPortalController {
   @override
   void toggle() => (isShowing && !(_fade?._closing ?? false)) ? hide() : show();
 
-  void hideNow() => super.hide();
+  void hideNow() {
+    _openNotifier.value = false;
+    super.hide();
+  }
 }
 
 class FolioOverlayFade extends StatefulWidget {
@@ -380,8 +390,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = BistreMotion.shouldReduceMotion(context);
-    if (reduce) {
+    if (BistreMotion.shouldReduceMotion(context)) {
       if (_opacity.isAnimating) _opacity.stop();
       _opacity.value = _closing ? 0 : 1;
       _started = true;

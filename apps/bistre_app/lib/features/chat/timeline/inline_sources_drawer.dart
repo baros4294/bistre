@@ -17,13 +17,13 @@ class ActivityRowTap extends StatelessWidget {
     required this.semanticsLabel,
     required this.onPressed,
     required this.child,
-    this.toggled,
+    this.expanded,
   });
 
   final String semanticsLabel;
   final VoidCallback? onPressed;
   final Widget child;
-  final bool? toggled;
+  final bool? expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +32,7 @@ class ActivityRowTap extends StatelessWidget {
       minSize: minTapTarget,
       child: BistreInteractive(
         semanticsLabel: semanticsLabel,
-        toggled: toggled,
+        expanded: expanded,
         pressScale: 1.0,
         onTap: onPressed,
         builder: (_, _, _) => child,

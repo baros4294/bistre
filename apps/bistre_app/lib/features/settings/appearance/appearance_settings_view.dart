@@ -649,6 +649,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                 const SizedBox(height: BistreSpacing.s16),
                 PressableArea(
                   label: l10n.t(L10nKey.settingsAppearanceMoreOptions),
+                  expanded: _moreDisplayOpen,
                   onPressed: () =>
                       setState(() => _moreDisplayOpen = !_moreDisplayOpen),
                   child: Padding(
