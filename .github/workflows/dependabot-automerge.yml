@@ -4,8 +4,9 @@ name: Dependabot auto-merge
 # 1. `validate-metadata` (pull_request_target) runs `dependabot/fetch-metadata` plus a structured
 #    PR table parser (refusing major and 0.x minor bumps fail-closed) and records a commit status
 #    bound to the exact PR head SHA.
-# 2. `merge` (workflow_run on CI and CodeQL) verifies base.ref == main, same-repo head, commit
-#    status, and green CI + CodeQL runs on that exact SHA before rebasing and dispatching CI.
+# 2. `merge` (workflow_run on CI and CodeQL) verifies base.ref == main, same-repo head, metadata
+#    and policy-gate commit statuses, and green CI + CodeQL runs on that exact SHA before rebasing
+#    and dispatching CI.
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] -- zero checkout; reads Dependabot API metadata only
     branches: ["main"]
@@ -159,9 +160,9 @@ jobs:
       contents: write # merge the verified Dependabot pull request
       pull-requests: write # merge the Dependabot pull request via gh
       actions: write # inspect CI/CodeQL workflow runs and dispatch CI on main after merge
-      statuses: read # verify bistre/dependabot-metadata commit status on the tested commit
+      statuses: read # verify bistre/dependabot-metadata and bistre/policy-gate commit statuses on the tested commit
     steps:
-      - name: Verify metadata status, CI, and CodeQL before rebasing Dependabot PR
+      - name: Verify metadata status, policy gate, CI, and CodeQL before rebasing Dependabot PR
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,9 +190,15 @@ jobs:
             exit 0
           fi
 
-          meta_state="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/status" --jq '[.statuses[] | select(.context == "bistre/dependabot-metadata")] | first | .state // "missing"')"
+          status_json="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/status")"
+          meta_state="$(jq -r '[.statuses[] | select(.context == "bistre/dependabot-metadata")] | first | .state // "missing"' <<<"$status_json")"
           if [ "$meta_state" != "success" ]; then
             echo "PR #${number} metadata status is '${meta_state}' (requires 'success'); skipping."
+            exit 0
+          fi
+          policy_state="$(jq -r '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"' <<<"$status_json")"
+          if [ "$policy_state" != "success" ]; then
+            echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
             exit 0
           fi
 
