@@ -16,9 +16,6 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Legacy unguarded ValueNotifier writes allowlist (fully drained in Session 2C).
-  static const Set<String> _pre2bNotifierWriteAllowlist = <String>{};
-
   RequireMountedBeforeNotifierWriteRule()
     : super(
         name: 'bistre_require_mounted_before_notifier_write',
@@ -34,10 +31,7 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    registry.addBlockFunctionBody(
-      this,
-      _AsyncNotifierWriteVisitor(this, context),
-    );
+    registry.addBlockFunctionBody(this, _AsyncNotifierWriteVisitor(this));
   }
 
   /// Pure helper returning all unguarded `.value =` assignments after `await` in an async block.
@@ -235,18 +229,12 @@ class _AssignmentFinder extends RecursiveAstVisitor<void> {
 }
 
 class _AsyncNotifierWriteVisitor extends SimpleAstVisitor<void> {
-  _AsyncNotifierWriteVisitor(this.rule, this.context);
+  _AsyncNotifierWriteVisitor(this.rule);
 
   final AnalysisRule rule;
-  final RuleContext context;
 
   @override
   void visitBlockFunctionBody(BlockFunctionBody node) {
-    final rel = repoRelativePath(normalizedRulePath(context));
-    if (RequireMountedBeforeNotifierWriteRule._pre2bNotifierWriteAllowlist
-        .contains(rel)) {
-      return;
-    }
     for (final v in RequireMountedBeforeNotifierWriteRule.findViolations(
       node,
     )) {

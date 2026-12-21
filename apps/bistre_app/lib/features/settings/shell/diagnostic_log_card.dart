@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_helpers.dart' show rebindListenable;
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -247,10 +248,11 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
+    rebindListenable(
+      oldWidget.controller,
+      widget.controller,
+      _onControllerChanged,
+    );
     _maybeExpandForSearch();
   }
 
@@ -328,11 +330,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
               EngravedButton(
                 label: l10n.t(L10nKey.settingsStorageAppLogCopy),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.copy,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
+                icon: BistreUiIcon.copy,
                 onPressed: () => unawaited(_copy()),
               ),
               EngravedButton(
