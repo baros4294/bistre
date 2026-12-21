@@ -380,6 +380,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             case BootState.failed:
               return BootFailedPage(
                 diagnosticKey: boot.$2,
+                diagnosticDetail: ctrl.lastDiagnosticDetail,
+                bootDataDir: ctrl.session.bootDataDir,
                 onRetry: () => unawaited(ctrl.retryBootstrap()),
               );
             case BootState.ready:
@@ -486,32 +488,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final mainArea = BistreScaffold(
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (context, _) {
-          final hasCrash = ctrl.pendingCrashReport != null;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(
-                theme,
-                l10n,
-                ctrl,
-                isWide: isWide,
-                canDockInspector: canDockInspector,
-              ),
-              FolioTopBanner(
-                visible: hasCrash,
-                icon: BistreUiIcon.info,
-                message: l10n.t(L10nKey.shellCrashBanner),
-                actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                onAction: () => unawaited(ctrl.copyCrashReport()),
-                dismissLabel: l10n.t(L10nKey.shellDismiss),
-                onDismiss: ctrl.dismissCrashReport,
-              ),
-              UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
-            ],
-          );
-        },
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(
+              theme,
+              l10n,
+              ctrl,
+              isWide: isWide,
+              canDockInspector: canDockInspector,
+            ),
+            FolioShellBanners(controller: ctrl),
+          ],
+        ),
       ),
       body: panes,
       footer: const SizedBox.shrink(),
@@ -653,9 +643,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final hasProvider = ctrl.hasConfiguredProvider;
     final activeProv = ctrl.activeProvider;
 
-    return Padding(
-      padding: BistreSpacing.xy(BistreSpacing.s16, 8),
-      child: Column(
+    return BistreSpacing.xy(BistreSpacing.s16, 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [

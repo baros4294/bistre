@@ -28,6 +28,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
+import 'composer_notice_fixes_test_cases.dart';
 
 Finder _formatChip(String val) => find.descendant(
   of: find.descendant(
@@ -641,6 +642,8 @@ void main() {
       });
     },
   );
+
+  registerComposerNoticeFixTests();
 
   testWidgets('inspector and Settings export formats use localized filters', (
     t,

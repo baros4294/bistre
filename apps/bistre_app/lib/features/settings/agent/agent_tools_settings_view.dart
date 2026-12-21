@@ -56,7 +56,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     _mcpErrors[1] = target;
   });
 
-  final _mcpReports = <String, EngineMcpDiscoveryReport>{};
+  final _mcpOutcomes = <String, McpDiscoveryOutcome>{};
 
   @override
   FolioController get subTabController => widget.controller;
@@ -189,11 +189,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   Future<void> _discoverServer(EngineMcpServerConfig server) async {
     setState(() => _discoveringIdBusy = true);
-    final report = await widget.controller.discoverMcpServer(server);
+    final outcome = await widget.controller.discoverMcpServer(server);
     if (!mounted) return;
     setState(() {
       _discoveringIdBusy = false;
-      if (report != null) _mcpReports[server.id] = report;
+      final prev = _mcpOutcomes[server.id];
+      _mcpOutcomes[server.id] = (
+        report: outcome.report ?? prev?.report,
+        failure: outcome.report != null ? null : outcome.failure,
+      );
     });
   }
 
@@ -313,16 +317,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                             singleLine: true,
                           ),
                         ).exp,
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        bistreCloseButton(
+                          tr(L10nKey.settingsAgentRemoveFolder, {
+                            'folder': folder,
+                          }),
+                          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
                           size: 12,
-                          dimension: 28,
-                          semanticsLabel: tr(
-                            L10nKey.settingsAgentRemoveFolder,
-                            {'folder': folder},
-                          ),
-                          onPressed: () =>
-                              unawaited(ctrl.removeWorkspaceFolder(folder)),
                         ),
                       ],
                     ),
@@ -536,7 +536,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       McpServerRow(
                         controller: ctrl,
                         server: srv,
-                        report: _mcpReports[srv.id],
+                        report: _mcpOutcomes[srv.id]?.report,
+                        failure: _mcpOutcomes[srv.id]?.failure,
                         onDiscover: _discoveringIdBusy
                             ? null
                             : () => unawaited(_discoverServer(srv)),

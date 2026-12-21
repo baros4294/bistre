@@ -161,13 +161,7 @@ class SidebarBulkActionBar extends StatelessWidget {
           onTap: onToggleSelectAll,
         ),
       const SizedBox(width: 4),
-      BistreIconButton(
-        icon: BistreUiIcon.close,
-        size: 13,
-        dimension: 24,
-        semanticsLabel: l10n.t(L10nKey.threadCancel),
-        onPressed: onCancel,
-      ),
+      bistreCloseButton(l10n.t(L10nKey.threadCancel), onCancel, dimension: 24),
     ],
   );
 

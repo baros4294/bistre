@@ -134,9 +134,8 @@ class _ChatTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
-      child: ContextMenuRegion(
+    return BistreSpacing.only(e: BistreSpacing.s4).pad(
+      ContextMenuRegion(
         entries: <ContextMenuEntry>[
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
@@ -204,14 +203,13 @@ class _ChatTab extends StatelessWidget {
                       ).constrain(minHeight: 24),
                     ),
                     const SizedBox(width: 4),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 11,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellCloseTabNamed, {
                         'title': thread.title,
                       }),
-                      onPressed: onClose,
+                      onClose,
+                      size: 11,
+                      dimension: 24,
                     ),
                   ],
                 ),

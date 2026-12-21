@@ -130,10 +130,7 @@ class InspectorDisclosureSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           reduceMotionOverride: reduceMotionOverride,
-          child: (const EdgeInsetsDirectional.only(
-            top: 10,
-            bottom: 6,
-          )).pad(child),
+          child: BistreSpacing.only(t: 10, b: 6).pad(child),
         ),
       ],
     );

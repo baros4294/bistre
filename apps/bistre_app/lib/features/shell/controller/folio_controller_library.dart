@@ -206,7 +206,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardOr<String?>(null, () async {
+    return guardNullable<String>(() async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -322,7 +322,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) => persistControllerKv(
     this,
     'agent.mcp_servers',
-    jsonEncode(list.map((s) => s.toJson()).toList(growable: false)),
+    jsonEncode([for (final s in list) s.toJson()]),
     savedToastKey: toast,
   );
 
@@ -357,24 +357,33 @@ mixin FolioLibraryMixin on FolioControllerBase {
     null,
   );
 
-  Future<EngineMcpDiscoveryReport?> discoverMcpServer(
+  /// Discovers tools on [server], returning a structured outcome to Settings > Agent
+  /// without mutating chat-scoped `session.lastDiagnosticKey`.
+  Future<McpDiscoveryOutcome> discoverMcpServer(
     EngineMcpServerConfig server,
-  ) => guardNullable(() async {
-    final report = await gateway.discoverMcpServer(server);
-    final sorted = report.toolNames.toSet().toList()..sort();
-    catalog.mcpCachedTools = <String, List<String>>{
-      ...catalog.mcpCachedTools,
-      server.id: List<String>.unmodifiable(sorted),
-    };
-    if (prefs.settingsOpen) {
-      clearSettingsDiagnostic();
+  ) async {
+    try {
+      final report = await gateway.discoverMcpServer(server);
+      catalog.mcpCachedTools = {
+        ...catalog.mcpCachedTools,
+        server.id: List.unmodifiable(report.toolNames.toSet().toList()..sort()),
+      };
+      if (prefs.settingsOpen) clearSettingsDiagnostic();
       notify(StoreMask.catalog);
-    } else {
-      session.lastDiagnosticKey = null;
-      notify(StoreMask.catalog | StoreMask.sessionComposer);
+      return (report: report, failure: null);
+    } catch (e) {
+      noteNonFatal('mcp_discover', e);
+      final detail = FolioControllerBase.extractDiagDetail(e);
+      return (
+        report: null,
+        failure: (
+          diagnosticKey: FolioControllerBase.extractDiagKey(e),
+          detail: detail,
+          reason: FolioControllerBase.extractDiagReason(detail),
+        ),
+      );
     }
-    return report;
-  });
+  }
 
   /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
   Future<void> clearAllThreads() async {

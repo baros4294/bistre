@@ -446,11 +446,46 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "boot.copied": {
+      "message": "Copied",
+      "context": "Confirmation label shown after copying redacted boot diagnostics",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "boot.copy_details": {
+      "message": "Copy details",
+      "context": "Button on the boot failure screen that copies redacted startup diagnostics",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "boot.failed": {
       "message": "Bistre couldn't open its local data on this device.",
       "context": "Shown when the local engine fails to start",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.open_data_folder": {
+      "message": "Open data folder",
+      "context": "Desktop button on the boot failure screen that opens the local Bistre data folder",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "boot.support_hint": {
+      "message": "Need help? Report the redacted details on GitHub.",
+      "context": "Plain support guidance line shown below actions on the boot failure screen",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.support_link": {
+      "message": "Open support page",
+      "context": "Plain link on the boot failure screen that opens the Bistre issue tracker",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "boot.try_again": {
@@ -1512,6 +1547,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.fix.mcp_servers": {
+      "message": "MCP servers",
+      "context": "Button on an MCP failure notice that opens Settings > Agent at the MCP servers section",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.fix.raise_and_retry": {
       "message": "Raise & retry",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
@@ -1554,6 +1596,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.fix.storage": {
+      "message": "Storage",
+      "context": "Button on a storage diagnostic notice that opens Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.switch_model": {
       "message": "Switch model",
       "context": "Compact button on a recoverable failure notice that opens the model picker to switch and retry",
@@ -1566,6 +1615,27 @@
       "context": "Screen-reader label for the Switch model button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.sync_settings": {
+      "message": "Sync settings",
+      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.tool_permissions": {
+      "message": "Tool permissions",
+      "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.workspace_folders": {
+      "message": "Workspace folders",
+      "context": "Button on a path-denied notice that opens Settings > Agent at Workspace folders",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.goal_check_note": {
@@ -3655,6 +3725,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "diag.mcp.request_failed": {
+      "message": "The MCP server did not respond as expected.",
+      "context": "Rust DiagnosticKey::McpRequestFailed: an MCP server connection, handshake, or JSON-RPC request failed",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
     "diag.network.captive_portal": {
       "message": "A Wi-Fi sign-in page blocked the connection.",
       "context": "Rust DiagnosticKey::NetworkCaptivePortal message",
@@ -5556,6 +5633,13 @@
       "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
       "tone": "concise_action",
       "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_retry": {
+      "message": "Retry",
+      "context": "Button on a failing MCP server row in Settings > Agent that retries tool discovery",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.agent.mcp_server_perm": {
@@ -9749,6 +9833,20 @@
       "context": "Speaker label for user messages",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "shell.safe_mode.banner": {
+      "message": "Safe mode is active after repeated startup crashes. Custom fonts and auto-updates are paused.",
+      "context": "Persistent top banner shown when crash-loop safe mode is active",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.safe_mode.exit": {
+      "message": "Exit safe mode",
+      "context": "Button in the safe-mode top banner that exits safe mode and clears startup crash history",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "shell.search.placeholder": {

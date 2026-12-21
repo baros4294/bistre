@@ -208,12 +208,8 @@ class BistreSettingRow extends StatelessWidget {
         ],
       ],
     );
-    final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
-      child: Column(
+    final row = BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The control stays on its label's row whenever its real width fits beside a

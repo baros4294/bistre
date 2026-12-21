@@ -90,7 +90,7 @@ pub fn save_oauth_tokens(
     tokens: &OAuthTokenSet,
 ) -> BistreResult<()> {
     let encoded = serde_json::to_vec(tokens).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_oauth_serialize")
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_serialize")
     })?;
     vault.put(&oauth_vault_key(server_id), &encoded)?;
     vault.delete(&crate::mcp::bearer_vault_key(server_id))
@@ -105,10 +105,7 @@ pub fn load_oauth_tokens(
         return Ok(None);
     };
     let tokens: OAuthTokenSet = serde_json::from_slice(&bytes).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "mcp_oauth_vault_corrupt",
-        )
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_vault_corrupt")
     })?;
     Ok(Some(tokens))
 }
