@@ -524,11 +524,11 @@ pub(crate) async fn dispatch_read_only_prefetch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    thread_id: &str,
-    run_id: &str,
+    run_ids: (&str, &str),
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    let (thread_id, run_id) = run_ids;
     dispatch_single_tool(
         storage, services, catalog, thread_id, run_id, None, tool_name, args, None,
     )
