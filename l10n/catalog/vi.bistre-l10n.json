@@ -1390,9 +1390,23 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "chat.fix.reconnect": {
+      "message": "Kết nối lại",
+      "context": "Button on the disconnected local engine notice that resets reconnect backoff and re-attaches the event stream",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.review_hooks": {
       "message": "Xem lại hook",
       "context": "Button on the hooks notice: opens Agent settings to review the folder's hooks",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.fix.review_run": {
+      "message": "Xem lượt chạy",
+      "context": "Button on the indeterminate halt notice that opens the Studio runs panel to confirm or retry the interrupted step",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -2959,6 +2973,13 @@
       "context": "Rust DiagnosticKey::CryptoVaultUnavailable message",
       "tone": "diagnostic",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "diag.daemon.disconnected": {
+      "message": "Lõi cục bộ đã ngắt kết nối. Kết nối lại để tiếp tục cập nhật trực tiếp.",
+      "context": "Rust DiagnosticKey::DaemonDisconnected: desktop IPC event stream disconnected after reconnect attempts or circuit breaker exhaustion",
+      "tone": "diagnostic",
+      "max_chars": 100,
       "placeholders": {}
     },
     "diag.daemon.unavailable": {

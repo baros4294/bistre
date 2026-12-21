@@ -138,6 +138,9 @@ pub enum DiagnosticKey {
     PowerGuardDegraded,
     #[serde(rename = "diag.daemon.unavailable")]
     DaemonUnavailable,
+    /// The desktop IPC event stream disconnected from `bistre-daemon` after reconnect exhaustion.
+    #[serde(rename = "diag.daemon.disconnected")]
+    DaemonDisconnected,
     #[serde(rename = "diag.network.destination_blocked")]
     NetworkDestinationBlocked,
     #[serde(rename = "diag.provider.rate_limited")]
@@ -267,6 +270,7 @@ impl DiagnosticKey {
             Self::RunBackoffWaiting => "diag.run.backoff_waiting",
             Self::PowerGuardDegraded => "diag.power.guard_degraded",
             Self::DaemonUnavailable => "diag.daemon.unavailable",
+            Self::DaemonDisconnected => "diag.daemon.disconnected",
             Self::NetworkDestinationBlocked => "diag.network.destination_blocked",
             Self::ProviderRateLimited => "diag.provider.rate_limited",
             Self::ProviderQuotaExhausted => "diag.provider.quota_exhausted",
@@ -434,38 +438,7 @@ pub struct ProjectRecord {
     pub created_at_ms: i64,
 }
 
-/// Trust preset governing automatic tool execution tiers (Spec 06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TrustPreset {
-    Off,
-    #[serde(alias = "parchment", alias = "parchment_safe")]
-    Strict,
-    GuidedCraft,
-    UnchainedSandbox,
-}
-
-impl TrustPreset {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Strict => "strict",
-            Self::GuidedCraft => "guided_craft",
-            Self::UnchainedSandbox => "unchained_sandbox",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "off" => Self::Off,
-            "unchained_sandbox" | "sandbox" => Self::UnchainedSandbox,
-            "guided_craft" | "guided" => Self::GuidedCraft,
-            // "strict", "parchment", "parchment_safe", and any unknown text: unknown text
-            // never loosens trust.
-            _ => Self::Strict,
-        }
-    }
-}
+pub use settings::TrustPreset;
 
 /// Exact integer generation parameters forwarded cleanly to any LLM wire dialect (zero floats).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

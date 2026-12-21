@@ -6,13 +6,13 @@ import 'dart:typed_data';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/calm_chime.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'ui_display_prefs.dart';
 
 /// Multi-key vault management, hidden model filters, live catalog fill, export/import,
 /// storage file manager, immediate steering, OS dictation, Live TTS, and Live Voice sessions.
@@ -188,34 +188,33 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   // --- Export / Import & Storage File Manager ---
 
-  void _failWithToast(Object error) {
-    fail(error);
-    showToast(
-      L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ??
-          L10nKey.diagStorageIoError,
-      tone: ToastTone.error,
-    );
+  Future<bool> _exportToFile(
+    String filePath,
+    Future<String> Function() loadText, {
+    required bool notifySuccess,
+  }) async {
+    try {
+      await File(filePath).writeAsString(await loadText());
+      if (notifySuccess) showToast(L10nKey.toastExported);
+      return true;
+    } catch (e) {
+      failWithStorageToast(e);
+      return false;
+    }
   }
 
   Future<bool> exportCurrentThreadToFile(
     String filePath, {
     required String format,
     bool notifySuccess = true,
-  }) async {
+  }) {
     final active = threadStore.activeThread;
-    if (active == null) return false;
-    try {
-      final text = await gateway.exportThread(
-        threadId: active.id,
-        format: format,
-      );
-      await File(filePath).writeAsString(text);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
+    if (active == null) return Future<bool>.value(false);
+    return _exportToFile(
+      filePath,
+      () => gateway.exportThread(threadId: active.id, format: format),
+      notifySuccess: notifySuccess,
+    );
   }
 
   Future<int> importThreadsFromFile(String filePath) async {
@@ -232,7 +231,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       notify();
       return count;
     } catch (e) {
-      _failWithToast(e);
+      failWithStorageToast(e);
       return 0;
     }
   }
@@ -240,24 +239,18 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<bool> exportSettingsToFile(
     String filePath, {
     bool notifySuccess = true,
-  }) async {
-    try {
-      final jsonText = await gateway.exportSettingsJson();
-      await File(filePath).writeAsString(jsonText);
-      if (notifySuccess) showToast(L10nKey.toastExported);
-      return true;
-    } catch (e) {
-      _failWithToast(e);
-      return false;
-    }
-  }
+  }) => _exportToFile(
+    filePath,
+    gateway.exportSettingsJson,
+    notifySuccess: notifySuccess,
+  );
 
   Future<bool> importSettingsFromFile(String filePath) async {
     final String raw;
     try {
       raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     } catch (e) {
-      _failWithToast(e);
+      failWithStorageToast(e);
       return false;
     }
     return importSettingsJson(raw);
@@ -274,19 +267,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
-      prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
-    }
+    prefs.applyUiPrefsJson(
+      rawUiPrefs,
+      (e) => noteNonFatal('ui_prefs_reload', e),
+    );
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();
@@ -298,6 +282,14 @@ mixin FolioMediaMixin on FolioControllerBase {
     syncContextUsage();
   }
 
+  Future<bool> _finishSettingsReload(EngineSettings next, L10nKey toast) async {
+    replaceSettings(next);
+    await _reloadAfterSettingsMutation();
+    showToast(toast);
+    notify();
+    return true;
+  }
+
   /// Imports settings JSON. A file that would loosen trust or the spending limit is not
   /// applied; a toast explains it and offers "Import anyway".
   Future<bool> importSettingsJson(
@@ -305,13 +297,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     bool allowLoosening = false,
   }) async {
     try {
-      replaceSettings(
+      return await _finishSettingsReload(
         await gateway.importSettingsJson(raw, allowLoosening: allowLoosening),
+        L10nKey.toastImported,
       );
-      await _reloadAfterSettingsMutation();
-      showToast(L10nKey.toastImported);
-      notify();
-      return true;
     } catch (e) {
       final key = FolioControllerBase.extractDiagKey(e);
       if (key == 'diag.import.loosens_safety' && !allowLoosening) {
@@ -326,7 +315,7 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         return false;
       }
-      _failWithToast(e);
+      failWithStorageToast(e);
       return false;
     }
   }
@@ -334,13 +323,12 @@ mixin FolioMediaMixin on FolioControllerBase {
   /// Resets all non-provider user settings to factory defaults while keeping chats and providers.
   Future<bool> resetUserSettings() async {
     try {
-      replaceSettings(await gateway.resetUserSettings());
-      await _reloadAfterSettingsMutation();
-      showToast(L10nKey.toastSettingsReset);
-      notify();
-      return true;
+      return await _finishSettingsReload(
+        await gateway.resetUserSettings(),
+        L10nKey.toastSettingsReset,
+      );
     } catch (e) {
-      _failWithToast(e);
+      failWithStorageToast(e);
       return false;
     }
   }
@@ -576,23 +564,11 @@ mixin FolioMediaMixin on FolioControllerBase {
     Uint8List pcm, {
     required int sampleRateHz,
   }) {
-    final dataLen = pcm.length;
-    final out = Uint8List(44 + dataLen);
-    final hdr = ByteData.sublistView(out, 0, 44);
-    out.setRange(0, 4, 'RIFF'.codeUnits);
-    hdr.setUint32(4, 36 + dataLen, Endian.little);
-    out.setRange(8, 12, 'WAVE'.codeUnits);
-    out.setRange(12, 16, 'fmt '.codeUnits);
-    hdr.setUint32(16, 16, Endian.little);
-    hdr.setUint16(20, 1, Endian.little); // PCM
-    hdr.setUint16(22, 1, Endian.little); // mono
-    hdr.setUint32(24, sampleRateHz, Endian.little);
-    hdr.setUint32(28, sampleRateHz * 2, Endian.little);
-    hdr.setUint16(32, 2, Endian.little);
-    hdr.setUint16(34, 16, Endian.little);
-    out.setRange(36, 40, 'data'.codeUnits);
-    hdr.setUint32(40, dataLen, Endian.little);
-    out.setRange(44, 44 + dataLen, pcm);
+    final out = CalmChime.allocateMonoPcm16Wav(
+      pcm.length,
+      sampleRateHz: sampleRateHz,
+    );
+    out.setRange(44, 44 + pcm.length, pcm);
     return out;
   }
 
@@ -648,16 +624,24 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> pauseDictation() async {
-    session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = true;
-    media.dictatingActive = false;
+  Future<void> _endDictation({required bool paused}) async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) pending.complete(false);
-    _notifyVoice();
+    session.chatState.dictationPaused = paused;
+    media.dictatingActive = false;
+    if (pending != null && !pending.isCompleted) {
+      if (paused) session.chatState.dictationSeq++;
+      _notifyVoice();
+      pending.complete(!paused);
+      if (!paused) return;
+    } else {
+      session.chatState.dictationSeq++;
+      _notifyVoice();
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
+
+  Future<void> pauseDictation() => _endDictation(paused: true);
 
   Future<void> resumeDictation() async {
     session.chatState.dictationPaused = false;
@@ -665,22 +649,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await continueDictationIntoComposer();
   }
 
-  Future<void> stopDictation() async {
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
-    session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = false;
-    media.dictatingActive = false;
-    _notifyVoice();
-    await BistreDesktopHost.stopVoiceDictation();
-  }
+  Future<void> stopDictation() => _endDictation(paused: false);
 
   Future<void> continueDictationIntoComposer() async {
     final heard = await dictateVoiceOnce();

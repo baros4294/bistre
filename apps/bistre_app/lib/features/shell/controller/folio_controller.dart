@@ -523,7 +523,6 @@ class FolioController extends FolioControllerBase
     threadStore.partialThreadSpendMicros = spend;
   }
 
-  @override
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
     final anchor = threadStore.nodes.firstOrNull?.id;
@@ -561,14 +560,12 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  @override
   Future<void> loadEarlierUntil(bool Function() found) async {
     while (!found() && threadStore.hasEarlierNodes) {
       if (!await loadEarlierNodes()) return;
     }
   }
 
-  @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<void> _refreshActiveThreadMeta(

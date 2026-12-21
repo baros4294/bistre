@@ -11,6 +11,7 @@ abstract interface class EngineSessionGateway {
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
   Future<EngineHealth> getHealth();
   Stream<BistreEvent> subscribeEvents();
+  Future<void> reconnectEventStream();
   Future<void> shutdown();
   Future<List<EngineAgentRun>> listAgentRuns({
     String? threadId,
@@ -428,3 +429,14 @@ abstract interface class BistreEngineGateway
         EngineCatalogGateway,
         EngineMediaGateway,
         EnginePrefsGateway {}
+
+String normalizeApprovalDecision(String raw) =>
+    switch (raw.trim().toLowerCase()) {
+      'approve_once' || 'once' || 'allow' => 'approve_once',
+      'approve_for_thread' ||
+      'thread' ||
+      'chat' ||
+      'allow_chat' => 'approve_for_thread',
+      'stop' => 'stop',
+      _ => 'deny',
+    };

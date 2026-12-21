@@ -89,6 +89,35 @@ class ThreadStore extends ChangeNotifier {
     if (openTabIds.length > kMaxOpenTabs) openTabIds.removeAt(0);
   }
 
+  List<EngineNode> get visibleBranchNodes {
+    if (nodes.isEmpty) return const <EngineNode>[];
+    if (identical(visibleBranchForNodes, nodes) &&
+        visibleBranchForVersion == branchSelectionVersion) {
+      return visibleBranchCache;
+    }
+    final byParent = childrenByParent;
+    final result = <EngineNode>[];
+    String? currentParent;
+    final visited = <String>{};
+    while (true) {
+      final parentKey = currentParent ?? '__root__';
+      final siblings = byParent[parentKey];
+      if (siblings == null || siblings.isEmpty) break;
+      final selected =
+          (selectedChildIndex[parentKey] ?? defaultChildIndex(parentKey)).clamp(
+            0,
+            siblings.length - 1,
+          );
+      final chosen = siblings[selected];
+      if (!visited.add(chosen.id)) break;
+      result.add(chosen);
+      currentParent = chosen.id;
+    }
+    visibleBranchForNodes = nodes;
+    visibleBranchForVersion = branchSelectionVersion;
+    return visibleBranchCache = List<EngineNode>.unmodifiable(result);
+  }
+
   void commitSnapshot(EngineThread thread, EngineBootSnapshot snap) =>
       commitActiveThread(
         thread: thread,

@@ -15,7 +15,9 @@ use crate::state::{
     retire_engine, wait_shutdown,
 };
 
+mod projection;
 pub mod runtime_handler;
+pub(crate) use projection::{project_agent_run_json, project_node_json, project_ui_response};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
@@ -132,6 +134,14 @@ pub async fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> Result<String, St
         .transcribe_dictation_audio(wav_bytes)
         .await
         .map_err(ffi_err)
+}
+
+/// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor
+/// immediately without tearing down the active engine.
+#[frb]
+pub async fn reconnect_event_stream() -> Result<(), String> {
+    current_engine()?.reconnect_event_stream();
+    Ok(())
 }
 
 /// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
@@ -477,9 +487,6 @@ fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
     };
     sink.add(frame).is_ok()
 }
-
-mod projection;
-pub(crate) use projection::{project_agent_run_json, project_node_json, project_ui_response};
 
 #[cfg(test)]
 mod contract_tests;

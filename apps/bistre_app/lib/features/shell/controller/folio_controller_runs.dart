@@ -63,9 +63,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
   Future<void> retryInterruptedRun() async {
     final run = interruptedRun;
-    final lastUser = visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = lastVisibleByRole('user');
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
     notify();
@@ -186,7 +184,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   }) {
     final live = session.liveRuns[threadId];
     if (live == null || (nodeId.isNotEmpty && live != nodeId)) return false;
-    _endLiveRun(threadId);
+    session.endLiveRun(threadId);
     if (threadId == threadStore.activeThread?.id) {
       unawaited(markThreadViewed(threadId));
     } else if (!cancelled) {
@@ -195,16 +193,25 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  void _endLiveRun(String threadId) {
+  @override
+  Future<void> cancelStreamingFor(String threadId) async {
+    if (session.disposed) return;
     session.startingRuns.remove(threadId);
-    session.liveRuns.remove(threadId);
-    session.backgroundTurns.remove(threadId);
-    session.clearBackoffFor(threadId);
-    session.markThreadApprovalsResolved(threadId);
-    if (liveTurn.value?.threadId == threadId) liveTurn.clear();
+    if (session.eventStreamDisconnected) session.endLiveRun(threadId);
+    notify();
+    try {
+      await gateway.cancelActiveRun(threadId);
+    } catch (e) {
+      session.endLiveRun(threadId);
+      fail(e, threadId: threadId);
+    }
   }
 
-  @override
+  Future<void> cancelStreaming() async {
+    final tid = threadStore.activeThread?.id;
+    if (tid != null) await cancelStreamingFor(tid);
+  }
+
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -245,7 +252,7 @@ mixin FolioRunsMixin on FolioControllerBase {
           threadId,
     ];
     for (final threadId in stale) {
-      _endLiveRun(threadId);
+      session.endLiveRun(threadId);
     }
     if (stale.isNotEmpty) notify();
   }

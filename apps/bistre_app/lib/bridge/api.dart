@@ -53,6 +53,11 @@ Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
       wavBytes: wavBytes,
     );
 
+/// Resets the IPC relaunch circuit-breaker budget and wakes the event-stream supervisor
+/// immediately without tearing down the active engine.
+Future<void> reconnectEventStream() =>
+    BistreRustLib.instance.api.crateApiReconnectEventStream();
+
 /// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
 Stream<EventFrame> subscribeEvents() =>
     BistreRustLib.instance.api.crateApiSubscribeEvents();

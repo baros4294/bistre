@@ -224,6 +224,30 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     );
   }
 
+  void _publishSnapshot(
+    LiveTurn turn, {
+    required bool hadText,
+    required bool hadThinking,
+    bool? markThinking,
+    int? thinkingStartedAtMs,
+  }) {
+    value = turn.copyWith(
+      textRope: hadText ? _publishedText.snapshot() : turn.textRope,
+      thinkingRope: hadThinking
+          ? _publishedThinking.snapshot()
+          : turn.thinkingRope,
+      textVersion: _textVersion,
+      textWordCount: _textWordCount,
+      thinkingWordCount: _thinkingWordCount,
+      thinkingStartedAtMs:
+          thinkingStartedAtMs ??
+          turn.thinkingStartedAtMs ??
+          ((markThinking ?? hadThinking)
+              ? DateTime.now().millisecondsSinceEpoch
+              : null),
+    );
+  }
+
   /// Shows text a turn already has (a chat opened mid-reply), at once and unpaced.
   void seed({
     required String text,
@@ -235,16 +259,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _resetPublished();
     _publishTextSegment(text);
     _publishThinkingSegment(thinking);
-    value = turn.copyWith(
-      textRope: _publishedText.snapshot(),
-      thinkingRope: _publishedThinking.snapshot(),
-      textVersion: _textVersion,
-      textWordCount: _textWordCount,
-      thinkingWordCount: _thinkingWordCount,
-      thinkingStartedAtMs:
-          thinkingStartedAtMs ??
-          turn.thinkingStartedAtMs ??
-          (thinking.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
+    _publishSnapshot(
+      turn,
+      hadText: true,
+      hadThinking: true,
+      markThinking: thinking.isNotEmpty,
+      thinkingStartedAtMs: thinkingStartedAtMs,
     );
   }
 
@@ -293,18 +313,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     final hadThinking = _pendingThinkingBuf.isNotEmpty;
     if (hadText) _publishTextSegment(_pendingTextBuf.takeAll());
     if (hadThinking) _publishThinkingSegment(_pendingThinkingBuf.takeAll());
-    value = turn.copyWith(
-      textRope: hadText ? _publishedText.snapshot() : turn.textRope,
-      thinkingRope: hadThinking
-          ? _publishedThinking.snapshot()
-          : turn.thinkingRope,
-      textVersion: _textVersion,
-      textWordCount: _textWordCount,
-      thinkingWordCount: _thinkingWordCount,
-      thinkingStartedAtMs:
-          turn.thinkingStartedAtMs ??
-          (hadThinking ? DateTime.now().millisecondsSinceEpoch : null),
-    );
+    _publishSnapshot(turn, hadText: hadText, hadThinking: hadThinking);
   }
 
   /// Publishes buffered deltas now.
@@ -353,17 +362,10 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _lastPublishFrame = timestamp;
     if (textSeg.isNotEmpty) _publishTextSegment(textSeg);
     if (thinkSeg.isNotEmpty) _publishThinkingSegment(thinkSeg);
-    value = turn.copyWith(
-      textRope: textSeg.isNotEmpty ? _publishedText.snapshot() : turn.textRope,
-      thinkingRope: thinkSeg.isNotEmpty
-          ? _publishedThinking.snapshot()
-          : turn.thinkingRope,
-      textVersion: _textVersion,
-      textWordCount: _textWordCount,
-      thinkingWordCount: _thinkingWordCount,
-      thinkingStartedAtMs:
-          turn.thinkingStartedAtMs ??
-          (thinkSeg.isNotEmpty ? DateTime.now().millisecondsSinceEpoch : null),
+    _publishSnapshot(
+      turn,
+      hadText: textSeg.isNotEmpty,
+      hadThinking: thinkSeg.isNotEmpty,
     );
   }
 

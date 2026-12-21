@@ -126,6 +126,15 @@ impl ActiveEngine {
         }
     }
 
+    pub(crate) fn reconnect_event_stream(&self) {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
+            Self::Ipc(client) => client.reconnect_event_stream(),
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess { .. } => {}
+        }
+    }
+
     pub(crate) async fn shutdown(&self) -> BistreResult<()> {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]

@@ -117,6 +117,8 @@ abstract class BistreRustLibApi extends BaseApi {
     required String paramsJson,
   });
 
+  Future<void> crateApiReconnectEventStream();
+
   Future<void> crateApiShutdownRuntime();
 
   Stream<EventFrame> crateApiSubscribeEvents();
@@ -432,6 +434,33 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
     debugName: "rpc_call",
     argNames: ["method", "paramsJson"],
   );
+
+  @override
+  Future<void> crateApiReconnectEventStream() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiReconnectEventStreamConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiReconnectEventStreamConstMeta =>
+      const TaskConstMeta(debugName: "reconnect_event_stream", argNames: []);
 
   @override
   Future<void> crateApiShutdownRuntime() {

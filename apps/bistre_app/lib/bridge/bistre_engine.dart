@@ -93,17 +93,6 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     if (clear || value != null) m[key] = clear ? null : value;
   }
 
-  static String _approvalDecision(String raw) =>
-      switch (raw.trim().toLowerCase()) {
-        'approve_once' || 'once' || 'allow' => 'approve_once',
-        'approve_for_thread' ||
-        'thread' ||
-        'chat' ||
-        'allow_chat' => 'approve_for_thread',
-        'stop' => 'stop',
-        _ => 'deny',
-      };
-
   @override
   Future<EngineHealth> init(String dataDir) async {
     await _ensureLib();
@@ -784,7 +773,7 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
     threadId,
     runId,
     callId,
-    _approvalDecision(decision),
+    normalizeApprovalDecision(decision),
   ]);
   @override
   Future<bool> respondHostAction({
@@ -993,6 +982,8 @@ class FrbBistreEngineGateway implements BistreEngineGateway {
   @override
   Stream<BistreEvent> subscribeEvents() =>
       frb.subscribeEvents().map(BistreEvent.fromFrame);
+  @override
+  Future<void> reconnectEventStream() => frb.reconnectEventStream();
   @override
   Future<void> shutdown() => frb.shutdownRuntime();
 }

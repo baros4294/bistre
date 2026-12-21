@@ -25,7 +25,8 @@ use crate::goal::ThreadGoal;
 use crate::ipc_client::{IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT};
 use crate::ipc_pool::{IpcMuxPool, MuxCallError};
 use crate::ipc_relaunch::{
-    FailoverHook, FollowConfig, RelaunchCoordinator, follow_events, subscribe_events,
+    FailoverHook, FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events,
+    subscribe_events,
 };
 use crate::mcp_registry::McpRegistryPage;
 use crate::raw_exchange::RawExchange;
@@ -521,10 +522,8 @@ impl LocalIpcEngine {
                 let lock = Arc::clone(&lock);
                 let tx = tx.clone();
                 Box::pin(async move {
-                    if slot.read().await.is_some() {
-                        return true;
-                    }
-                    activate_failover(&dir, &slot, &lock, &tx).await.is_some()
+                    let active = slot.read().await.is_some();
+                    active || activate_failover(&dir, &slot, &lock, &tx).await.is_some()
                 }) as std::pin::Pin<Box<dyn Future<Output = bool> + Send>>
             }) as FailoverHook
         });
@@ -538,6 +537,8 @@ impl LocalIpcEngine {
                 coordinator,
                 on_failover,
                 shutdown_rx,
+                reconnect_wake: None,
+                timings: SupervisorTimings::default(),
             },
         ));
         *lock_or_recover(&engine.follower, "ipc_follower") = Some(follower);

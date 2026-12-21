@@ -189,6 +189,10 @@ sealed class BistreEvent {
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
+      'event_stream_restored' => EventStreamRestoredEvent(
+        eventSeq: seq,
+        daemonEpoch: epoch,
+      ),
       _ => UnknownEngineEvent(kind, eventSeq: seq, daemonEpoch: epoch),
     };
   }
@@ -437,6 +441,10 @@ final class WindowActionRequestedEvent extends BistreEvent {
   });
   final String action;
   final String? activationToken;
+}
+
+final class EventStreamRestoredEvent extends BistreEvent {
+  const EventStreamRestoredEvent({super.eventSeq, super.daemonEpoch});
 }
 
 final class UpdateDownloadProgressEvent extends BistreEvent {

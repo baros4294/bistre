@@ -265,12 +265,19 @@ mixin FolioNavigationMixin on FolioControllerBase {
   }
 
   void toggleStudioPane() {
-    prefs.studioPaneOpen = !prefs.studioPaneOpen;
     if (prefs.studioPaneOpen) {
-      prefs.inspectorOpen = false;
-      unawaited(refreshRunsAndPower());
-      unawaited(refreshThreadSummary());
+      prefs.studioPaneOpen = false;
+      notify();
+    } else {
+      openStudioPane();
     }
+  }
+
+  void openStudioPane() {
+    prefs.studioPaneOpen = true;
+    prefs.inspectorOpen = false;
+    unawaited(refreshRunsAndPower());
+    unawaited(refreshThreadSummary());
     notify();
   }
 

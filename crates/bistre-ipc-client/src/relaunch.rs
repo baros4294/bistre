@@ -29,6 +29,31 @@ pub const RELAUNCH_WINDOW: Duration = Duration::from_secs(60);
 
 /// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds [`DAEMON_START_WAIT`] (`10 s`, `A-080`).
 const RECONNECT_DELAYS_MS: [u64; 9] = [100, 250, 500, 1_050, 1_900, 2_050, 2_100, 2_200, 2_250];
+/// Initial interval for supervised slow backoff probing after fast reconnect exhausts.
+pub const SLOW_PROBE_INITIAL_DELAY: Duration = Duration::from_secs(2);
+/// Maximum capped interval for supervised slow backoff probing.
+pub const SLOW_PROBE_MAX_DELAY: Duration = Duration::from_secs(30);
+
+/// Backoff schedule for the supervised event-stream follower.
+#[derive(Debug, Clone)]
+pub struct SupervisorTimings {
+    pub fast_delays: Vec<Duration>,
+    pub slow_initial: Duration,
+    pub slow_max: Duration,
+}
+
+impl Default for SupervisorTimings {
+    fn default() -> Self {
+        Self {
+            fast_delays: RECONNECT_DELAYS_MS
+                .into_iter()
+                .map(Duration::from_millis)
+                .collect(),
+            slow_initial: SLOW_PROBE_INITIAL_DELAY,
+            slow_max: SLOW_PROBE_MAX_DELAY,
+        }
+    }
+}
 
 /// Result of a versioned IPC handshake against a running daemon (`A-082`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +164,11 @@ impl RelaunchCoordinator {
         guard.push_back(now);
         true
     }
+
+    /// Clears the sliding crash-loop budget window on explicit user reconnect.
+    pub fn reset_budget(&self) {
+        self.history.lock().clear();
+    }
 }
 
 async fn handshake_matches(endpoint: &str) -> bool {
@@ -186,6 +216,9 @@ pub struct FollowConfig {
     pub coordinator: Arc<RelaunchCoordinator>,
     pub on_failover: Option<FailoverHook>,
     pub shutdown_rx: watch::Receiver<bool>,
+    /// Optional wake signal to interrupt backoff and retry immediately on user reconnect.
+    pub reconnect_wake: Option<Arc<tokio::sync::Notify>>,
+    pub timings: SupervisorTimings,
 }
 
 impl std::fmt::Debug for FollowConfig {
@@ -196,9 +229,17 @@ impl std::fmt::Debug for FollowConfig {
     }
 }
 
-/// Forwards daemon events, reconnects with version re-verification (`A-082`) and jittered
-/// backoff exceeding `DAEMON_START_WAIT` (`A-080`), exits promptly on shutdown (`A-084`),
-/// and invokes `on_failover` if configured when permanently lost.
+enum FastReconnectOutcome {
+    Connected(DaemonStream),
+    Shutdown,
+    Exhausted { circuit_open: bool },
+}
+
+/// Supervises the daemon event stream: forwards frames, reconnects with version re-verification
+/// (`A-082`) and jittered backoff exceeding `DAEMON_START_WAIT` (`A-080`), exits promptly on
+/// shutdown (`A-084`), invokes `on_failover` when configured, and otherwise emits
+/// `DiagnosticKey::DaemonDisconnected` while continuing slow capped backoff probing until
+/// reconnected (emitting `EngineEvent::EventStreamRestored` on every recovery).
 pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
     let mut stream = first;
     let mut cursor: Option<u64> = None;
@@ -216,35 +257,43 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
         if *shutdown_rx.borrow() {
             return;
         }
-        let next = tokio::select! {
-            res = reconnect(&cfg, cursor) => res,
-            () = wait_shutdown(&mut shutdown_rx) => return,
-        };
-        if let Ok(Some(sub)) = next {
-            stream = sub;
-        } else {
-            let circuit_open = next.as_ref().err().and_then(|e| e.detail_code.as_deref())
-                == Some("relaunch_circuit_open");
-            if let Some(hook) = &cfg.on_failover
-                && hook().await
-            {
-                return;
+        match fast_reconnect(&cfg, cursor, &mut shutdown_rx).await {
+            FastReconnectOutcome::Connected(sub) => {
+                stream = sub;
+                emit_event(&cfg.tx, EngineEvent::EventStreamRestored);
             }
-            let detail = if circuit_open {
-                "relaunch_circuit_open"
-            } else {
-                "daemon_lost"
-            };
-            emit_event(
-                &cfg.tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::DaemonUnavailable,
-                    detail_code: Some(detail.to_owned()),
-                },
-            );
-            return;
+            FastReconnectOutcome::Shutdown => return,
+            FastReconnectOutcome::Exhausted { circuit_open } => {
+                if let Some(hook) = &cfg.on_failover
+                    && hook().await
+                {
+                    return;
+                }
+                let detail = if circuit_open {
+                    "relaunch_circuit_open"
+                } else {
+                    "daemon_lost"
+                };
+                emit_disconnected(&cfg.tx, detail);
+                let Some(sub) = slow_probe_until_reconnected(&cfg, cursor, &mut shutdown_rx).await
+                else {
+                    return;
+                };
+                stream = sub;
+                emit_event(&cfg.tx, EngineEvent::EventStreamRestored);
+            }
         }
     }
+}
+
+fn emit_disconnected(tx: &broadcast::Sender<EngineEvent>, detail: &str) {
+    emit_event(
+        tx,
+        EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::DaemonDisconnected,
+            detail_code: Some(detail.to_owned()),
+        },
+    );
 }
 
 async fn wait_shutdown(rx: &mut watch::Receiver<bool>) {
@@ -255,6 +304,13 @@ async fn wait_shutdown(rx: &mut watch::Receiver<bool>) {
         if *rx.borrow() {
             return;
         }
+    }
+}
+
+async fn wait_wake(wake: Option<&Arc<tokio::sync::Notify>>) {
+    match wake {
+        Some(notify) => notify.notified().await,
+        None => std::future::pending::<()>().await,
     }
 }
 
@@ -285,38 +341,105 @@ async fn forward_frames(
     }
 }
 
-async fn reconnect(cfg: &FollowConfig, cursor: Option<u64>) -> BistreResult<Option<DaemonStream>> {
-    for (attempt, delay_ms) in RECONNECT_DELAYS_MS.iter().enumerate() {
-        tokio::time::sleep(Duration::from_millis(*delay_ms)).await;
-        if handshake_matches(&cfg.endpoint).await
-            && let Ok(sub) = subscribe_events(&cfg.endpoint, cursor).await
-        {
-            return Ok(Some(sub));
+async fn try_subscribe_existing(endpoint: &str, cursor: Option<u64>) -> Option<DaemonStream> {
+    if handshake_matches(endpoint).await
+        && let Ok(sub) = subscribe_events(endpoint, cursor).await
+    {
+        return Some(sub);
+    }
+    None
+}
+
+async fn attempt_relaunch_and_subscribe(
+    cfg: &FollowConfig,
+    cursor: Option<u64>,
+) -> BistreResult<Option<DaemonStream>> {
+    match cfg
+        .coordinator
+        .ensure_daemon_ready(
+            &cfg.endpoint,
+            cfg.data_dir.as_deref(),
+            cfg.relaunch.as_ref(),
+        )
+        .await
+    {
+        Ok(true) => match subscribe_events(&cfg.endpoint, cursor).await {
+            Ok(sub) => Ok(Some(sub)),
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "event reconnect subscribe failed after relaunch"
+                );
+                Ok(None)
+            }
+        },
+        Ok(false) => Ok(None),
+        Err(err) if err.detail_code.as_deref() == Some("relaunch_circuit_open") => Err(err),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "event reconnect relaunch failed");
+            Ok(None)
         }
-        if attempt == 0 && cfg.relaunch.is_some() {
-            match cfg
-                .coordinator
-                .ensure_daemon_ready(
-                    &cfg.endpoint,
-                    cfg.data_dir.as_deref(),
-                    cfg.relaunch.as_ref(),
-                )
-                .await
-            {
-                Ok(true) => {
-                    if let Ok(sub) = subscribe_events(&cfg.endpoint, cursor).await {
-                        return Ok(Some(sub));
-                    }
-                }
-                Ok(false) => {}
-                Err(err) if err.detail_code.as_deref() == Some("relaunch_circuit_open") => {
-                    return Err(err);
-                }
-                Err(err) => {
-                    tracing::warn!(key = err.key.as_key(), "event reconnect relaunch failed");
-                }
+    }
+}
+
+async fn fast_reconnect(
+    cfg: &FollowConfig,
+    cursor: Option<u64>,
+    shutdown_rx: &mut watch::Receiver<bool>,
+) -> FastReconnectOutcome {
+    for (attempt, delay) in cfg.timings.fast_delays.iter().enumerate() {
+        let woken = tokio::select! {
+            () = wait_shutdown(shutdown_rx) => return FastReconnectOutcome::Shutdown,
+            () = wait_wake(cfg.reconnect_wake.as_ref()) => true,
+            () = tokio::time::sleep(*delay) => false,
+        };
+        if let Some(sub) = try_subscribe_existing(&cfg.endpoint, cursor).await {
+            return FastReconnectOutcome::Connected(sub);
+        }
+        if (woken || attempt == 0) && cfg.relaunch.is_some() {
+            match attempt_relaunch_and_subscribe(cfg, cursor).await {
+                Ok(Some(sub)) => return FastReconnectOutcome::Connected(sub),
+                Ok(None) => {}
+                Err(_) => return FastReconnectOutcome::Exhausted { circuit_open: true },
             }
         }
     }
-    Ok(None)
+    FastReconnectOutcome::Exhausted {
+        circuit_open: false,
+    }
 }
+
+async fn slow_probe_until_reconnected(
+    cfg: &FollowConfig,
+    cursor: Option<u64>,
+    shutdown_rx: &mut watch::Receiver<bool>,
+) -> Option<DaemonStream> {
+    let mut delay = cfg.timings.slow_initial;
+    loop {
+        let woken = tokio::select! {
+            () = wait_shutdown(shutdown_rx) => return None,
+            () = wait_wake(cfg.reconnect_wake.as_ref()) => true,
+            () = tokio::time::sleep(delay) => false,
+        };
+        if let Some(sub) = try_subscribe_existing(&cfg.endpoint, cursor).await {
+            return Some(sub);
+        }
+        if woken {
+            delay = cfg.timings.slow_initial;
+            if cfg.relaunch.is_some() {
+                match attempt_relaunch_and_subscribe(cfg, cursor).await {
+                    Ok(Some(sub)) => return Some(sub),
+                    Ok(None) => emit_disconnected(&cfg.tx, "daemon_lost"),
+                    Err(_) => emit_disconnected(&cfg.tx, "relaunch_circuit_open"),
+                }
+            } else {
+                emit_disconnected(&cfg.tx, "daemon_lost");
+            }
+        } else {
+            delay = delay.saturating_mul(2).min(cfg.timings.slow_max);
+        }
+    }
+}
+
+#[cfg(test)]
+mod relaunch_tests;

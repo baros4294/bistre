@@ -157,6 +157,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
     debugPrint('[bistre] non-fatal $where: $key');
   }
 
+  void failWithStorageToast(Object error) {
+    fail(error);
+    showToast(
+      L10nKey.byKey[extractDiagKey(error)] ?? L10nKey.diagStorageIoError,
+      tone: ToastTone.error,
+    );
+  }
+
   void fail(Object error, {String? threadId}) {
     if (session.disposed) return;
     final key = extractDiagKey(error);
@@ -251,37 +259,10 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
-  List<EngineNode> get visibleBranchNodes {
-    final ns = threadStore.nodes;
-    if (ns.isEmpty) return const <EngineNode>[];
-    if (identical(threadStore.visibleBranchForNodes, ns) &&
-        threadStore.visibleBranchForVersion ==
-            threadStore.branchSelectionVersion) {
-      return threadStore.visibleBranchCache;
-    }
-    final byParent = threadStore.childrenByParent;
-    final result = <EngineNode>[];
-    String? currentParent;
-    final visited = <String>{};
-    while (true) {
-      final parentKey = currentParent ?? '__root__';
-      final siblings = byParent[parentKey];
-      if (siblings == null || siblings.isEmpty) break;
-      final selected =
-          (threadStore.selectedChildIndex[parentKey] ??
-                  threadStore.defaultChildIndex(parentKey))
-              .clamp(0, siblings.length - 1);
-      final chosen = siblings[selected];
-      if (!visited.add(chosen.id)) break;
-      result.add(chosen);
-      currentParent = chosen.id;
-    }
-    threadStore.visibleBranchForNodes = ns;
-    threadStore.visibleBranchForVersion = threadStore.branchSelectionVersion;
-    return threadStore.visibleBranchCache = List<EngineNode>.unmodifiable(
-      result,
-    );
-  }
+  List<EngineNode> get visibleBranchNodes => threadStore.visibleBranchNodes;
+
+  EngineNode? lastVisibleByRole(String role) =>
+      visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
 
   static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
   static final RegExp _diagDetailRe = RegExp(
@@ -310,7 +291,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   // Cross-mixin contracts.
-  FolioLayoutMode get layoutMode;
   bool isThreadStreaming(String threadId);
   bool isDefaultThreadTitle(String title);
   void selectSiblingNodeById(String parentKey, String nodeId);
@@ -339,9 +319,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     int keep = 0,
   });
   Future<void> reloadActiveNodes(String threadId);
-  Future<bool> loadEarlierNodes();
-  Future<void> loadEarlierUntil(bool Function() found);
-  Future<void> loadAllEarlierNodes();
   Future<void> refreshThreadSummary();
   Future<void> refreshTreeOutline();
   Future<void> loadProjects();
@@ -387,19 +364,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     VoidCallback? onAction,
   });
   void dismissToast();
-  String? get pendingSettingsSectionKey;
-  void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? settingKey,
-  });
-  String effectiveWindowTitle({
-    required String appTitle,
-    String? defaultThreadTitle,
-  });
-  void syncPrivacyWindowTitle({required String appTitle});
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -454,19 +419,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> refreshChatFiles();
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
-  Future<void> ensureLibraryLoaded();
-  Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
   Future<void> refreshThreadGrounding();
   Future<void> refreshWorkspaceHooks();
-  Future<void> refreshGitBranch();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId);
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,
     String baseUrl,
   );
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false});
-  Future<void> loadCachedModelsForProviders();
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
