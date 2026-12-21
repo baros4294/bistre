@@ -132,71 +132,63 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               children: [
                 _buildTopBar(theme, l10n, ctrl),
                 const FolioDivider(),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        width: textScaledWidth(context, 256),
-                        child: ColoredBox(
-                          color: theme.bgSurface.withValues(
-                            alpha: theme.isDark ? 0.55 : 0.65,
-                          ),
-                          child: BistreSafeArea(
-                            top: false,
-                            end: false,
-                            includeKeyboard: true,
-                            child: _SearchableSettingsNav(
-                              tabs: kSettingsTabs,
-                              selected: ctrl.settingsTab,
-                              highlightedAnchorKey: ctrl.highlightedSettingKey,
-                              onSelected: (tab, [match]) {
-                                ctrl.openSettingsAt(
-                                  match?.entry.tab ?? tab,
-                                  sectionKey: match?.entry.sectionKey,
-                                  settingKey: match?.entry.anchorKey,
-                                  anchorKey: match?.entry.anchorKey,
-                                  disclosureId: match?.entry.disclosureId,
-                                );
-                                restoreFocusNextFrame(_activePaneFocus);
-                              },
-                            ),
-                          ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: textScaledWidth(context, 256),
+                      child: ColoredBox(
+                        color: theme.bgSurface.withValues(
+                          alpha: theme.isDark ? 0.55 : 0.65,
                         ),
-                      ),
-                      const FolioDivider(vertical: true),
-                      Expanded(
                         child: BistreSafeArea(
                           top: false,
-                          start: false,
+                          end: false,
                           includeKeyboard: true,
-                          child: SettingsErrorBanner.wrapPane(
-                            ctrl,
-                            child: buildAnchorScope(
-                              l10n,
-                              ctrl,
-                              child: Focus(
-                                focusNode: _activePaneFocus,
-                                skipTraversal: true,
-                                child: FolioFadeSlide(
-                                  key: ValueKey<SettingsTab>(ctrl.settingsTab),
-                                  beginOffset: const Offset(0, 0.012),
-                                  fade: false,
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  child: buildActivePage(
-                                    ctrl,
-                                    ctrl.settingsTab,
-                                  ),
-                                ),
-                              ),
+                          child: _SearchableSettingsNav(
+                            tabs: kSettingsTabs,
+                            selected: ctrl.settingsTab,
+                            highlightedAnchorKey: ctrl.highlightedSettingKey,
+                            onSelected: (tab, [match]) {
+                              ctrl.openSettingsAt(
+                                match?.entry.tab ?? tab,
+                                sectionKey: match?.entry.sectionKey,
+                                settingKey: match?.entry.anchorKey,
+                                anchorKey: match?.entry.anchorKey,
+                                disclosureId: match?.entry.disclosureId,
+                              );
+                              restoreFocusNextFrame(_activePaneFocus);
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                    const FolioDivider(vertical: true),
+                    BistreSafeArea(
+                      top: false,
+                      start: false,
+                      includeKeyboard: true,
+                      child: SettingsErrorBanner.wrapPane(
+                        ctrl,
+                        child: buildAnchorScope(
+                          l10n,
+                          ctrl,
+                          child: Focus(
+                            focusNode: _activePaneFocus,
+                            skipTraversal: true,
+                            child: FolioFadeSlide(
+                              key: ValueKey<SettingsTab>(ctrl.settingsTab),
+                              beginOffset: const Offset(0, 0.012),
+                              fade: false,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                              child: buildActivePage(ctrl, ctrl.settingsTab),
                             ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ).exp,
+                  ],
+                ).exp,
               ],
             );
           },
@@ -213,12 +205,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     color: theme.bgCanvas,
     child: BistreSafeArea(
       bottom: false,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s16,
-          vertical: 10,
-        ),
-        child: Row(
+      child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+        Row(
+          spacing: 14,
           children: [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
@@ -228,21 +217,17 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               iconColor: theme.inkPrimary,
               onPressed: ctrl.closeSettings,
             ),
-            const SizedBox(width: 14),
             SizedBox(
               height: 18,
               width: 1,
               child: ColoredBox(color: theme.borderHairline),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: SettingsPageHeader(
-                title: l10n.t(L10nKey.settingsTitle),
-                role: InkTextRole.titleMedium,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            SettingsPageHeader(
+              title: l10n.t(L10nKey.settingsTitle),
+              role: InkTextRole.titleMedium,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ).exp,
           ],
         ),
       ),
@@ -285,35 +270,27 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     required VoidCallback onPressed,
     bool active = false,
     bool accent = false,
-  }) => Padding(
-    padding: EdgeInsetsDirectional.only(start: 30, bottom: accent ? 4 : 2),
-    child: PressFeedback(
+  }) => BistreSpacing.only(s: 30, b: accent ? 4 : 2).pad(
+    PressFeedback(
       pressScale: kRowPressScale,
       hoverScale: 1,
       child: PressableArea(
         label: label,
         selected: active,
         onPressed: onPressed,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: active
-                ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
-                : null,
-            borderRadius: BistreRadius.control,
-          ),
-          child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: 8,
-              vertical: accent ? 4 : 5,
-            ),
-            child: InkText(
+        child: bistrePanel(
+          active
+              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
+              : null,
+          radius: BistreRadius.control,
+          child: BistreSpacing.xy(8, accent ? 4 : 5).pad(
+            InkText(
               label,
               role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
               color: accent
                   ? theme.accentBrass
                   : (active ? theme.inkPrimary : theme.inkSecondary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -333,7 +310,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       fadeColor: theme.bgSurface,
       child: ListView(
         primary: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+        padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
           SettingsSearchField(
             controller: _query,
@@ -416,50 +393,36 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     borderRadius: BistreRadius.card,
     onTap: onTap,
     builder: (_, hovered) => DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        borderRadius: BistreRadius.card,
-        border: selected ? Border.all(color: theme.borderHairline) : null,
+        radius: BistreRadius.card,
+        borderColor: selected ? theme.borderHairline : null,
         boxShadow: selected ? theme.cardShadow : null,
       ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 11,
-          vertical: 9,
-        ),
-        child: Row(
+      child: BistreSpacing.xy(11, 9).pad(
+        Row(
           children: [
             if (selected)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child: SizedBox(
+              BistreSpacing.only(e: 8).pad(
+                SizedBox(
                   width: kRubricMarkWidth,
                   height: 16,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.accentWax,
-                      borderRadius: BistreRadius.tiny,
-                    ),
+                  child: bistrePanel(
+                    theme.accentWax,
+                    radius: BistreRadius.tiny,
                   ),
                 ),
               ),
-            BistreIcon(
-              icon,
-              size: 15,
-              color: selected ? theme.accentBrass : theme.inkSecondary,
-            ),
+            icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
             const SizedBox(width: 10),
-            Expanded(
-              child: InkText(
-                label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            InkText(
+              label,
+              role: selected
+                  ? InkTextRole.labelStrong
+                  : InkTextRole.bodyCompact,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+              singleLine: true,
+            ).exp,
           ],
         ),
       ),

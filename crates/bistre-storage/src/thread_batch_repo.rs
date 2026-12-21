@@ -56,13 +56,12 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(false);
     }
-    let mut del_kv = tx
-        .prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?;
     for prefix in THREAD_KV_PREFIXES {
-        del_kv
-            .execute([format!("{prefix}{thread_id}")])
-            .map_err(map_sqlite_err)?;
+        exec_cached(
+            tx,
+            "DELETE FROM kv_meta WHERE key = ?1",
+            [format!("{prefix}{thread_id}")],
+        )?;
     }
     Ok(true)
 }

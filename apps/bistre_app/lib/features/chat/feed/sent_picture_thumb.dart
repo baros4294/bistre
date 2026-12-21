@@ -23,8 +23,7 @@ class SentPictureThumb extends StatelessWidget {
     required this.onOpen,
   });
 
-  final String path;
-  final String name;
+  final String path, name;
   final VoidCallback onOpen;
 
   @override
@@ -48,13 +47,8 @@ class SentPictureThumb extends StatelessWidget {
               ),
               fit: BoxFit.cover,
               excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => Center(
-                child: BistreIcon(
-                  BistreUiIcon.eye,
-                  size: 20,
-                  color: theme.inkMuted,
-                ),
-              ),
+              errorBuilder: (_, _, _) =>
+                  BistreUiIcon.eye.glyph(20, theme.inkMuted).centered,
             ),
           ),
         ),

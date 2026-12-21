@@ -24,8 +24,7 @@ final class BackgroundTurnBuffer {
     if (initialThinking.isNotEmpty) _thinkingBuf.write(initialThinking);
   }
 
-  final String threadId;
-  final String nodeId;
+  final String threadId, nodeId;
   final int? runStartedAtMs;
   int? thinkingStartedAtMs;
   final StringBuffer _textBuf = StringBuffer();
@@ -65,8 +64,7 @@ final class ThreadDiagnosticState {
   const ThreadDiagnosticState({required this.key, this.detail, this.reason});
 
   final String key;
-  final String? detail;
-  final String? reason;
+  final String? detail, reason;
 }
 
 /// Standalone store for engine boot lifecycle, active runs, live streaming,
@@ -91,6 +89,7 @@ class SessionStore extends ChangeNotifier {
     outputText: event.argumentsJson,
     threadId: event.threadId,
     runId: event.runId,
+    allowlistPrefix: event.allowlistPrefix,
   );
 
   static ToolActivityEntry entryFromExecution(
@@ -172,8 +171,7 @@ class SessionStore extends ChangeNotifier {
     );
   }
 
-  static const int kMaxEventResubscribes = 3;
-  static const int kAgentRunsPageLimit = 30;
+  static const int kMaxEventResubscribes = 3, kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
@@ -183,13 +181,10 @@ class SessionStore extends ChangeNotifier {
   BootState bootState = BootState.loading;
   String? bootDataDir;
   EngineHealth? health;
-  bool lowMemoryMode = false;
-  bool safeMode = false;
-  bool postBootDeferred = false;
+  bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
-  bool disposed = false;
-  bool engineShutDown = false;
+  bool disposed = false, engineShutDown = false;
   bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;

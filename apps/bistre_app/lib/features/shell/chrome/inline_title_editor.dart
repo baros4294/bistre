@@ -24,29 +24,19 @@ class ManageProvidersRow extends StatelessWidget {
     return BistreInteractive(
       semanticsLabel: label,
       onTap: onTap,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
-          child: Row(
+      builder: (_, hovered, _) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.xy(10, 8).pad(
+          Row(
             children: [
               const BistreIcon.accent(BistreUiIcon.settings, size: 14),
               const SizedBox(width: 8),
-              Expanded(
-                child: InkText(
-                  label,
-                  role: InkTextRole.labelStrong,
-                  color: theme.accentBrass,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              InkText.label(
+                label,
+                color: theme.accentBrass,
+                singleLine: true,
+              ).exp,
             ],
           ),
         ),
@@ -70,8 +60,7 @@ class InlineTitleEditor extends StatefulWidget {
     required this.displayBuilder,
   });
 
-  final String title;
-  final String placeholder;
+  final String title, placeholder;
   final ValueChanged<String> onRename;
 
   /// The title at rest; calls the given callback to start editing and attaches the focus node.

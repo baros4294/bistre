@@ -8,7 +8,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier, TrustPreset,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::skills;
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
@@ -273,39 +273,12 @@ pub(crate) fn append_agent_prompt_context(
 
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
-    json!({
-        "name": "skill_load",
-        "description": "Load the full instructions of an indexed workspace SKILL.md file.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" }
-            },
-            "required": ["path"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed workspace SKILL.md file.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#).unwrap_or(Value::Null)
 }
 
 /// JSON schema for the `agent_memory` built-in tool.
 pub(crate) fn agent_memory_schema() -> Value {
-    json!({
-        "name": "agent_memory",
-        "description": "List, search, save, or delete persistent memory notes across thread, project, or global scope.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["list", "search", "save", "delete"] },
-                "query": { "type": "string", "description": "Full-text search query for action='search'." },
-                "scope": { "type": "string", "enum": ["thread", "project", "global"], "description": "Memory scope (default: global)." },
-                "key": { "type": "string" },
-                "content": { "type": "string" },
-                "id": { "type": "string" },
-                "pinned": { "type": "boolean" },
-                "rejected_approach": { "type": "boolean", "description": "Tag this memory entry as a rejected approach so future turns avoid repeating it." }
-            },
-            "required": ["action"]
-        }
-    })
+    serde_json::from_str(r#"{"name":"agent_memory","description":"List, search, save, or delete persistent memory notes across thread, project, or global scope.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}}"#).unwrap_or(Value::Null)
 }
 
 fn ok_tool_output(
@@ -505,6 +478,7 @@ pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) roots: &'a [PathBuf],
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: Option<&'a str>,
+    pub(crate) node_id: Option<&'a str>,
     pub(crate) data_dir: Option<&'a Path>,
 }
 
@@ -522,11 +496,12 @@ pub(crate) fn run_workspace_file_tool(
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let (storage, read_ledger, roots) = (ctx.storage, ctx.read_ledger, ctx.roots);
-    let (thread_id, run_id, data_dir) = (ctx.thread_id, ctx.run_id, ctx.data_dir);
+    let (thread_id, run_id, node_id) = (ctx.thread_id, ctx.run_id, ctx.node_id);
+    let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
-    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, thread_id, run_id, n, args);
+    let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     match tool_name {
         "read" => {
             let raw_rel = req_str(args, "path")?;
@@ -544,31 +519,19 @@ pub(crate) fn run_workspace_file_tool(
             if args.get("edits").is_some_and(Value::is_array) {
                 return run_fs("fs_multi_edit");
             }
-            let (raw_rel, target, replacement) = (
-                req_str(args, "path")?,
-                req_str(args, "target")?,
-                req_str(args, "replacement")?,
-            );
+            let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let replace_all = args.get("replace_all").and_then(Value::as_bool) == Some(true);
-            let expected_hash = args.get("expected_hash").and_then(Value::as_str);
-            let current = file_digest(root, rel)?;
-            read_ledger.check_fresh(thread_id, raw_rel, &current)?;
-            let out = crate::tools::tool_edit_with_mode(
+            crate::tools::run_workspace_edit(
                 storage,
+                read_ledger,
                 root,
                 thread_id,
                 run_id,
+                node_id,
+                raw_rel,
                 rel,
-                target,
-                replacement,
-                expected_hash,
-                replace_all,
-            )?;
-            if let Ok(digest) = file_digest(root, rel) {
-                read_ledger.record(thread_id, raw_rel, &digest);
-            }
-            Ok(out)
+                args,
+            )
         }
         "write" => run_fs("write"),
         "grep" => {

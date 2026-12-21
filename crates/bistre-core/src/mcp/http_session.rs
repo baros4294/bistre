@@ -255,7 +255,7 @@ impl<'a> McpSession<'a> {
             .filter(|v| !v.is_empty())
             .ok_or_else(|| {
                 BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
+                    DiagnosticKey::McpRequestFailed,
                     "mcp_initialize_no_version",
                 )
             })?
@@ -331,7 +331,7 @@ async fn decode_success_response(
     }
     let bytes = read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT).await?;
     serde_json::from_slice::<Value>(&bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_json"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
 }
 
 /// Task polls on the HTTP session that launched the tool call.

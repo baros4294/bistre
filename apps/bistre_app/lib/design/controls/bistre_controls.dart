@@ -324,8 +324,7 @@ class BistreSliderPainter extends CustomPainter {
     this.focusHaloColor,
   }) : super(repaint: animation);
 
-  static const double _thumbSize = 16.0;
-  static const double _trackHeight = 4.0;
+  static const double _thumbSize = 16.0, _trackHeight = 4.0;
   static const double _thumbInset =
       (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
 
@@ -334,15 +333,9 @@ class BistreSliderPainter extends CustomPainter {
 
   final Animation<double> animation;
   final double? dragFraction;
-  final bool isRtl;
-  final bool unset;
-  final double thumbScale;
-  final Color trackColor;
-  final Color trackBorder;
-  final Color fillColor;
-  final Color thumbFill;
-  final Color thumbBorder;
-  final double thumbBorderWidth;
+  final bool isRtl, unset;
+  final double thumbScale, thumbBorderWidth;
+  final Color trackColor, trackBorder, fillColor, thumbFill, thumbBorder;
   final BoxShadow? shadow;
   final Color? focusHaloColor;
 
@@ -451,11 +444,9 @@ class BistreSwitch extends StatefulWidget {
     this.enabled = true,
   });
 
-  final bool value;
+  final bool value, reduceMotionOverride, enabled;
   final ValueChanged<bool> onChanged;
   final String semanticsLabel;
-  final bool reduceMotionOverride;
-  final bool enabled;
 
   @override
   State<BistreSwitch> createState() => _BistreSwitchState();
@@ -567,15 +558,11 @@ class _BistreSwitchState extends State<BistreSwitch>
                         ? dualFocusRingShadows(theme)
                         : null,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(2),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ),
-                    ),
+                  child: (const EdgeInsetsDirectional.all(2)).pad(
+                    Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    ).align(AlignmentDirectional.centerStart),
                   ),
                 );
               },
@@ -616,10 +603,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   final bool expand;
   final String? semanticsLabel;
 
-  static const double _tilePadH = 9.0;
-  static const double _tileGap = 2.0;
+  static const double _tilePadH = 9.0, _tileGap = 2.0;
   static const int _kMaxWidthCacheEntries = 64;
-  static final Map<Object, double> _widthCache = <Object, double>{};
+  static final Map<Object, double> _widthCache = {};
 
   double _measureTileWidth(
     BistreSegmentedOption<T> opt,
@@ -714,16 +700,11 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                     child: row(false),
                   );
 
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgSurface,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: theme.borderControl),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(3),
-                child: content,
-              ),
+            return bistrePanel(
+              theme.bgSurface,
+              radius: BorderRadius.circular(9),
+              border: theme.borderControl,
+              child: (const EdgeInsetsDirectional.all(3)).pad(content),
             );
           },
         ),
@@ -816,35 +797,24 @@ class _SegmentTile<T> extends StatelessWidget {
           ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 6,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: InkText(
+        child: BistreSpacing.xy(9, 6)
+            .pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 5,
+                children: [
+                  if (option.leading != null) option.leading!,
+                  InkText.caption(
                     option.label,
-                    role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                    singleLine: true,
+                  ).flexible,
+                ],
+              ),
+            )
+            .constrain(minHeight: 32),
       ),
     );
   }

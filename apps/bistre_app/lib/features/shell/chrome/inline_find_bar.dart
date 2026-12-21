@@ -1,0 +1,127 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../controller/folio_controller.dart';
+
+/// Compact in-thread find bar docked beneath the chat header (`Ctrl+F`).
+class InlineFindBar extends StatelessWidget {
+  const InlineFindBar({
+    super.key,
+    required this.controller,
+    required this.textController,
+    required this.focusNode,
+    required this.onClose,
+    required this.onOpenGlobalSearch,
+  });
+
+  final FolioController controller;
+  final TextEditingController textController;
+  final FocusNode focusNode;
+  final VoidCallback onClose, onOpenGlobalSearch;
+
+  KeyEventResult _handleKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        !isImeComposing(textController.value) &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+      unawaited(
+        controller.stepInlineFind(
+          HardwareKeyboard.instance.isShiftPressed ? -1 : 1,
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _iconBtn(BistreUiIcon icon, String label, VoidCallback? onPressed) =>
+      BistreIconButton(
+        icon: icon,
+        size: 14,
+        dimension: 30,
+        semanticsLabel: label,
+        onPressed: onPressed,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context);
+    final hint = l10n.t(L10nKey.chatFindPlaceholder);
+    return ListenableBuilder(
+      listenable: controller.search,
+      builder: (context, _) {
+        final total = controller.searchMatches.length;
+        final hasMatches = total > 0;
+        final activeIdx = controller.activeSearchMatchIndex;
+        final statusText = controller.searchQuery.isEmpty
+            ? ''
+            : total == 0
+            ? l10n.t(L10nKey.chatFindNoMatches)
+            : l10n.t(L10nKey.chatFindMatchCount, {
+                'current': activeIdx >= 0 ? activeIdx + 1 : 1,
+                'total': total,
+              });
+        return Focus(
+          onKeyEvent: (_, event) => _handleKeyEvent(event),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              QuillInput(
+                controller: textController,
+                focusNode: focusNode,
+                placeholder: hint,
+                semanticsLabel: hint,
+                maxLines: 1,
+                submitOnEnter: false,
+                onSubmitted: () => unawaited(controller.stepInlineFind(1)),
+                onChanged: (q) => unawaited(controller.updateSearch(q)),
+              ).constrain(
+                minWidth: 180,
+                maxWidth: (MediaQuery.sizeOf(context).width - 64).clamp(
+                  180.0,
+                  360.0,
+                ),
+              ),
+              if (statusText.isNotEmpty)
+                BistreLiveStatus.text(
+                  statusText,
+                  color: hasMatches ? theme.inkSecondary : theme.inkMuted,
+                  padding: BistreSpacing.xy(4, 0),
+                  debounce: BistreLiveStatus.defaultDebounce,
+                ),
+              for (final (icon, key, delta) in const [
+                (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
+                (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
+              ])
+                _iconBtn(
+                  icon,
+                  l10n.t(key),
+                  hasMatches
+                      ? () => unawaited(controller.stepInlineFind(delta))
+                      : null,
+                ),
+              InkChip(
+                label: l10n.t(L10nKey.chatSearchAllScope),
+                tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
+                selected: false,
+                onSelected: onOpenGlobalSearch,
+              ),
+              _iconBtn(BistreUiIcon.close, l10n.t(L10nKey.shellClose), onClose),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

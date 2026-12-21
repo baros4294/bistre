@@ -16,7 +16,7 @@ EdgeInsetsDirectional settingsPagePadding(
   double bottom = 36,
 }) {
   final horizontal = isPhoneWidth(context) ? 16.0 : 28.0;
-  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
+  return BistreSpacing.steb(horizontal, top, horizontal, bottom);
 }
 
 /// Shared Settings page and subpage title exposing `Semantics(header: true)` and optional
@@ -61,12 +61,11 @@ Widget _buildSectionHeading(
   String? subtitle,
 ) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: 3,
   children: [
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
-    if (subtitle != null && subtitle.isNotEmpty) ...[
-      const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
-    ],
+    if (subtitle != null && subtitle.isNotEmpty)
+      InkText.caption(subtitle, color: theme.inkMuted),
   ],
 );
 
@@ -91,11 +90,9 @@ class BistreSettingsSection extends StatelessWidget {
     final section = RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
-          if (title.isNotEmpty) ...[
-            _buildSectionHeading(theme, title, subtitle),
-            const SizedBox(height: BistreSpacing.s12),
-          ],
+          if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
           FolioSurface(
             tone: FolioTone.elevated,
             padding: EdgeInsetsDirectional.zero,
@@ -151,12 +148,8 @@ class SliverSettingsSection extends StatelessWidget {
       slivers: [
         if (title.isNotEmpty)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                bottom: BistreSpacing.s12,
-              ),
-              child: _buildSectionHeading(theme, title, subtitle),
-            ),
+            child: BistreSpacing.only(b: BistreSpacing.s12)
+                .pad(_buildSectionHeading(theme, title, subtitle)),
           ),
         DecoratedSliver(
           decoration: BoxDecoration(
@@ -196,8 +189,6 @@ class BistreSettingRow extends StatelessWidget {
   final String? description, anchorKey;
   final Widget? trailing, bottom;
   final double bottomSpacing;
-
-  /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
 
   @override
@@ -206,24 +197,15 @@ class BistreSettingRow extends StatelessWidget {
     final labels = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
+      spacing: 2,
       children: [
-        InkText(label, role: InkTextRole.bodyCompact, color: theme.inkPrimary),
-        if (description != null && description!.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          InkText(
-            description!,
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
-        ],
+        InkText.compact(label, color: theme.inkPrimary),
+        if (description != null && description!.isNotEmpty)
+          InkText.caption(description!, color: theme.inkMuted),
       ],
     );
-    final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
-      child: Column(
+    final row = BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The control stays on its label's row whenever its real width fits beside a
@@ -271,15 +253,11 @@ class BistreStatusNote extends StatelessWidget {
       children: [
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
-        Flexible(
-          child: InkText(
-            label,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+        InkText.caption(
+          label,
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).flexible,
       ],
     );
   }
@@ -327,9 +305,9 @@ class BistreActionBar extends StatelessWidget {
               if (i + 1 < secondary.length)
                 Row(
                   children: [
-                    Expanded(child: secondary[i]),
+                    secondary[i].exp,
                     SizedBox(width: spacing),
-                    Expanded(child: secondary[i + 1]),
+                    secondary[i + 1].exp,
                   ],
                 )
               else

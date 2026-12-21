@@ -42,26 +42,6 @@ final class ChatListProject extends ChatListEntry {
   final bool isCollapsed;
 }
 
-sealed class PinnedSidebarEntry {
-  const PinnedSidebarEntry();
-}
-
-final class PinnedSidebarHeader extends PinnedSidebarEntry {
-  const PinnedSidebarHeader({required this.isReplies, required this.isFirst});
-  final bool isReplies;
-  final bool isFirst;
-}
-
-final class PinnedSidebarThread extends PinnedSidebarEntry {
-  const PinnedSidebarThread(this.thread);
-  final EngineThread thread;
-}
-
-final class PinnedSidebarNode extends PinnedSidebarEntry {
-  const PinnedSidebarNode(this.node);
-  final EngineNode node;
-}
-
 /// The Chats tab's project groups: a `Projects` caption with New project, then each project
 /// with its chats. With a filter on, the caption goes and so does a project none of whose
 /// chats match.
@@ -100,21 +80,14 @@ final class SidebarChatEntriesCache {
   List<EngineThread>? _threadsRef;
   List<EngineProject>? _projectsRef;
   Object? _sig;
-  List<ChatListEntry> _entries = const <ChatListEntry>[];
+  List<ChatListEntry> _entries = const [];
+
+  static Object _threadSig(EngineThread t) =>
+      (t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
 
   static Object _threadsHead(List<EngineThread> threads) => threads.isEmpty
       ? 0
-      : (
-          threads.length,
-          threads.first.id,
-          threads.first.workspaceId,
-          threads.first.isPinned,
-          threads.first.updatedAtMs,
-          threads.last.id,
-          threads.last.workspaceId,
-          threads.last.isPinned,
-          threads.last.updatedAtMs,
-        );
+      : (threads.length, _threadSig(threads.first), _threadSig(threads.last));
 
   List<ChatListEntry> resolve({
     required FolioController ctrl,
@@ -174,13 +147,10 @@ final class SidebarChatEntriesCache {
         ? threads
         : threads.where((t) => !projectIds.contains(t.workspaceId)).toList();
     if (loose.isEmpty && projectEntries.isEmpty) {
-      return const <ChatListEntry>[];
+      return const [];
     }
     if (!showDates) {
-      return <ChatListEntry>[
-        ...projectEntries,
-        for (final t in loose) ChatListThread(t),
-      ];
+      return [...projectEntries, for (final t in loose) ChatListThread(t)];
     }
     final todayMs = DateTime(
       now.year,
@@ -237,65 +207,41 @@ class ProjectHeaderRow extends StatelessWidget {
     return BistreActionRow(
       builder: (_, hovered, hasFocusWithin) {
         final showActions = hovered || hasFocusWithin || isTouchPlatform;
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: 2, bottom: 2),
-          child: Row(
+        return BistreSpacing.only(t: 2, b: 2).pad(
+          Row(
             children: [
-              Expanded(
-                child: BistreInteractive(
-                  semanticsLabel: name,
-                  expanded: !isCollapsed,
-                  pressScale: 1.0,
-                  focusBorderRadius: BistreRadius.r10,
-                  onTap: onToggle,
-                  builder: (_, _, _) => ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minTapTarget),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.card,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          8,
-                          6,
-                          6,
-                          6,
-                        ),
-                        child: Row(
-                          children: [
-                            BistreIcon(
-                              isCollapsed
-                                  ? BistreUiIcon.chevronEnd
-                                  : BistreUiIcon.chevronDown,
-                              size: 11,
-                              color: theme.inkMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            const BistreIcon.accent(
-                              BistreUiIcon.folder,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OwnDirection(
-                                text: name,
-                                child: InkText(
-                                  name,
-                                  role: InkTextRole.labelStrong,
-                                  color: theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+              BistreInteractive(
+                semanticsLabel: name,
+                expanded: !isCollapsed,
+                pressScale: 1.0,
+                focusBorderRadius: BistreRadius.r10,
+                onTap: onToggle,
+                builder: (_, _, _) => bistrePanel(
+                  hovered ? theme.hoverTint : null,
+                  radius: BistreRadius.card,
+                  child: BistreSpacing.steb(8, 6, 6, 6).pad(
+                    Row(
+                      children: [
+                        (isCollapsed
+                                ? BistreUiIcon.chevronEnd
+                                : BistreUiIcon.chevronDown)
+                            .glyph(11, theme.inkMuted),
+                        const SizedBox(width: 6),
+                        const BistreIcon.accent(BistreUiIcon.folder, size: 14),
+                        const SizedBox(width: 8),
+                        OwnDirection(
+                          text: name,
+                          child: InkText.label(
+                            name,
+                            color: theme.inkPrimary,
+                            singleLine: true,
+                          ),
+                        ).exp,
+                      ],
                     ),
                   ),
-                ),
-              ),
+                ).constrain(minHeight: minTapTarget),
+              ).exp,
               RestAccessibleActions(
                 visible: showActions,
                 child: Row(
@@ -305,20 +251,18 @@ class ProjectHeaderRow extends StatelessWidget {
                       icon: BistreUiIcon.plus,
                       size: 13,
                       dimension: 26,
-                      semanticsLabel: l10n.t(
-                        L10nKey.sidebarProjectNewChatIn,
-                        <String, Object?>{'name': name},
-                      ),
+                      semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
+                        'name': name,
+                      }),
                       onPressed: onNewChat,
                     ),
                     BistreIconButton(
                       icon: BistreUiIcon.settings,
                       size: 13,
                       dimension: 26,
-                      semanticsLabel: l10n.t(
-                        L10nKey.sidebarProjectSettings,
-                        <String, Object?>{'name': name},
-                      ),
+                      semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
+                        'name': name,
+                      }),
                       onPressed: onEdit,
                     ),
                   ],

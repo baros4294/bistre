@@ -63,28 +63,23 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText(
-            l10n.t(L10nKey.chatCostUnavailableTitle),
-            role: InkTextRole.labelStrong,
-          ),
+          InkText.label(l10n.t(L10nKey.chatCostUnavailableTitle)),
           const SizedBox(height: 4),
-          InkText(
+          InkText.compact(
             l10n.t(L10nKey.chatCostUnavailableBody),
-            role: InkTextRole.bodyCompact,
             color: theme.inkSecondary,
           ),
           if (usage.modelId.isNotEmpty || usage.hasTokens) ...[
             const SizedBox(height: BistreSpacing.s8),
-            InkText(
+            InkText.caption(
               l10n.joinMeta(<String>[
                 if (usage.modelId.isNotEmpty) usage.modelId,
                 if (usage.hasTokens)
-                  l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
+                  l10n.t(L10nKey.chatTokensMeta, {
                     'input': usage.inputTokens,
                     'output': usage.outputTokens,
                   }),
               ]),
-              role: InkTextRole.captionMeta,
             ),
           ],
         ],

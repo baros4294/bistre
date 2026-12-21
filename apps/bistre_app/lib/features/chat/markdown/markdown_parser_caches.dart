@@ -51,25 +51,21 @@ final class MdSpanBlock {
     required this.content,
   });
 
-  final int start;
-  final int end;
+  final int start, end;
   final MdBlockContent content;
 }
 
 /// Bounded per-session memoization tables for incremental Markdown parsing (evicted on cap/reset).
 final class MdParserCaches {
-  static const int maxContentEntries = 256;
-  static const int maxBlockEntries = 256;
-  static const int maxInlineFlagEntries = 256;
-  static const int maxTableRowEntries = 128;
-  static const int maxTableDelimiterEntries = 64;
-  static const int maxChildBlockEntries = 64;
+  static const int maxContentEntries = 256, maxBlockEntries = 256;
+  static const int maxInlineFlagEntries = 256, maxTableRowEntries = 128;
+  static const int maxTableDelimiterEntries = 64, maxChildBlockEntries = 64;
 
   final Map<(MdSpanKind, String, Object?), MdBlockContent> _content =
       <(MdSpanKind, String, Object?), MdBlockContent>{};
   final Map<(int, int, MdBlockContent), MdSpanBlock> _blocks =
       <(int, int, MdBlockContent), MdSpanBlock>{};
-  final Map<String, MdInlineFlags> _inlineFlags = <String, MdInlineFlags>{};
+  final Map<String, MdInlineFlags> _inlineFlags = {};
   final Map<String, List<String>> _tableRows = <String, List<String>>{};
   final Map<String, List<TextAlign>?> _tableDelimiters =
       <String, List<TextAlign>?>{};

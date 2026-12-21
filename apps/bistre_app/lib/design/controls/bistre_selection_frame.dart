@@ -44,31 +44,25 @@ class BistreSelectionFrame extends StatelessWidget {
     final body = inline
         ? Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
-              Flexible(child: child),
-              if (selected) ...[
-                const SizedBox(width: 4),
+              child.flexible,
+              if (selected)
                 ExcludeSemantics(
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: checkSize,
-                    color: checkColor ?? theme.inkPrimary,
+                  child: BistreUiIcon.check.glyph(
+                    checkSize,
+                    checkColor ?? theme.inkPrimary,
                   ),
                 ),
-              ],
             ],
           )
         : child;
-    final frame = DecoratedBox(
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: borderRadius,
-        border: Border.all(
-          color: selected ? accent : theme.borderHairline,
-          width: selected ? 2.0 : 1.0,
-        ),
-      ),
-      child: padding == null ? body : Padding(padding: padding!, child: body),
+    final frame = bistrePanel(
+      backgroundColor,
+      radius: borderRadius,
+      border: selected ? accent : theme.borderHairline,
+      borderWidth: selected ? 2.0 : 1.0,
+      child: padding == null ? body : padding!.pad(body),
     );
     if (!selected || inline) return frame;
     return Stack(
@@ -86,14 +80,10 @@ class BistreSelectionFrame extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: backgroundColor ?? theme.bgElevated),
               ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(2),
-                child: BistreIcon(
-                  BistreUiIcon.check,
-                  size: checkSize,
-                  color:
-                      checkColor ??
-                      BistreAccentOption.highContrastInkOn(accent),
+              child: (const EdgeInsetsDirectional.all(2)).pad(
+                BistreUiIcon.check.glyph(
+                  checkSize,
+                  checkColor ?? BistreAccentOption.highContrastInkOn(accent),
                 ),
               ),
             ),

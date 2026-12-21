@@ -69,47 +69,28 @@ class SettingsOptionTile extends StatelessWidget {
       label: label,
       selected: selected,
       onTap: onTap,
-      builder: (_, hovered) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minHeight ?? minTapTarget),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected || highlighted || hovered ? theme.hoverTint : null,
-            borderRadius: BistreRadius.control,
-          ),
-          child: Padding(
-            padding: compact
-                ? const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  )
-                : const EdgeInsetsDirectional.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-            child: Row(
-              children: [
-                if (leading case final lead?) ...[
-                  lead,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: compact
-                        ? InkTextRole.captionMeta
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: compact ? 1 : null,
-                    overflow: compact ? TextOverflow.ellipsis : null,
-                  ),
-                ),
-                if (selected)
-                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
-              ],
-            ),
+      builder: (_, hovered) => bistrePanel(
+        selected || highlighted || hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
+          Row(
+            children: [
+              if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
+              InkText(
+                label,
+                role: compact
+                    ? InkTextRole.captionMeta
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                maxLines: compact ? 1 : null,
+                overflow: compact ? TextOverflow.ellipsis : null,
+              ).exp,
+              if (selected)
+                const BistreIcon.accent(BistreUiIcon.check, size: 13),
+            ],
           ),
         ),
-      ),
+      ).constrain(minHeight: minHeight ?? minTapTarget),
     );
   }
 }
@@ -121,13 +102,13 @@ List<Widget> buildSettingsEntityList<T>(
   required Widget Function(T item, bool cardRow) itemBuilder,
 }) {
   if (phone) {
-    return <Widget>[
+    return [
       BistreSettingsSection(
         children: [for (final item in items) itemBuilder(item, true)],
       ),
     ];
   }
-  return <Widget>[
+  return [
     for (final item in items) ...[
       itemBuilder(item, false),
       const SizedBox(height: 4),
@@ -174,37 +155,27 @@ class SettingsEntityTile extends StatelessWidget {
       children: [
         leading,
         const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkText(
-                label,
-                role: strong
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: muted ? theme.inkMuted : theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (subtitle.isNotEmpty)
-                InkText(
-                  subtitle,
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
-        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            InkText(
+              label,
+              role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+              color: muted ? theme.inkMuted : theme.inkPrimary,
+              singleLine: true,
+            ),
+            if (subtitle.isNotEmpty)
+              InkText.caption(subtitle, singleLine: true),
+          ],
+        ).exp,
         if (trailing case final trailing?) ...[
           const SizedBox(width: 8),
           trailing,
         ],
         if (cardRow) ...[
           const SizedBox(width: 8),
-          BistreIcon(BistreUiIcon.chevronEnd, size: 13, color: theme.inkMuted),
+          BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
         ],
       ],
     );
@@ -219,19 +190,13 @@ class SettingsEntityTile extends StatelessWidget {
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
       repaintBoundary: true,
       onTap: onTap,
-      builder: (_, hovered) => ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minTapTarget),
-        child: DecoratedBox(
-          decoration: _decoration(theme, hovered),
-          child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: cardRow ? BistreSpacing.s16 : 10,
-              vertical: cardRow ? 12 : 9,
-            ),
-            child: _buildRow(theme),
-          ),
-        ),
-      ),
+      builder: (_, hovered) => DecoratedBox(
+        decoration: _decoration(theme, hovered),
+        child: BistreSpacing.xy(
+          cardRow ? BistreSpacing.s16 : 10,
+          cardRow ? 12 : 9,
+        ).pad(_buildRow(theme)),
+      ).constrain(minHeight: minTapTarget),
     );
   }
 }
@@ -259,8 +224,7 @@ class SettingsMasterDetailPane extends StatefulWidget {
   final bool showingDetail;
   final ValueChanged<bool>? onWideChanged;
   final double desktopRailWidth;
-  final ScrollController? masterScrollController;
-  final ScrollController? detailScrollController;
+  final ScrollController? masterScrollController, detailScrollController;
   final String? mobileBackLabel;
   final VoidCallback? onMobileBack;
 
@@ -277,8 +241,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
     debugLabel: 'settings_detail_pane',
   );
   FocusNode? _masterReturnFocus;
-  ScrollController? _ownedMaster;
-  ScrollController? _ownedDetail;
+  ScrollController? _ownedMaster, _ownedDetail;
   SettingsAnchorScopeState? _anchorScope;
   bool _lastWide = true;
 
@@ -373,7 +336,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
             context,
             controller: _masterCtrl,
             padding: wide
-                ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+                ? BistreSpacing.steb(16, 18, 12, 24)
                 : const EdgeInsetsDirectional.all(BistreSpacing.s16),
             children: widget.masterChildrenBuilder(context, wide),
           ),
@@ -392,16 +355,13 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
               if (!wide &&
                   backLabel != null &&
                   widget.onMobileBack != null) ...[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: EngravedButton(
-                    label: backLabel,
-                    compact: true,
-                    icon: BistreUiIcon.arrowBack,
-                    iconColor: theme.inkPrimary,
-                    onPressed: widget.onMobileBack,
-                  ),
-                ),
+                EngravedButton(
+                  label: backLabel,
+                  compact: true,
+                  icon: BistreUiIcon.arrowBack,
+                  iconColor: theme.inkPrimary,
+                  onPressed: widget.onMobileBack,
+                ).align(AlignmentDirectional.centerStart),
                 const SizedBox(height: BistreSpacing.s12),
               ],
               ...widget.detailChildrenBuilder(context, wide),
@@ -417,7 +377,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
                 child: master,
               ),
               const FolioDivider(vertical: true),
-              Expanded(child: detail),
+              detail.exp,
             ],
           );
         }

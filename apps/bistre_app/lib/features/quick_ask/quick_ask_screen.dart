@@ -53,8 +53,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   final LayerLink _modelPillLink = LayerLink();
   final GlobalKey _modelPillKey = GlobalKey();
   VoidCallback? _detachShown;
-  bool _pinned = false;
-  bool _attachingClipboard = false;
+  bool _pinned = false, _attachingClipboard = false;
 
   @override
   void initState() {
@@ -201,15 +200,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           ),
         },
         child: Focus(
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: theme.bgCanvas),
+          child: bistrePanel(
+            theme.bgCanvas,
             child: ListenableBuilder(
               listenable: ctrl,
               builder: (context, _) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   _buildHeader(theme, l10n, ctrl),
-                  Expanded(child: _buildBody(theme, l10n, ctrl)),
+                  _buildBody(theme, l10n, ctrl).exp,
                   _buildToastBanner(theme, l10n, ctrl),
                   _buildComposer(theme, l10n, ctrl),
                 ],
@@ -250,21 +249,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Flexible(
-                  child: Text(
-                    modelLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: BistreTypography.captionMeta(theme.inkPrimary)
-                        .copyWith(fontWeight: FontWeight.w500),
-                  ),
-                ),
+                Text(
+                  modelLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BistreTypography.captionMeta(theme.inkPrimary)
+                      .copyWith(fontWeight: FontWeight.w500),
+                ).flexible,
                 const SizedBox(width: 4),
-                BistreIcon(
-                  BistreUiIcon.chevronDown,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
+                BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
               ],
             ),
           ),
@@ -290,7 +283,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       ),
       child: Row(
         children: <Widget>[
-          Expanded(child: _buildModelPill(theme, modelLabel)),
+          _buildModelPill(theme, modelLabel).exp,
           const SizedBox(width: 6),
           BistreIconButton(
             icon: BistreUiIcon.newChat,
@@ -333,33 +326,28 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     FolioController ctrl,
   ) {
     if (ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                l10n.t(L10nKey.quickAskTitle),
-                style: BistreTypography.titleMedium(theme.inkPrimary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                l10n.t(L10nKey.quickAskEmptyHint),
-                style: BistreTypography.captionMeta(theme.inkMuted),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
+      return (const EdgeInsets.symmetric(horizontal: 24))
+          .pad(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  l10n.t(L10nKey.quickAskTitle),
+                  style: BistreTypography.titleMedium(theme.inkPrimary),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.t(L10nKey.quickAskEmptyHint),
+                  style: BistreTypography.captionMeta(theme.inkMuted),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          )
+          .centered;
     }
-    return FolioMessageFeed(
-      controller: ctrl,
-      onReplyToPassage: _insertQuote,
-      onSelectSearchHit: (_) {},
-    );
+    return FolioMessageFeed(controller: ctrl, onReplyToPassage: _insertQuote);
   }
 
   Widget _buildToastBanner(
@@ -417,7 +405,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
+            spacing: 6,
+            children: [
               BistreIconButton(
                 icon: BistreUiIcon.paperclip,
                 dimension: 32,
@@ -428,20 +417,16 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     ? null
                     : () => unawaited(_attachFromClipboard()),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: QuillInput(
-                  controller: _textController,
-                  focusNode: _composerFocus,
-                  placeholder: l10n.t(L10nKey.quickAskPlaceholder),
-                  semanticsLabel: l10n.t(L10nKey.quickAskTitle),
-                  maxLines: 4,
-                  compact: true,
-                  submitOnEnter: ctrl.sendOnEnter,
-                  onSubmitted: () => unawaited(_submit()),
-                ),
-              ),
-              const SizedBox(width: 6),
+              QuillInput(
+                controller: _textController,
+                focusNode: _composerFocus,
+                placeholder: l10n.t(L10nKey.quickAskPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.quickAskTitle),
+                maxLines: 4,
+                compact: true,
+                submitOnEnter: ctrl.sendOnEnter,
+                onSubmitted: () => unawaited(_submit()),
+              ).exp,
               BistreIconButton(
                 icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
                 dimension: 32,

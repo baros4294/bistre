@@ -200,7 +200,11 @@ mixin FolioBootMixin on FolioControllerBase {
         CrashRecorder.recordStartupCrashSync(dataDir);
       }
       session.postBootDeferred = false;
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
+      session.setDiagnosticFor(
+        null,
+        FolioControllerBase.extractDiagKey(e),
+        detail: FolioControllerBase.extractDiagDetail(e),
+      );
       session.bootState = BootState.failed;
       notify(StoreMask.sessionComposer);
     }
@@ -244,14 +248,7 @@ mixin FolioBootMixin on FolioControllerBase {
   Future<void> _hydratePostBootMetadata() async {
     try {
       final activeTid = threadStore.activeThread?.id;
-      final (
-        dailySpend,
-        stats,
-        activeRuns,
-        activeThreadRun,
-        power,
-        bgTasks,
-      ) = await (
+      final (spend, stats, active, threadRun, power, bg) = await (
         gateway.getWalletDailySpendMicros(),
         gateway.getStorageStats(),
         gateway.listAgentRuns(onlyActive: true, limit: 8),
@@ -262,26 +259,24 @@ mixin FolioBootMixin on FolioControllerBase {
         gateway.listBackgroundTasks(threadId: activeTid),
       ).wait;
       if (session.disposed) return;
-      final seenRunIds = <String>{};
+      final seen = <String>{};
       final runs = <EngineAgentRun>[
-        for (final r in activeRuns)
-          if (seenRunIds.add(r.id)) r,
-        for (final r in activeThreadRun)
-          if (seenRunIds.add(r.id)) r,
+        for (final r in <EngineAgentRun>[...active, ...threadRun])
+          if (seen.add(r.id)) r,
       ];
       final changed =
-          dailySpend != catalog.walletDailySpendMicros ||
+          spend != catalog.walletDailySpendMicros ||
           runs.isNotEmpty ||
-          bgTasks.isNotEmpty;
-      catalog.walletDailySpendMicros = dailySpend;
+          bg.isNotEmpty;
+      catalog.walletDailySpendMicros = spend;
       catalog.storageStats = stats;
       session.agentRuns = runs;
       session.fullAgentRunsLoaded = false;
       session.powerStatus = power;
-      session.chatState.backgroundTasks = bgTasks;
+      session.chatState.backgroundTasks = bg;
       // Run independent post-boot KV/workspace/font hydrations concurrently instead of
       // paying serial FFI roundtrips after first paint; defer cached models & library.
-      await Future.wait<void>(<Future<void>>[
+      await Future.wait([
         restoreUnreadDone(),
         loadAgentWorkspaceConfig(),
         loadExtendedKvPrefs(),
@@ -291,9 +286,7 @@ mixin FolioBootMixin on FolioControllerBase {
       if (session.disposed) return;
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
-      if (prefs.settings.otaAutoCheck &&
-          !session.safeMode &&
-          !session.disposed) {
+      if (prefs.settings.otaAutoCheck && !session.safeMode) {
         unawaited(checkForUpdates(background: true));
       }
       if (BistrePowerGuardHost.isAndroid) {
@@ -303,14 +296,14 @@ mixin FolioBootMixin on FolioControllerBase {
         if (session.chatState.androidKeepReadyInBackground) {
           await syncAndroidService();
         }
-        BistrePowerGuardHost.attachPowerEventListener((eventKind) {
-          unawaited(gateway.notifyPowerEvent(eventKind));
-        });
+        BistrePowerGuardHost.attachPowerEventListener(
+          (k) => unawaited(gateway.notifyPowerEvent(k)),
+        );
       }
       if (!session.disposed && changed) {
         notify(
           StoreMask.catalog |
-              (runs.isNotEmpty || bgTasks.isNotEmpty ? StoreMask.session : 0),
+              (runs.isNotEmpty || bg.isNotEmpty ? StoreMask.session : 0),
         );
       }
     } catch (e) {
@@ -325,16 +318,15 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     prefs.settingsSaveTimer?.cancel();
-    await runNonFatal<void>('shutdown_flush', () async {
+    await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
       final unsaved = prefs.pendingQuietSettings;
       prefs.pendingQuietSettings = null;
-      final pendingSave = prefs.settingsSaveChain;
-      if (pendingSave != null) await pendingSave;
+      await prefs.settingsSaveChain;
       if (unsaved != null) await gateway.saveSettings(unsaved);
-    }, null);
-    await runNonFatal<void>('engine_shutdown', gateway.shutdown, null);
+    });
+    await nonFatalVoid('engine_shutdown', gateway.shutdown);
   }
 }

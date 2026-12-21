@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -32,8 +31,7 @@ Future<void> showAndroidPhoneUseSetupModal(
   required FolioController controller,
 }) => pushSettingsModal(
   context,
-  (onClose) =>
-      _AndroidPhoneUseSetupModal(controller: controller, onClose: onClose),
+  (onClose) => _androidPhoneUseSetupModal(controller, onClose),
 );
 
 /// Opens the guided Android Termux `RUN_COMMAND` permission and `allow-external-apps` modal.
@@ -100,14 +98,7 @@ Widget buildSettingsModalDialog(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const FolioDivider(),
-              Flexible(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    vertical: BistreSpacing.s12,
-                  ),
-                  child: scroll,
-                ),
-              ),
+              BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
               const FolioDivider(),
               const SizedBox(height: BistreSpacing.s12),
               footer,
@@ -116,70 +107,58 @@ Widget buildSettingsModalDialog(
   );
 }
 
-class _AndroidPhoneUseSetupModal extends StatelessWidget {
-  const _AndroidPhoneUseSetupModal({
-    required this.controller,
-    required this.onClose,
-  });
-
-  final FolioController controller;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
+Widget _androidPhoneUseSetupModal(
+  FolioController controller,
+  VoidCallback onClose,
+) => ListenableBuilder(
+  listenable: controller,
+  builder: (context, _) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final a11y = controller.androidAccessibilityStatus;
-        final showRestrictedNote =
-            a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
-        return buildSettingsModalDialog(
-          context,
-          controller: controller,
-          title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
-          onClose: onClose,
-          maxWidthCap: 460,
-          maxHeightFactor: 0.82,
-          body: [
-            InkText(
-              l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
-              role: InkTextRole.bodyCompact,
+    final a11y = controller.androidAccessibilityStatus;
+    final showRestrictedNote =
+        a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
+    return buildSettingsModalDialog(
+      context,
+      controller: controller,
+      title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
+      onClose: onClose,
+      maxWidthCap: 460,
+      maxHeightFactor: 0.82,
+      body: [
+        InkText.compact(
+          l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
+          color: theme.inkSecondary,
+        ),
+        if (showRestrictedNote) ...[
+          const SizedBox(height: BistreSpacing.s12),
+          FolioSurface(
+            child: InkText.caption(
+              l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
             ),
-            if (showRestrictedNote) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
-                ),
-              ),
-            ],
-          ],
-          actions: [
-            if (showRestrictedNote)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
-              ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
-              primary: true,
-              compact: true,
-              onPressed: () =>
-                  unawaited(BistrePowerGuardHost.openAccessibilitySettings()),
-            ),
-          ],
-        );
-      },
+          ),
+        ],
+      ],
+      actions: [
+        if (showRestrictedNote)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+            compact: true,
+            onPressed: () =>
+                unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+          ),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
+          primary: true,
+          compact: true,
+          onPressed: () =>
+              unawaited(BistrePowerGuardHost.openAccessibilitySettings()),
+        ),
+      ],
     );
-  }
-}
+  },
+);
 
 class _AndroidTermuxSetupModal extends StatefulWidget {
   const _AndroidTermuxSetupModal({
@@ -208,11 +187,6 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     }
   }
 
-  Future<void> _copySetupCommand(String cmd) async {
-    await Clipboard.setData(ClipboardData(text: cmd));
-    widget.controller.showToast(L10nKey.toastCopied);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -231,6 +205,14 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             status.installed &&
             status.permissionDeclared &&
             !status.permissionGranted;
+        final note = needsPlayWarning
+            ? (L10nKey.settingsAgentTermuxModalPlayNote, theme.statusWarn)
+            : (needsGrant || _reinstallHint)
+            ? (
+                L10nKey.settingsAgentTermuxModalReinstallNote,
+                theme.inkSecondary,
+              )
+            : null;
         return buildSettingsModalDialog(
           context,
           controller: widget.controller,
@@ -239,39 +221,20 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: WaxSealBadge(
-                label: badgeLabel,
-                status: status.installed && status.permissionGranted
-                    ? WaxSealStatus.ok
-                    : WaxSealStatus.neutral,
-              ),
-            ),
+            WaxSealBadge(
+              label: badgeLabel,
+              status: status.installed && status.permissionGranted
+                  ? WaxSealStatus.ok
+                  : WaxSealStatus.neutral,
+            ).align(AlignmentDirectional.centerStart),
             const SizedBox(height: BistreSpacing.s12),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
-            if (needsPlayWarning) ...[
+            if (note case (final key, final color)) ...[
               const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalPlayNote),
-                  role: InkTextRole.captionMeta,
-                  color: theme.statusWarn,
-                ),
-              ),
-            ] else if (needsGrant || _reinstallHint) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalReinstallNote),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
-                ),
-              ),
+              FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
             ],
             const SizedBox(height: BistreSpacing.s12),
             FolioSurface(
@@ -283,7 +246,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               label: l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
               compact: true,
               onPressed: () =>
-                  unawaited(_copySetupCommand(status.setupCommand)),
+                  unawaited(widget.controller.copyText(status.setupCommand)),
             ),
             if (status.installed)
               EngravedButton(
@@ -292,20 +255,20 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                 onPressed: () =>
                     unawaited(BistrePowerGuardHost.openTermuxApp()),
               ),
-            if (needsGrant)
+            if (needsGrant) ...[
               EngravedButton(
                 label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
                 compact: true,
                 onPressed: () =>
                     unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
               ),
-            if (needsGrant)
               EngravedButton(
                 label: l10n.t(L10nKey.settingsAgentTermuxGrant),
                 primary: true,
                 compact: true,
                 onPressed: () => unawaited(_requestPermission()),
               ),
+            ],
           ],
         );
       },

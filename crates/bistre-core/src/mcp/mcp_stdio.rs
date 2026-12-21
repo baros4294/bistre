@@ -174,32 +174,33 @@ pub(crate) fn close_all_stdio_sessions() {
     }
 }
 
+async fn try_reuse_live_session(
+    slot: &Arc<SessionSlot>,
+    fingerprint: &str,
+) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
+    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
+        .as_ref()
+        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
+        .cloned()?;
+    if verify_idle_liveness(&existing.transport).await {
+        return Some((Arc::clone(slot), existing));
+    }
+    drop_broken_session(slot, &existing);
+    None
+}
+
 async fn get_or_spawn_session(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
 ) -> BistreResult<(Arc<SessionSlot>, Arc<StdioSession>)> {
     let slot = session_slot(&server.id)?;
     let fingerprint = crate::mcp_era::stdio_session_fingerprint(server, resolved_env);
-    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
-        .as_ref()
-        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
-        .cloned();
-    if let Some(existing) = existing {
-        if verify_idle_liveness(&existing.transport).await {
-            return Ok((Arc::clone(&slot), existing));
-        }
-        drop_broken_session(&slot, &existing);
+    if let Some(reused) = try_reuse_live_session(&slot, &fingerprint).await {
+        return Ok(reused);
     }
     let _init = slot.init_lock.lock().await;
-    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
-        .as_ref()
-        .filter(|s| s.fingerprint == fingerprint && s.transport.is_alive())
-        .cloned();
-    if let Some(existing) = existing {
-        if verify_idle_liveness(&existing.transport).await {
-            return Ok((Arc::clone(&slot), existing));
-        }
-        drop_broken_session(&slot, &existing);
+    if let Some(reused) = try_reuse_live_session(&slot, &fingerprint).await {
+        return Ok(reused);
     }
     let replaced = lock_or_recover(&slot.live, "mcp_stdio_live").take();
     if let Some(old) = replaced {

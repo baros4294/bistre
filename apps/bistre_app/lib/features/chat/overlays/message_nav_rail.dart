@@ -31,14 +31,10 @@ class MessageNavRail extends StatefulWidget {
   });
 
   final List<EngineNode> nodes;
-  final bool visible;
-  final VoidCallback onJumpTop;
-  final VoidCallback onJumpPrev;
-  final VoidCallback onJumpNext;
-  final VoidCallback onJumpLatest;
+  final bool visible, reduceMotionOverride;
+  final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
   final ValueChanged<bool>? onHoverChanged;
-  final bool reduceMotionOverride;
 
   @override
   State<MessageNavRail> createState() => _MessageNavRailState();
@@ -140,10 +136,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 link: _mapLink,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
-                  ),
+                  padding: BistreSpacing.xy(3, 4),
                   borderRadius: 12,
                   boxShadow: theme.cardShadow,
                   child: Column(
@@ -311,111 +304,100 @@ class _MessageNavRailState extends State<MessageNavRail> {
                   beginOffset: const Offset(0.04, 0),
                   fade: false,
                   reduceMotionOverride: widget.reduceMotionOverride,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: geom.width,
-                      maxWidth: geom.width,
-                      maxHeight: geom.maxHeight,
-                    ),
-                    child: FolioSurface(
-                      tone: FolioTone.elevated,
-                      boxShadow: theme.floatingShadow,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: InkText(
-                                  mapTitle,
-                                  role: InkTextRole.labelStrong,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              InkChip(
-                                label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
-                                selected: _promptsOnly,
-                                onSelected: () => setState(() {
-                                  _promptsOnly = !_promptsOnly;
-                                  _selectedRow = 0;
-                                }),
-                              ),
-                              const SizedBox(width: 4),
-                              BistreIconButton(
-                                icon: BistreUiIcon.close,
-                                size: 12,
-                                dimension: 24,
-                                semanticsLabel: l10n.t(L10nKey.shellClose),
-                                onPressed: _hideMap,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          QuillInput(
-                            controller: _filterCtrl,
-                            focusNode: _filterFocus,
-                            placeholder: l10n.t(
-                              L10nKey.chatNavFilterPlaceholder,
-                            ),
-                            semanticsLabel: l10n.t(
-                              L10nKey.chatNavFilterPlaceholder,
-                            ),
-                            maxLines: 1,
-                            compact: true,
-                            submitOnEnter: false,
-                            onChanged: (_) => setState(() => _selectedRow = 0),
-                            onSubmitted: () {
-                              if (entries.isNotEmpty) {
-                                _jumpAndHide(entries[_selectedRow].$1);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 8),
-                          const FolioDivider(),
-                          const SizedBox(height: 4),
-                          BistreListboxLiveAnnouncement(
-                            announcement: entries.isEmpty
-                                ? ''
-                                : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
-                          ),
-                          Flexible(
-                            child: entries.isEmpty
-                                ? BistreLiveStatus.text(
-                                    l10n.t(L10nKey.sidebarEmptyFiltered),
-                                    color: theme.inkMuted,
-                                    padding: const EdgeInsetsDirectional.all(
-                                      14,
-                                    ),
-                                    debounce: BistreLiveStatus.defaultDebounce,
-                                  )
-                                : ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight: entries.length * rowExtent,
-                                    ),
-                                    child: ScrollEdgeFade(
-                                      fadeColor: theme.bgElevated,
-                                      child: ListView.builder(
-                                        controller: _mapScroll,
-                                        itemExtent: rowExtent,
-                                        itemCount: entries.length,
-                                        itemBuilder: (context, rowIdx) =>
-                                            _buildMapRow(
-                                              theme,
-                                              l10n,
-                                              entries[rowIdx],
-                                              rowIdx,
-                                            ),
-                                      ),
-                                    ),
+                  child:
+                      FolioSurface(
+                        tone: FolioTone.elevated,
+                        boxShadow: theme.floatingShadow,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                InkText.label(mapTitle, singleLine: true).exp,
+                                InkChip(
+                                  label: l10n.t(L10nKey.chatNavPromptsOnly),
+                                  tooltip: l10n.t(
+                                    L10nKey.chatNavPromptsOnlyHint,
                                   ),
-                          ),
-                        ],
+                                  selected: _promptsOnly,
+                                  onSelected: () => setState(() {
+                                    _promptsOnly = !_promptsOnly;
+                                    _selectedRow = 0;
+                                  }),
+                                ),
+                                const SizedBox(width: 4),
+                                bistreCloseButton(
+                                  l10n.t(L10nKey.shellClose),
+                                  _hideMap,
+                                  size: 12,
+                                  dimension: 24,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            QuillInput(
+                              controller: _filterCtrl,
+                              focusNode: _filterFocus,
+                              placeholder: l10n.t(
+                                L10nKey.chatNavFilterPlaceholder,
+                              ),
+                              semanticsLabel: l10n.t(
+                                L10nKey.chatNavFilterPlaceholder,
+                              ),
+                              maxLines: 1,
+                              compact: true,
+                              submitOnEnter: false,
+                              onChanged: (_) =>
+                                  setState(() => _selectedRow = 0),
+                              onSubmitted: () {
+                                if (entries.isNotEmpty) {
+                                  _jumpAndHide(entries[_selectedRow].$1);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            const FolioDivider(),
+                            const SizedBox(height: 4),
+                            BistreListboxLiveAnnouncement(
+                              announcement: entries.isEmpty
+                                  ? ''
+                                  : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
+                            ),
+                            (entries.isEmpty
+                                    ? BistreLiveStatus.text(
+                                        l10n.t(L10nKey.sidebarEmptyFiltered),
+                                        color: theme.inkMuted,
+                                        padding:
+                                            const EdgeInsetsDirectional.all(14),
+                                        debounce:
+                                            BistreLiveStatus.defaultDebounce,
+                                      )
+                                    : ScrollEdgeFade(
+                                        fadeColor: theme.bgElevated,
+                                        child: ListView.builder(
+                                          controller: _mapScroll,
+                                          itemExtent: rowExtent,
+                                          itemCount: entries.length,
+                                          itemBuilder: (context, rowIdx) =>
+                                              _buildMapRow(
+                                                theme,
+                                                l10n,
+                                                entries[rowIdx],
+                                                rowIdx,
+                                              ),
+                                        ),
+                                      ).constrain(
+                                        maxHeight: entries.length * rowExtent,
+                                      ))
+                                .flexible,
+                          ],
+                        ),
+                      ).constrain(
+                        minWidth: geom.width,
+                        maxWidth: geom.width,
+                        maxHeight: geom.maxHeight,
                       ),
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -443,40 +425,29 @@ class _MessageNavRailState extends State<MessageNavRail> {
           setState(() => _selectedRow = rowIdx);
       },
       onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered || focused || rowIdx == _selectedRow
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
-          child: Row(
+      builder: (_, hovered, focused) => bistrePanel(
+        hovered || focused || rowIdx == _selectedRow ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.sym(8).pad(
+          Row(
             children: [
-              InkText(
+              InkText.caption(
                 turnNum,
-                role: InkTextRole.captionMeta,
                 color: isUser ? theme.accentBrass : theme.inkMuted,
               ),
               const SizedBox(width: 6),
-              InkText(
+              InkText.label(
                 l10n.t(
                   isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
                 ),
-                role: InkTextRole.labelStrong,
                 color: isUser ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 8),
-              Expanded(
-                child: InkText(
-                  preview,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              InkText.caption(
+                preview,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
             ],
           ),
         ),

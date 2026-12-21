@@ -107,49 +107,48 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           const SizedBox(height: 10),
           const FolioDivider(),
           const SizedBox(height: 8),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: InkText(
+          (filtered.isEmpty
+                  ? InkText.compact(
                       l10n.t(L10nKey.chatTreeEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
-                    ),
-                  )
-                : ScrollEdgeFade(
-                    fadeColor: theme.bgElevated,
-                    child: ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (context, idx) {
-                        final node = filtered[idx];
-                        final onActivePath = visibleIds.contains(node.id);
-                        final depth = _depthOf(node, byId);
-                        return _TreeNodeRow(
-                          depth: depth,
-                          onActivePath: onActivePath,
-                          summary: plainPreview(node.preview),
-                          roleLabel: node.role == 'assistant'
-                              ? ctrl.activeAssistant?.name ??
-                                    l10n.t(L10nKey.shellRoleAssistant)
-                              : node.role == 'compaction_summary'
-                              ? l10n.t(L10nKey.chatCompactedTitle)
-                              : ctrl.settings.userDisplayName.trim().isNotEmpty
-                              ? ctrl.settings.userDisplayName.trim()
-                              : l10n.t(L10nKey.shellRoleUser),
-                          onSelect: () {
-                            final activeId = ctrl.activeThread?.id;
-                            widget.onClose();
-                            if (activeId != null) {
-                              unawaited(ctrl.revealNode(activeId, node.id));
-                            } else {
-                              ctrl.focusBranchNode(node.id);
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ),
-          ),
+                    ).centered
+                  : ScrollEdgeFade(
+                      fadeColor: theme.bgElevated,
+                      child: ListView.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (context, idx) {
+                          final node = filtered[idx];
+                          final onActivePath = visibleIds.contains(node.id);
+                          final depth = _depthOf(node, byId);
+                          return _treeNodeRow(
+                            theme,
+                            depth: depth,
+                            onActivePath: onActivePath,
+                            summary: plainPreview(node.preview),
+                            roleLabel: node.role == 'assistant'
+                                ? ctrl.activeAssistant?.name ??
+                                      l10n.t(L10nKey.shellRoleAssistant)
+                                : node.role == 'compaction_summary'
+                                ? l10n.t(L10nKey.chatCompactedTitle)
+                                : ctrl.settings.userDisplayName
+                                      .trim()
+                                      .isNotEmpty
+                                ? ctrl.settings.userDisplayName.trim()
+                                : l10n.t(L10nKey.shellRoleUser),
+                            onSelect: () {
+                              final activeId = ctrl.activeThread?.id;
+                              widget.onClose();
+                              if (activeId != null) {
+                                unawaited(ctrl.revealNode(activeId, node.id));
+                              } else {
+                                ctrl.focusBranchNode(node.id);
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ))
+              .exp,
         ],
       ),
     );
@@ -169,97 +168,67 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
   }
 }
 
-class _TreeNodeRow extends StatelessWidget {
-  const _TreeNodeRow({
-    required this.depth,
-    required this.onActivePath,
-    required this.summary,
-    required this.roleLabel,
-    required this.onSelect,
-  });
-
-  final int depth;
-  final bool onActivePath;
-  final String summary;
-  final String roleLabel;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final indent = (depth.clamp(0, 4) * 14).toDouble();
-
-    return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(indent, 3, 0, 3),
-      child: BistreInteractive(
-        semanticsLabel: '$roleLabel: $summary',
-        selected: onActivePath,
-        showDefaultFocusRing: false,
-        onTap: onSelect,
-        builder: (_, hovered, focused) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: hovered
-                ? theme.hoverTint
-                : onActivePath
-                ? theme.bgSurface.withValues(alpha: 0.72)
-                : null,
-            borderRadius: BistreRadius.card,
-            border: Border.all(
-              color: focused
-                  ? theme.accentBrass
-                  : onActivePath
-                  ? theme.accentBrass.withValues(alpha: 0.55)
-                  : theme.borderHairline.withValues(alpha: 0.6),
-              width: focused ? 1.5 : 1,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 7,
-                  height: 7,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: onActivePath
-                          ? theme.accentBrass
-                          : theme.inkMuted.withValues(alpha: 0.45),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
+Widget _treeNodeRow(
+  BistreThemeData theme, {
+  required int depth,
+  required bool onActivePath,
+  required String summary,
+  required String roleLabel,
+  required VoidCallback onSelect,
+}) => BistreSpacing.steb((depth.clamp(0, 4) * 14).toDouble(), 3, 0, 3).pad(
+  BistreInteractive(
+    semanticsLabel: '$roleLabel: $summary',
+    selected: onActivePath,
+    showDefaultFocusRing: false,
+    onTap: onSelect,
+    builder: (_, hovered, focused) => bistrePanel(
+      hovered
+          ? theme.hoverTint
+          : onActivePath
+          ? theme.bgSurface.withValues(alpha: 0.72)
+          : null,
+      radius: BistreRadius.card,
+      border: focused
+          ? theme.accentBrass
+          : onActivePath
+          ? theme.accentBrass.withValues(alpha: 0.55)
+          : theme.borderHairline.withValues(alpha: 0.6),
+      borderWidth: focused ? 1.5 : 1,
+      child: BistreSpacing.xy(10, 8).pad(
+        Row(
+          spacing: 9,
+          children: [
+            SizedBox(
+              width: 7,
+              height: 7,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: onActivePath
+                      ? theme.accentBrass
+                      : theme.inkMuted.withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkText(
-                        roleLabel,
-                        role: InkTextRole.captionMeta,
-                        color: onActivePath
-                            ? theme.accentBrass
-                            : theme.inkMuted,
-                      ),
-                      const SizedBox(height: 2),
-                      InkText(
-                        summary,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                InkText.caption(
+                  roleLabel,
+                  color: onActivePath ? theme.accentBrass : theme.inkMuted,
+                ),
+                InkText.compact(
+                  summary,
+                  color: theme.inkPrimary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
-            ),
-          ),
+            ).exp,
+          ],
         ),
       ),
-    );
-  }
-}
+    ),
+  ),
+);

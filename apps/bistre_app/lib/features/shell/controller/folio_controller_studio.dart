@@ -19,16 +19,22 @@ mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
 
   bool get sessionTreeOpen => prefs.sessionTreeOpen;
-
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
-
+  bool get rewindMenuOpen => prefs.rewindMenuOpen;
+  String? get rewindCheckpointId => prefs.rewindCheckpointId;
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
-
   List<EngineNode> get allThreadNodes => threadStore.nodes;
+  Map<String, List<String>> get shellPrefixAllowlist =>
+      threadStore.shellPrefixAllowlist;
+  Future<void> refreshShellPrefixAllowlist() =>
+      reloadShellPrefixAllowlist(this);
+  Future<void> removeShellPrefixAllowlistEntry(String ws, String p) =>
+      persistShellPrefixAllowlistUpdate(this, ws, p);
+  Future<void> clearShellPrefixAllowlist() =>
+      persistShellPrefixAllowlistUpdate(this);
 
   void openSessionTree({bool onlyUserPrompts = false}) {
-    // Load lightweight tree outline (`A-076`) instead of paging full message bodies into RAM.
     unawaited(refreshTreeOutline());
     prefs.sessionTreeOpen = true;
     prefs.sessionTreePromptsOnly = onlyUserPrompts;
@@ -40,6 +46,30 @@ mixin FolioStudioMixin on FolioControllerBase {
     if (!prefs.sessionTreeOpen) return;
     prefs.sessionTreeOpen = false;
     notify(StoreMask.prefs);
+  }
+
+  void openRewindMenu({String? checkpointId}) {
+    unawaited(refreshCheckpoints());
+    prefs.rewindMenuOpen = true;
+    prefs.rewindCheckpointId = checkpointId;
+    prefs.commandPaletteOpen = false;
+    notify(StoreMask.prefs);
+  }
+
+  /// Refreshes thread checkpoints and nodes after a confirmed turn or checkpoint rewind.
+  Future<void> applyRewindResult(EngineRewindResult res) async {
+    final active = threadStore.activeThread;
+    if (active == null || session.disposed) return;
+    threadStore.checkpoints = await gateway.listCheckpoints(active.id);
+    if (res.conversationRewound) {
+      threadStore.nodes = await gateway.listNodes(active.id);
+      threadStore.branchSelectionVersion++;
+      threadStore.branchGeneration++;
+    }
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+    showToast(L10nKey.rewindToastDone);
+    notify(StoreMask.thread | StoreMask.prefs);
   }
 
   /// Selects every ancestor branch index needed so `targetNodeId` appears on the active visible branch.
@@ -106,15 +136,14 @@ mixin FolioStudioMixin on FolioControllerBase {
     super.dispose();
   }
 
-  void attachInlineFileComment(String filePath, String lineRange) {
-    final cleanRange = lineRange.trim();
-    final ref = cleanRange.isEmpty ? '@$filePath' : '@$filePath:$cleanRange';
+  void attachInlineFileComment(String p, String range) {
+    final r = range.trim(), ref = r.isEmpty ? '@$p' : '@$p:$r';
     addAttachment(
       ComposerAttachment(
         id: 'ref_${DateTime.now().millisecondsSinceEpoch}',
         name: ref,
         mimeType: 'text/plain',
-        path: filePath,
+        path: p,
         inlineReference: ref,
       ),
     );
@@ -124,14 +153,15 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String title,
     required String filterLabel,
   }) async {
-    final targetThreadId = threadStore.activeThread?.id;
-    final path = await BistreDesktopHost.pickLocalFile(
+    final tid = threadStore.activeThread?.id;
+    final p = await BistreDesktopHost.pickLocalFile(
       title: title,
       filterLabel: filterLabel,
       filterSpec: kComposerAttachmentFilterSpec,
     );
-    if (session.disposed || path == null || path.trim().isEmpty) return;
-    attachLocalFile(path, threadId: targetThreadId);
+    if (!session.disposed && p != null && p.trim().isNotEmpty) {
+      attachLocalFile(p, threadId: tid);
+    }
   }
 
   /// Ctrl+V in the composer. Returns the text to type, or null when the clipboard became
@@ -142,10 +172,10 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardOr<String?>(null, () async {
+    return guardNullable<String>(() async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+      final copied = await runNonFatal(
         'clipboard_attachments',
         BistreDesktopHost.clipboardAttachments,
         null,
@@ -171,17 +201,15 @@ mixin FolioStudioMixin on FolioControllerBase {
         targetThreadId,
       );
       return null;
-    }, threadId: targetThreadId);
+    }, targetThreadId);
   }
 
-  /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).
-  /// Fails closed on empty, oversized, or unrecognised payloads without mutating composer text.
   Future<bool> attachInsertedImage({
     required String mimeType,
     required Uint8List? bytes,
     required String imageFileName,
   }) async {
-    final targetThreadId = threadStore.activeThread?.id;
+    final tid = threadStore.activeThread?.id;
     final ext = validateInsertedImagePayload(
       this,
       mimeType: mimeType,
@@ -189,91 +217,78 @@ mixin FolioStudioMixin on FolioControllerBase {
     );
     if (ext == null) return false;
     try {
-      return await _stageAndAttachPasted(
-        '$imageFileName.$ext',
-        bytes!,
-        targetThreadId,
-      );
+      return await _stageAndAttachPasted('$imageFileName.$ext', bytes!, tid);
     } catch (e) {
-      fail(e, threadId: targetThreadId);
+      fail(e, threadId: tid);
       showToast(L10nKey.toastImageAttachFailed, tone: ToastTone.error);
       return false;
     }
   }
 
-  /// Stages pasted bytes in Bistre's private owner-only temp directory and attaches the file.
   Future<bool> _stageAndAttachPasted(
     String name,
     List<int> bytes,
-    String? threadId,
+    String? tid,
   ) async {
-    final staging = PastedFileStaging.forOwner(
-      this,
-      dataDir: session.bootDataDir,
-    );
-    final written = await staging.stageBytes(
+    final s = PastedFileStaging.forOwner(this, dataDir: session.bootDataDir);
+    final w = await s.stageBytes(
       bytes,
       fileName: name,
       markPendingAttach: true,
     );
     if (session.disposed) {
-      unawaited(staging.unlink(written));
+      unawaited(s.unlink(w));
       return false;
     }
-    attachLocalFile(written, threadId: threadId, displayName: name);
+    attachLocalFile(w, threadId: tid, displayName: name);
     return true;
   }
 
-  /// Adds a local file to the message being written (picked, dropped, or pasted), its kind
-  /// taken from the extension.
   void attachLocalFile(String path, {String? threadId, String? displayName}) {
     final clean = path.trim();
     if (clean.isEmpty) return;
-    final targetThreadId = threadId ?? threadStore.activeThread?.id;
-    final trimmedName = displayName?.trim() ?? '';
-    final name = trimmedName.isNotEmpty
-        ? trimmedName
-        : clean.split(RegExp(r'[/\\]')).last;
-    final meta = inferAttachmentFileMeta(name);
+    final tid = threadId ?? threadStore.activeThread?.id;
+    final dn = displayName?.trim() ?? '';
+    final name = dn.isNotEmpty ? dn : clean.split(RegExp(r'[/\\]')).last;
+    final m = inferAttachmentFileMeta(name);
     final id =
         'att_${DateTime.now().millisecondsSinceEpoch}_${++media.attachmentSeq}';
     addAttachment(
       ComposerAttachment(
         id: id,
         name: name,
-        mimeType: meta.mimeType,
+        mimeType: m.mimeType,
         path: clean,
-        isImage: meta.isImage,
+        isImage: m.isImage,
       ),
-      threadId: targetThreadId,
+      threadId: tid,
     );
-    unawaited(_populateAttachmentSize(id, clean, threadId: targetThreadId));
+    unawaited(_populateAttachmentSize(id, clean, threadId: tid));
   }
 
   Future<void> _populateAttachmentSize(
     String id,
     String path, {
     String? threadId,
-  }) => runNonFatal<void>('attachment_size', () async {
+  }) => nonFatalVoid('attachment_size', () async {
     final size = await File(path).length();
     if (session.disposed) return;
     if (media.updateAttachmentSizeFor(threadId, id, size)) {
       notify(StoreMask.media);
     }
-  }, null);
+  });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
       runNonFatal('provider_overrides_load', () async {
         final raw = await gateway.getKvMeta('provider.overrides:$providerId');
         if (raw == null || raw.trim().isEmpty) return ('', '');
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) {
-          return (
-            decoded['headers_json'] as String? ?? '',
-            decoded['body_json'] as String? ?? '',
-          );
-        }
-        return ('', '');
+        return switch (jsonDecode(raw)) {
+          final Map<String, Object?> m => (
+            m['headers_json'] as String? ?? '',
+            m['body_json'] as String? ?? '',
+          ),
+          _ => ('', ''),
+        };
       }, ('', ''));
 
   Future<void> saveProviderOverrides({
@@ -315,14 +330,21 @@ mixin FolioStudioMixin on FolioControllerBase {
     threadId: threadId,
   );
 
-  Future<void> _mutateMemory(
+  Future<void> _mutateCatalog(
     Future<void> Function() action, {
+    bool cron = false,
     L10nKey? toast,
   }) => guardVoid(() async {
     await action();
-    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-      await gateway.listMemoryEntries(),
-    );
+    if (cron) {
+      catalog.cronJobs = catalog.pendingDeletes.filterCron(
+        await gateway.listCronJobs(),
+      );
+    } else {
+      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
+        await gateway.listMemoryEntries(),
+      );
+    }
     if (toast != null) showToast(toast);
     invalidateContextUsage();
     notify(StoreMask.catalog);
@@ -334,7 +356,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   }) async {
     final clean = content.trim();
     if (clean.isEmpty) return;
-    await _mutateMemory(
+    await _mutateCatalog(
       () => gateway.upsertMemoryEntry(
         scope: scope,
         scopeId: 'default',
@@ -345,44 +367,34 @@ mixin FolioStudioMixin on FolioControllerBase {
     );
   }
 
-  Future<void> toggleMemoryPinned(EngineMemoryEntry entry) => _mutateMemory(
+  Future<void> toggleMemoryPinned(EngineMemoryEntry e) => _mutateCatalog(
     () => gateway.upsertMemoryEntry(
-      id: entry.id,
-      scope: entry.scope,
-      scopeId: entry.scopeId,
-      key: entry.key,
-      content: entry.content,
-      pinned: !entry.pinned,
+      id: e.id,
+      scope: e.scope,
+      scopeId: e.scopeId,
+      key: e.key,
+      content: e.content,
+      pinned: !e.pinned,
     ),
   );
 
-  Future<void> deleteMemoryEntry(String entryId) async =>
-      catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
+  Future<void> deleteMemoryEntry(String id) async =>
+      catalog.pendingDeletes.deleteMemoryEntry(this, id);
 
-  Future<String> loadSkillBody(String skillPath) =>
+  Future<String> loadSkillBody(String p) =>
       threadStore.workspaceRootPath.isEmpty
       ? Future<String>.value('')
       : runNonFatal(
           'skill_body',
-          () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+          () => gateway.loadSkillBody(threadStore.workspaceRootPath, p),
           '',
         );
-
-  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
-      guardVoid(() async {
-        await action();
-        catalog.cronJobs = catalog.pendingDeletes.filterCron(
-          await gateway.listCronJobs(),
-        );
-        if (toast != null) showToast(toast);
-        notify(StoreMask.catalog);
-      });
 
   Future<void> createCronJob({
     required String name,
     required String scheduleExpr,
     required String prompt,
-  }) => _mutateCron(
+  }) => _mutateCatalog(
     () => gateway.upsertCronJob(
       EngineCronJob(
         name: name.trim(),
@@ -394,11 +406,12 @@ mixin FolioStudioMixin on FolioControllerBase {
         useWorktree: prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
       ),
     ),
+    cron: true,
     toast: L10nKey.toastSettingsSaved,
   );
 
   Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
-      _mutateCron(
+      _mutateCatalog(
         () => gateway.upsertCronJob(
           EngineCronJob(
             id: job.id,
@@ -416,6 +429,7 @@ mixin FolioStudioMixin on FolioControllerBase {
             lastStatus: job.lastStatus,
           ),
         ),
+        cron: true,
       );
 
   Future<void> deleteCronJob(String jobId) async =>
@@ -432,6 +446,8 @@ mixin FolioStudioMixin on FolioControllerBase {
     String? threadId,
     String? runId,
     bool scoped = false,
+    String? feedback,
+    bool saveAllowlist = false,
   }) => runRespondToolApproval(
     this,
     callId: callId,
@@ -440,6 +456,8 @@ mixin FolioStudioMixin on FolioControllerBase {
     threadId: threadId,
     runId: runId,
     scoped: scoped,
+    feedback: feedback,
+    saveAllowlist: saveAllowlist,
   );
 
   // --- Next Request Inspector & Draft Reply ---
@@ -448,27 +466,22 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   String? get inspectedRequestError => threadStore.inspectedRequestError;
 
-  Future<void> _loadInspectedRequest(String threadId) async {
-    try {
-      final req = await gateway.inspectNextRequest(
-        threadId: threadId,
-        draft: '',
-      );
-      if (session.disposed || threadStore.activeThread?.id != threadId) return;
-      threadStore.inspectedRequest = req;
-      threadStore.inspectedRequestError = null;
-    } catch (e) {
-      if (session.disposed || threadStore.activeThread?.id != threadId) return;
-      threadStore.inspectedRequest = null;
-      threadStore.inspectedRequestError = FolioControllerBase.extractDiagKey(e);
-    }
-  }
-
   Future<void> refreshPromptInspector() async {
-    final active = threadStore.activeThread;
-    if (active == null) return;
+    final tid = threadStore.activeThread?.id;
+    if (tid == null) return;
     await guardVoid(() async {
-      await _loadInspectedRequest(active.id);
+      try {
+        final req = await gateway.inspectNextRequest(threadId: tid, draft: '');
+        if (session.disposed || threadStore.activeThread?.id != tid) return;
+        threadStore.inspectedRequest = req;
+        threadStore.inspectedRequestError = null;
+      } catch (e) {
+        if (session.disposed || threadStore.activeThread?.id != tid) return;
+        threadStore.inspectedRequest = null;
+        threadStore.inspectedRequestError = FolioControllerBase.extractDiagKey(
+          e,
+        );
+      }
       notify(StoreMask.thread);
     });
   }

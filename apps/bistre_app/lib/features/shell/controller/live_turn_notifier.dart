@@ -51,14 +51,9 @@ class LiveTurn {
   }) : _text = text,
        _thinking = thinking;
 
-  final String threadId;
-  final String nodeId;
-  final String _text;
-  final String _thinking;
-  final int textVersion;
-  final int thinkingVersion;
-  final LiveTextRope? textRope;
-  final LiveTextRope? thinkingRope;
+  final String threadId, nodeId, _text, _thinking;
+  final int textVersion, thinkingVersion;
+  final LiveTextRope? textRope, thinkingRope;
 
   String get text => textRope?.text ?? _text;
   String get thinking => thinkingRope?.text ?? _thinking;
@@ -70,9 +65,7 @@ class LiveTurn {
 
   /// Precomputed whitespace-delimited word counts maintained incrementally by [LiveTurnNotifier]
   /// so streaming UI status bars never rescan the full buffer every 16 ms frame.
-  final int? textWordCount;
-  final int? thinkingWordCount;
-  final int? thinkingStartedAtMs;
+  final int? textWordCount, thinkingWordCount, thinkingStartedAtMs;
 
   /// Wall-clock start of the outer run (preserved across multi-step tool hops).
   final int? runStartedAtMs;
@@ -166,17 +159,13 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   final ChunkedPendingQueue _pendingThinkingBuf = ChunkedPendingQueue();
   final ChunkedTextAccumulator _publishedText = ChunkedTextAccumulator();
   final ChunkedTextAccumulator _publishedThinking = ChunkedTextAccumulator();
-  int _textVersion = 0;
-  int _thinkingVersion = 0;
-  int _textWordCount = 0;
-  bool _textInWord = false;
+  int _textVersion = 0, _thinkingVersion = 0, _textWordCount = 0;
   int _thinkingWordCount = 0;
-  bool _thinkingInWord = false;
+  bool _textInWord = false, _thinkingInWord = false;
   int? _frameCallbackId;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
-  double _carryText = 0;
-  double _carryThinking = 0;
+  double _carryText = 0, _carryThinking = 0;
 
   static bool _never() => false;
 

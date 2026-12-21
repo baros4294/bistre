@@ -21,19 +21,20 @@ class UsageByPurposeSection extends StatefulWidget {
   State<UsageByPurposeSection> createState() => _UsageByPurposeSectionState();
 }
 
+/// Maps a spend purpose enum value to its localized label key.
+L10nKey spendPurposeLabel(EngineSpendPurpose purpose) => switch (purpose) {
+  EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
+  EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
+  EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
+  EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
+  EngineSpendPurpose.translation =>
+    L10nKey.settingsDefaultModelsUsageTranslation,
+  EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
+};
+
 class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
   late final Future<List<EnginePurposeUsage>?> _usage = widget.controller
       .loadUsageByPurpose();
-
-  static L10nKey _label(EngineSpendPurpose purpose) => switch (purpose) {
-    EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-    EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-    EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-    EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-    EngineSpendPurpose.translation =>
-      L10nKey.settingsDefaultModelsUsageTranslation,
-    EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -42,29 +43,20 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
     return FutureBuilder<List<EnginePurposeUsage>?>(
       future: _usage,
       builder: (context, snap) {
-        final rows = snap.data ?? const <EnginePurposeUsage>[];
+        final rows = snap.data ?? const [];
         if (rows.isEmpty) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s24),
-          child: BistreSettingsSection(
+        return BistreSpacing.only(t: BistreSpacing.s24).pad(
+          BistreSettingsSection(
             title: l10n.t(L10nKey.settingsDefaultModelsUsageHeading),
             children: [
               for (final u in rows)
                 BistreSettingRow(
-                  label: l10n.t(_label(u.purpose)),
-                  trailing: InkText(
-                    l10n.t(
-                      L10nKey.settingsDefaultModelsUsageValue,
-                      <String, Object?>{
-                        'requests': u.requests,
-                        'cost': formatMicrosUsd(
-                          u.costMicros,
-                          showSubCent: true,
-                          isolateLtr: l10n.textDirection == TextDirection.rtl,
-                        ),
-                      },
-                    ),
-                    role: InkTextRole.captionMeta,
+                  label: l10n.t(spendPurposeLabel(u.purpose)),
+                  trailing: InkText.caption(
+                    l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
+                      'requests': u.requests,
+                      'cost': formatLocalizedUsd(l10n, u.costMicros),
+                    }),
                     color: theme.inkSecondary,
                   ),
                 ),

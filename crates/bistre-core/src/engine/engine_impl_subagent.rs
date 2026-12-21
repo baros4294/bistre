@@ -6,39 +6,82 @@ use bistre_protocol::{
     ToolApprovalDecision, WorktreeConflictResult,
 };
 
+use super::engine_impl::async_methods;
 use crate::agent::subagent::{control, worktree};
 use crate::events::emit;
 use crate::off_worker::off_worker;
 use crate::{BoxFuture, InProcessEngine};
 
 impl InProcessEngine {
-    pub fn list_subagent_transcript(
-        &self,
-        sub_run_id: String,
-        cursor: Option<u32>,
-        mode: SubagentInspectMode,
-        step_range: Option<(u32, u32)>,
-        max_chars: Option<u32>,
-    ) -> BoxFuture<'_, BistreResult<SubagentTranscriptSlice>> {
-        Box::pin(off_worker(&self.storage, move |s| {
-            control::list_subagent_transcript(s, &sub_run_id, cursor, mode, step_range, max_chars)
-        }))
+    async_methods! {
+        self.list_subagent_transcript(sub_run_id: String, cursor: Option<u32>, mode: SubagentInspectMode, step_range: Option<(u32, u32)>, max_chars: Option<u32>) -> SubagentTranscriptSlice => off_worker(&self.storage, move |s| control::list_subagent_transcript(s, &sub_run_id, cursor, mode, step_range, max_chars)).await;
+        self.control_subagent(request: SubagentControlRequest) -> SubagentControlResult => control::control_subagent(&self.storage, &self.events_tx, &self.subagent_registry, &self.bg_tasks, control::ControlActor::User, &request);
+        self.respond_tool_approval_scoped(thread_id: String, run_id: String, call_id: String, decision: ToolApprovalDecision) -> bool => self.respond_tool_approval(thread_id, run_id, call_id, decision.into()).await;
+        self.gc_subagent_worktrees() -> u32 => worktree::gc_expired_subagent_worktrees(&self.storage, &self.data_dir, std::time::Duration::from_hours(24)).await;
+        self.list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry> => {
+            let data_dir = self.data_dir.clone();
+            off_worker(&self.storage, move |s| {
+                let roots = crate::projects::workspace_roots_for(s, thread_id.as_deref())?;
+                crate::context::skills::list_skills_state(s, &data_dir, &roots, thread_id.as_deref())
+            }).await
+        };
+        self.set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry => {
+            let (data_dir, events_tx) = (self.data_dir.clone(), self.events_tx.clone());
+            off_worker(&self.storage, move |s| {
+                let roots = crate::projects::workspace_roots_for(s, thread_id.as_deref())?;
+                let updated = crate::context::skills::set_skill_enabled(s, &data_dir, &roots, &slug, enabled, thread_id.as_deref())?;
+                emit(&events_tx, EngineEvent::ContextStateInvalidated { thread_id, domain: "skills".to_owned() });
+                Ok(updated)
+            }).await
+        };
     }
 
-    pub fn control_subagent(
+    fn resolve_subagent_worktree(
         &self,
-        request: SubagentControlRequest,
-    ) -> BoxFuture<'_, BistreResult<SubagentControlResult>> {
-        Box::pin(async move {
-            control::control_subagent(
-                &self.storage,
-                &self.events_tx,
-                &self.subagent_registry,
-                &self.bg_tasks,
-                control::ControlActor::User,
-                &request,
-            )
-        })
+        sub_run_id: &str,
+        fallback_data_dir: bool,
+    ) -> BistreResult<(std::path::PathBuf, std::path::PathBuf)> {
+        let run = self
+            .storage
+            .get_agent_run(sub_run_id)?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let roots = crate::projects::workspace_roots_for(&self.storage, Some(&run.thread_id))?;
+        let repo_root = match roots.first().cloned() {
+            Some(root) => root,
+            None if fallback_data_dir => self.data_dir.clone(),
+            None => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::StorageNotFound,
+                    "no_workspace",
+                ));
+            }
+        };
+        let wt_dir = self
+            .data_dir
+            .join(worktree::SUBAGENT_WORKTREES_DIR)
+            .join(format!("wt-{sub_run_id}"));
+        Ok((repo_root, wt_dir))
+    }
+
+    fn emit_subagent_status(
+        &self,
+        sub_run_id: &str,
+        status: RunStatus,
+        stop_reason: Option<&str>,
+    ) -> BistreResult<()> {
+        let updated = self.storage.update_agent_run(
+            sub_run_id.to_owned(),
+            bistre_storage::AgentRunUpdate {
+                status: Some(status),
+                stop_reason: stop_reason.map(|s| Some(s.to_owned())),
+                ..bistre_storage::AgentRunUpdate::default()
+            },
+        )?;
+        emit(
+            &self.events_tx,
+            EngineEvent::RunStateChanged { run: updated },
+        );
+        Ok(())
     }
 
     pub fn manage_subagent_worktree(
@@ -47,30 +90,22 @@ impl InProcessEngine {
         sub_run_id: Option<String>,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
+            let need_id = || {
+                sub_run_id.ok_or_else(|| {
+                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_sub_run_id")
+                })
+            };
             match action.trim().to_ascii_lowercase().as_str() {
-                "apply" => {
-                    let id = sub_run_id.ok_or_else(|| {
-                        BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_sub_run_id")
-                    })?;
-                    self.apply_subagent_worktree(id).await
-                }
-                "discard" => {
-                    let id = sub_run_id.ok_or_else(|| {
-                        BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_sub_run_id")
-                    })?;
-                    self.discard_subagent_worktree(id).await
-                }
-                "gc" => {
-                    let pruned = self.gc_subagent_worktrees().await?;
-                    Ok(WorktreeConflictResult {
-                        sub_run_id: String::new(),
-                        status: RunStatus::Completed,
-                        applied: false,
-                        discarded: true,
-                        unified_diff: None,
-                        message: pruned.to_string(),
-                    })
-                }
+                "apply" => self.apply_subagent_worktree(need_id()?).await,
+                "discard" => self.discard_subagent_worktree(need_id()?).await,
+                "gc" => Ok(WorktreeConflictResult {
+                    sub_run_id: String::new(),
+                    status: RunStatus::Completed,
+                    applied: false,
+                    discarded: true,
+                    unified_diff: None,
+                    message: self.gc_subagent_worktrees().await?.to_string(),
+                }),
                 _ => Err(BistreError::with_detail(
                     DiagnosticKey::InvalidInput,
                     "unknown_worktree_action",
@@ -79,34 +114,12 @@ impl InProcessEngine {
         })
     }
 
-    pub fn respond_tool_approval_scoped(
-        &self,
-        thread_id: String,
-        run_id: String,
-        call_id: String,
-        decision: ToolApprovalDecision,
-    ) -> BoxFuture<'_, BistreResult<bool>> {
-        self.respond_tool_approval(thread_id, run_id, call_id, decision)
-    }
-
     pub fn apply_subagent_worktree(
         &self,
         sub_run_id: String,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
-        let data_dir = self.data_dir.clone();
-        let events_tx = self.events_tx.clone();
         Box::pin(async move {
-            let run = self
-                .storage
-                .get_agent_run(&sub_run_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let roots = crate::projects::workspace_roots_for(&self.storage, Some(&run.thread_id))?;
-            let repo_root = roots.first().cloned().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
-            let wt_dir = data_dir
-                .join(worktree::SUBAGENT_WORKTREES_DIR)
-                .join(format!("wt-{sub_run_id}"));
+            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, false)?;
             let state = worktree::SubagentWorktreeState {
                 sub_run_id: sub_run_id.clone(),
                 source_root: repo_root.display().to_string(),
@@ -114,54 +127,40 @@ impl InProcessEngine {
                 base_commit_sha: None,
                 used_git_worktree: true,
             };
-            let outcome = worktree::apply_worktree_diff(&state).await?;
-            let (status, applied, unified_diff, message) = match outcome {
-                worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
-                    worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
-                    let updated = self.storage.update_agent_run(
-                        sub_run_id.clone(),
-                        bistre_storage::AgentRunUpdate {
-                            status: Some(RunStatus::Completed),
-                            ..bistre_storage::AgentRunUpdate::default()
-                        },
-                    )?;
-                    emit(&events_tx, EngineEvent::RunStateChanged { run: updated });
-                    (
-                        RunStatus::Completed,
-                        true,
-                        Some(unified_diff),
-                        "Applied subagent worktree diff.".to_owned(),
-                    )
-                }
-                worktree::WorktreeApplyOutcome::NoChanges => {
-                    worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
-                    (
-                        RunStatus::Completed,
-                        true,
-                        None,
-                        "No changes to apply.".to_owned(),
-                    )
-                }
-                worktree::WorktreeApplyOutcome::ConflictPreserved {
-                    unified_diff,
-                    reason,
-                } => {
-                    let updated = self.storage.update_agent_run(
-                        sub_run_id.clone(),
-                        bistre_storage::AgentRunUpdate {
-                            status: Some(RunStatus::ConflictPreserved),
-                            ..bistre_storage::AgentRunUpdate::default()
-                        },
-                    )?;
-                    emit(&events_tx, EngineEvent::RunStateChanged { run: updated });
-                    (
-                        RunStatus::ConflictPreserved,
-                        false,
-                        Some(unified_diff),
+            let (status, applied, unified_diff, message) =
+                match worktree::apply_worktree_diff(&state).await? {
+                    worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
+                        worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+                        self.emit_subagent_status(&sub_run_id, RunStatus::Completed, None)?;
+                        (
+                            RunStatus::Completed,
+                            true,
+                            Some(unified_diff),
+                            "Applied subagent worktree diff.".to_owned(),
+                        )
+                    }
+                    worktree::WorktreeApplyOutcome::NoChanges => {
+                        worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+                        (
+                            RunStatus::Completed,
+                            true,
+                            None,
+                            "No changes to apply.".to_owned(),
+                        )
+                    }
+                    worktree::WorktreeApplyOutcome::ConflictPreserved {
+                        unified_diff,
                         reason,
-                    )
-                }
-            };
+                    } => {
+                        self.emit_subagent_status(&sub_run_id, RunStatus::ConflictPreserved, None)?;
+                        (
+                            RunStatus::ConflictPreserved,
+                            false,
+                            Some(unified_diff),
+                            reason,
+                        )
+                    }
+                };
             Ok(WorktreeConflictResult {
                 sub_run_id,
                 status,
@@ -177,28 +176,14 @@ impl InProcessEngine {
         &self,
         sub_run_id: String,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
-        let data_dir = self.data_dir.clone();
-        let events_tx = self.events_tx.clone();
         Box::pin(async move {
-            let run = self
-                .storage
-                .get_agent_run(&sub_run_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let roots = crate::projects::workspace_roots_for(&self.storage, Some(&run.thread_id))?;
-            let repo_root = roots.first().cloned().unwrap_or_else(|| data_dir.clone());
-            let worktree_dir = data_dir
-                .join(worktree::SUBAGENT_WORKTREES_DIR)
-                .join(format!("wt-{sub_run_id}"));
-            worktree::discard_subagent_worktree(&repo_root, &worktree_dir).await?;
-            let updated = self.storage.update_agent_run(
-                sub_run_id.clone(),
-                bistre_storage::AgentRunUpdate {
-                    status: Some(RunStatus::Cancelled),
-                    stop_reason: Some(Some("worktree_discarded".to_owned())),
-                    ..bistre_storage::AgentRunUpdate::default()
-                },
+            let (repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+            worktree::discard_subagent_worktree(&repo_root, &wt_dir).await?;
+            self.emit_subagent_status(
+                &sub_run_id,
+                RunStatus::Cancelled,
+                Some("worktree_discarded"),
             )?;
-            emit(&events_tx, EngineEvent::RunStateChanged { run: updated });
             Ok(WorktreeConflictResult {
                 sub_run_id,
                 status: RunStatus::Cancelled,
@@ -208,58 +193,5 @@ impl InProcessEngine {
                 message: "Discarded subagent worktree.".to_owned(),
             })
         })
-    }
-
-    pub fn gc_subagent_worktrees(&self) -> BoxFuture<'_, BistreResult<u32>> {
-        let data_dir = self.data_dir.clone();
-        let storage = self.storage.clone();
-        Box::pin(async move {
-            worktree::gc_expired_subagent_worktrees(
-                &storage,
-                &data_dir,
-                std::time::Duration::from_hours(24),
-            )
-            .await
-        })
-    }
-
-    pub fn list_skills_state(
-        &self,
-        thread_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<Vec<SkillStateEntry>>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let roots = crate::projects::workspace_roots_for(s, thread_id.as_deref())?;
-            crate::context::skills::list_skills_state(s, &data_dir, &roots, thread_id.as_deref())
-        }))
-    }
-
-    pub fn set_skill_enabled(
-        &self,
-        slug: String,
-        enabled: bool,
-        thread_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<SkillStateEntry>> {
-        let data_dir = self.data_dir.clone();
-        let events_tx = self.events_tx.clone();
-        Box::pin(off_worker(&self.storage, move |s| {
-            let roots = crate::projects::workspace_roots_for(s, thread_id.as_deref())?;
-            let updated = crate::context::skills::set_skill_enabled(
-                s,
-                &data_dir,
-                &roots,
-                &slug,
-                enabled,
-                thread_id.as_deref(),
-            )?;
-            emit(
-                &events_tx,
-                EngineEvent::ContextStateInvalidated {
-                    thread_id,
-                    domain: "skills".to_owned(),
-                },
-            );
-            Ok(updated)
-        }))
     }
 }

@@ -14,7 +14,7 @@ import 'code_wrap_scope.dart';
 /// appends only newly completed lines on `\n` in `O(delta)` and paints the active partial line in base style.
 final class OpenTailHighlightCache {
   String _linesText = '';
-  final List<InlineSpan> _lineSpans = <InlineSpan>[];
+  final List<InlineSpan> _lineSpans = [];
   TextSpan? _linesSpan;
   Object? _styleKey;
 
@@ -84,7 +84,7 @@ final class OpenTailHighlightCache {
     return activeLine.isEmpty
         ? _linesSpan!
         : TextSpan(
-            children: <InlineSpan>[
+            children: [
               _linesSpan!,
               TextSpan(text: activeLine, style: resolveCodeBaseStyle(theme)),
             ],
@@ -144,7 +144,7 @@ final class CodeLangLabelCache {
     final langToken = language.isEmpty
         ? l10n.t(L10nKey.modeCode)
         : (isolateLang ? l10n.isolateLtr(language) : language);
-    return _label = l10n.t(L10nKey.chatCodeHeader, <String, Object?>{
+    return _label = l10n.t(L10nKey.chatCodeHeader, {
       'language': langToken,
       'count': lineCount,
     });
@@ -153,19 +153,17 @@ final class CodeLangLabelCache {
 
 /// Maintains completed immutable code chunks and the live tail widget for `FencedCodeCard`.
 final class CodeChunkController {
-  final List<String> _completedTexts = <String>[];
-  final List<Widget> completedChunks = <Widget>[];
+  final List<String> _completedTexts = [];
+  final List<Widget> completedChunks = [];
   final OpenTailHighlightCache _openTailCache = OpenTailHighlightCache();
 
   Object? _chunkStyleKey;
   LiveTextRope? _lastRope;
   int _lastRopeBase = -1;
   int _completeOffset = 0;
-  String _completeHead = '';
-  String _completeTail = '';
+  String _completeHead = '', _completeTail = '';
   int lineCount = 1;
-  int completedVersion = 0;
-  int tailVersion = 0;
+  int completedVersion = 0, tailVersion = 0;
   String _tailText = '';
   bool _tailWasOpen = false;
   Widget? tailWidget;

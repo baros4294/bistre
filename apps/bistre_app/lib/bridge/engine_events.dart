@@ -61,7 +61,7 @@ final class DeltaBatchEvent extends BistreEvent {
     required this.threadId,
     required this.nodeId,
     required this.textDelta,
-    this.chunks = const <DeltaChunk>[],
+    this.chunks = const [],
     super.eventSeq,
     super.daemonEpoch,
   });
@@ -191,10 +191,12 @@ final class ToolApprovalRequestedEvent extends BistreEvent {
     required this.toolName,
     required this.argumentsJson,
     required this.riskTier,
+    this.allowlistPrefix,
     super.eventSeq,
     super.daemonEpoch,
   });
   final String threadId, runId, callId, toolName, argumentsJson, riskTier;
+  final String? allowlistPrefix;
 }
 
 final class ToolExecutionUpdatedEvent extends BistreEvent {

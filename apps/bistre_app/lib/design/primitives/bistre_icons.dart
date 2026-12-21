@@ -87,6 +87,10 @@ enum BistreUiIcon {
     volume || sidebar || reply || rewind || exportIcon => true,
     _ => false,
   };
+
+  /// Shorthand for `BistreIcon(this, size: size, color: color)`.
+  BistreIcon glyph([double size = 16, Color? color]) =>
+      BistreIcon(this, size: size, color: color);
 }
 
 /// Renders one of Bistre's bespoke `.vec` UI icons tinted cleanly to the active ink color.
@@ -142,7 +146,8 @@ class BistreIcon extends StatelessWidget {
 class BistreIconButton extends StatefulWidget {
   const BistreIconButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconBuilder,
     required this.semanticsLabel,
     required this.onPressed,
     this.tooltip,
@@ -153,9 +158,11 @@ class BistreIconButton extends StatefulWidget {
     this.toggled,
     this.expanded,
     this.selected,
-  });
+    this.focusNode,
+  }) : assert(icon != null || iconBuilder != null);
 
-  final BistreUiIcon icon;
+  final BistreUiIcon? icon;
+  final Widget Function(Color color)? iconBuilder;
   final String semanticsLabel;
   final String? tooltip;
   final VoidCallback? onPressed;
@@ -163,6 +170,7 @@ class BistreIconButton extends StatefulWidget {
   final Color? color;
   final bool active;
   final bool? toggled, expanded, selected;
+  final FocusNode? focusNode;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -192,6 +200,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
           message: widget.tooltip ?? widget.semanticsLabel,
           child: BistreInteractive(
             enabled: enabled,
+            focusNode: widget.focusNode,
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
@@ -208,14 +217,13 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       : hovered
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alphaFactor = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
-              final fg = alphaFactor == 1.0
-                  ? baseFg
-                  : baseFg.withValues(alpha: baseFg.a * alphaFactor);
-              final rawBg = widget.active || hovered ? theme.hoverTint : null;
-              final bg = rawBg == null || alphaFactor == 1.0
-                  ? rawBg
-                  : rawBg.withValues(alpha: rawBg.a * alphaFactor);
+              final alpha = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
+              Color scale(Color c) =>
+                  alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
+              final fg = scale(baseFg);
+              final bg = widget.active || hovered
+                  ? scale(theme.hoverTint)
+                  : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),
@@ -229,11 +237,9 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                         : null,
                   ),
                   child: Center(
-                    child: BistreIcon(
-                      widget.icon,
-                      size: widget.size,
-                      color: fg,
-                    ),
+                    child:
+                        widget.iconBuilder?.call(fg) ??
+                        BistreIcon(widget.icon!, size: widget.size, color: fg),
                   ),
                 ),
               );
@@ -410,7 +416,7 @@ class LabIconCatalog {
         }),
   );
 
-  static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
+  static final Map<String, LabIconEntry> _bySlug = {
     for (final e in all) e.slug: e,
   };
 
@@ -476,7 +482,7 @@ class LabIcon extends StatelessWidget {
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = <String, bool>{};
+  static final Map<String, bool> _existsCache = {};
 
   static bool _customIconExists(String path) {
     if (_existsCache.length > 128) _existsCache.clear();
@@ -518,23 +524,17 @@ class LabIcon extends StatelessWidget {
               // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
               color: entry.isMonochromeBrand ? theme.inkPrimary : null,
             )
-          : BistreIcon(
-              BistreUiIcon.server,
-              size: size,
-              color: theme.inkSecondary,
-            );
+          : BistreUiIcon.server.glyph(size, theme.inkSecondary);
     }
 
     if (!framed) return mark;
 
     return SizedBox.square(
       dimension: size + 12,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.borderHairline),
-        ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(8),
+        border: theme.borderHairline,
         child: Center(child: mark),
       ),
     );

@@ -48,40 +48,24 @@ enum _AssistantField {
   emoji,
 }
 
-class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
+class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
+    with SettingsControllerListenerMixin<AssistantsSettingsView> {
   String? _selectedId;
-  bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  bool _iconPickerOpen = false;
-  bool _nameRequiredError = false;
-  bool _maxTokensError = false;
-  bool _confirmDiscard = false;
+  bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
+  bool _iconPickerOpen = false, _nameRequiredError = false;
+  bool _maxTokensError = false, _confirmDiscard = false;
 
-  final _ctrls = List.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _AssistantField.values.length,
-    (_) => TextEditingController(),
-    growable: false,
   );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
-    _AssistantField.values.length,
-    (_) => FocusNode(),
-    growable: false,
-  );
+  TextEditingController _ctrl(_AssistantField f) => _fields.ctrl(f);
+  FocusNode _node(_AssistantField f) => _fields.node(f);
 
-  TextEditingController _ctrl(_AssistantField f) => _ctrls[f.index];
-  FocusNode _node(_AssistantField f) => _focus[f.index];
-
-  String _iconSlug = '';
-  String _defaultProviderId = '';
-  int? _temperatureMilli;
-  int? _topPMilli;
+  String _iconSlug = '', _defaultProviderId = '';
+  int? _temperatureMilli, _topPMilli;
   AssistantToolConfig _toolConfig = AssistantToolConfig.empty;
-  String _syncedName = '';
-  String _syncedSubtitle = '';
-  String _syncedPrompt = '';
-  String _syncedModel = '';
-  String _syncedMaxTokens = '';
+  String _syncedName = '', _syncedSubtitle = '', _syncedPrompt = '';
+  String _syncedModel = '', _syncedMaxTokens = '';
 
   bool get _isDirty {
     if (_creating) {
@@ -111,10 +95,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   }
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
     if (widget.inlineModal) {
       widget.controller.prefs.assistantEditorCloseGuard = _handleCloseAttempt;
     }
@@ -143,16 +135,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   @override
   void didUpdateWidget(covariant AssistantsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
-    rebindBackHandler(
-      oldWidget.onRegisterBackHandler,
-      widget.onRegisterBackHandler,
-      _handleMobileBack,
-    );
     if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
       _mobileShowingDetail = true;
     }
@@ -175,7 +157,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   EngineAssistant? _selectedAssistant(FolioController ctrl) =>
       ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     if (widget.controller.prefs.pendingSettingsAnchorKey != null &&
         !_mobileShowingDetail) {
@@ -205,9 +188,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (widget.inlineModal) {
       widget.controller.prefs.assistantEditorCloseGuard = null;
     }
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -241,13 +222,25 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _selectedId = null;
     _creating = true;
     _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
-    for (final c in _ctrls) {
+    for (final c in _fields.ctrls) {
       c.clear();
     }
     _iconSlug = _defaultProviderId = '';
     _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     restoreFocusNextFrame(_node(_AssistantField.name));
+  }
+
+  Future<void> _deleteSelectedAssistant(FolioController ctrl) async {
+    final id = _selectedId;
+    if (id == null) return;
+    final ok = await ctrl.deleteAssistant(id);
+    if (ok && mounted && ctrl.assistants.isNotEmpty) {
+      setState(() {
+        _loadAssistant(ctrl.assistants.first);
+        _mobileShowingDetail = false;
+      });
+    }
   }
 
   void _selectPresetIcon(String slug) => setState(() {
@@ -695,12 +688,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
           const SizedBox(height: BistreSpacing.s8),
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              vertical: BistreSpacing.s8,
-            ),
-            child: _buildActionBar(theme, l10n, ctrl),
-          ),
+          BistreSpacing.symV(BistreSpacing.s8)
+              .pad(_buildActionBar(theme, l10n, ctrl)),
         ],
       ],
     );
@@ -748,20 +737,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           !_creating &&
           _selectedId != null &&
           ctrl.assistants.length > 1)
-        EngravedButton(
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String>('assistant_delete_$_selectedId'),
           label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
           icon: BistreUiIcon.trash,
           iconSize: 13,
-          iconColor: theme.statusErr,
-          onPressed: () async {
-            final ok = await ctrl.deleteAssistant(_selectedId!);
-            if (ok && mounted && ctrl.assistants.isNotEmpty) {
-              setState(() {
-                _loadAssistant(ctrl.assistants.first);
-                _mobileShowingDetail = false;
-              });
-            }
-          },
+          compact: false,
+          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
         ),
     ],
   );

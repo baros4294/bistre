@@ -252,11 +252,15 @@ void main() {
       'agent.workspace_root',
       'agent.web_search',
       'agent.tool_permissions',
+      'agent.shell_prefix_allowlist',
       'agent.mcp_servers',
     });
     wsPending['agent.workspace_root']!.complete('/tmp/ws');
     wsPending['agent.web_search']!.complete('https://search.example.invalid');
     wsPending['agent.tool_permissions']!.complete('{"bash":"allow"}');
+    wsPending['agent.shell_prefix_allowlist']!.complete(
+      '{"/tmp/ws":["cargo test"]}',
+    );
     wsPending['agent.mcp_servers']!.complete(
       jsonEncode(<Map<String, Object?>>[
         <String, Object?>{
@@ -267,11 +271,16 @@ void main() {
         },
       ]),
     );
+    await _drainMicrotasks();
+    expect(wsPending.containsKey('mcp.tools_cache:mcp-1'), isTrue);
+    wsPending['mcp.tools_cache:mcp-1']!.complete('[{"name":"search_docs"}]');
     await wsFuture;
     expect(
       (c.appWorkspaceRootPath, c.webSearchEndpoint, c.mcpServers.single.id),
       ('/tmp/ws', 'https://search.example.invalid', 'mcp-1'),
     );
+    expect(c.shellPrefixAllowlist['/tmp/ws'], <String>['cargo test']);
+    expect(c.catalog.mcpCachedTools['mcp-1'], <String>['search_docs']);
 
     wsPending.clear();
     gw.calls.clear();

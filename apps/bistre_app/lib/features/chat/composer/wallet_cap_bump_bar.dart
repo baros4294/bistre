@@ -30,8 +30,7 @@ class WalletCapBumpBar extends StatefulWidget {
 class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
   final TextEditingController _amountCtrl = TextEditingController();
   final FocusNode _amountFocus = FocusNode();
-  bool _invalid = false;
-  bool _busy = false;
+  bool _invalid = false, _busy = false;
 
   static const List<(String, int)> _presetDeltas = <(String, int)>[
     ('wallet_bump_preset_1', 1000000),
@@ -119,8 +118,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
           children: [
             for (final (keyName, delta) in _presetDeltas)
               EngravedButton(
-                key: ValueKey<String>(keyName),
-                label: l10n.t(L10nKey.chatFixBumpPlusAmount, <String, Object?>{
+                key: ValueKey(keyName),
+                label: l10n.t(L10nKey.chatFixBumpPlusAmount, {
                   'amount': formatMicrosUsd(delta, isolateLtr: rtl),
                 }),
                 compact: true,
@@ -131,7 +130,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
             SizedBox(
               width: inputWidth,
               child: QuillInput(
-                key: const ValueKey<String>('wallet_bump_custom_input'),
+                key: const ValueKey('wallet_bump_custom_input'),
                 controller: _amountCtrl,
                 focusNode: _amountFocus,
                 placeholder: l10n.t(L10nKey.placeholderAmountUsd),
@@ -146,14 +145,14 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
               ),
             ),
             EngravedButton(
-              key: const ValueKey<String>('wallet_bump_apply'),
+              key: const ValueKey('wallet_bump_apply'),
               label: l10n.t(L10nKey.chatFixRaiseAndRetry),
               primary: true,
               compact: true,
               onPressed: _busy ? null : _submitCustom,
             ),
             EngravedButton(
-              key: const ValueKey<String>('wallet_bump_open_settings'),
+              key: const ValueKey('wallet_bump_open_settings'),
               label: l10n.t(L10nKey.chatFixSpendingLimit),
               compact: true,
               onPressed: () =>

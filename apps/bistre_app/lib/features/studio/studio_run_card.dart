@@ -64,14 +64,8 @@ class StudioRunCard extends StatelessWidget {
     final modeKey = runModeKey(run.mode);
     final meta = l10n.joinMeta(<String>[
       if (modeKey != null) l10n.t(modeKey),
-      l10n.t(L10nKey.studioRunStep, <String, Object?>{
-        'step': run.stepIndex + 1,
-      }),
-      formatMicrosUsd(
-        run.costMicros,
-        showSubCent: true,
-        isolateLtr: l10n.textDirection == TextDirection.rtl,
-      ),
+      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+      formatLocalizedUsd(l10n, run.costMicros),
     ]);
     return FolioSurface(
       tone: FolioTone.elevated,
@@ -80,20 +74,16 @@ class StudioRunCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText(
-                  runTitle,
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              InkText.label(
+                runTitle,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
               WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
             ],
           ),
           const SizedBox(height: 4),
-          InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
+          InkText.caption(meta, color: theme.inkMuted),
           if (run.status == 'indeterminate_halt')
             _buildIndeterminateActions(theme, l10n),
         ],
@@ -108,40 +98,35 @@ class StudioRunCard extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 8),
-      InkText(
+      InkText.caption(
         l10n.t(L10nKey.diagRunIndeterminateHalt),
-        role: InkTextRole.captionMeta,
         color: theme.statusErr,
       ),
       const SizedBox(height: 8),
       Row(
         children: [
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioConfirmCompleted),
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: true,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioConfirmCompleted),
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: true,
               ),
             ),
-          ),
+          ).exp,
           const SizedBox(width: 6),
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioRetryStep),
-              primary: true,
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: false,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioRetryStep),
+            primary: true,
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: false,
               ),
             ),
-          ),
+          ).exp,
         ],
       ),
     ],

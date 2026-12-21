@@ -7,7 +7,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
     restrict_file_permissions, unique_sibling_tmp,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::backup::vacuum_into_atomic;
 use crate::boot_snapshot::health_on;
@@ -172,15 +172,11 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
 
 fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
     for table in ["threads", "nodes", "kv_meta"] {
-        let found: Option<String> = conn
-            .query_row(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                [table],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if found.is_none() {
+        if !crate::durability::query_exists(
+            conn,
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            table,
+        )? {
             return Ok(false);
         }
     }

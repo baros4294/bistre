@@ -21,7 +21,7 @@ class HoverHint extends StatefulWidget {
   static int _activeOverlayCount = 0;
   static bool _suppressedUntilMove = false;
   static Offset? _suppressedAtPosition;
-  static final Set<_HoverHintState> _mountedHints = <_HoverHintState>{};
+  static final Set<_HoverHintState> _mountedHints = {};
 
   /// Scopes descendant [HoverHint]s to overlay [depth] so hints inside the
   /// topmost active overlay stay enabled while lower layers stay suppressed.
@@ -119,7 +119,7 @@ class _HoverHintState extends State<HoverHint> {
   static const Duration _delay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   static const double _moveUnsuppressPx = 4.0;
-  static const Set<PointerDeviceKind> _touchDevices = <PointerDeviceKind>{
+  static const Set<PointerDeviceKind> _touchDevices = {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
   };
@@ -128,16 +128,12 @@ class _HoverHintState extends State<HoverHint> {
   final LayerLink _link = LayerLink();
   final GlobalKey _surfaceKey = GlobalKey();
   late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard(_onEscape);
-  Timer? _timer;
-  Timer? _exitTimer;
+  Timer? _timer, _exitTimer;
   Alignment _target = Alignment.bottomCenter;
   Alignment _follower = Alignment.topCenter;
   Offset _gap = const Offset(0, 6);
-  bool _triggerHovered = false;
-  bool _surfaceHovered = false;
-  bool _focused = false;
-  bool _touchOpened = false;
-  bool _suppressFocusFromPointer = false;
+  bool _triggerHovered = false, _surfaceHovered = false, _focused = false;
+  bool _touchOpened = false, _suppressFocusFromPointer = false;
   bool _pointerRouteRegistered = false;
   KeyEvent? _consumedEscapeEvent;
 
@@ -222,9 +218,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) {
-      return;
-    }
+    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) return;
     final anchor = HoverHint._suppressedAtPosition;
     if (anchor == null) {
       HoverHint._suppressedAtPosition = event.position;
@@ -408,24 +402,14 @@ class _HoverHintState extends State<HoverHint> {
             onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
-                child: FolioSurface(
-                  key: _surfaceKey,
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  borderRadius: 6,
-                  boxShadow: theme.cardShadow,
-                  child: InkText(
-                    widget.message,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkPrimary,
-                  ),
-                ),
-              ),
+              child: FolioSurface(
+                key: _surfaceKey,
+                tone: FolioTone.elevated,
+                padding: BistreSpacing.xy(8, 4),
+                borderRadius: 6,
+                boxShadow: theme.cardShadow,
+                child: InkText.caption(widget.message, color: theme.inkPrimary),
+              ).constrain(maxWidth: 260),
             ),
           ),
         ),

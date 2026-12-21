@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_context.dart';
 import 'gallery_harness.dart';
+import 'shell_harness.dart' show configureTestView;
 
 /// Window sizes the gallery renders (logical px at device pixel ratio 1).
 abstract final class GallerySize {
@@ -105,26 +106,22 @@ class GalleryShooter {
     void Function(GalleryGateway gw)? fixtures,
     Future<void> Function(GalleryScene scene)? prepare,
   }) async {
-    tester.view.physicalSize = size;
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.viewInsets = viewInsetBottom > 0
-        ? FakeViewPadding(bottom: viewInsetBottom)
-        : FakeViewPadding.zero;
-    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    configureTestView(
+      tester,
+      size,
+      textScale: textScale,
+      viewInsetBottom: viewInsetBottom,
+      registerTearDown: false,
+    );
     // A fresh tree per scene: no widget keeps state from the previous capture.
     await tester.pumpWidget(const SizedBox.shrink());
 
-    final l10n = loadDiskCatalogs();
-    final gw = GalleryGateway(connected: connected, seedConversation: seed);
-    fixtures?.call(gw);
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: l10n.t(L10nKey.shellThreadDefaultTitle),
-      onLocaleSynced: l10n.setLocale,
-      isDevEnvironment: true,
+    final (ctrl, gw, l10n) = await bootGalleryController(
+      connected: connected,
+      seed: seed,
       clock: galleryClock,
+      fixtures: fixtures,
     );
-    await ctrl.bootstrap('memory');
     if (theme != null) {
       await ctrl.updateSettings(
         ctrl.settings.copyWith(theme: theme),

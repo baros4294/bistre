@@ -13,11 +13,10 @@ class MathFractionBox extends MultiChildRenderObjectWidget {
     required this.barColor,
     this.barHeight = 1.2,
     this.gap = 2.0,
-  }) : super(children: <Widget>[numerator, denominator]);
+  }) : super(children: [numerator, denominator]);
 
   final Color barColor;
-  final double barHeight;
-  final double gap;
+  final double barHeight, gap;
 
   @override
   RenderMathFractionBox createRenderObject(BuildContext context) =>
@@ -51,9 +50,7 @@ class RenderMathFractionBox extends RenderBox
        _gap = gap;
 
   Color _barColor;
-  double _barHeight;
-  double _gap;
-  double _barY = 0;
+  double _barHeight, _gap, _barY = 0;
 
   set barColor(Color value) {
     if (_barColor == value) return;
@@ -189,8 +186,7 @@ final class MathTextNode extends MathNode {
 
 final class MathFracNode extends MathNode {
   const MathFracNode(this.num, this.den);
-  final List<MathNode> num;
-  final List<MathNode> den;
+  final List<MathNode> num, den;
 }
 
 final class MathSqrtNode extends MathNode {
@@ -201,8 +197,7 @@ final class MathSqrtNode extends MathNode {
 final class MathScriptNode extends MathNode {
   const MathScriptNode({required this.base, this.sup, this.sub});
   final MathNode base;
-  final List<MathNode>? sup;
-  final List<MathNode>? sub;
+  final List<MathNode>? sup, sub;
 }
 
 final class MathMatrixNode extends MathNode {
@@ -213,7 +208,7 @@ final class MathMatrixNode extends MathNode {
 final class MathParseBudget {
   int remainingNodes = kMaxMathAstNodes;
   int remainingMatrixCells = kMaxMathMatrixCells;
-  final Set<String> unclosedEnvs = <String>{};
+  final Set<String> unclosedEnvs = {};
 
   bool takeNode() {
     if (remainingNodes <= 0) return false;
@@ -276,7 +271,7 @@ int countMathMatrixCells(List<MathNode> nodes) =>
     _countMathNodes(nodes, cellsOnly: true);
 
 /// Shared TeX command to Unicode symbol table rendered in `NotoSansMath`.
-const Map<String, String> kMathSymbols = <String, String>{
+const Map<String, String> kMathSymbols = {
   r'\alpha': 'α',
   r'\beta': 'β',
   r'\gamma': 'γ',

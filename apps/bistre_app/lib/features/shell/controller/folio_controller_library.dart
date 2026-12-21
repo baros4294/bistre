@@ -8,6 +8,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/composer/prompt_library_ops.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -58,7 +59,17 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   List<EngineSkillIndex> get appSkills => catalog.library.appSkills;
   bool get installingSkill => catalog.library.installingSkill;
+
   List<PromptPreset> get promptPresets {
+    final systemPrompts = catalog.library.promptTemplates
+        .where((p) => p.isSystemScope && !p.isHidden)
+        .toList(growable: false);
+    if (catalog.library.promptsLoaded || systemPrompts.isNotEmpty) {
+      return <PromptPreset>[
+        for (final p in systemPrompts)
+          PromptPreset(id: p.id, name: p.title, text: p.body),
+      ];
+    }
     final raw = prefs.settings.promptPresetsJson;
     if (catalog.library.presetsSourceJson != raw) {
       catalog.library
@@ -115,17 +126,19 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshLibrary() =>
-      runNonFatal<void>('library_refresh', () async {
-        final raw = prefs.settings.promptPresetsJson;
-        catalog.library
-          ..loaded = true
-          ..appSkills = await gateway.listAppSkills()
-          ..wipePending = await gateway.dataWipePending()
-          ..presetsSourceJson = raw
-          ..presets = _parsePresets(raw);
-        notify(StoreMask.catalog);
-      }, null);
+  Future<void> refreshLibrary() => nonFatalVoid('library_refresh', () async {
+    final raw = prefs.settings.promptPresetsJson;
+    final prompts = await gateway.listPromptTemplates(includeHidden: true);
+    catalog.library
+      ..loaded = true
+      ..promptsLoaded = true
+      ..appSkills = await gateway.listAppSkills()
+      ..wipePending = await gateway.dataWipePending()
+      ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
+      ..presetsSourceJson = raw
+      ..presets = _parsePresets(raw);
+    notify(StoreMask.catalog);
+  });
 
   List<PromptPreset> _parsePresets(String? raw) {
     if (raw == null || raw.isEmpty) return const <PromptPreset>[];
@@ -150,14 +163,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
     try {
-      await gateway.installSkill(clean);
-      catalog.library.appSkills = await gateway.listAppSkills();
-      if (prefs.settingsOpen) clearSettingsDiagnostic();
-      showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
+      return await guardBool(() async {
+        await gateway.installSkill(clean);
+        catalog.library.appSkills = await gateway.listAppSkills();
+        showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
+      });
     } finally {
       catalog.library.installingSkill = false;
       notify(StoreMask.catalog);
@@ -196,7 +206,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardOr<String?>(null, () async {
+    return guardNullable<String>(() async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -271,37 +281,37 @@ mixin FolioLibraryMixin on FolioControllerBase {
         () => gateway.setKvMeta('$kGreetingKvPrefix$assistantId', text.trim()),
       );
 
-  /// Saves [text] as a preset named by its first line; a preset of that name is replaced.
+  /// Saves [text] as a system-scoped prompt named by its first line; an existing preset of
+  /// that name is updated in place in the SQLite prompt library.
   Future<void> savePromptPreset(String text) async {
     final clean = text.trim();
     if (clean.isEmpty) return;
     final firstLine = clean.split('\n').first.trim();
     final name = firstLine.characters.take(kPromptPresetNameChars).toString();
-    final next = <PromptPreset>[
-      PromptPreset(name: name, text: clean),
-      for (final p in catalog.library.presets)
-        if (p.name != name) p,
-    ].take(kMaxPromptPresets).toList();
-    await _savePresets(next);
-    showToast(L10nKey.toastPresetSaved);
-  }
-
-  Future<void> deletePromptPreset(PromptPreset preset) =>
-      _savePresets(<PromptPreset>[
-        for (final p in catalog.library.presets)
-          if (p.name != preset.name) p,
-      ]);
-
-  Future<void> _savePresets(List<PromptPreset> next) async {
-    catalog.library.presets = List<PromptPreset>.unmodifiable(next);
-    notify(StoreMask.catalog);
-    await updateSettings(
-      prefs.settings.copyWith(
-        promptPresetsJson: jsonEncode(<Object?>[
-          for (final p in next) p.toJson(),
-        ]),
+    final existing = catalog.library.promptTemplates
+        .where((p) => p.isSystemScope && p.title == name && !p.isBuiltin)
+        .firstOrNull;
+    await savePromptTemplate(
+      EnginePromptTemplate(
+        id: existing?.id ?? '',
+        title: name,
+        body: clean,
+        tags: existing?.tags ?? const <String>[],
+        scope: 'system',
       ),
     );
+  }
+
+  Future<void> deletePromptPreset(PromptPreset preset) async {
+    final targetId = preset.id.isNotEmpty
+        ? preset.id
+        : catalog.library.promptTemplates
+              .where((p) => p.isSystemScope && p.title == preset.name)
+              .firstOrNull
+              ?.id;
+    if (targetId != null) {
+      await deletePromptTemplate(targetId, showDeletedToast: false);
+    }
   }
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
@@ -312,7 +322,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) => persistControllerKv(
     this,
     'agent.mcp_servers',
-    jsonEncode(list.map((s) => s.toJson()).toList(growable: false)),
+    jsonEncode([for (final s in list) s.toJson()]),
     savedToastKey: toast,
   );
 
@@ -324,14 +334,12 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    if (await _persistMcpList(<EngineMcpServerConfig>[
-      ...catalog.mcpServers,
+    final list = catalog.mcpServers;
+    if (await _persistMcpList([
+      ...list,
       server,
     ], toast: L10nKey.toastSettingsSaved)) {
-      catalog.mcpServers = <EngineMcpServerConfig>[
-        ...catalog.mcpServers,
-        server.withoutPlaintextEnv(),
-      ];
+      catalog.mcpServers = [...list, server.withoutPlaintextEnv()];
       notify(StoreMask.catalog);
     }
   }
@@ -349,18 +357,33 @@ mixin FolioLibraryMixin on FolioControllerBase {
     null,
   );
 
-  Future<EngineMcpDiscoveryReport?> discoverMcpServer(
+  /// Discovers tools on [server], returning a structured outcome to Settings > Agent
+  /// without mutating chat-scoped `session.lastDiagnosticKey`.
+  Future<McpDiscoveryOutcome> discoverMcpServer(
     EngineMcpServerConfig server,
-  ) => guardNullable(() async {
-    final report = await gateway.discoverMcpServer(server);
-    if (prefs.settingsOpen) {
-      clearSettingsDiagnostic();
-    } else {
-      session.lastDiagnosticKey = null;
-      notify(StoreMask.sessionComposer);
+  ) async {
+    try {
+      final report = await gateway.discoverMcpServer(server);
+      catalog.mcpCachedTools = {
+        ...catalog.mcpCachedTools,
+        server.id: List.unmodifiable(report.toolNames.toSet().toList()..sort()),
+      };
+      if (prefs.settingsOpen) clearSettingsDiagnostic();
+      notify(StoreMask.catalog);
+      return (report: report, failure: null);
+    } catch (e) {
+      noteNonFatal('mcp_discover', e);
+      final detail = FolioControllerBase.extractDiagDetail(e);
+      return (
+        report: null,
+        failure: (
+          diagnosticKey: FolioControllerBase.extractDiagKey(e),
+          detail: detail,
+          reason: FolioControllerBase.extractDiagReason(detail),
+        ),
+      );
     }
-    return report;
-  });
+  }
 
   /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
   Future<void> clearAllThreads() async {
@@ -371,33 +394,31 @@ mixin FolioLibraryMixin on FolioControllerBase {
     final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
-    for (final id in ids) {
-      cleanupThreadState(id);
-    }
-    prefs.splitViewOpen = false;
-    prefs.splitSecondaryThreadId = null;
-    threadStore.openTabIds.clear();
-    threadStore.threads = const <EngineThread>[];
-    threadStore.activeThread = null;
+    ids.forEach(cleanupThreadState);
+    prefs
+      ..splitViewOpen = false
+      ..splitSecondaryThreadId = null;
+    threadStore
+      ..openTabIds.clear()
+      ..threads = const <EngineThread>[]
+      ..activeThread = null
+      ..nodes = const <EngineNode>[]
+      ..branchGeneration += 1;
     session.activeThreadId = null;
-    threadStore.nodes = const <EngineNode>[];
-    threadStore.branchGeneration++;
     liveTurn.clear();
     await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {
-      await runNonFatal<void>(
+      await nonFatalVoid(
         'clear_all_delete',
         () => gateway.deleteThreadsBatch(ids.toList()),
-        null,
       );
     }
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    await runNonFatal<void>(
+    await nonFatalVoid(
       'clear_all_stats',
       () => refreshHealthAndStorageStats(this),
-      null,
     );
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);

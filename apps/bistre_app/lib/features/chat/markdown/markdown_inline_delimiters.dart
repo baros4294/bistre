@@ -24,11 +24,9 @@ final class _MdDelimToken extends _MdInlineToken {
     required this.pos,
   });
 
-  final int charCode;
-  final int origLen;
+  final int charCode, origLen;
   int remaining;
-  final bool canOpen;
-  final bool canClose;
+  final bool canOpen, canClose;
   final int pos;
   _MdDelimToken? prevDelim;
   _MdDelimToken? nextDelim;

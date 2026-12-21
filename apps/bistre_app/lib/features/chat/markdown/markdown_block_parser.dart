@@ -53,9 +53,8 @@ final class MdList extends MdBlock {
     required this.items,
   });
 
-  final bool ordered;
+  final bool ordered, tight;
   final int start;
-  final bool tight;
   final List<MdListItem> items;
 }
 
@@ -73,16 +72,11 @@ final class MdCodeBlock extends MdBlock {
     this.codeEnd = 0,
   }) : _code = code;
 
-  final String language;
-  final String info;
-  final String _code;
+  final String language, info, _code, fenceChar;
   final String? sourceBuffer;
   final LiveTextRope? sourceRope;
-  final int codeStart;
-  final int codeEnd;
+  final int codeStart, codeEnd, fenceLen;
   final bool open;
-  final String fenceChar;
-  final int fenceLen;
 
   String get code => sourceRope != null
       ? sourceRope!.sliceRange(codeStart, codeEnd)
@@ -134,8 +128,7 @@ final class ParsedBlocksResult {
 
   final List<MdBlock> blocks;
   final Map<String, MdLinkDef> refs;
-  final int cleanSplitOffset;
-  final int cleanBlockCount;
+  final int cleanSplitOffset, cleanBlockCount;
   final bool foundLinkDefs;
 }
 
@@ -151,8 +144,7 @@ final class ParsedSpanBlocksResult {
 
   final List<MdSpanBlock> spans;
   final Map<String, MdLinkDef> refs;
-  final int cleanSplitOffset;
-  final int cleanBlockCount;
+  final int cleanSplitOffset, cleanBlockCount;
   final bool foundLinkDefs;
 }
 
@@ -403,18 +395,29 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
     case 0x23:
       final heading = matchAtxHeadingScanned(line);
       if (heading != null) {
-        return _buildAtxHeadingSpan(
+        return _internSingleLineSpan(
           source,
           line,
-          heading,
           baseOffset,
           caches,
           i,
+          kind: MdSpanKind.heading,
+          meta: (heading.level,),
+          buildBlock: () => MdHeading(level: heading.level, text: heading.text),
+          inlineFlags: () => caches.inlineFlagsFor(heading.text),
         );
       }
     case 0x2D || 0x2A || 0x5F:
       if (isThematicBreakScanned(line)) {
-        return _buildHrSpan(source, line, baseOffset, caches, i);
+        return _internSingleLineSpan(
+          source,
+          line,
+          baseOffset,
+          caches,
+          i,
+          kind: MdSpanKind.hr,
+          buildBlock: () => const MdRule(),
+        );
       }
     case 0x3E:
       return parseBlockquoteSpan(
@@ -458,58 +461,31 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
   return _parseParagraphOrSetext(source, lines, i, baseOffset, caches);
 }
 
-(MdSpanBlock, int) _buildAtxHeadingSpan(
+(MdSpanBlock, int) _internSingleLineSpan(
   String source,
   MdScannedLine line,
-  ({int level, String text}) heading,
   int baseOffset,
   MdParserCaches caches,
-  int index,
-) {
+  int index, {
+  required MdSpanKind kind,
+  Object? meta,
+  required MdBlock Function() buildBlock,
+  MdInlineFlags Function()? inlineFlags,
+}) {
   final raw = source.substring(
     line.startOffset - baseOffset,
     line.endOffset - baseOffset,
   );
   final content = caches.internContent(
-    MdSpanKind.heading,
+    kind,
     raw,
-    (heading.level,),
+    meta,
     () => MdBlockContent(
-      kind: MdSpanKind.heading,
+      kind: kind,
       raw: raw,
-      meta: (heading.level,),
-      block: MdHeading(level: heading.level, text: heading.text),
-      inlineFlags: caches.inlineFlagsFor(heading.text),
-      closed: true,
-    ),
-  );
-  return (
-    caches.internSpanBlock(line.startOffset, line.endOffset, content),
-    index + 1,
-  );
-}
-
-(MdSpanBlock, int) _buildHrSpan(
-  String source,
-  MdScannedLine line,
-  int baseOffset,
-  MdParserCaches caches,
-  int index,
-) {
-  final raw = source.substring(
-    line.startOffset - baseOffset,
-    line.endOffset - baseOffset,
-  );
-  final content = caches.internContent(
-    MdSpanKind.hr,
-    raw,
-    null,
-    () => MdBlockContent(
-      kind: MdSpanKind.hr,
-      raw: raw,
-      meta: null,
-      block: const MdRule(),
-      inlineFlags: MdInlineFlags.plain,
+      meta: meta,
+      block: buildBlock(),
+      inlineFlags: inlineFlags?.call() ?? MdInlineFlags.plain,
       closed: true,
     ),
   );
@@ -627,8 +603,7 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
   final trimmed = lines[i].text.trim();
   String latex;
   bool closed;
-  int endIdx;
-  int nextIndex;
+  int endIdx, nextIndex;
   if (trimmed.length >= 4 && trimmed.endsWith(closeDelim)) {
     latex = trimmed.substring(2, trimmed.length - 2).trim();
     closed = true;

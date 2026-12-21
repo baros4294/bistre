@@ -74,9 +74,8 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
           semanticsLabel: l10n.t(label),
           onPressed: onTap,
         );
-    final objectiveText = InkText(
+    final objectiveText = InkText.compact(
       g.objective,
-      role: InkTextRole.bodyCompact,
       color: theme.inkPrimary,
       maxLines: hasDetails && _expanded ? 6 : 2,
       overflow: TextOverflow.ellipsis,
@@ -84,14 +83,15 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
         studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
-        const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+          padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
               if (_editing) ...[
                 QuillInput(
@@ -103,7 +103,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   maxLines: 4,
                   onSubmitted: _commitEdit,
                 ),
-                const SizedBox(height: 6),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -112,13 +111,12 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.studioGoalMaxChecks),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
-                        const SizedBox(width: 6),
                         smallBtn(
                           BistreUiIcon.chevronStart,
                           L10nKey.studioGoalDecreaseMaxChecks,
@@ -126,12 +124,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        const SizedBox(width: 6),
-                        InkText(
-                          '$_editMaxChecks',
-                          role: InkTextRole.labelStrong,
-                        ),
-                        const SizedBox(width: 6),
+                        InkText.label('$_editMaxChecks'),
                         smallBtn(
                           BistreUiIcon.chevronEnd,
                           L10nKey.studioGoalIncreaseMaxChecks,
@@ -143,13 +136,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         EngravedButton(
                           label: l10n.t(L10nKey.threadCancel),
                           compact: true,
                           onPressed: () => setState(() => _editing = false),
                         ),
-                        const SizedBox(width: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.threadSave),
                           primary: true,
@@ -163,27 +156,26 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
               ] else
                 Row(
                   children: [
-                    BistreIcon(
-                      g.completed ? BistreUiIcon.check : BistreUiIcon.think,
-                      size: 13,
-                      color: g.completed ? theme.statusOk : theme.accentBrass,
-                    ),
+                    (g.completed ? BistreUiIcon.check : BistreUiIcon.think)
+                        .glyph(
+                          13,
+                          g.completed ? theme.statusOk : theme.accentBrass,
+                        ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: hasDetails
-                          ? TapTargetExpander(
-                              minSize: minTapTarget,
-                              child: BistreInteractive(
-                                semanticsLabel: g.objective,
-                                expanded: _expanded,
-                                pressScale: 1.0,
-                                onTap: () =>
-                                    setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => objectiveText,
-                              ),
-                            )
-                          : objectiveText,
-                    ),
+                    (hasDetails
+                            ? TapTargetExpander(
+                                minSize: minTapTarget,
+                                child: BistreInteractive(
+                                  semanticsLabel: g.objective,
+                                  expanded: _expanded,
+                                  pressScale: 1.0,
+                                  onTap: () =>
+                                      setState(() => _expanded = !_expanded),
+                                  builder: (_, _, _) => objectiveText,
+                                ),
+                              )
+                            : objectiveText)
+                        .exp,
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
                       smallBtn(
@@ -200,7 +192,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                   ],
                 ),
-              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -208,37 +199,28 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                 children: [
                   WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
-                    InkText(
-                      l10n.t(
-                        L10nKey.studioGoalChecksProgress,
-                        <String, Object?>{
-                          'used': g.checkCount,
-                          'max': g.maxChecks,
-                        },
-                      ),
-                      role: InkTextRole.captionMeta,
+                    InkText.caption(
+                      l10n.t(L10nKey.studioGoalChecksProgress, {
+                        'used': g.checkCount,
+                        'max': g.maxChecks,
+                      }),
                     ),
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
-                const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
-                  InkText(
+                  InkText.caption(
                     g.summary,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (g.verification.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  InkText(
+                if (g.verification.trim().isNotEmpty)
+                  InkText.caption(
                     g.verification,
-                    role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ],
           ),
@@ -274,21 +256,14 @@ Widget _studioItemHeaderRow(
   required WaxSealStatus badgeStatus,
 }) => Row(
   children: [
-    BistreIcon(
-      icon,
-      size: 13,
-      color: active ? theme.accentBrass : theme.inkMuted,
-    ),
+    icon.glyph(13, active ? theme.accentBrass : theme.inkMuted),
     const SizedBox(width: 8),
-    Expanded(
-      child: InkText(
-        title,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
-        maxLines: expanded ? 3 : 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    ),
+    InkText.compact(
+      title,
+      color: theme.inkPrimary,
+      maxLines: expanded ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+    ).exp,
     const SizedBox(width: 6),
     WaxSealBadge(label: badgeLabel, status: badgeStatus),
   ],
@@ -296,7 +271,7 @@ Widget _studioItemHeaderRow(
 
 class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
-  static const int _collapsedVisibleLimit = 3;
+  static const int _limit = 3;
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
@@ -318,9 +293,12 @@ class _StudioBackgroundTasksSectionState
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tasks = widget.tasks;
-    final visible = _showAll || tasks.length <= _collapsedVisibleLimit
+    final visible = _showAll || tasks.length <= _limit
         ? tasks
-        : tasks.sublist(0, _collapsedVisibleLimit);
+        : tasks.sublist(0, _limit);
+    final toggleKey = _showAll
+        ? L10nKey.studioBgTasksShowLess
+        : L10nKey.studioBgTasksSeeAll;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -333,29 +311,21 @@ class _StudioBackgroundTasksSectionState
         const SizedBox(height: 6),
         for (var i = 0; i < visible.length; i++) ...[
           if (i > 0) const SizedBox(height: 6),
-          _buildTaskRow(context, theme, l10n, visible[i]),
+          _buildTaskRow(theme, l10n, visible[i]),
         ],
-        if (tasks.length > _collapsedVisibleLimit) ...[
+        if (tasks.length > _limit) ...[
           const SizedBox(height: 6),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: EngravedButton(
-              label: l10n.t(
-                _showAll
-                    ? L10nKey.studioBgTasksShowLess
-                    : L10nKey.studioBgTasksSeeAll,
-              ),
-              compact: true,
-              onPressed: () => setState(() => _showAll = !_showAll),
-            ),
-          ),
+          EngravedButton(
+            label: l10n.t(toggleKey),
+            compact: true,
+            onPressed: () => setState(() => _showAll = !_showAll),
+          ).align(AlignmentDirectional.centerStart),
         ],
       ],
     );
   }
 
   Widget _buildTaskRow(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineBackgroundTask task,
@@ -366,7 +336,7 @@ class _StudioBackgroundTasksSectionState
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -413,20 +383,18 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
-              DecoratedBox(
-                decoration: BoxDecoration(
+              Container(
+                padding: const EdgeInsetsDirectional.all(8),
+                decoration: bistreBox(
                   color: theme.bgCanvas,
-                  borderRadius: BistreRadius.chip,
+                  radius: BistreRadius.chip,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: InkText(
-                    task.outputTail.trim(),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                    maxLines: 10,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: InkText(
+                  task.outputTail.trim(),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                  maxLines: 10,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],

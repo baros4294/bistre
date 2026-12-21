@@ -41,6 +41,29 @@ void disposeNotifiers(Iterable<ChangeNotifier> items) {
   }
 }
 
+/// Paired [TextEditingController]s and [FocusNode]s allocated and disposed together.
+class SettingsTextFields {
+  SettingsTextFields(int count)
+    : ctrls = List<TextEditingController>.generate(
+        count,
+        (_) => TextEditingController(),
+        growable: false,
+      ),
+      focus = List<FocusNode>.generate(
+        count,
+        (_) => FocusNode(),
+        growable: false,
+      );
+
+  final List<TextEditingController> ctrls;
+  final List<FocusNode> focus;
+
+  TextEditingController ctrl(Enum field) => ctrls[field.index];
+  FocusNode node(Enum field) => focus[field.index];
+
+  void dispose() => disposeNotifiers(<ChangeNotifier>[...ctrls, ...focus]);
+}
+
 /// Rebinds [listener] when a widget's [Listenable] instance changes in `didUpdateWidget`.
 void rebindListenable(
   Listenable oldListenable,
@@ -52,15 +75,48 @@ void rebindListenable(
   newListenable.addListener(listener);
 }
 
-/// Rebinds a mobile back-navigation handler when the registration callback changes.
-void rebindBackHandler(
-  void Function(bool Function()? handler)? oldRegistrar,
-  void Function(bool Function()? handler)? newRegistrar,
-  bool Function() handler,
-) {
-  if (oldRegistrar == newRegistrar) return;
-  oldRegistrar?.call(null);
-  newRegistrar?.call(handler);
+/// Manages [Listenable] controller subscriptions and optional mobile/subpage back-handler
+/// registration across `initState`, `didUpdateWidget`, and `dispose` for Settings views.
+mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {
+  Listenable get listenedController;
+  void onListenedControllerChanged();
+  void Function(bool Function()? handler)? get backHandlerRegistrar => null;
+  bool Function()? get registeredBackHandler => null;
+
+  Listenable? _attachedController;
+  void Function(bool Function()? handler)? _attachedBackRegistrar;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachedController = listenedController
+      ..addListener(onListenedControllerChanged);
+    _attachedBackRegistrar = backHandlerRegistrar;
+    _attachedBackRegistrar?.call(registeredBackHandler);
+  }
+
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = listenedController;
+    if (!identical(_attachedController, next)) {
+      _attachedController?.removeListener(onListenedControllerChanged);
+      _attachedController = next..addListener(onListenedControllerChanged);
+    }
+    final nextRegistrar = backHandlerRegistrar;
+    if (_attachedBackRegistrar != nextRegistrar) {
+      _attachedBackRegistrar?.call(null);
+      _attachedBackRegistrar = nextRegistrar;
+      _attachedBackRegistrar?.call(registeredBackHandler);
+    }
+  }
+
+  @override
+  void dispose() {
+    _attachedController?.removeListener(onListenedControllerChanged);
+    _attachedBackRegistrar?.call(null);
+    super.dispose();
+  }
 }
 
 /// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
@@ -247,19 +303,14 @@ class SettingsDirtyBar extends StatelessWidget {
     required this.onDiscard,
   });
 
-  final VoidCallback onSave;
-  final VoidCallback onDiscard;
+  final VoidCallback onSave, onDiscard;
 
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s12,
-          vertical: BistreSpacing.s8,
-        ),
+    return BistreSpacing.only(b: BistreSpacing.s12).pad(
+      FolioSurface(
+        padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
         child: Wrap(
           spacing: BistreSpacing.s8,
           runSpacing: BistreSpacing.s8,

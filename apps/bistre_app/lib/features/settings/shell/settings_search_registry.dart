@@ -49,8 +49,7 @@ class SettingsSearchEntry {
   });
 
   final SettingsTab tab;
-  final String sectionKey;
-  final String anchorKey;
+  final String sectionKey, anchorKey;
   final L10nKey labelKey;
   final L10nKey? descriptionKey;
   final String? disclosureId;
@@ -367,6 +366,6 @@ String settingsSearchOverflowLabel(
   required bool expanded,
 }) => expanded
     ? l10n.t(L10nKey.settingsSearchShowLess)
-    : l10n.t(L10nKey.settingsSearchShowMore, <String, Object?>{
+    : l10n.t(L10nKey.settingsSearchShowMore, {
         'count': totalCount - kSettingsSearchCollapsedLimit,
       });

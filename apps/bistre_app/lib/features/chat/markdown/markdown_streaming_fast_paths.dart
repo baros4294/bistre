@@ -13,9 +13,8 @@ export 'markdown_parser_caches.dart';
 final class _JoinedSpanList extends ListBase<MdSpanBlock> {
   _JoinedSpanList(this._prefix, this._prefixLen, this._tail);
 
-  final List<MdSpanBlock> _prefix;
+  final List<MdSpanBlock> _prefix, _tail;
   final int _prefixLen;
-  final List<MdSpanBlock> _tail;
 
   @override
   int get length => _prefixLen + _tail.length;
@@ -37,18 +36,16 @@ final class _JoinedSpanList extends ListBase<MdSpanBlock> {
 class IncrementalMarkdownParser {
   final MdParserCaches caches = MdParserCaches();
   List<MdSpanBlock> _frozenBlocks = <MdSpanBlock>[];
-  List<MdSpanBlock> _lastAllBlocks = const <MdSpanBlock>[];
+  List<MdSpanBlock> _lastAllBlocks = const [];
   int _frozenOffset = 0;
   Map<String, MdLinkDef> _frozenRefs = const <String, MdLinkDef>{};
   Map<String, MdLinkDef> _refs = const <String, MdLinkDef>{};
   String? _fullText;
-  final List<String> _frozenChunks = <String>[];
+  final List<String> _frozenChunks = [];
   final StringBuffer _tailBuf = StringBuffer();
   Object? _streamId;
   int _streamVersion = -1;
-  int _streamLength = 0;
-  int _lastWorkSteps = 0;
-  int _totalWorkSteps = 0;
+  int _streamLength = 0, _lastWorkSteps = 0, _totalWorkSteps = 0;
 
   List<MdSpanBlock> get frozenBlocks => _frozenBlocks;
   int get frozenOffset => _frozenOffset;
@@ -96,37 +93,7 @@ class IncrementalMarkdownParser {
     _streamVersion = version;
     _streamLength += delta.length;
     final tail = _tailBuf.toString();
-    final work = MdBlockWorkCounter()..steps = tail.length;
-    final oldFrozenOffset = _frozenOffset;
-    final parsedTail = parseMarkdownSpanBlocks(
-      tail,
-      baseOffset: oldFrozenOffset,
-      inheritedRefs: _frozenRefs.isEmpty ? null : _frozenRefs,
-      caches: caches,
-      work: work,
-    );
-    _refs = parsedTail.refs;
-    final safeTail = _findSafeTailCut(
-      parsedTail.spans,
-      tail,
-      baseOffset: oldFrozenOffset,
-    );
-    if (safeTail > 0) {
-      _freezeTailFromDelta(
-        parsedTail.spans,
-        safeTail,
-        tail,
-        oldFrozenOffset: oldFrozenOffset,
-        foundLinkDefs: parsedTail.foundLinkDefs,
-        work: work,
-      );
-    }
-    final remaining = safeTail == 0
-        ? parsedTail.spans
-        : parsedTail.spans.sublist(safeTail);
-    _recordWork(work.steps);
-    _lastAllBlocks = _composeResult(remaining);
-    return _lastAllBlocks;
+    return _parseTail(tail, isDeltaTail: true, initialWorkSteps: tail.length);
   }
 
   /// Updates the document using monotonic `(streamId, version, length)` tracking and
@@ -249,12 +216,20 @@ class IncrementalMarkdownParser {
     }
   }
 
-  List<MdSpanBlock> _parseFullTextFromFrozen(String fullText) {
-    final work = MdBlockWorkCounter();
+  List<MdSpanBlock> _parseFullTextFromFrozen(String fullText) =>
+      _parseTail(fullText, isDeltaTail: false);
+
+  List<MdSpanBlock> _parseTail(
+    String source, {
+    required bool isDeltaTail,
+    int initialWorkSteps = 0,
+  }) {
+    final work = MdBlockWorkCounter()..steps = initialWorkSteps;
     final oldFrozenOffset = _frozenOffset;
     final parsedTail = parseMarkdownSpanBlocks(
-      fullText,
-      startOffset: oldFrozenOffset,
+      source,
+      startOffset: isDeltaTail ? 0 : oldFrozenOffset,
+      baseOffset: isDeltaTail ? oldFrozenOffset : 0,
       inheritedRefs: _frozenRefs.isEmpty ? null : _frozenRefs,
       caches: caches,
       work: work,
@@ -262,28 +237,39 @@ class IncrementalMarkdownParser {
     _refs = parsedTail.refs;
     final safeTail = _findSafeTailCut(
       parsedTail.spans,
-      fullText,
-      baseOffset: 0,
+      source,
+      baseOffset: isDeltaTail ? oldFrozenOffset : 0,
     );
     if (safeTail > 0) {
-      _frozenBlocks.addAll(parsedTail.spans.take(safeTail));
-      _frozenOffset = _frozenBlocks.last.end;
-      if (parsedTail.foundLinkDefs &&
-          _containsRefDefInRange(fullText, oldFrozenOffset, _frozenOffset)) {
-        _frozenRefs = parseMarkdownSpanBlocks(
-          fullText,
-          startOffset: oldFrozenOffset,
-          endOffset: _frozenOffset,
-          inheritedRefs: _frozenRefs.isEmpty ? null : _frozenRefs,
-          caches: caches,
+      if (isDeltaTail) {
+        _freezeTailFromDelta(
+          parsedTail.spans,
+          safeTail,
+          source,
+          oldFrozenOffset: oldFrozenOffset,
+          foundLinkDefs: parsedTail.foundLinkDefs,
           work: work,
-        ).refs;
+        );
+      } else {
+        _frozenBlocks.addAll(parsedTail.spans.take(safeTail));
+        _frozenOffset = _frozenBlocks.last.end;
+        if (parsedTail.foundLinkDefs &&
+            _containsRefDefInRange(source, oldFrozenOffset, _frozenOffset)) {
+          _frozenRefs = parseMarkdownSpanBlocks(
+            source,
+            startOffset: oldFrozenOffset,
+            endOffset: _frozenOffset,
+            inheritedRefs: _frozenRefs.isEmpty ? null : _frozenRefs,
+            caches: caches,
+            work: work,
+          ).refs;
+        }
       }
     }
     final remaining = safeTail == 0
         ? parsedTail.spans
         : parsedTail.spans.sublist(safeTail);
-    _fullText = fullText;
+    if (!isDeltaTail) _fullText = source;
     _recordWork(work.steps);
     _lastAllBlocks = _composeResult(remaining);
     return _lastAllBlocks;

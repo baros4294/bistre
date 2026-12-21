@@ -29,12 +29,9 @@ class CollapsibleThoughtRow extends StatefulWidget {
 
   final String text;
   final int durationMs;
-  final bool initiallyOpen;
-  final bool renderMath;
-  final bool foldCodeBlocks;
+  final bool initiallyOpen, renderMath, foldCodeBlocks;
   final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onQuote;
-  final ValueChanged<String>? onOpenLink;
+  final ValueChanged<String>? onQuote, onOpenLink;
 
   @override
   State<CollapsibleThoughtRow> createState() => CollapsibleThoughtRowState();
@@ -48,14 +45,15 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = widget.durationMs > 0
-        ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+        ? l10n.t(L10nKey.chatThinkingDuration, {
             'duration': l10n.formatDuration(
               widget.durationMs < 1000 ? 1000 : widget.durationMs,
             ),
           })
         : l10n.t(L10nKey.chatThinkingLabel);
 
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -72,16 +70,13 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             compact: true,
           ),
           if (widget.onQuote != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: BistreIconButton(
-                icon: BistreUiIcon.reply,
-                size: 12,
-                dimension: 24,
-                semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                onPressed: () => widget.onQuote!(widget.text),
-              ),
-            ),
+            BistreIconButton(
+              icon: BistreUiIcon.reply,
+              size: 12,
+              dimension: 24,
+              semanticsLabel: l10n.t(L10nKey.chatActionReply),
+              onPressed: () => widget.onQuote!(widget.text),
+            ).align(AlignmentDirectional.centerEnd),
         ],
       ),
     );
@@ -102,8 +97,7 @@ class GroupedActionRow extends StatefulWidget {
   final BistreUiIcon icon;
   final String label;
   final List<ToolActivityEntry> entries;
-  final ValueChanged<String>? onOpenLink;
-  final ValueChanged<String>? onRewindCheckpoint;
+  final ValueChanged<String>? onOpenLink, onRewindCheckpoint;
 
   @override
   State<GroupedActionRow> createState() => GroupedActionRowState();
@@ -115,7 +109,8 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: widget.label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -127,7 +122,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
           for (var i = 0; i < widget.entries.length; i++) ...[
             if (i > 0) const SizedBox(height: 4),
             ToolTimelineRow(
-              key: ValueKey<String>(widget.entries[i].id),
+              key: ValueKey(widget.entries[i].id),
               entry: widget.entries[i],
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
@@ -139,72 +134,42 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   }
 }
 
-class _DisclosureActivityRow extends StatelessWidget {
-  const _DisclosureActivityRow({
-    required this.label,
-    required this.open,
-    required this.onToggle,
-    required this.color,
-    required this.child,
-    this.leadingIcon,
-  });
-
-  final String label;
-  final bool open;
-  final VoidCallback onToggle;
-  final Color color;
-  final Widget child;
-  final BistreUiIcon? leadingIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final chevron = BistreIcon(
-      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-      size: 11,
-      color: theme.inkMuted,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ActivityRowTap(
-          semanticsLabel: label,
-          expanded: open,
-          onPressed: onToggle,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
-            child: Row(
-              children: [
-                if (leadingIcon case final icon?)
-                  BistreIcon(icon, size: 12, color: theme.inkMuted)
-                else
-                  chevron,
-                const SizedBox(width: 6),
-                Expanded(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    color: color,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (leadingIcon != null) chevron,
-              ],
-            ),
+Widget _disclosureActivityRow(
+  BistreThemeData theme, {
+  required String label,
+  required bool open,
+  required VoidCallback onToggle,
+  required Color color,
+  required Widget child,
+  BistreUiIcon? leadingIcon,
+}) {
+  final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+      .glyph(11, theme.inkMuted);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ActivityRowTap(
+        semanticsLabel: label,
+        expanded: open,
+        onPressed: onToggle,
+        child: BistreSpacing.symV(2).pad(
+          Row(
+            spacing: 6,
+            children: [
+              leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+              InkText.caption(label, color: color, singleLine: true).exp,
+              if (leadingIcon != null) chevron,
+            ],
           ),
         ),
-        DisclosureReveal(
-          open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 16, top: 4),
-            child: child,
-          ),
-        ),
-      ],
-    );
-  }
+      ),
+      DisclosureReveal(
+        open: open,
+        child: BistreSpacing.only(s: 16, t: 4).pad(child),
+      ),
+    ],
+  );
 }
 
 /// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.

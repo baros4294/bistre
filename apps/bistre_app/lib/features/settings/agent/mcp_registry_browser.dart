@@ -25,10 +25,9 @@ class McpRegistryBrowser extends StatefulWidget {
 class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  final List<EngineMcpRegistryEntry> _entries = <EngineMcpRegistryEntry>[];
+  final List<EngineMcpRegistryEntry> _entries = [];
   String? _cursor;
-  bool _loading = false;
-  bool _failed = false;
+  bool _loading = false, _failed = false;
 
   /// Bumped by each new search, so a slower earlier answer is dropped.
   int _search = 0;
@@ -96,14 +95,13 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             onSubmit: () => unawaited(_load(more: false)),
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
-            l10n.t(L10nKey.settingsAgentMcpRegistryHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
           const SizedBox(height: BistreSpacing.s8),
           for (final e in _entries) ...[
-            _RegistryRow(
-              entry: e,
+            _registryRow(
+              theme,
+              l10n,
+              e,
               added: _isAdded(e.server),
               onAdd: () => unawaited(widget.controller.addMcpServer(e.server)),
             ),
@@ -121,80 +119,58 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
                 : BistreLiveStatus.defaultDebounce,
           ),
           if (_cursor != null && !_failed && _entries.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
-                compact: true,
-                onPressed: _loading ? null : () => unawaited(_load(more: true)),
-              ),
-            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
+              compact: true,
+              onPressed: _loading ? null : () => unawaited(_load(more: true)),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
   }
 }
 
-class _RegistryRow extends StatelessWidget {
-  const _RegistryRow({
-    required this.entry,
-    required this.added,
-    required this.onAdd,
-  });
-
-  final EngineMcpRegistryEntry entry;
-  final bool added;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final s = entry.server;
-    // What will run or be reached, shown before it is added.
-    final target = s.transport == 'http'
-        ? s.url
-        : <String>[s.command, ...s.args].join(' ');
-    return FolioSurface(
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkText(s.name, role: InkTextRole.labelStrong),
-                if (entry.description.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  InkText(
-                    entry.description,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkSecondary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-                const SizedBox(height: 2),
-                InkText(
-                  l10n.isolate(target),
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+Widget _registryRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  EngineMcpRegistryEntry entry, {
+  required bool added,
+  required VoidCallback onAdd,
+}) {
+  final s = entry.server;
+  // What will run or be reached, shown before it is added.
+  final target = s.transport == 'http'
+      ? s.url
+      : <String>[s.command, ...s.args].join(' ');
+  return FolioSurface(
+    child: Row(
+      spacing: BistreSpacing.s8,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: [
+            InkText.label(s.name),
+            if (entry.description.isNotEmpty)
+              InkText.caption(
+                entry.description,
+                color: theme.inkSecondary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            InkText.caption(l10n.isolate(target), singleLine: true),
+          ],
+        ).exp,
+        EngravedButton(
+          label: l10n.t(
+            added
+                ? L10nKey.settingsAgentMcpRegistryAdded
+                : L10nKey.settingsAgentMcpRegistryAdd,
           ),
-          const SizedBox(width: BistreSpacing.s8),
-          EngravedButton(
-            label: l10n.t(
-              added
-                  ? L10nKey.settingsAgentMcpRegistryAdded
-                  : L10nKey.settingsAgentMcpRegistryAdd,
-            ),
-            compact: true,
-            onPressed: added ? null : onAdd,
-          ),
-        ],
-      ),
-    );
-  }
+          compact: true,
+          onPressed: added ? null : onAdd,
+        ),
+      ],
+    ),
+  );
 }

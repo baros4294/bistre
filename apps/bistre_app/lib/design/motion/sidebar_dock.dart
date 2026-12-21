@@ -50,8 +50,7 @@ class _SidebarDockState extends State<SidebarDock>
     metrics: _metrics,
   );
   late bool _sidebarDismissed = !widget.open;
-  bool _inFlight = false;
-  bool _overlayMode = false;
+  bool _inFlight = false, _overlayMode = false;
   int _runToken = 0;
   final DrawerOverlayTrap _overlayTrap = DrawerOverlayTrap(
     'sidebar_dock_overlay',
@@ -167,11 +166,11 @@ class _SidebarDockState extends State<SidebarDock>
     _metrics.fromRight = fromRight;
     final parent = SidebarDockMotion.maybeOf(context);
     final leading = widget.trailing
-        ? (parent?.leadingChannels ?? const <DockChannel>[])
+        ? (parent?.leadingChannels ?? const [])
         : <DockChannel>[...?parent?.leadingChannels, _ownChannel];
     final trailing = widget.trailing
         ? <DockChannel>[...?parent?.trailingChannels, _ownChannel]
-        : (parent?.trailingChannels ?? const <DockChannel>[]);
+        : (parent?.trailingChannels ?? const []);
     final overlayOpen = _overlayMode && widget.open;
 
     final sidebarBody = _overlayTrap.wrapPanel(
@@ -229,7 +228,7 @@ class _ZeroReflowDockWidget extends MultiChildRenderObjectWidget {
     required Widget main,
     required Widget sidebar,
     required Widget scrim,
-  }) : super(children: <Widget>[sidebar, main, scrim]);
+  }) : super(children: [sidebar, main, scrim]);
 
   final DockRenderConfig config;
 

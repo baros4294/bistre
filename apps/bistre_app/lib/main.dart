@@ -425,7 +425,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       ctrl.isStreaming
           ? L10nKey.appWindowTitleReplying
           : L10nKey.appWindowTitle,
-      <String, Object?>{'title': title},
+      {'title': title},
     );
   }
 

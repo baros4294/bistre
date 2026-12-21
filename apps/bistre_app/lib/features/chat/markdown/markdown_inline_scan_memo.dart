@@ -16,12 +16,11 @@ void recordInlineParseWorkSteps(int steps) {
 
 /// Per-document linear memoization table preventing O(N^2) unclosed delimiter rescans.
 final class MdInlineScanMemo {
-  bool noCloseParenMath = false;
-  bool noDoubleDollarClose = false;
+  bool noCloseParenMath = false, noDoubleDollarClose = false;
   bool noHtmlCommentClose = false;
   int noCloseParenDestFrom = -1;
   int noAngleDestFrom = -1;
-  final Set<String> unclosedHtmlTags = <String>{};
+  final Set<String> unclosedHtmlTags = {};
   Map<int, List<int>>? _backtickPositions;
   Map<int, int>? _bracketMatches;
 
@@ -145,7 +144,7 @@ final class AngleResult {
   final int nextIndex;
 }
 
-const Set<String> _kPairedInlineTags = <String>{
+const Set<String> _kPairedInlineTags = {
   'sub',
   'sup',
   'code',
@@ -234,11 +233,7 @@ AngleResult? _tryParseAngleAutolink(
           ? rawUrl.substring(7)
           : rawUrl;
       return AngleResult(
-        MdLink(
-          children: <MdInline>[MdText(display)],
-          url: rawUrl,
-          raw: '<$rawUrl>',
-        ),
+        MdLink(children: [MdText(display)], url: rawUrl, raw: '<$rawUrl>'),
         p + 1,
       );
     }

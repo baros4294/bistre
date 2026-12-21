@@ -25,7 +25,7 @@ const MAX_POLL: Duration = Duration::from_secs(10);
 const MAX_TASK_ID_CHARS: usize = 256;
 
 fn task_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
 }
 
 /// How a `tools/call` was answered.

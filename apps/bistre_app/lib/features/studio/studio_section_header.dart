@@ -11,34 +11,20 @@ Widget _studioCountBadge(
   BistreThemeData theme,
   int count,
   double horizontalPad,
-) => DecoratedBox(
-  decoration: BoxDecoration(
-    color: theme.bgCanvas,
-    borderRadius: BistreRadius.full,
-  ),
-  child: Padding(
-    padding: EdgeInsetsDirectional.symmetric(
-      horizontal: horizontalPad,
-      vertical: 1,
-    ),
-    child: InkText(
-      '$count',
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-    ),
-  ),
+) => bistrePanel(
+  theme.bgCanvas,
+  radius: BistreRadius.full,
+  child: BistreSpacing.xy(
+    horizontalPad,
+    1,
+  ).pad(InkText.caption('$count', color: theme.inkSecondary)),
 );
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(
-          title,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-          isHeader: true,
-        ),
+        InkText.caption(title, color: theme.inkMuted, isHeader: true),
         const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],
@@ -72,26 +58,18 @@ class CollapsibleStudioSection extends StatelessWidget {
           expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
-            child: Row(
+          child: BistreSpacing.steb(14, 10, 12, 10).pad(
+            Row(
               children: [
-                BistreIcon(
-                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
+                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                    .glyph(13, theme.inkMuted),
                 const SizedBox(width: 8),
-                Flexible(
-                  child: InkText(
-                    title,
-                    role: InkTextRole.labelStrong,
-                    color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    isHeader: true,
-                  ),
-                ),
+                InkText.label(
+                  title,
+                  color: theme.inkPrimary,
+                  isHeader: true,
+                  singleLine: true,
+                ).flexible,
                 if (count != null && count! > 0) ...[
                   const SizedBox(width: 6),
                   _studioCountBadge(theme, count!, 7),
@@ -102,10 +80,7 @@ class CollapsibleStudioSection extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
-            child: child,
-          ),
+          child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
         ),
       ],
     );

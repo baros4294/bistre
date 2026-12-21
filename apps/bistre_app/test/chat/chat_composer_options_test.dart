@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -22,10 +23,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/chat_fixtures.dart' show tapVisible;
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
+import 'composer_notice_fixes_test_cases.dart';
+import 'composer_notice_test_cases.dart';
+import 'turn_rewind_test_cases.dart';
 
 Finder _formatChip(String val) => find.descendant(
   of: find.descendant(
@@ -639,4 +644,57 @@ void main() {
       });
     },
   );
+
+  registerComposerNoticeTests();
+  registerComposerNoticeFixTests();
+  registerTurnRewindTests();
+
+  testWidgets('inspector and Settings export formats use localized filters', (
+    t,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('bistre_export_ins_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final saves = <Map<String, Object?>>[];
+    mockHostChannel(t, (call) {
+      if (call.method == 'saveLocalFile') {
+        final args = Map<String, Object?>.from(call.arguments as Map);
+        saves.add(args);
+        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
+      }
+      return call.method == 'commitSavedFile' ? true : null;
+    });
+    final gw = RecordingStubGateway();
+    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+    gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+    gw.on<String>('exportThread', (_) => '<!DOCTYPE html><html></html>');
+    await withShell(t, gw: gw, (s) async {
+      s.controller.toggleInspector();
+      await t.pumpAndSettle();
+      await tapVisible(
+        t,
+        find.text(s.t(L10nKey.chatInspectorConversationActions)),
+      );
+      await tapVisible(t, find.text(s.t(L10nKey.chatInspectorExportHtml)));
+      expect(
+        (
+          gw.callsTo('exportThread').last.named['format'],
+          saves.last['filterSpec'],
+        ),
+        ('html', '*.html'),
+      );
+      s.controller.openSettings(SettingsTab.updates);
+      await t.pumpAndSettle();
+      await tapVisible(
+        t,
+        find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+      );
+      for (final fmt in ChatExportFormat.values) {
+        await tapVisible(t, find.text(s.t(fmt.settingsKey)));
+        expect(
+          (saves.last['filterLabel'], saves.last['filterSpec']),
+          (s.t(fmt.filterKey), '*.${fmt.ext}'),
+        );
+      }
+    });
+  });
 }

@@ -21,9 +21,7 @@ class ComposerTriggerItem {
     this.badge,
   });
 
-  final String token;
-  final String label;
-  final String description;
+  final String token, label, description;
   final BistreUiIcon icon;
   final String? badge;
 
@@ -95,9 +93,9 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
       beginOffset: const Offset(0, 0.05),
       reduceMotionOverride: widget.reduceMotionOverride,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+          radius: const BorderRadius.vertical(top: Radius.circular(15)),
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
@@ -105,42 +103,36 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 6),
-                child: InkText(
-                  widget.title,
-                  role: InkTextRole.captionMeta,
-                  color: theme.accentBrass,
-                ),
-              ),
+              BistreSpacing.steb(
+                14,
+                8,
+                14,
+                6,
+              ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
               const FolioDivider(),
               BistreListboxLiveAnnouncement(
                 announcement: items[safeIdx].semanticLabel,
               ),
               // A row cut at the bottom fades out: the list scrolls.
-              Flexible(
-                child: ScrollEdgeFade(
-                  fadeColor: theme.bgElevated,
-                  child: ListView.builder(
-                    controller: _scrollCtrl,
-                    shrinkWrap: items.length <= 6,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    itemCount: items.length,
-                    itemBuilder: (_, index) {
-                      final item = items[index];
-                      return _TriggerRow(
-                        item: item,
-                        selected: index == safeIdx,
-                        onHover: () => widget.onHoverIndex(index),
-                        onTap: () => widget.onSelect(item),
-                      );
-                    },
-                  ),
+              ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: ListView.builder(
+                  controller: _scrollCtrl,
+                  shrinkWrap: items.length <= 6,
+                  padding: BistreSpacing.xy(6, 4),
+                  itemCount: items.length,
+                  itemBuilder: (_, index) {
+                    final item = items[index];
+                    return _triggerRow(
+                      theme,
+                      item,
+                      selected: index == safeIdx,
+                      onHover: () => widget.onHoverIndex(index),
+                      onTap: () => widget.onSelect(item),
+                    );
+                  },
                 ),
-              ),
+              ).flexible,
             ],
           ),
         ),
@@ -149,94 +141,57 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
   }
 }
 
-class _TriggerRow extends StatelessWidget {
-  const _TriggerRow({
-    required this.item,
-    required this.selected,
-    required this.onHover,
-    required this.onTap,
-  });
-
-  final ComposerTriggerItem item;
-  final bool selected;
-  final VoidCallback onHover;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      onTap: onTap,
-      selected: selected,
-      semanticsLabel: item.semanticLabel,
-      onHoverChanged: (inside) {
-        if (inside) onHover();
-      },
-      builder: (_, _, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
+Widget _triggerRow(
+  BistreThemeData theme,
+  ComposerTriggerItem item, {
+  required bool selected,
+  required VoidCallback onHover,
+  required VoidCallback onTap,
+}) => BistreInteractive(
+  onTap: onTap,
+  selected: selected,
+  semanticsLabel: item.semanticLabel,
+  onHoverChanged: (inside) {
+    if (inside) onHover();
+  },
+  builder: (_, _, _) => bistrePanel(
+    selected ? theme.hoverTint : null,
+    radius: BistreRadius.control,
+    child: BistreSpacing.xy(10, 7).pad(
+      Row(
+        children: [
+          item.icon.glyph(
+            14,
+            selected ? theme.accentBrass : theme.inkSecondary,
           ),
-          child: Row(
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              BistreIcon(
-                item.icon,
-                size: 14,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
+              InkText.label(
+                item.label,
+                color: selected ? theme.accentBrass : theme.inkPrimary,
+                singleLine: true,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      item.label,
-                      role: InkTextRole.labelStrong,
-                      color: selected ? theme.accentBrass : theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (item.description.isNotEmpty)
-                      InkText(
-                        item.description,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
-              ),
-              if (item.badge != null && item.badge!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: theme.borderHairline),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText(
-                      item.badge!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                    ),
-                  ),
-                ),
-              ],
+              if (item.description.isNotEmpty)
+                InkText.caption(item.description, singleLine: true),
             ],
-          ),
-        ),
+          ).exp,
+          if (item.badge != null && item.badge!.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.borderHairline,
+              child: BistreSpacing.xy(
+                6,
+                2,
+              ).pad(InkText.caption(item.badge!, color: theme.inkSecondary)),
+            ),
+          ],
+        ],
       ),
-    );
-  }
-}
+    ),
+  ),
+);

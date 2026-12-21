@@ -63,13 +63,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
         ),
         const SizedBox(width: BistreSpacing.s8),
-        Expanded(
-          child: InkText(
-            message,
-            role: InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
-          ),
-        ),
+        InkText.compact(message, color: theme.inkPrimary).exp,
         if (onRetry case final retry?) ...[
           const SizedBox(width: BistreSpacing.s12),
           EngravedButton(
@@ -83,13 +77,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     );
     if (wrapErrorInSurface)
       return FolioSurface(tone: FolioTone.elevated, child: body);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
-      child: body,
-    );
+    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
   }
 
   @override

@@ -33,11 +33,10 @@ class BistreInteractive extends StatefulWidget {
     this.focusBorderRadius = 8,
   });
 
-  static const Map<ShortcutActivator, Intent> defaultShortcuts =
-      <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-      };
+  static const Map<ShortcutActivator, Intent> defaultShortcuts = {
+    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+    SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+  };
 
   final VoidCallback? onTap;
   final Widget Function(BuildContext context, bool hovered, bool focused)
@@ -56,8 +55,7 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false;
-  bool _focused = false;
+  bool _hovered = false, _focused = false;
 
   void _activate() {
     if (widget.enabled) widget.onTap?.call();
@@ -81,9 +79,10 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       final theme = BistreTheme.of(context);
       content = DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(widget.focusBorderRadius),
-          border: Border.all(color: theme.accentBrass, width: 2),
+        decoration: bistreBox(
+          radius: BorderRadius.circular(widget.focusBorderRadius),
+          borderColor: theme.accentBrass,
+          borderWidth: 2,
         ),
         child: content,
       );

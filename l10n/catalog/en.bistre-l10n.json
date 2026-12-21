@@ -293,6 +293,13 @@
         }
       }
     },
+    "automations.delete_confirm": {
+      "message": "Press again to delete schedule",
+      "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "automations.empty": {
       "message": "No scheduled tasks yet. Create recurring summaries, checks, or reminders.",
       "context": "Empty state for scheduled tasks",
@@ -404,6 +411,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "automations.prompt_required": {
+      "message": "Enter what this task should do.",
+      "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.schedule_label": {
       "message": "Schedule",
       "context": "Field label above the interval or cron input in Scheduled tasks.",
@@ -418,6 +432,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "automations.schedule_required": {
+      "message": "Enter a schedule (e.g. every 30m or 0 9 * * *).",
+      "context": "Inline validation error when the scheduled task schedule field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.title": {
       "message": "Scheduled tasks",
       "context": "Heading for background cron and timer automations",
@@ -425,11 +446,46 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "boot.copied": {
+      "message": "Copied",
+      "context": "Confirmation label shown after copying redacted boot diagnostics",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "boot.copy_details": {
+      "message": "Copy details",
+      "context": "Button on the boot failure screen that copies redacted startup diagnostics",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "boot.failed": {
       "message": "Bistre couldn't open its local data on this device.",
       "context": "Shown when the local engine fails to start",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.open_data_folder": {
+      "message": "Open data folder",
+      "context": "Desktop button on the boot failure screen that opens the local Bistre data folder",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "boot.support_hint": {
+      "message": "Need help? Report the redacted details on GitHub.",
+      "context": "Plain support guidance line shown below actions on the boot failure screen",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.support_link": {
+      "message": "Open support page",
+      "context": "Plain link on the boot failure screen that opens the Bistre issue tracker",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "boot.try_again": {
@@ -1124,6 +1180,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "chat.context.est_request_cost": {
+      "message": "Next ~{cost}",
+      "context": "Estimated pre-send USD cost for the next request in the context breakdown footer",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.0042"
+        }
+      }
+    },
     "chat.context.files": {
       "message": "Attached files ({count})",
       "context": "Row label for attached files in context breakdown popover",
@@ -1471,6 +1539,50 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.find_match_count": {
+      "message": "{current} of {total}",
+      "context": "Active match index and total match count in the inline find bar",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "current": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "5"
+        }
+      }
+    },
+    "chat.find_next": {
+      "message": "Next match",
+      "context": "Tooltip and accessibility label for the next match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_no_matches": {
+      "message": "No matches",
+      "context": "Shown in the inline find bar when the query matches nothing",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_placeholder": {
+      "message": "Find in this chat…",
+      "context": "Placeholder inside the inline Ctrl+F find input",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.find_prev": {
+      "message": "Previous match",
+      "context": "Tooltip and accessibility label for the previous match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.fix.allow_unpriced_once": {
       "message": "Allow once",
       "context": "Button on the unknown-price error: send this chat's next reply even though its cost can't be checked against the spending limit",
@@ -1509,6 +1621,13 @@
       "context": "Screen-reader label for the Copy details button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.mcp_servers": {
+      "message": "MCP servers",
+      "context": "Button on an MCP failure notice that opens Settings > Agent at the MCP servers section",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
@@ -1553,6 +1672,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.fix.storage": {
+      "message": "Storage",
+      "context": "Button on a storage diagnostic notice that opens Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.switch_model": {
       "message": "Switch model",
       "context": "Compact button on a recoverable failure notice that opens the model picker to switch and retry",
@@ -1565,6 +1691,27 @@
       "context": "Screen-reader label for the Switch model button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.sync_settings": {
+      "message": "Sync settings",
+      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.tool_permissions": {
+      "message": "Tool permissions",
+      "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.workspace_folders": {
+      "message": "Workspace folders",
+      "context": "Button on a path-denied notice that opens Settings > Agent at Workspace folders",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.goal_check_note": {
@@ -1600,6 +1747,13 @@
       "context": "Collapsible section header in Chat parameters for maintenance and export actions",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.export_html": {
+      "message": "Export HTML (Print / PDF)",
+      "context": "Export thread as print-ready HTML button",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "chat.inspector.export_json": {
@@ -2284,12 +2438,30 @@
         }
       }
     },
+    "chat.model.refresh": {
+      "message": "Refresh models",
+      "context": "Inline button in the model picker to reload models for the active or filtered provider",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.model.stored": {
       "message": "Stored",
       "context": "Privacy badge when provider stores responses server-side",
       "tone": "diagnostic",
       "max_chars": 16,
       "placeholders": {}
+    },
+    "chat.model.unconfigured_disclosure": {
+      "message": "Set up more providers ({count})",
+      "context": "Collapsed footer disclosure in the model picker listing unconfigured providers",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int"
+        }
+      }
     },
     "chat.model_local": {
       "message": "On device",
@@ -2517,20 +2689,6 @@
     "chat.search_all_scope_hint": {
       "message": "Match messages across every saved conversation",
       "context": "Hover hint for the All chats search scope chip",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.search_thread_scope": {
-      "message": "This chat",
-      "context": "Search only inside the active chat",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "chat.search_thread_scope_hint": {
-      "message": "Match messages only in the open conversation",
-      "context": "Hover hint for the This chat search scope chip",
       "tone": "calm_editorial",
       "max_chars": 80,
       "placeholders": {}
@@ -3236,6 +3394,210 @@
         }
       }
     },
+    "composer.prompts.all_tags": {
+      "message": "All",
+      "context": "Tag filter chip showing prompts from every tag",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.badge": {
+      "message": "Prompt",
+      "context": "Short badge on prompt template entries in the slash menu",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.body_hint": {
+      "message": "Use {example} for fill-in fields",
+      "context": "Placeholder explaining placeholder variable syntax in prompt body",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "example": {
+          "type": "String",
+          "example": "{{topic}}"
+        }
+      }
+    },
+    "composer.prompts.body_label": {
+      "message": "Prompt text",
+      "context": "Field label for the prompt template body",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.button": {
+      "message": "Prompts",
+      "context": "Composer toolbar button opening the prompt library popover",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.duplicate": {
+      "message": "Duplicate",
+      "context": "Action button to duplicate a prompt template into an editable copy",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.edit": {
+      "message": "Edit",
+      "context": "Action button to edit a custom prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_edit_title": {
+      "message": "Edit prompt",
+      "context": "Dialog title when editing an existing custom prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_new_title": {
+      "message": "New prompt",
+      "context": "Dialog title when creating a new prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.empty": {
+      "message": "No prompts match.",
+      "context": "Empty state shown in prompt picker when search or tag filter has no results",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.export": {
+      "message": "Export",
+      "context": "Button in prompt picker to export custom prompts to JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.fill_title": {
+      "message": "Fill prompt: {title}",
+      "context": "Dialog title when filling template variables before inserting into composer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "title": {
+          "type": "String",
+          "example": "Code review"
+        }
+      }
+    },
+    "composer.prompts.hide": {
+      "message": "Hide",
+      "context": "Action button to hide a built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.import": {
+      "message": "Import",
+      "context": "Button in prompt picker to import custom prompts from JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.insert": {
+      "message": "Insert",
+      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.json_filter": {
+      "message": "Prompt library JSON",
+      "context": "File picker filter label for prompt library JSON import/export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.new": {
+      "message": "New prompt",
+      "context": "Button in prompt picker to create a new reusable prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.preview": {
+      "message": "Preview",
+      "context": "Label above live rendered prompt preview in variable-fill dialog",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.save_draft": {
+      "message": "Save draft",
+      "context": "Button in prompt picker to save the current composer text as a prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.search": {
+      "message": "Search prompts...",
+      "context": "Search input placeholder in the composer prompt picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.show_hidden": {
+      "message": "Show hidden",
+      "context": "Toggle chip in prompt picker to reveal hidden built-in prompts",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_hint": {
+      "message": "coding, writing",
+      "context": "Placeholder showing comma-separated tag examples",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_label": {
+      "message": "Tags",
+      "context": "Field label for comma-separated prompt tags",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.title_hint": {
+      "message": "Short prompt name",
+      "context": "Placeholder for the prompt template title input",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.title_label": {
+      "message": "Title",
+      "context": "Field label for the prompt template title",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.unhide": {
+      "message": "Show",
+      "context": "Action button to restore a hidden built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.vars_badge": {
+      "message": "{count} fields",
+      "context": "Badge showing how many template variables a prompt contains",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
     "composer.queue_action": {
       "message": "Queue",
       "context": "Button label to enqueue a mid-stream steering message",
@@ -3455,6 +3817,13 @@
       "context": "Rust DiagnosticKey::InternalError message",
       "tone": "diagnostic",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "diag.mcp.request_failed": {
+      "message": "The MCP server did not respond as expected.",
+      "context": "Rust DiagnosticKey::McpRequestFailed: an MCP server connection, handshake, or JSON-RPC request failed",
+      "tone": "calm_editorial",
+      "max_chars": 96,
       "placeholders": {}
     },
     "diag.network.captive_portal": {
@@ -3842,9 +4211,23 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "file_filter.html": {
+      "message": "HTML files",
+      "context": "File dialog filter label for HTML files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "file_filter.json": {
       "message": "JSON files",
       "context": "File dialog filter label for JSON files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "file_filter.markdown": {
+      "message": "Markdown files",
+      "context": "File dialog filter label for Markdown files",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -3881,6 +4264,13 @@
           "example": "Prefers concise summaries"
         }
       }
+    },
+    "memory.delete_confirm": {
+      "message": "Press again to delete memory",
+      "context": "Accessible label for the armed delete confirmation state on a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
     },
     "memory.empty": {
       "message": "No saved memory yet. Add facts or preferences you want remembered across chats.",
@@ -4059,6 +4449,27 @@
       "context": "Empty state in command menu",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "palette.export_html": {
+      "message": "Export chat as HTML (Print / PDF)",
+      "context": "Command palette action to export the active chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "palette.export_json": {
+      "message": "Export chat as JSON",
+      "context": "Command palette action to export the active chat as JSON",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "palette.export_markdown": {
+      "message": "Export chat as Markdown",
+      "context": "Command palette action to export the active chat as Markdown",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "palette.placeholder": {
@@ -4555,8 +4966,8 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Connect and start chatting",
-      "context": "Primary onboarding CTA button saving the first provider inline",
+      "message": "Verify & connect",
+      "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
@@ -4574,6 +4985,20 @@
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
+    },
+    "provider.setup.error_unreachable": {
+      "message": "Could not reach {provider} at {host}. Start {provider} and try again.",
+      "context": "Inline error when verifying a local server preset fails to connect",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        },
+        "host": {
+          "type": "String"
+        }
+      }
     },
     "provider.setup.error_url": {
       "message": "Enter a valid server URL starting with http:// or https://.",
@@ -4614,9 +5039,30 @@
       "max_chars": 84,
       "placeholders": {}
     },
+    "provider.setup.models_auto_hint": {
+      "message": "Models are loaded automatically after connection is verified.",
+      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "API key (optional)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.save_without_verifying": {
+      "message": "Save without verifying",
+      "context": "Secondary action shown after setup verification fails to save credentials anyway",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.server_preset": {
+      "message": "Server preset",
+      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -4645,6 +5091,13 @@
       "context": "Onboarding card title when no API key is saved yet",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.verifying": {
+      "message": "Verifying...",
+      "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "provider.share_config": {
@@ -4764,6 +5217,200 @@
       "context": "Floating Quick Ask mini-window toggle button to allow auto-hiding when focus leaves",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "rewind.action_delete": {
+      "message": "Delete",
+      "context": "Badge for a file that will be deleted during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.action_recreate": {
+      "message": "Recreate",
+      "context": "Badge for a deleted file that will be recreated during rewind",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "rewind.action_restore": {
+      "message": "Restore",
+      "context": "Badge for a file whose previous content will be restored during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.active_run_warning": {
+      "message": "Stop the active run before rewinding.",
+      "context": "Warning banner when an agent run is active on the thread during rewind",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.binary_diff_note": {
+      "message": "Binary file change (text diff unavailable).",
+      "context": "Note shown when a rewound file is binary and cannot render a text diff",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.checkpoint_title": {
+      "message": "Confirm file rewind",
+      "context": "Modal title when confirming a single file checkpoint rewind",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.conflict_overwrite": {
+      "message": "Overwrite",
+      "context": "Toggle action to confirm overwriting an externally edited file",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_skip": {
+      "message": "Skip file",
+      "context": "Toggle action to skip an externally edited file during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_warning": {
+      "message": "Modified outside Bistre",
+      "context": "Conflict warning when a file on disk differs from the latest agent checkpoint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.empty_turns": {
+      "message": "No previous turns to rewind yet.",
+      "context": "Empty state in the turn rewind menu when the thread has no user prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.files_count": {
+      "message": "{count} files",
+      "context": "Changed file count label on a turn row in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "rewind.no_file_changes": {
+      "message": "No workspace file changes in this range.",
+      "context": "Message when selecting a turn that did not modify workspace files",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.restore_both": {
+      "message": "Restore code and conversation",
+      "context": "Primary rewind action that restores workspace files and conversation branch",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "rewind.restore_code": {
+      "message": "Restore code only",
+      "context": "Rewind action that restores workspace files without changing chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.restore_conversation": {
+      "message": "Restore conversation only",
+      "context": "Rewind action that rewinds the chat branch without touching workspace files",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.title": {
+      "message": "Rewind turn",
+      "context": "Modal title for the unified turn rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "rewind.toast_done": {
+      "message": "Rewind complete",
+      "context": "Confirmation toast shown after completing a turn or file rewind",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.turns_heading": {
+      "message": "Select a turn",
+      "context": "Section heading above the list of prompt turns in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.empty_prompt": {
+      "message": "Type to search across all chats",
+      "context": "Empty-state prompt inside the global search modal before typing",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.filter_all_projects": {
+      "message": "All projects",
+      "context": "Filter chip showing hits from all projects in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_all_roles": {
+      "message": "All roles",
+      "context": "Filter chip showing hits from all speaker roles in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_any_time": {
+      "message": "Any time",
+      "context": "Filter chip with no date restriction in global search",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_30_days": {
+      "message": "Last 30 days",
+      "context": "Filter chip limiting global search hits to the past 30 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_7_days": {
+      "message": "Last 7 days",
+      "context": "Filter chip limiting global search hits to the past 7 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_90_days": {
+      "message": "Last 90 days",
+      "context": "Filter chip limiting global search hits to the past 90 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.global_placeholder": {
+      "message": "Search messages across all chats…",
+      "context": "Placeholder in the global search modal query field",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.global_title": {
+      "message": "Search all chats",
+      "context": "Heading and accessible title for the Ctrl+Shift+F global search modal",
+      "tone": "concise_action",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.add_folder": {
@@ -5028,6 +5675,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.mcp_name_required": {
+      "message": "Enter a name for this server.",
+      "context": "Inline validation error when the MCP server name field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_oauth_unset": {
       "message": "OAuth 2.1 token not set",
       "context": "Settings > Agent > MCP HTTP server: status when OAuth 2.1 mode has no stored token yet",
@@ -5109,6 +5763,27 @@
           "example": "Docs"
         }
       }
+    },
+    "settings.agent.mcp_remove_confirm": {
+      "message": "Press again to remove MCP server",
+      "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_retry": {
+      "message": "Retry",
+      "context": "Button on a failing MCP server row in Settings > Agent that retries tool discovery",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_server_perm": {
+      "message": "Default permission",
+      "context": "Label for an MCP server's default permission dropdown in Settings",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
       "message": "MCP server",
@@ -5213,6 +5888,18 @@
       "max_chars": 12,
       "placeholders": {}
     },
+    "settings.agent.perm_inherit_effective": {
+      "message": "Inherit ({mode})",
+      "context": "Dropdown option inheriting a parent MCP permission, showing the effective mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "mode": {
+          "type": "String",
+          "example": "Ask"
+        }
+      }
+    },
     "settings.agent.perm_off": {
       "message": "Off",
       "context": "Per-tool permission option disabling the tool",
@@ -5308,6 +5995,34 @@
           "example": "/workspace/docs"
         }
       }
+    },
+    "settings.agent.shell_allowlist_clear": {
+      "message": "Clear all",
+      "context": "Button to remove every saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_empty": {
+      "message": "No saved command prefixes yet.",
+      "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_remove": {
+      "message": "Remove allowed prefix",
+      "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_title": {
+      "message": "Allowed shell prefixes",
+      "context": "Section title in Agent & Tools settings for locally saved shell command prefixes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
       "message": "Copy setup command",
@@ -6140,6 +6855,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.delete_confirm": {
+      "message": "Press again to delete",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.assistants.delete_named": {
       "message": "Delete {name}",
       "context": "Accessible label for deleting a specific assistant row in the sidebar",
@@ -6318,6 +7040,33 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.budget.breakdown_daily_bar_semantics": {
+      "message": "{day}, {cost}, {requests, plural, one{1 request} other{{requests} requests}}",
+      "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {
+        "day": {
+          "type": "string",
+          "example": "2026-01-01"
+        },
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "requests": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.budget.breakdown_daily_heading": {
+      "message": "Daily spend",
+      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.budget.breakdown_empty": {
       "message": "No settled spend in this range yet.",
       "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
@@ -6433,6 +7182,41 @@
       "context": "Custom USD numeric input label",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.budget.export_csv": {
+      "message": "Export CSV",
+      "context": "Button to export settled wallet ledger rows as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_dialog_title": {
+      "message": "Export spend ledger",
+      "context": "OS save dialog title when exporting settled wallet ledger rows",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_csv": {
+      "message": "CSV files",
+      "context": "File type filter label for CSV wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_json": {
+      "message": "JSON files",
+      "context": "File type filter label for JSON wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_json": {
+      "message": "Export JSON",
+      "context": "Button to export settled wallet ledger rows as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.budget.invalid_amount": {
@@ -8360,6 +9144,13 @@
         }
       }
     },
+    "settings.storage.delete_file_confirm": {
+      "message": "Press again to delete file",
+      "context": "Accessible label for the armed delete confirmation state on a storage file row in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "settings.storage.dev_badge": {
       "message": "Dev environment",
       "context": "Badge shown when isolated inside .bistre-dev",
@@ -8421,6 +9212,13 @@
       "context": "Save dialog title for exporting the active chat",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.storage.export_current_html": {
+      "message": "Chat as HTML",
+      "context": "Button exporting the current chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 27,
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
@@ -9263,6 +10061,20 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "shell.safe_mode.banner": {
+      "message": "Safe mode is active after repeated startup crashes. Custom fonts and auto-updates are paused.",
+      "context": "Persistent top banner shown when crash-loop safe mode is active",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.safe_mode.exit": {
+      "message": "Exit safe mode",
+      "context": "Button in the safe-mode top banner that exits safe mode and clears startup crash history",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "shell.search.placeholder": {
       "message": "Search messages...",
       "context": "Inline chat history search input placeholder",
@@ -9449,6 +10261,13 @@
       "context": "Shortcut description for Escape",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "shortcut.find_in_chat": {
+      "message": "Find in chat",
+      "context": "Shortcut description for Ctrl+F inline find",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "shortcut.jump_prompt": {
@@ -10689,18 +11508,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "thread.confirm_delete_named": {
-      "message": "Confirm delete {title}",
-      "context": "Accessible label for confirming deletion of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.delete": {
       "message": "Delete chat",
       "context": "Delete chat action",
@@ -10708,36 +11515,12 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.delete_named": {
-      "message": "Delete {title}",
-      "context": "Accessible label for deleting a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.move_to_project": {
       "message": "Move to project",
       "context": "Menu and row action to move a chat into or out of a project",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
-    },
-    "thread.move_to_project_named": {
-      "message": "Move {title} to project",
-      "context": "Accessible label for moving a specific chat row to a project",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.open_in_split_view": {
       "message": "Open in split view",
@@ -10753,18 +11536,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "thread.pin_named": {
-      "message": "Pin {title}",
-      "context": "Accessible label for pinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.regenerate_title": {
       "message": "Regenerate title",
       "context": "Menu action on a chat row to ask the title model for a new short chat title.",
@@ -10772,36 +11543,12 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "thread.regenerate_title_named": {
-      "message": "Regenerate title for {title}",
-      "context": "Accessible label for regenerating the title of a specific chat row",
-      "tone": "concise_action",
-      "max_chars": 64,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
-    },
     "thread.rename": {
       "message": "Rename",
       "context": "Rename chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.rename_named": {
-      "message": "Rename {title}",
-      "context": "Accessible label for renaming a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "thread.rename_placeholder": {
       "message": "Chat title...",
@@ -10830,18 +11577,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "thread.unpin_named": {
-      "message": "Unpin {title}",
-      "context": "Accessible label for unpinning a specific chat row in the sidebar",
-      "tone": "concise_action",
-      "max_chars": 60,
-      "placeholders": {
-        "title": {
-          "type": "string",
-          "example": "Project roadmap"
-        }
-      }
     },
     "toast.assistant_created": {
       "message": "Assistant added",
@@ -11318,6 +12053,18 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "tool.always_allow_prefix": {
+      "message": "Always allow {prefix}",
+      "context": "Approve this shell command and save its verified command prefix for this workspace",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "cargo test"
+        }
+      }
+    },
     "tool.approve_chat": {
       "message": "Approve for chat",
       "context": "Approve this exact tool call and allow the identical call again in the current chat (read-only tools: any arguments)",
@@ -11330,6 +12077,13 @@
       "context": "Approve single tool invocation",
       "tone": "concise_action",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "tool.comment": {
+      "message": "Comment",
+      "context": "Toggle inline feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "tool.deny": {
@@ -11373,6 +12127,20 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_label": {
+      "message": "Approval feedback",
+      "context": "Accessible label for the inline steering feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.feedback_placeholder": {
+      "message": "Tell the agent what to do instead...",
+      "context": "Placeholder inside the inline feedback box on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 60,
       "placeholders": {}
     },
     "tool.name.edit": {
@@ -11474,13 +12242,6 @@
       "context": "Restore file from pre-edit checkpoint",
       "tone": "concise_action",
       "max_chars": 18,
-      "placeholders": {}
-    },
-    "tool.rewind_confirm": {
-      "message": "Confirm rewind",
-      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
-      "tone": "concise_action",
-      "max_chars": 28,
       "placeholders": {}
     },
     "tool.rewound_toast": {

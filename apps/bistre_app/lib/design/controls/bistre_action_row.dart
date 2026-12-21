@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
+
+import '../primitives/bistre_icons.dart';
+import '../theme/bistre_theme.dart';
 
 /// Shared pure-Widgets container for interactive rows that pair a primary activation control
 /// with trailing action buttons as semantic and focus siblings (never nesting buttons).
@@ -23,8 +28,7 @@ class BistreActionRow extends StatefulWidget {
 }
 
 class _BistreActionRowState extends State<BistreActionRow> {
-  bool _hovered = false;
-  bool _hasFocusWithin = false;
+  bool _hovered = false, _hasFocusWithin = false;
 
   void _setHovered(bool value) {
     if (_hovered != value) setState(() => _hovered = value);
@@ -68,9 +72,8 @@ class RestAccessibleActions extends StatelessWidget {
     this.onFocusWithinChanged,
   });
 
-  final bool visible;
+  final bool visible, collapseWhenHidden;
   final Widget child;
-  final bool collapseWhenHidden;
   final ValueChanged<bool>? onFocusWithinChanged;
 
   @override
@@ -103,4 +106,63 @@ class RestAccessibleActions extends StatelessWidget {
     }
     return body;
   }
+}
+
+/// Icon button that runs [onCopy] and flips to a check mark for [BistreMotion.copiedFeedback].
+class BistreCopyIconButton extends StatefulWidget {
+  const BistreCopyIconButton({
+    super.key,
+    required this.onCopy,
+    required this.semanticsLabel,
+    this.copiedSemanticsLabel,
+    this.icon = BistreUiIcon.copy,
+    this.size = 13,
+    this.dimension = 28,
+    this.color,
+    this.copiedColor,
+  });
+
+  final VoidCallback onCopy;
+  final String semanticsLabel;
+  final String? copiedSemanticsLabel;
+  final BistreUiIcon icon;
+  final double size;
+  final double dimension;
+  final Color? color;
+  final Color? copiedColor;
+
+  @override
+  State<BistreCopyIconButton> createState() => _BistreCopyIconButtonState();
+}
+
+class _BistreCopyIconButtonState extends State<BistreCopyIconButton> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _handlePress() {
+    widget.onCopy();
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => BistreIconButton(
+    icon: _copied ? BistreUiIcon.check : widget.icon,
+    size: widget.size,
+    dimension: widget.dimension,
+    color: _copied ? (widget.copiedColor ?? widget.color) : widget.color,
+    semanticsLabel: _copied
+        ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
+        : widget.semanticsLabel,
+    onPressed: _handlePress,
+  );
 }

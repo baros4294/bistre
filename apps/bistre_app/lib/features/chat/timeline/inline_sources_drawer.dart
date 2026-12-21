@@ -53,8 +53,7 @@ class InlineSourcesDrawer extends StatefulWidget {
   });
 
   final List<EngineGroundingSource> sources;
-  final ValueChanged<String> onOpenLink;
-  final ValueChanged<String> onCopyLink;
+  final ValueChanged<String> onOpenLink, onCopyLink;
   final bool reduceMotionOverride;
 
   @override
@@ -69,12 +68,11 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     if (widget.sources.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final label = l10n.t(L10nKey.chatSourcesDrawerLabel, <String, Object?>{
+    final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 8),
-      child: Column(
+    return const EdgeInsetsDirectional.only(top: 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -91,14 +89,13 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
           DisclosureReveal(
             open: _open,
             reduceMotionOverride: widget.reduceMotionOverride,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8),
-              child: Column(
+            child: const EdgeInsetsDirectional.only(top: 8).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
-                  for (var i = 0; i < widget.sources.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 6),
+                  for (var i = 0; i < widget.sources.length; i++)
                     GroundingSourceRow(
                       source: widget.sources[i],
                       citationIndex: i + 1,
@@ -107,7 +104,6 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                       onCopyLink: () =>
                           widget.onCopyLink(widget.sources[i].url),
                     ),
-                  ],
                 ],
               ),
             ),

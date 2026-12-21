@@ -18,15 +18,15 @@ class ShortcutActionSpec {
 
   const ShortcutActionSpec._(this.id, this.labelKey, this.defaultCombo);
 
-  final String id;
+  final String id, defaultCombo;
   final L10nKey labelKey;
-  final String defaultCombo;
 
   static const List<ShortcutActionSpec> defaults = <ShortcutActionSpec>[
     ShortcutActionSpec._('palette', L10nKey.shortcutPalette, 'Ctrl+K'),
     ShortcutActionSpec._('new_chat', L10nKey.shortcutNewFolio, 'Ctrl+N'),
     ShortcutActionSpec._('sidebar', L10nKey.shortcutSidebar, 'Ctrl+B'),
     ShortcutActionSpec._('settings', L10nKey.shortcutSettings, 'Ctrl+,'),
+    ShortcutActionSpec._('find_in_chat', L10nKey.shortcutFindInChat, 'Ctrl+F'),
     ShortcutActionSpec._('search', L10nKey.shortcutSearch, 'Ctrl+Shift+F'),
     ShortcutActionSpec._('theme', L10nKey.shortcutTheme, 'Ctrl+Shift+L'),
     ShortcutActionSpec._('layout', L10nKey.shortcutLayout, 'Ctrl+Shift+M'),

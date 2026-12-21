@@ -9,9 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use bistre_crypto::fs_confinement::{
-    is_path_reparse_or_symlink, normalize_windows_verbatim, unlink_confined_file,
-};
+use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
@@ -20,7 +18,7 @@ use globset::Glob;
 use ignore::WalkBuilder;
 use imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[cfg(test)]
 pub(crate) use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
@@ -237,52 +235,22 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().as_str().to_owned()
 }
 
-fn tool_schema(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "parameters": { "type": "object", "properties": properties, "required": required }
-    })
+fn parse_schema(raw: &str) -> Value {
+    serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 
 /// Deterministically sorted JSON tool schemas (alphabetical by name) for LLM prompt-cache stability.
 pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
-    let mut tools = vec![
-        tool_schema(
-            "glob",
-            "Find workspace files matching a glob pattern.",
-            &json!({ "pattern": { "type": "string" } }),
-            &["pattern"],
-        ),
-        tool_schema(
-            "grep",
-            "Search workspace text files with regex.",
-            &json!({ "pattern": { "type": "string" }, "subpath": { "type": "string" } }),
-            &["pattern"],
-        ),
-        tool_schema(
-            "read",
-            "Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.",
-            &json!({
-                "path": { "type": "string" },
-                "start_line": { "type": "integer" },
-                "end_line": { "type": "integer" }
-            }),
-            &["path"],
-        ),
-        tool_schema(
-            "web_fetch",
-            "Fetch a public HTTP/HTTPS URL as clean Markdown or text.",
-            &json!({ "url": { "type": "string" } }),
-            &["url"],
-        ),
-        tool_schema(
-            "web_search",
-            "Search the public web and return ranked results.",
-            &json!({ "query": { "type": "string" }, "max_results": { "type": "integer" } }),
-            &["query"],
-        ),
-    ];
+    let mut tools: Vec<Value> = [
+        r#"{"name":"glob","description":"Find workspace files matching a glob pattern.","parameters":{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}}"#,
+        r#"{"name":"grep","description":"Search workspace text files with regex.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"subpath":{"type":"string"}},"required":["pattern"]}}"#,
+        r#"{"name":"read","description":"Read a workspace file (numbered lines), list a folder, or open a thread spill `blob:<name>`.","parameters":{"type":"object","properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"}},"required":["path"]}}"#,
+        r#"{"name":"web_fetch","description":"Fetch a public HTTP/HTTPS URL as clean Markdown or text.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}"#,
+        r#"{"name":"web_search","description":"Search the public web and return ranked results.","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}}"#,
+    ]
+    .into_iter()
+    .map(parse_schema)
+    .collect();
 
     if include_write_tools {
         tools.extend(write_tool_schemas());
@@ -298,58 +266,20 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
 }
 
 fn write_tool_schemas() -> Vec<Value> {
-    vec![
-        tool_schema(
-            "edit",
-            "Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.",
-            &json!({
-                "path": { "type": "string" },
-                "target": { "type": "string" },
-                "replacement": { "type": "string" },
-                "replace_all": { "type": "boolean" },
-                "edits": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "target": { "type": "string" },
-                            "replacement": { "type": "string" }
-                        },
-                        "required": ["target", "replacement"]
-                    }
-                }
-            }),
-            &["path"],
-        ),
-        tool_schema(
-            "shell",
-            "Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.",
-            &json!({
-                "command": { "type": "string" },
-                "timeout_secs": { "type": "integer" },
-                "background": { "type": "boolean" },
-                "is_daemon": { "type": "boolean" }
-            }),
-            &["command"],
-        ),
+    [
+        r#"{"name":"edit","description":"Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.","parameters":{"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"edits":{"type":"array","items":{"type":"object","properties":{"target":{"type":"string"},"replacement":{"type":"string"}},"required":["target","replacement"]}}},"required":["path"]}}"#,
+        r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
     ]
+    .into_iter()
+    .map(parse_schema)
+    .collect()
 }
 
 /// Conditional `task_control` schema offered only when the chat has background tasks.
 pub(crate) fn task_control_schema() -> Value {
-    json!({
-        "name": "task_control",
-        "description": "List, inspect, send stdin to, or kill background shell tasks in this chat.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": { "type": "string", "enum": ["list", "status", "send_input", "kill"] },
-                "task_id": { "type": "string" },
-                "input": { "type": "string" }
-            },
-            "required": ["action"]
-        }
-    })
+    parse_schema(
+        r#"{"name":"task_control","description":"List, inspect, send stdin to, or kill background shell tasks in this chat.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","send_input","kill"]},"task_id":{"type":"string"},"input":{"type":"string"}},"required":["action"]}}"#,
+    )
 }
 
 /// Appends one formatted line; formatting into a `String` cannot fail.
@@ -563,6 +493,7 @@ pub(crate) fn tool_edit(
         workspace_root,
         thread_id,
         run_id,
+        None,
         rel_path,
         target_text,
         replacement_text,
@@ -581,6 +512,7 @@ pub(crate) fn tool_edit_with_mode(
     workspace_root: &Path,
     thread_id: &str,
     run_id: Option<&str>,
+    node_id: Option<&str>,
     rel_path: &str,
     target_text: &str,
     replacement_text: &str,
@@ -627,7 +559,7 @@ pub(crate) fn tool_edit_with_mode(
     let cp = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         run_id.map(str::to_owned),
-        None,
+        node_id.map(str::to_owned),
         rel_path.to_owned(),
         before_digest,
         after_digest,
@@ -647,6 +579,53 @@ pub(crate) fn tool_edit_with_mode(
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
         media_attachments: Vec::new(),
     })
+}
+
+/// Parses arguments and runs a single-target workspace edit with read-ledger freshness checks.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit workspace tool context matching run_workspace_file_tool."
+)]
+pub(crate) fn run_workspace_edit(
+    storage: &StorageHandle,
+    read_ledger: &ReadLedger,
+    root: &Path,
+    thread_id: &str,
+    run_id: Option<&str>,
+    node_id: Option<&str>,
+    raw_rel: &str,
+    rel: &str,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let req = |k| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))
+    };
+    let (target, replacement) = (req("target")?, req("replacement")?);
+    let replace_all = args
+        .get("replace_all")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let expected_hash = args.get("expected_hash").and_then(Value::as_str);
+    let current = file_digest(root, rel)?;
+    read_ledger.check_fresh(thread_id, raw_rel, &current)?;
+    let out = tool_edit_with_mode(
+        storage,
+        root,
+        thread_id,
+        run_id,
+        node_id,
+        rel,
+        target,
+        replacement,
+        expected_hash,
+        replace_all,
+    )?;
+    if let Ok(digest) = file_digest(root, rel) {
+        read_ledger.record(thread_id, raw_rel, &digest);
+    }
+    Ok(out)
 }
 
 /// Replaces the first (or all, when `replace_all`) `target_text` in `before_text`, keeping a
@@ -692,70 +671,14 @@ pub(crate) fn apply_replacement_with_mode(
 }
 
 /// Restores a workspace file from a saved `workspace_checkpoints` pre-image snapshot (1-click Rewind).
-/// Refuses to silently clobber edits made after the tool wrote (`current_digest != cp.after_blake3`).
+/// Allows cascading across subsequent agent checkpoints while refusing to silently clobber
+/// uncheckpointed external edits (`DiagnosticKey::ToolStaleRead`).
 pub(crate) fn tool_rewind_checkpoint(
     storage: &StorageHandle,
     workspace_root: &Path,
     checkpoint_id: &str,
 ) -> BistreResult<String> {
-    let cp = storage
-        .get_workspace_checkpoint(checkpoint_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    if is_forbidden_secret_path(&cp.file_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
-    let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
-    if cp.before_blake3 == crate::fs_tools::ABSENT_FILE_DIGEST {
-        let current = read_workspace_file_confined(
-            workspace_root,
-            &cp.file_path,
-            MAX_READ_FILE_BYTES,
-            "rewind_file_gone",
-        )?;
-        if bytes_blake3(&current) != cp.after_blake3 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolStaleRead,
-                "file_changed_since_tool",
-            ));
-        }
-        unlink_confined_file(workspace_root, Path::new(&cp.file_path)).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-        })?;
-        return Ok(cp.file_path);
-    }
-    if !cp.after_blake3.is_empty() && cp.after_blake3 != crate::fs_tools::ABSENT_FILE_DIGEST {
-        match read_workspace_file_confined(
-            workspace_root,
-            &cp.file_path,
-            MAX_READ_FILE_BYTES,
-            "rewind_file_gone",
-        ) {
-            Ok(current) if bytes_blake3(&current) != cp.after_blake3 => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolStaleRead,
-                    "file_changed_since_tool",
-                ));
-            }
-            Ok(_) => {}
-            Err(err) if err.key == DiagnosticKey::StorageNotFound => {}
-            Err(err) => return Err(err),
-        }
-    }
-    let _canon = verify_no_reparse_ancestors(workspace_root, &cp.file_path)?;
-    if let Some(parent) = Path::new(&cp.file_path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-    {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
-    }
-    atomic_write_in_workspace(workspace_root, &dir, &cp.file_path, &cp.pre_image_blob)?;
-    Ok(cp.file_path)
+    crate::tools::rewind::rewind_single_checkpoint(storage, workspace_root, checkpoint_id)
 }
 
 fn canonical_workspace_subpath(

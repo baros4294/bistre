@@ -22,7 +22,7 @@ final class KeyedFocusNodes {
   KeyedFocusNodes(this.debugPrefix);
 
   final String debugPrefix;
-  final Map<String, FocusNode> _nodes = <String, FocusNode>{};
+  final Map<String, FocusNode> _nodes = {};
 
   FocusNode nodeFor(String id) =>
       _nodes.putIfAbsent(id, () => FocusNode(debugLabel: '${debugPrefix}_$id'));
@@ -62,9 +62,7 @@ class BistreOverlayFocusTrap extends StatefulWidget {
   final VoidCallback? onDismiss;
   final FocusScopeNode? focusScopeNode;
   final String? debugLabel;
-  final bool autofocus;
-  final bool restoreFocus;
-  final bool registerInPopoverRegistry;
+  final bool autofocus, restoreFocus, registerInPopoverRegistry;
 
   @override
   State<BistreOverlayFocusTrap> createState() => _BistreOverlayFocusTrapState();

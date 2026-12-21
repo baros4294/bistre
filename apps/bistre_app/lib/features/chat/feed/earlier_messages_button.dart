@@ -20,26 +20,19 @@ class PassageBranchPager extends StatelessWidget {
     required this.onDelta,
   });
 
-  final int index;
-  final int total;
+  final int index, total;
   final ValueChanged<int> onDelta;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.full,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 3,
-          vertical: 1,
-        ),
-        child: Row(
+    return bistrePanel(
+      theme.bgSurface,
+      radius: BistreRadius.full,
+      border: theme.borderHairline,
+      child: BistreSpacing.xy(3, 1).pad(
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             BistreIconButton(
@@ -49,14 +42,12 @@ class PassageBranchPager extends StatelessWidget {
               semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
               onPressed: index > 0 ? () => onDelta(-1) : null,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
-              child: InkText(
-                l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
+            BistreSpacing.sym(3).pad(
+              InkText.caption(
+                l10n.t(L10nKey.chatBranchIndicator, {
                   'current': index + 1,
                   'total': total,
                 }),
-                role: InkTextRole.captionMeta,
                 color: theme.accentBrass,
               ),
             ),
@@ -152,17 +143,12 @@ class EarlierMessagesButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
-      child: Center(
-        child: EngravedButton(
-          label: l10n.t(L10nKey.chatShowEarlierMessages),
-          compact: true,
-          onPressed: () => unawaited(_load()),
-        ),
-      ),
+    return BistreSpacing.xy(0, BistreSpacing.s12).pad(
+      EngravedButton(
+        label: l10n.t(L10nKey.chatShowEarlierMessages),
+        compact: true,
+        onPressed: () => unawaited(_load()),
+      ).centered,
     );
   }
 }

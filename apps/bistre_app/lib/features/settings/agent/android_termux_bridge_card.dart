@@ -90,12 +90,10 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
               children: [
                 const BistreIcon.accent(BistreUiIcon.code),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsAgentTermuxTitle),
-                    role: InkTextRole.titleMedium,
-                  ),
-                ),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsAgentTermuxTitle),
+                  role: InkTextRole.titleMedium,
+                ).exp,
                 const SizedBox(width: 12),
                 BistreSwitch(
                   value: controller.settings.termuxBridgeEnabled,
@@ -106,9 +104,8 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 10),

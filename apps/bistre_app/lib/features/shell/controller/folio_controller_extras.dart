@@ -74,15 +74,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify(StoreMask.thread);
       return;
     }
-    var mask = StoreMask.thread;
-    try {
-      threadStore.workspaceHooks = await gateway.workspaceHooksStatus(root);
-    } catch (e) {
-      threadStore.workspaceHooks = null;
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+    threadStore.workspaceHooks = await guardNullable(
+      () => gateway.workspaceHooksStatus(root),
+    );
+    notify(StoreMask.thread);
   }
 
   /// Approves the hooks file exactly as shown; a file changed meanwhile is refused by core.
@@ -131,7 +126,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Future<void> loadExtendedKvPrefs() => runNonFatal<void>(
+  Future<void> loadExtendedKvPrefs() => nonFatalVoid(
     'load_extended_prefs',
     () async {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -176,7 +171,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
         if (!session.disposed) unawaited(refreshGitBranch());
       });
     },
-    null,
   );
 
   /// Saves the composer's format choice across image, video, and audio modalities.
@@ -266,12 +260,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     }
   }
 
-  Future<void> _syncWorkspaceFolders() async {
-    await gateway.setKvMeta(
-      'agent.workspace_folders',
-      jsonEncode(threadStore.workspaceFolders),
-    );
-    await setWorkspaceRootPath(threadStore.workspaceFolders.firstOrNull ?? '');
+  Future<void> _setWorkspaceFolders(List<String> next) async {
+    threadStore.workspaceFolders = next;
+    await gateway.setKvMeta('agent.workspace_folders', jsonEncode(next));
+    await setWorkspaceRootPath(next.firstOrNull ?? '');
     unawaited(refreshGitBranch());
   }
 
@@ -284,26 +276,18 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> addWorkspaceFolder(String path) async {
     final clean = path.trim();
     if (clean.isEmpty) return;
-    if (!threadStore.workspaceFolders.contains(clean)) {
-      threadStore.workspaceFolders = <String>[
-        ...threadStore.workspaceFolders,
-        clean,
-      ];
-    }
-    await _syncWorkspaceFolders();
+    final cur = threadStore.workspaceFolders;
+    await _setWorkspaceFolders(
+      cur.contains(clean) ? cur : <String>[...cur, clean],
+    );
   }
 
-  Future<void> removeWorkspaceFolder(String path) async {
-    threadStore.workspaceFolders = threadStore.workspaceFolders
-        .where((f) => f != path)
-        .toList();
-    await _syncWorkspaceFolders();
-  }
+  Future<void> removeWorkspaceFolder(String path) => _setWorkspaceFolders(
+    threadStore.workspaceFolders.where((f) => f != path).toList(),
+  );
 
-  Future<void> clearWorkspaceFolders() async {
-    threadStore.workspaceFolders = const <String>[];
-    await _syncWorkspaceFolders();
-  }
+  Future<void> clearWorkspaceFolders() =>
+      _setWorkspaceFolders(const <String>[]);
 
   Future<void> refreshGitBranch() async {
     final root = workspaceRootPath.trim();
@@ -347,14 +331,13 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }, 0);
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) =>
-      runNonFatal('mcp_import', () async {
-        final raw = await readFileStringCapped(
-          File(filePath),
-          kMaxMcpConfigBytes,
-        );
-        return importMcpJsonText(raw);
-      }, 0);
+  Future<int> importMcpJsonFile(String filePath) => runNonFatal(
+    'mcp_import',
+    () async => importMcpJsonText(
+      await readFileStringCapped(File(filePath), kMaxMcpConfigBytes),
+    ),
+    0,
+  );
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
       runNonFatal('split_preview_nodes', () async {
@@ -444,12 +427,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      await runNonFatal<void>(
+      await nonFatalVoid(
         'flush_pending_delete',
         () => ids.length == 1
             ? gateway.deleteThread(ids.first)
             : gateway.deleteThreadsBatch(ids),
-        null,
       );
       if (!session.disposed) dismissToast();
     }

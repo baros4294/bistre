@@ -46,8 +46,7 @@ class AssistantIcon extends StatelessWidget {
     this.color,
   });
 
-  static const String presetPrefix = 'preset:';
-  static const String emojiPrefix = 'emoji:';
+  static const String presetPrefix = 'preset:', emojiPrefix = 'emoji:';
 
   static String? emojiFromSlug(String slug) {
     final trimmed = slug.trim();
@@ -75,27 +74,40 @@ class AssistantIcon extends StatelessWidget {
     if (emoji != null) {
       return SizedBox.square(
         dimension: size,
-        child: Center(
-          child: Text(
-            emoji,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-              fontSize: size * 0.92,
-              height: 1.0,
-              color: color ?? BistreTheme.of(context).inkPrimary,
-            ),
+        child: Text(
+          emoji,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontSize: size * 0.92,
+            height: 1.0,
+            color: color ?? BistreTheme.of(context).inkPrimary,
           ),
-        ),
+        ).centered,
       );
     }
     final slug = iconSlug.trim();
     if (slug.isNotEmpty && LabIconCatalog.resolve(iconSlug: slug) != null) {
       return LabIcon(iconSlug: slug, size: size);
     }
-    return BistreIcon(
-      BistreUiIcon.assistant,
-      size: size,
-      color: color ?? BistreTheme.of(context).inkSecondary,
+    return BistreUiIcon.assistant.glyph(
+      size,
+      color ?? BistreTheme.of(context).inkSecondary,
     );
   }
 }
+
+/// Standard close/dismiss icon button using [BistreUiIcon.close].
+BistreIconButton bistreCloseButton(
+  String semanticsLabel,
+  VoidCallback? onPressed, {
+  Key? key,
+  double size = 13,
+  double dimension = 28,
+}) => BistreIconButton(
+  key: key,
+  icon: BistreUiIcon.close,
+  size: size,
+  dimension: dimension,
+  semanticsLabel: semanticsLabel,
+  onPressed: onPressed,
+);

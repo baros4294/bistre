@@ -55,16 +55,13 @@ class UsageDetailsPill extends StatefulWidget {
 class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _open = false;
-  bool _showWholeTurn = false;
+  bool _open = false, _showWholeTurn = false;
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
   static const Duration _hoverDelay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   Timer? _hoverTimer;
-  bool _pinned = false;
-  bool _openedByHover = false;
-  bool _pillHovered = false;
+  bool _pinned = false, _openedByHover = false, _pillHovered = false;
   bool _surfaceHovered = false;
 
   void _cancelHoverTimer() {
@@ -164,13 +161,12 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               expanded: _open,
               focusBorderRadius: BistreRadius.r6,
               builder: (_, hovered, _) => DecoratedBox(
-                decoration: BoxDecoration(
+                decoration: bistreBox(
                   color: hovered || _open ? theme.hoverTint : null,
-                  borderRadius: BistreRadius.chip,
+                  radius: BistreRadius.chip,
                 ),
-                child: InkText(
+                child: InkText.caption(
                   visibleSummary,
-                  role: InkTextRole.captionMeta,
                   color: hovered || _open ? theme.accentBrass : theme.inkMuted,
                   // Wraps rather than hiding the cost at large text.
                   maxLines: 2,
@@ -222,33 +218,26 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: InkText(
-                            u.modelId.isNotEmpty
-                                ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                                : l10n.t(L10nKey.shellRoleAssistant),
-                            role: InkTextRole.labelStrong,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        InkText.label(
+                          u.modelId.isNotEmpty
+                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                              : l10n.t(L10nKey.shellRoleAssistant),
+                          singleLine: true,
+                        ).exp,
+                        bistreCloseButton(
+                          l10n.t(L10nKey.shellClose),
+                          _dismissPopover,
                           size: 11,
                           dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.shellClose),
-                          onPressed: _dismissPopover,
                         ),
                       ],
                     ),
                     if (u.providerName.isNotEmpty) ...[
                       const SizedBox(height: 2),
-                      InkText(
+                      InkText.caption(
                         rtl ? l10n.isolate(u.providerName) : u.providerName,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkMuted,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ],
                     if (hasMulti) ...[
@@ -267,10 +256,9 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                             },
                           ),
                           InkChip(
-                            label: l10n.t(
-                              L10nKey.usageScopeWholeTurn,
-                              <String, Object?>{'count': turn.requestCount},
-                            ),
+                            label: l10n.t(L10nKey.usageScopeWholeTurn, {
+                              'count': turn.requestCount,
+                            }),
                             tooltip: l10n.t(L10nKey.usageScopeWholeTurnHint),
                             selected: _showWholeTurn,
                             onSelected: () {
@@ -303,27 +291,14 @@ Widget _detailRow(
   bool accent = false,
 }) => Row(
   children: [
-    Expanded(
-      child: InkText(
-        label,
-        role: InkTextRole.captionMeta,
-        color: theme.inkSecondary,
-      ),
-    ),
+    InkText.caption(label, color: theme.inkSecondary).exp,
     const SizedBox(width: 8),
-    Flexible(
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: InkText(
-          value,
-          role: InkTextRole.captionMeta,
-          color: accent ? theme.accentBrass : theme.inkPrimary,
-          textAlign: TextAlign.end,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ),
+    InkText.caption(
+      value,
+      color: accent ? theme.accentBrass : theme.inkPrimary,
+      textAlign: TextAlign.end,
+      singleLine: true,
+    ).align(AlignmentDirectional.centerEnd).flexible,
   ],
 );
 
@@ -402,9 +377,8 @@ class UsageBreakdownRows extends StatelessWidget {
         ],
         if (u.usageEstimated) ...[
           const SizedBox(height: 4),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.usageEstimatedNote),
-            role: InkTextRole.captionMeta,
             color: theme.inkMuted,
           ),
         ],

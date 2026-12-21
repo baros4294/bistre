@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/crash_recorder.dart';
+import '../../../platform/desktop_host.dart';
+
+/// Full-page startup recovery surface shown when [FolioController.bootstrap] fails.
+/// Operates without an initialized Rust engine, reading [bootDataDir] directly.
+class BootFailedPage extends StatefulWidget {
+  const BootFailedPage({
+    super.key,
+    required this.onRetry,
+    this.diagnosticKey,
+    this.diagnosticDetail,
+    this.bootDataDir,
+    this.isDesktopOverride,
+  });
+
+  static const String supportUrl = 'https://github.com/baros4294/bistre/issues';
+
+  final VoidCallback onRetry;
+  final String? diagnosticKey, diagnosticDetail, bootDataDir;
+  final bool? isDesktopOverride;
+
+  /// Builds a secret-redacted startup diagnostic report without touching the Rust engine.
+  static String buildDiagnosticReport({
+    String? diagnosticKey,
+    String? diagnosticDetail,
+    String? bootDataDir,
+  }) {
+    final key = diagnosticKey?.trim() ?? '',
+        detail = diagnosticDetail?.trim() ?? '',
+        dir = bootDataDir?.trim() ?? '';
+    final hasDir = dir.isNotEmpty && dir != 'memory';
+    final crash = hasDir ? CrashRecorder.peekCrashReport(dir) : null;
+    return CrashRecorder.redactSecrets(
+      [
+        'Bistre boot failure diagnostics',
+        'diagnostic=${key.isEmpty ? 'boot.failed' : key}',
+        'platform=${Platform.operatingSystem}',
+        if (detail.isNotEmpty) 'detail=$detail',
+        if (hasDir) 'data_dir=$dir',
+        if (crash != null && crash.isNotEmpty) '\n$crash',
+      ].join('\n'),
+    );
+  }
+
+  @override
+  State<BootFailedPage> createState() => _BootFailedPageState();
+}
+
+class _BootFailedPageState extends State<BootFailedPage> {
+  bool _copied = false;
+
+  Future<void> _copyDetails() async {
+    final text = BootFailedPage.buildDiagnosticReport(
+      diagnosticKey: widget.diagnosticKey,
+      diagnosticDetail: widget.diagnosticDetail,
+      bootDataDir: widget.bootDataDir,
+    );
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  Widget _buildActions(BistreLocalizationController l10n, String? dataDir) =>
+      Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        alignment: WrapAlignment.center,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.bootTryAgain),
+            primary: true,
+            onPressed: widget.onRetry,
+          ),
+          EngravedButton(
+            label: l10n.t(
+              _copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails,
+            ),
+            icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
+            iconSize: 13,
+            onPressed: () => unawaited(_copyDetails()),
+          ),
+          if (dataDir != null)
+            EngravedButton(
+              label: l10n.t(L10nKey.bootOpenDataFolder),
+              icon: BistreUiIcon.folder,
+              iconSize: 13,
+              onPressed: () => unawaited(BistreDesktopHost.openFolder(dataDir)),
+            ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        diagKey = widget.diagnosticKey ?? '',
+        dir = widget.bootDataDir?.trim() ?? '';
+    final detail = diagKey.isNotEmpty && diagKey != L10nKey.bootFailed.key
+        ? (l10n.hasKey(diagKey) ? l10n.tRawKey(diagKey) : diagKey)
+        : null;
+    final isDesktop =
+        widget.isDesktopOverride ??
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+    final dataDir = isDesktop && dir.isNotEmpty && dir != 'memory' ? dir : null;
+    InkText cap(String s, [Color? color]) =>
+        InkText.caption(s, color: color, textAlign: TextAlign.center);
+
+    return ColoredBox(
+      color: theme.bgCanvas,
+      child: const EdgeInsets.all(BistreSpacing.s24)
+          .pad(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: BistreSpacing.s8,
+                    children: [
+                      InkText(
+                        l10n.t(L10nKey.bootFailed),
+                        role: InkTextRole.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      if (detail != null) cap(detail),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: BistreSpacing.s16),
+                _buildActions(l10n, dataDir),
+                const SizedBox(height: BistreSpacing.s16),
+                cap(l10n.t(L10nKey.bootSupportHint), theme.inkSecondary),
+                const SizedBox(height: 4),
+                BistreInteractive(
+                  semanticsLabel: l10n.t(L10nKey.bootSupportLink),
+                  onTap: () => unawaited(
+                    BistreDesktopHost.openWebLink(BootFailedPage.supportUrl),
+                  ),
+                  builder: (_, _, _) => const EdgeInsets.all(4).pad(
+                    cap(l10n.t(L10nKey.bootSupportLink), theme.accentBrass),
+                  ),
+                ),
+              ],
+            ),
+          )
+          .constrain(maxWidth: 460)
+          .centered,
+    );
+  }
+}

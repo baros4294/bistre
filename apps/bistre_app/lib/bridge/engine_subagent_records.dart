@@ -32,13 +32,18 @@ mixin FrbSubagentRpcMixin {
   Future<Object?> _subRaw(
     String method, [
     List<Object?> params = const [],
-  ]) async {
-    final raw = await frb.rpcCall(
+  ]) async => jsonDecode(
+    await frb.rpcCall(
       method: method,
       paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-    );
-    return jsonDecode(raw);
-  }
+    ),
+  );
+
+  Future<T> _subObj<T>(
+    String method,
+    List<Object?> params,
+    T Function(Map<String, Object?>) parse,
+  ) async => parse((await _subRaw(method, params))! as Map<String, Object?>);
 
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -60,57 +65,50 @@ mixin FrbSubagentRpcMixin {
     String mode = 'index',
     (int, int)? stepRange,
     int? maxChars,
-  }) async => EngineSubagentTranscriptSlice.fromJson(
-    (await _subRaw('list_subagent_transcript', [
-          subRunId,
-          cursor,
-          mode,
-          stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
-          maxChars,
-        ]))!
-        as Map<String, Object?>,
-  );
+  }) => _subObj('list_subagent_transcript', [
+    subRunId,
+    cursor,
+    mode,
+    stepRange == null ? null : <int>[stepRange.$1, stepRange.$2],
+    maxChars,
+  ], EngineSubagentTranscriptSlice.fromJson);
 
   Future<EngineSubagentControlResult> controlSubagent(
     EngineSubagentControlRequest request,
-  ) async => EngineSubagentControlResult.fromJson(
-    (await _subRaw('control_subagent', [request.toJson()]))!
-        as Map<String, Object?>,
-  );
+  ) => _subObj('control_subagent', [
+    request.toJson(),
+  ], EngineSubagentControlResult.fromJson);
 
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(
-    String subRunId,
-  ) async => EngineWorktreeConflictResult.fromJson(
-    (await _subRaw('apply_subagent_worktree', [subRunId]))!
-        as Map<String, Object?>,
-  );
+  Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId) =>
+      _subObj('apply_subagent_worktree', [
+        subRunId,
+      ], EngineWorktreeConflictResult.fromJson);
 
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(
     String subRunId,
-  ) async => EngineWorktreeConflictResult.fromJson(
-    (await _subRaw('discard_subagent_worktree', [subRunId]))!
-        as Map<String, Object?>,
-  );
+  ) => _subObj('discard_subagent_worktree', [
+    subRunId,
+  ], EngineWorktreeConflictResult.fromJson);
 
   Future<int> gcSubagentWorktrees() async =>
       ((await _subRaw('gc_subagent_worktrees'))! as num).toInt();
 
   Future<List<EngineSkillStateEntry>> listSkillsState({
     String? threadId,
-  }) async => [
-    for (final e
-        in (await _subRaw('list_skills_state', [threadId]))! as List<Object?>)
-      EngineSkillStateEntry.fromJson(e! as Map<String, Object?>),
-  ];
+  }) async => jsonMapList(
+    await _subRaw('list_skills_state', [threadId]),
+    EngineSkillStateEntry.fromJson,
+  );
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
     required bool enabled,
     String? threadId,
-  }) async => EngineSkillStateEntry.fromJson(
-    (await _subRaw('set_skill_enabled', [slug, enabled, threadId]))!
-        as Map<String, Object?>,
-  );
+  }) => _subObj('set_skill_enabled', [
+    slug,
+    enabled,
+    threadId,
+  ], EngineSkillStateEntry.fromJson);
 }
 
 /// Compact metadata row returned by `list_subagent_transcript(mode: "index")`
@@ -189,21 +187,18 @@ class EngineSubagentTranscriptSlice {
   final List<EngineSubagentTranscriptIndexRow> indexRows;
   final List<EngineSubagentTranscriptEntry> entries;
 
-  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) =>
-      EngineSubagentTranscriptSlice(
-        subRunId: jsonStr(m, 'sub_run_id'),
-        mode: jsonStr(m, 'mode', 'index'),
-        totalEntries: jsonInt(m, 'total_entries'),
-        nextCursor: jsonOptInt(m, 'next_cursor'),
-        indexRows: _decodeList(
-          m['index_rows'],
-          EngineSubagentTranscriptIndexRow.fromJson,
-        ),
-        entries: _decodeList(
-          m['entries'],
-          EngineSubagentTranscriptEntry.fromJson,
-        ),
-      );
+  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) {
+    const idx = EngineSubagentTranscriptIndexRow.fromJson;
+    const ent = EngineSubagentTranscriptEntry.fromJson;
+    return EngineSubagentTranscriptSlice(
+      subRunId: jsonStr(m, 'sub_run_id'),
+      mode: jsonStr(m, 'mode', 'index'),
+      totalEntries: jsonInt(m, 'total_entries'),
+      nextCursor: jsonOptInt(m, 'next_cursor'),
+      indexRows: jsonMapList(m['index_rows'], idx),
+      entries: jsonMapList(m['entries'], ent),
+    );
+  }
 }
 
 /// Dual-actor control request (`stop`, `continue`, `steer`, `inspect`).
@@ -230,9 +225,7 @@ class EngineSubagentControlRequest {
     'message': message,
     'interrupt': interrupt,
     'mode': mode,
-    'step_range': stepRange == null
-        ? null
-        : <int>[stepRange!.$1, stepRange!.$2],
+    'step_range': stepRange == null ? null : [stepRange!.$1, stepRange!.$2],
     'max_chars': maxChars,
   };
 }
@@ -257,22 +250,22 @@ class EngineSubagentControlResult {
   final int? mailboxSeq;
   final EngineSubagentTranscriptSlice? inspect;
 
-  static EngineSubagentControlResult fromJson(Map<String, Object?> m) {
-    final rawInspect = m['inspect'];
-    return EngineSubagentControlResult(
-      subRunId: jsonStr(m, 'sub_run_id'),
-      action: jsonStr(m, 'action'),
-      ok: jsonBool(m, 'ok'),
-      status: jsonStr(m, 'status', 'failed'),
-      heldBy: m['held_by'] as String?,
-      stopReason: m['stop_reason'] as String?,
-      mailboxSeq: jsonOptInt(m, 'mailbox_seq'),
-      message: jsonStr(m, 'message'),
-      inspect: rawInspect is Map<String, Object?>
-          ? EngineSubagentTranscriptSlice.fromJson(rawInspect)
-          : null,
-    );
-  }
+  static EngineSubagentControlResult fromJson(Map<String, Object?> m) =>
+      EngineSubagentControlResult(
+        subRunId: jsonStr(m, 'sub_run_id'),
+        action: jsonStr(m, 'action'),
+        ok: jsonBool(m, 'ok'),
+        status: jsonStr(m, 'status', 'failed'),
+        heldBy: m['held_by'] as String?,
+        stopReason: m['stop_reason'] as String?,
+        mailboxSeq: jsonOptInt(m, 'mailbox_seq'),
+        message: jsonStr(m, 'message'),
+        inspect: m['inspect'] is Map<String, Object?>
+            ? EngineSubagentTranscriptSlice.fromJson(
+                m['inspect']! as Map<String, Object?>,
+              )
+            : null,
+      );
 }
 
 /// Result of applying or discarding a subagent worktree patch.
@@ -318,8 +311,12 @@ class EngineSkillStateEntry {
   });
 
   final String slug, name, description, source;
-  final bool enabledGlobal, effectiveEnabled, loaded, notSent, readOnly;
-  final bool disableModelInvocation;
+  final bool enabledGlobal,
+      effectiveEnabled,
+      loaded,
+      notSent,
+      readOnly,
+      disableModelInvocation;
   final bool? enabledThread;
 
   static EngineSkillStateEntry fromJson(Map<String, Object?> m) =>
@@ -337,8 +334,3 @@ class EngineSkillStateEntry {
         disableModelInvocation: jsonBool(m, 'disable_model_invocation'),
       );
 }
-
-List<T> _decodeList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
-    raw is List<Object?>
-    ? <T>[for (final e in raw.whereType<Map<String, Object?>>()) fn(e)]
-    : List<T>.empty();

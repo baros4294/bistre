@@ -434,3 +434,25 @@ double sliderThumbCenterX(WidgetTester t, Finder slider) {
   final tr = t.getRect(slider);
   return tr.left + painter.thumbCenterXForWidth(tr.width);
 }
+
+/// Arms a two-press trigger, disarms on Escape, then re-arms and confirms.
+/// Returns `(armedAfterFirstTap, armedAfterEscape)` for caller assertions.
+Future<(bool, bool)> exerciseEscapeAndConfirm(
+  WidgetTester t,
+  Finder initial,
+  Finder armed,
+  VoidCallback onFirstTap,
+) async {
+  await t.tap(initial);
+  await t.pumpAndSettle();
+  onFirstTap();
+  final armedAfterFirst = armed.evaluate().length == 1;
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
+  await t.pumpAndSettle();
+  final armedAfterEscape = armed.evaluate().isNotEmpty;
+  await t.tap(initial);
+  await t.pumpAndSettle();
+  await t.tap(armed);
+  await t.pumpAndSettle();
+  return (armedAfterFirst, armedAfterEscape);
+}

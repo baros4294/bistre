@@ -30,7 +30,7 @@ class ThreadStore extends ChangeNotifier {
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 
-  List<EngineThread> threads = const <EngineThread>[];
+  List<EngineThread> threads = const [];
   ({List<EngineThread> src, int len, String q, List<EngineThread> list})?
   _filteredCache;
   ({List<EngineThread> src, int len, List<EngineThread> list})? _pinnedCache;
@@ -71,15 +71,14 @@ class ThreadStore extends ChangeNotifier {
 
   EngineThread? activeThread;
   List<EngineNode> nodes = const <EngineNode>[];
-  bool hasEarlierNodes = false;
-  bool loadingEarlierNodes = false;
+  bool hasEarlierNodes = false, loadingEarlierNodes = false;
   int? partialThreadSpendMicros;
 
-  final Map<String, int> selectedChildIndex = <String, int>{};
+  final Map<String, int> selectedChildIndex = {};
   int branchSelectionVersion = 0;
   List<EngineNode>? visibleBranchForNodes;
   int visibleBranchForVersion = -1;
-  List<EngineNode> visibleBranchCache = const <EngineNode>[];
+  List<EngineNode> visibleBranchCache = const [];
   List<EngineNode>? branchIndexFor;
   Map<String, List<EngineNode>> branchIndex =
       const <String, List<EngineNode>>{};
@@ -87,17 +86,15 @@ class ThreadStore extends ChangeNotifier {
   Set<String> loadedIds = const <String>{};
   String? newestBranchTopId;
 
-  final List<String> openTabIds = <String>[];
+  final List<String> openTabIds = [];
   final PendingDeleteQueue<String> pendingThreadDeletes =
       PendingDeleteQueue<String>();
   final PendingDeleteQueue<(String, String)> pendingNodeDeletes =
       PendingDeleteQueue<(String, String)>();
-  final Set<String> manuallyRenamedThreads = <String>{};
+  final Set<String> manuallyRenamedThreads = {};
 
-  int threadGeneration = 0;
-  int branchGeneration = 0;
+  int threadGeneration = 0, branchGeneration = 0, threadExtrasVersion = 0;
   String? switchingToThreadId;
-  int threadExtrasVersion = 0;
 
   /// Bumped whenever a thread's committed nodes or branch changes (`A-094` split pane sync).
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
@@ -127,7 +124,7 @@ class ThreadStore extends ChangeNotifier {
 
   /// Active visible branch from root to leaf based on [selectedChildIndex].
   List<EngineNode> get visibleBranchNodes {
-    if (nodes.isEmpty) return const <EngineNode>[];
+    if (nodes.isEmpty) return const [];
     if (identical(visibleBranchForNodes, nodes) &&
         visibleBranchForVersion == branchSelectionVersion) {
       return visibleBranchCache;
@@ -252,15 +249,15 @@ class ThreadStore extends ChangeNotifier {
   final SearchNotifier search = SearchNotifier();
   int searchSeq = 0;
 
-  String? quotedExcerpt;
+  String? quotedExcerpt, pinnedContextNodeId;
   String replyPrefill = '';
-  String? pinnedContextNodeId;
   Set<String> pinnedNodeIds = <String>{};
-  List<EngineNode> pinnedNodesCache = const <EngineNode>[];
+  List<EngineNode> pinnedNodesCache = const [];
   EngineThreadSummary? activeThreadSummary;
-  List<EngineTreeOutlineNode> treeOutline = const <EngineTreeOutlineNode>[];
+  List<EngineTreeOutlineNode> treeOutline = const [];
   int? activeChatSpendLimitMicros;
   Map<String, String> toolPermissions = <String, String>{};
+  Map<String, List<String>> shellPrefixAllowlist = <String, List<String>>{};
   List<EngineCheckpoint> checkpoints = const <EngineCheckpoint>[];
   List<EngineGroundingSource> threadGrounding = const <EngineGroundingSource>[];
   Map<String, List<EngineGroundingSource>> groundingByNode =
@@ -273,8 +270,7 @@ class ThreadStore extends ChangeNotifier {
   int workspaceEntryLoads = 0;
   EngineWorkspaceHooksStatus? workspaceHooks;
   List<String> workspaceFolders = const <String>[];
-  String activeGitBranch = '';
-  String branchRoot = '';
+  String activeGitBranch = '', branchRoot = '';
 
   EngineInspectedRequest? inspectedRequest;
   String? inspectedRequestError;
@@ -305,7 +301,7 @@ class ThreadStore extends ChangeNotifier {
   }
 
   int defaultChildIndex(String parentKey) {
-    final siblings = childrenByParent[parentKey] ?? const <EngineNode>[];
+    final siblings = childrenByParent[parentKey] ?? const [];
     if (parentKey != '__root__' || !hasEarlierNodes) return siblings.length - 1;
     childrenByParent;
     final at = siblings.indexWhere((n) => n.id == newestBranchTopId);
@@ -439,7 +435,7 @@ class ThreadStore extends ChangeNotifier {
     List<EngineNode> allNodes, {
     bool hasEarlier = false,
   }) {
-    if (allNodes.isEmpty) return const <EngineNode>[];
+    if (allNodes.isEmpty) return const [];
     final loaded = <String>{for (final n in allNodes) n.id};
     final byParent = groupNodesByParent(allNodes, loaded);
     final newestTop = hasEarlier
@@ -461,9 +457,9 @@ class ThreadStore extends ChangeNotifier {
   }
 
   List<EngineNode> get pinnedNodes {
-    if (pinnedNodeIds.isEmpty) return const <EngineNode>[];
+    if (pinnedNodeIds.isEmpty) return const [];
     final seen = <String>{};
-    return <EngineNode>[
+    return [
       for (final n in pinnedNodesCache)
         if (pinnedNodeIds.contains(n.id) && seen.add(n.id)) n,
       for (final n in nodes)
@@ -480,7 +476,7 @@ class ThreadStore extends ChangeNotifier {
     if (!trimmed.any((n) => existingIds.contains(n.id))) return trimmed;
     final existingFirst = existingIds.contains(trimmed.first.id);
     final seen = <String>{};
-    return <EngineNode>[
+    return [
       for (final n in existingFirst ? existing : trimmed)
         if (seen.add(n.id)) n,
       for (final n in existingFirst ? trimmed : existing)

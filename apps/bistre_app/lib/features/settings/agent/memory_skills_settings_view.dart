@@ -38,12 +38,13 @@ class MemorySkillsSettingsView extends StatefulWidget {
 }
 
 class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
-  final _ctrls = List.generate(4, (_) => TextEditingController());
-  final _focus = List.generate(4, (_) => FocusNode());
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
 
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
-  final List<L10nKey?> _cronErrors = <L10nKey?>[null, null];
+  final List<L10nKey?> _cronErrors = [null, null];
 
   void _setCronErrors([L10nKey? schedule, L10nKey? prompt]) => setState(() {
     _cronErrors[0] = schedule;
@@ -66,7 +67,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -83,11 +84,13 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
   Future<void> _addSchedule() async {
     final expr = _ctrls[2].text.trim();
     final prompt = _ctrls[3].text.trim();
-    if (expr.isEmpty || prompt.isEmpty) {
-      _setCronErrors(
-        expr.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-        prompt.isEmpty ? L10nKey.diagValidationInvalidInput : null,
-      );
+    final scheduleErr = expr.isEmpty
+        ? L10nKey.automationsScheduleRequired
+        : null;
+    final promptErr = prompt.isEmpty ? L10nKey.automationsPromptRequired : null;
+    if (scheduleErr != null || promptErr != null) {
+      _setCronErrors(scheduleErr, promptErr);
+      _focus[scheduleErr != null ? 2 : 3].requestFocus();
       return;
     }
     final ctrl = widget.controller;
@@ -110,6 +113,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       }
     } else {
       _setCronErrors(L10nKey.automationsInvalidSchedule);
+      _focus[2].requestFocus();
     }
   }
 
@@ -147,10 +151,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     ]);
   }
 
-  static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText(text, role: InkTextRole.bodyCompact, color: theme.inkMuted),
-  );
+  static Widget _emptyNote(BistreThemeData theme, String text) =>
+      (const EdgeInsetsDirectional.all(BistreSpacing.s16))
+          .pad(InkText.compact(text, color: theme.inkMuted));
 
   @override
   Widget build(BuildContext context) {
@@ -163,6 +166,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s24,
       children: [
         // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
         // by a 1px divider (zero nested card cages).
@@ -170,9 +174,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: SettingsInputActionBar(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              SettingsInputActionBar(
                 controller: _ctrls[0],
                 focusNode: _focus[0],
                 placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
@@ -188,22 +191,10 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               _emptyNote(theme, l10n.t(L10nKey.memoryEmpty))
             else
               for (final mem in memories)
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    BistreSpacing.s16,
-                    12,
-                    10,
-                    12,
-                  ),
-                  child: Row(
+                BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
+                  Row(
                     children: [
-                      Expanded(
-                        child: InkText(
-                          mem.content,
-                          role: InkTextRole.bodyCompact,
-                          color: theme.inkPrimary,
-                        ),
-                      ),
+                      InkText.compact(mem.content, color: theme.inkPrimary).exp,
                       const SizedBox(width: 6),
                       BistreIconButton(
                         icon: mem.pinned
@@ -219,31 +210,27 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         onPressed: () =>
                             unawaited(ctrl.toggleMemoryPinned(mem)),
                       ),
-                      BistreIconButton(
+                      BistreTwoPressConfirmButton.icon(
+                        key: ValueKey('memory_delete_${mem.id}'),
                         icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
                         semanticsLabel: l10n.t(L10nKey.memoryDelete, {
                           'content': mem.content,
                         }),
-                        onPressed: () =>
+                        confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
+                        onConfirmed: () =>
                             unawaited(ctrl.deleteMemoryEntry(mem.id)),
                       ),
                     ],
                   ),
                 ),
           ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 2. Scheduled Tasks (Automations)
+        ), // 2. Scheduled Tasks (Automations)
         BistreSettingsSection(
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
           children: [
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: LayoutBuilder(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < BistreBreakpoints.compactPane;
                   final name = SettingsLabeledInput(
@@ -284,6 +271,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
                     children: [
                       if (narrow) ...[
                         name,
@@ -292,20 +280,17 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       ] else
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 10,
                           children: [
                             Expanded(flex: 2, child: name),
-                            const SizedBox(width: 10),
                             Expanded(flex: 3, child: schedule),
                           ],
                         ),
-                      const SizedBox(height: 10),
                       prompt,
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: narrow
+                      add.align(
+                        narrow
                             ? AlignmentDirectional.centerStart
                             : AlignmentDirectional.centerEnd,
-                        child: add,
                       ),
                     ],
                   );
@@ -330,36 +315,32 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
                       ),
                       const SizedBox(width: 6),
-                      BistreIconButton(
+                      BistreTwoPressConfirmButton.icon(
+                        key: ValueKey('cron_delete_${job.id}'),
                         icon: BistreUiIcon.trash,
-                        size: 14,
-                        dimension: 28,
                         semanticsLabel: l10n.t(L10nKey.automationsDelete, {
                           'name': job.name,
                         }),
-                        onPressed: () => unawaited(ctrl.deleteCronJob(job.id)),
+                        confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
+                        onConfirmed: () =>
+                            unawaited(ctrl.deleteCronJob(job.id)),
                       ),
                     ],
                   ),
                 ),
           ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
+        ), // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
         BistreSettingsSection(
           anchorKey: 'agent.skills',
           title: l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-                child: Column(
+              (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkText(
+                    InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                     const SizedBox(height: 10),
@@ -383,12 +364,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               )
             else
               for (final sk in skills)
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: BistreSpacing.s16,
-                    vertical: 14,
-                  ),
-                  child: Column(
+                BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       PressFeedback(
@@ -400,25 +377,18 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                           onPressed: () => unawaited(_toggleSkill(sk)),
                           child: Row(
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    InkText(
-                                      sk.name,
-                                      role: InkTextRole.labelStrong,
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 2,
+                                children: [
+                                  InkText.label(sk.name),
+                                  if (sk.description.isNotEmpty)
+                                    InkText.caption(
+                                      sk.description,
+                                      color: theme.inkSecondary,
                                     ),
-                                    if (sk.description.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      InkText(
-                                        sk.description,
-                                        role: InkTextRole.captionMeta,
-                                        color: theme.inkSecondary,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
+                                ],
+                              ).exp,
                               BistreSwitch(
                                 value: ctrl.catalog.isSkillEnabled(sk.name),
                                 semanticsLabel: l10n.t(
@@ -438,13 +408,10 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              BistreIcon(
-                                _expandedSkillPath == sk.path
-                                    ? BistreUiIcon.chevronUp
-                                    : BistreUiIcon.chevronDown,
-                                size: 13,
-                                color: theme.inkMuted,
-                              ),
+                              (_expandedSkillPath == sk.path
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown)
+                                  .glyph(13, theme.inkMuted),
                             ],
                           ),
                         ),
@@ -459,16 +426,13 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             const SizedBox(height: 8),
                             const FolioDivider(),
                             const SizedBox(height: 8),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 200),
-                              child: SingleChildScrollView(
-                                child: InkText(
-                                  _expandedSkillBody,
-                                  role: InkTextRole.codeBlock,
-                                  color: theme.inkSecondary,
-                                ),
+                            SingleChildScrollView(
+                              child: InkText(
+                                _expandedSkillBody,
+                                role: InkTextRole.codeBlock,
+                                color: theme.inkSecondary,
                               ),
-                            ),
+                            ).constrain(maxHeight: 200),
                           ],
                         ),
                       ),
@@ -477,7 +441,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 ),
           ],
         ),
-        const SizedBox(height: BistreSpacing.s24),
         AppSkillsSection(controller: ctrl),
       ],
     );

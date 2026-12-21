@@ -171,12 +171,9 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
             ),
             BistreSafeArea(
               includeKeyboard: true,
-              child: Align(
-                alignment: widget.alignment,
-                child: RepaintBoundary(
-                  child: ScaleTransition(scale: _scale, child: widget.child),
-                ),
-              ),
+              child: RepaintBoundary(
+                child: ScaleTransition(scale: _scale, child: widget.child),
+              ).align(widget.alignment),
             ),
           ],
         ),
@@ -381,8 +378,7 @@ class FolioProgressBar extends StatefulWidget {
 class _FolioProgressBarState extends State<FolioProgressBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  double _from = 0;
-  double _to = 0;
+  double _from = 0, _to = 0;
   bool _reduceMotion = false;
 
   bool get _isIndeterminate => widget.progress == null || widget.progress! < 0;

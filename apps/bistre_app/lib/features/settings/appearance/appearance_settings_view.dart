@@ -18,7 +18,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_helpers.dart' show disposeNotifiers;
+import '../shell/settings_helpers.dart'
+    show SettingsControllerListenerMixin, SettingsTextFields;
 import '../shell/settings_rows.dart';
 import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
 import '../shell/settings_sub_tab_bar.dart';
@@ -44,22 +45,14 @@ class AppearanceSettingsView extends StatefulWidget {
 }
 
 class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
-    with SettingsSubTabMixin<AppearanceSettingsView, AppearanceSubTab> {
-  final _hexCtrl = TextEditingController(),
-      _nameCtrl = TextEditingController(),
-      _fontSizeCtrl = TextEditingController(),
-      _proseFilterCtrl = TextEditingController(),
-      _monoFilterCtrl = TextEditingController();
-  final _nameFocus = FocusNode(),
-      _hexFocus = FocusNode(),
-      _fontSizeFocus = FocusNode(),
-      _proseFilterFocus = FocusNode(),
-      _monoFilterFocus = FocusNode();
+    with
+        SettingsSubTabMixin<AppearanceSettingsView, AppearanceSubTab>,
+        SettingsControllerListenerMixin<AppearanceSettingsView> {
+  // Indices: 0=hex, 1=name, 2=fontSize, 3=proseFilter, 4=monoFilter.
+  final SettingsTextFields _fields = SettingsTextFields(5);
 
-  bool _prosePickerOpen = false,
-      _monoPickerOpen = false,
-      _moreDisplayOpen = false,
-      _hexInvalid = false;
+  bool _prosePickerOpen = false, _monoPickerOpen = false;
+  bool _moreDisplayOpen = false, _hexInvalid = false;
   String _proseFilter = '', _monoFilter = '', _syncedName = '', _syncedHex = '';
   int _syncedFontSize = 15;
 
@@ -72,20 +65,22 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       resolveAppearanceSubTab(sec, anc);
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() => _onControllerChanged();
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     unawaited(widget.controller.ensureSystemFontsLoaded());
     _syncFieldsFromSettings(force: true);
-    _nameFocus.addListener(() {
-      if (!_nameFocus.hasFocus) _commitName();
-    });
-    _fontSizeFocus.addListener(() {
-      if (!_fontSizeFocus.hasFocus) _commitTypedFontSize();
-    });
-    _hexFocus.addListener(() {
-      if (!_hexFocus.hasFocus) _applyCustomHex();
-    });
+    for (final (f, cb) in [
+      (_fields.focus[1], _commitName),
+      (_fields.focus[2], _commitTypedFontSize),
+      (_fields.focus[0], _applyCustomHex),
+    ]) {
+      f.addListener(() => f.hasFocus ? null : cb());
+    }
     _syncTarget(fromInit: true);
   }
 
@@ -93,8 +88,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void didUpdateWidget(covariant AppearanceSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
       _syncFieldsFromSettings(force: true);
     }
     _syncTarget();
@@ -104,7 +97,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void deactivate() {
     _commitName();
     _commitTypedFontSize();
-    if (_hexCtrl.text.trim().toUpperCase() != _syncedHex) {
+    if (_fields.ctrls[0].text.trim().toUpperCase() != _syncedHex) {
       _applyCustomHex(reportError: false);
     }
     super.deactivate();
@@ -133,28 +126,24 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void _syncFieldsFromSettings({bool force = false}) {
     final s = widget.controller.settings;
     final hex = s.customAccentHex.isNotEmpty ? s.customAccentHex : '#A83625';
-    String sync(TextEditingController c, FocusNode f, String v, String prev) {
-      if (!force && (v == prev || f.hasFocus || isImeComposing(c.value))) {
+    String sync(int i, String v, String prev) {
+      if (!force &&
+          (v == prev ||
+              _fields.focus[i].hasFocus ||
+              isImeComposing(_fields.ctrls[i].value))) {
         return prev;
       }
-      c.text = v;
+      _fields.ctrls[i].text = v;
       return v;
     }
 
-    _syncedName = sync(_nameCtrl, _nameFocus, s.userDisplayName, _syncedName);
-    _syncedFontSize = int.parse(
-      sync(
-        _fontSizeCtrl,
-        _fontSizeFocus,
-        '${s.fontSizePx}',
-        '$_syncedFontSize',
-      ),
-    );
-    _syncedHex = sync(_hexCtrl, _hexFocus, hex, _syncedHex);
+    _syncedName = sync(1, s.userDisplayName, _syncedName);
+    _syncedFontSize = int.parse(sync(2, '${s.fontSizePx}', '$_syncedFontSize'));
+    _syncedHex = sync(0, hex, _syncedHex);
   }
 
   void _commitName() {
-    final name = _nameCtrl.text.trim();
+    final name = _fields.ctrls[1].text.trim();
     if (name == widget.controller.settings.userDisplayName) return;
     _syncedName = name;
     unawaited(
@@ -165,9 +154,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   }
 
   void _commitTypedFontSize() {
-    final parsed = int.tryParse(_fontSizeCtrl.text.trim());
+    final parsed = int.tryParse(_fields.ctrls[2].text.trim());
     if (parsed == null) {
-      _fontSizeCtrl.text = widget.controller.settings.fontSizePx.toString();
+      _fields.ctrls[2].text = widget.controller.settings.fontSizePx.toString();
       return;
     }
     _commitFontSizePx(parsed);
@@ -175,19 +164,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers([
-      _hexCtrl,
-      _nameCtrl,
-      _fontSizeCtrl,
-      _proseFilterCtrl,
-      _monoFilterCtrl,
-      _nameFocus,
-      _hexFocus,
-      _fontSizeFocus,
-      _proseFilterFocus,
-      _monoFilterFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -210,7 +187,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   }
 
   void _applyCustomHex({bool reportError = true}) {
-    final parsed = BistreAccentOption.tryParseHex(_hexCtrl.text);
+    final parsed = BistreAccentOption.tryParseHex(_fields.ctrls[0].text);
     if (parsed == null) {
       if (reportError && mounted && !_hexInvalid) {
         setState(() => _hexInvalid = true);
@@ -219,8 +196,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     }
     if (_hexInvalid && mounted) setState(() => _hexInvalid = false);
     final normalized =
-        '#${_hexCtrl.text.trim().replaceFirst('#', '').toUpperCase()}';
-    _hexCtrl.text = normalized;
+        '#${_fields.ctrls[0].text.trim().replaceFirst('#', '').toUpperCase()}';
+    _fields.ctrls[0].text = normalized;
     _syncedHex = normalized;
     unawaited(
       widget.controller.updateSettings(
@@ -234,7 +211,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   void _commitFontSizePx(int px) {
     final clamped = px.clamp(12, 28);
-    _fontSizeCtrl.text = clamped.toString();
+    _fields.ctrls[2].text = clamped.toString();
     if (clamped == widget.controller.settings.fontSizePx) return;
     _syncedFontSize = clamped;
     unawaited(
@@ -276,11 +253,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           scrollCacheExtent: const ScrollCacheExtent.pixels(960),
           slivers: [
             SliverPadding(
-              padding: EdgeInsetsDirectional.only(
-                start: pad.start,
-                end: pad.end,
-                top: pad.top,
-                bottom: isTypo ? 0 : pad.bottom,
+              padding: BistreSpacing.steb(
+                pad.start,
+                pad.top,
+                pad.end,
+                isTypo ? 0 : pad.bottom,
               ),
               sliver: SliverList.list(
                 children: [
@@ -313,11 +290,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
             if (isTypo)
               SliverPadding(
-                padding: EdgeInsetsDirectional.only(
-                  start: pad.start,
-                  end: pad.end,
-                  bottom: pad.bottom,
-                ),
+                padding: BistreSpacing.steb(pad.start, 0, pad.end, pad.bottom),
                 sliver: SliverDisclosureReveal(
                   open: _moreDisplayOpen,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -359,8 +332,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 SizedBox(
                   width: textScaledWidth(context, 72),
                   child: QuillInput(
-                    controller: _fontSizeCtrl,
-                    focusNode: _fontSizeFocus,
+                    controller: _fields.ctrls[2],
+                    focusNode: _fields.focus[2],
                     placeholder: '',
                     semanticsLabel: tr(L10nKey.settingsAppearanceFontSize),
                     maxLines: 1,
@@ -492,16 +465,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                     BistreColorPickerButton(
                       key: const ValueKey('appearance_accent_picker_toggle'),
                       color:
-                          BistreAccentOption.tryParseHex(_hexCtrl.text) ??
+                          BistreAccentOption.tryParseHex(
+                            _fields.ctrls[0].text,
+                          ) ??
                           theme.accentWax,
                       semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
                       contrastAgainst: theme.bgCanvas,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onChanged: (hex) {
                         _clearHexInvalid();
-                        if (!_hexFocus.hasFocus &&
-                            !isImeComposing(_hexCtrl.value)) {
-                          _hexCtrl.text = hex;
+                        if (!_fields.focus[0].hasFocus &&
+                            !isImeComposing(_fields.ctrls[0].value)) {
+                          _fields.ctrls[0].text = hex;
                         }
                         _patchSettings(
                           s.copyWith(
@@ -511,26 +486,21 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                         );
                       },
                     ),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: textScaledWidth(context, 148),
+                    QuillInput(
+                      controller: _fields.ctrls[0],
+                      focusNode: _fields.focus[0],
+                      placeholder: tr(L10nKey.placeholderHexColor),
+                      semanticsLabel: tr(
+                        L10nKey.settingsAppearanceCustomAccentHex,
                       ),
-                      child: QuillInput(
-                        controller: _hexCtrl,
-                        focusNode: _hexFocus,
-                        placeholder: tr(L10nKey.placeholderHexColor),
-                        semanticsLabel: tr(
-                          L10nKey.settingsAppearanceCustomAccentHex,
-                        ),
-                        errorText: _hexInvalid
-                            ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                            : null,
-                        maxLines: 1,
-                        submitOnEnter: false,
-                        onChanged: (_) => _clearHexInvalid(),
-                        onSubmitted: _applyCustomHex,
-                      ),
-                    ),
+                      errorText: _hexInvalid
+                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                          : null,
+                      maxLines: 1,
+                      submitOnEnter: false,
+                      onChanged: (_) => _clearHexInvalid(),
+                      onSubmitted: _applyCustomHex,
+                    ).constrain(maxWidth: textScaledWidth(context, 148)),
                     EngravedButton(
                       label: tr(L10nKey.settingsBudgetApplyAmount),
                       compact: true,
@@ -602,28 +572,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         label: tr(L10nKey.settingsAppearanceMoreOptions),
         expanded: _moreDisplayOpen,
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 4,
-            vertical: 10,
-          ),
-          child: Row(
+        child: BistreSpacing.xy(4, 10).pad(
+          Row(
             children: [
-              BistreIcon(
-                _moreDisplayOpen
-                    ? BistreUiIcon.chevronDown
-                    : BistreUiIcon.chevronEnd,
-                size: 13,
-                color: theme.inkMuted,
-              ),
+              (_moreDisplayOpen
+                      ? BistreUiIcon.chevronDown
+                      : BistreUiIcon.chevronEnd)
+                  .glyph(13, theme.inkMuted),
               const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: InkText(
-                  tr(L10nKey.settingsAppearanceMoreOptions),
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkSecondary,
-                ),
-              ),
+              InkText.label(
+                tr(L10nKey.settingsAppearanceMoreOptions),
+                color: theme.inkSecondary,
+              ).exp,
             ],
           ),
         ),
@@ -645,8 +605,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           LayoutBuilder(
             builder: (context, constraints) {
               final nameField = QuillInput(
-                controller: _nameCtrl,
-                focusNode: _nameFocus,
+                controller: _fields.ctrls[1],
+                focusNode: _fields.focus[1],
                 placeholder: tr(L10nKey.settingsProfileName),
                 semanticsLabel: tr(L10nKey.settingsProfileName),
                 maxLines: 1,
@@ -718,8 +678,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         controller: ctrl,
         isMono: isMono,
         open: isMono ? _monoPickerOpen : _prosePickerOpen,
-        filterCtrl: isMono ? _monoFilterCtrl : _proseFilterCtrl,
-        filterFocus: isMono ? _monoFilterFocus : _proseFilterFocus,
+        filterCtrl: _fields.ctrls[isMono ? 4 : 3],
+        filterFocus: _fields.focus[isMono ? 4 : 3],
         filter: isMono ? _monoFilter : _proseFilter,
         onToggleOpen: () => setState(
           () => isMono

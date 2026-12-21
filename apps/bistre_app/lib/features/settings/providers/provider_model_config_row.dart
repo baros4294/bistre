@@ -31,19 +31,12 @@ class ProviderModelConfigRow extends StatelessWidget {
 
   final String providerId;
   final bool loadingModels;
-  final List<EngineProviderModel> loadedModels;
-  final List<EngineProviderModel> filteredModels;
-  final TextEditingController modelCtrl;
-  final FocusNode modelFocus;
-  final TextEditingController modelFilterCtrl;
-  final FocusNode modelFilterFocus;
-  final VoidCallback onLoadModels;
-  final VoidCallback onChanged;
-  final VoidCallback onSubmitted;
-  final ValueChanged<String> onFilterChanged;
-  final ValueChanged<String> onSelectModel;
-  final ValueChanged<String> onConfigureModel;
-  final ValueChanged<String> onHideModel;
+  final List<EngineProviderModel> loadedModels, filteredModels;
+  final TextEditingController modelCtrl, modelFilterCtrl;
+  final FocusNode modelFocus, modelFilterFocus;
+  final VoidCallback onLoadModels, onChanged, onSubmitted;
+  final ValueChanged<String> onFilterChanged, onSelectModel;
+  final ValueChanged<String> onConfigureModel, onHideModel;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +69,7 @@ class ProviderModelConfigRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              ValueListenableBuilder<TextEditingValue>(
+              ValueListenableBuilder(
                 valueListenable: modelCtrl,
                 builder: (context, value, _) {
                   final activeModel = value.text.trim();
@@ -108,3 +101,13 @@ class ProviderModelConfigRow extends StatelessWidget {
     );
   }
 }
+
+/// Compact "Reset" trailing button for the provider Base URL input row.
+Widget buildProviderBaseUrlResetButton(
+  BistreLocalizationController l10n,
+  VoidCallback onReset,
+) => EngravedButton(
+  label: l10n.t(L10nKey.settingsAppearanceFontReset),
+  compact: true,
+  onPressed: onReset,
+);

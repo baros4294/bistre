@@ -24,30 +24,25 @@ class SettingsErrorBanner extends StatelessWidget {
     bool safeArea = false,
   }) {
     if (!shows(ctrl)) return const SizedBox.shrink();
-    final inner = Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(
-        horizontal,
-        BistreSpacing.s12,
-        horizontal,
-        0,
-      ),
-      child: SettingsErrorBanner(controller: ctrl),
-    );
+    final inner = BistreSpacing.steb(
+      horizontal,
+      BistreSpacing.s12,
+      horizontal,
+      0,
+    ).pad(SettingsErrorBanner(controller: ctrl));
     return safeArea
         ? BistreSafeArea(top: false, bottom: false, child: inner)
         : inner;
   }
 
   static Widget wrapPane(FolioController ctrl, {required Widget child}) =>
-      shows(ctrl)
-      ? Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            padded(ctrl, horizontal: BistreSpacing.s16),
-            Expanded(child: child),
-          ],
-        )
-      : child;
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (shows(ctrl)) padded(ctrl, horizontal: BistreSpacing.s16),
+          child.exp,
+        ],
+      );
 
   Future<void> _copyDetails(ThreadDiagnosticState diag) =>
       copyRedactedDiagnostic(

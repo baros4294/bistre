@@ -8,11 +8,16 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/agent/mcp_permission_helpers.dart'
+    show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
+import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
+import 'prompt_library_ops.dart';
+import 'prompt_template_variables.dart';
 import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
@@ -180,54 +185,38 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        borderRadius: BistreRadius.surface,
-        border: Border.all(color: theme.statusWarn.withValues(alpha: 0.5)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          6,
-          6,
-          6,
-        ),
-        child: Row(
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.surface,
+      border: theme.statusWarn.withValues(alpha: 0.5),
+      child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
+        Row(
           children: [
-            BistreIcon(BistreUiIcon.refresh, size: 13, color: theme.statusWarn),
+            BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             const SizedBox(width: BistreSpacing.s8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    widget.attempt == null
-                        ? l10n.t(L10nKey.chatBackoffNotice, <String, Object?>{
-                            'duration': l10n.formatDuration(_seconds * 1000),
-                          })
-                        : l10n.t(
-                            L10nKey.chatBackoffNoticeAttempt,
-                            <String, Object?>{
-                              'duration': l10n.formatDuration(_seconds * 1000),
-                              'attempt': widget.attempt,
-                            },
-                          ),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkSecondary,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkText.caption(
+                  widget.attempt == null
+                      ? l10n.t(L10nKey.chatBackoffNotice, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                        })
+                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                          'attempt': widget.attempt,
+                        }),
+                  color: theme.inkSecondary,
+                ),
+                if (widget.reasonDetail != null &&
+                    widget.reasonDetail!.trim().isNotEmpty)
+                  InkText.caption(
+                    l10n.tRawKey(widget.reasonDetail!),
+                    singleLine: true,
                   ),
-                  if (widget.reasonDetail != null &&
-                      widget.reasonDetail!.trim().isNotEmpty)
-                    InkText(
-                      l10n.tRawKey(widget.reasonDetail!),
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
-            ),
+              ],
+            ).exp,
             EngravedButton(
               label: l10n.t(L10nKey.chatActionRetryNow),
               compact: true,
@@ -262,7 +251,7 @@ void runComposerSlashCommand({
     case '/clear':
       unawaited(ctrl.createNewFolio());
     case '/rewind':
-      unawaited(ctrl.rewindLastTurn());
+      ctrl.openRewindMenu();
     // These take the rest of the line: the command waits in the field for it.
     case '/goal' || '/btw' || '/guide' || '/draft':
       final typed = '$token ';
@@ -464,7 +453,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
             ),
         ];
-  return q.isEmpty
+  final filtered = q.isEmpty
       ? items
       : items
             .where(
@@ -473,6 +462,21 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
                   i.description.toLowerCase().contains(q),
             )
             .toList();
+  if (prefix != '/') return filtered;
+  if (q.isNotEmpty) {
+    final exactToken = '/$q';
+    filtered.sort((a, b) {
+      final aExact = a.token.toLowerCase() == exactToken ? 0 : 1;
+      final bExact = b.token.toLowerCase() == exactToken ? 0 : 1;
+      return aExact.compareTo(bExact);
+    });
+  }
+  final promptItems = buildPromptTriggerItems(
+    query: query,
+    l10n: l10n,
+    prompts: ctrl.userPromptTemplates,
+  );
+  return <ComposerTriggerItem>[...filtered, ...promptItems];
 }
 
 /// The composer chips the active model's catalog entry calls for. Each shows for what the
@@ -501,3 +505,26 @@ List<Widget> buildComposerModelControls(
     ),
   ],
 ];
+
+/// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.
+Widget buildComposerContextGauge(
+  FolioController ctrl, {
+  required bool compact,
+  required bool overLimit,
+  required String Function() draftText,
+}) => ValueListenableBuilder<EngineContextBreakdown>(
+  valueListenable: ctrl.contextBreakdown,
+  builder: (context, usage, _) => ContextGaugeRing(
+    usage: usage,
+    limitTokens: ctrl.activeContextLimitOrFetch,
+    sessionSpendMicros: ctrl.activeThreadSpendMicros,
+    uploadedFilesCount: ctrl.attachments.length,
+    showLabel: !compact,
+    overLimit: overLimit,
+    loadWithDraft: () => ctrl.contextBreakdownWithDraft(draftText()),
+    onShorten: () => unawaited(ctrl.compactActiveThread()),
+    onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
+    skillsState: ctrl.skillsState,
+    onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
+  ),
+);

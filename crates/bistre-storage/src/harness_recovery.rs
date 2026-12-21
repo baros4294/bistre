@@ -76,14 +76,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     if touch_buffers {
         tx.execute(
-            "UPDATE agent_runs
-             SET status = ?1, step_index = ?2, retry_after_ms = ?3,
-                 last_heartbeat_ms = ?4, partial_text_buffer = ?5,
-                 partial_thinking_buffer = ?6, cost_micros = ?7,
-                 error_key = ?8, worktree_path = ?9, updated_at_ms = ?4,
-                 spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12,
-                 held_by = ?13, stop_reason = ?14
-             WHERE id = ?15",
+            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
             params![
                 updated.status.as_str(),
                 i64::from(updated.step_index),
@@ -105,13 +98,7 @@ pub(crate) fn write_agent_run_update(
         .map_err(map_sqlite_err)?;
     } else {
         tx.execute(
-            "UPDATE agent_runs
-             SET status = ?1, step_index = ?2, retry_after_ms = ?3,
-                 last_heartbeat_ms = ?4, cost_micros = ?5,
-                 error_key = ?6, worktree_path = ?7, updated_at_ms = ?4,
-                 spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10,
-                 held_by = ?11, stop_reason = ?12
-             WHERE id = ?13",
+            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12 WHERE id = ?13",
             params![
                 updated.status.as_str(),
                 i64::from(updated.step_index),
@@ -337,14 +324,7 @@ impl StorageHandle {
 fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
     crate::query_all(
         tx,
-        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-                unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-                partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-                created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner,
-                held_by, stop_reason
-         FROM agent_runs
-         WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-         ORDER BY updated_at_ms DESC",
+        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC",
         [],
         map_agent_run_row,
     )
@@ -356,12 +336,7 @@ fn interrupt_running_tool_steps(
 ) -> BistreResult<(u32, u32)> {
     let running_steps: Vec<(String, String)> = crate::query_all(
         tx,
-        "SELECT s.id, s.tool_name
-         FROM run_steps s
-         JOIN agent_runs r ON s.run_id = r.id
-         WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')
-           AND s.kind = 'tool_call'
-           AND s.status = 'running'",
+        "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') AND s.kind = 'tool_call' AND s.status = 'running'",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -370,11 +345,7 @@ fn interrupt_running_tool_steps(
     }
 
     let mut update = tx
-        .prepare_cached(
-            "UPDATE run_steps
-             SET status = 'interrupted', output_json = ?2, result_overflow = NULL, duration_ms = 0
-             WHERE id = ?1",
-        )
+        .prepare_cached("UPDATE run_steps SET status = 'interrupted', output_json = ?2, result_overflow = NULL, duration_ms = 0 WHERE id = ?1")
         .map_err(map_sqlite_err)?;
     let mut non_idempotent: u32 = 0;
     let mut replay_safe_count: u32 = 0;
@@ -406,19 +377,12 @@ fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()
     // Unfinished active subagent writers transition to `interrupted` while `stopped` children
     // stay parked with their durable mailbox intact.
     tx.execute(
-        "UPDATE agent_runs
-         SET status = 'interrupted', stop_reason = 'daemon_restart',
-             error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2
-         WHERE worktree_owner = 'subagent'
-           AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
+        "UPDATE agent_runs SET status = 'interrupted', stop_reason = 'daemon_restart', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE worktree_owner = 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
     .map_err(map_sqlite_err)?;
     tx.execute(
-        "UPDATE agent_runs
-         SET status = 'failed', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2
-         WHERE COALESCE(worktree_owner, '') != 'subagent'
-           AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
+        "UPDATE agent_runs SET status = 'failed', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE COALESCE(worktree_owner, '') != 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
     .map_err(map_sqlite_err)?;

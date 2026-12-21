@@ -23,12 +23,9 @@ class _StepMeta {
   });
 
   final List<_Call> calls;
-  final String resultCallId;
-  final String resultName;
+  final String resultCallId, resultName, riskTier;
   final bool isError;
-  final String riskTier;
-  final String? diffText;
-  final String? checkpointId;
+  final String? diffText, checkpointId;
   final int durationMs;
 
   static const empty = _StepMeta();
@@ -77,9 +74,7 @@ class _StepMeta {
 
 class _Call {
   _Call(this.id, this.name, this.argumentsJson);
-  final String id;
-  final String name;
-  final String argumentsJson;
+  final String id, name, argumentsJson;
 
   /// The arguments as a map, or empty when the model sent something else. Decoded once:
   /// calls are cached per node, and row labels read this on every build.
@@ -119,7 +114,7 @@ AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   final options = args['options'];
   return AskUserQuestion(
     question: question.trim(),
-    options: <String>[
+    options: [
       if (options is List)
         for (final o in options)
           if (o is String && o.trim().isNotEmpty) o.trim(),
@@ -198,7 +193,7 @@ List<ToolActivityEntry> uncommittedToolRows(
       if (n.role == 'tool') _metaOf(n).resultCallId,
   };
   if (!rows.any((e) => done.contains(e.id))) return rows;
-  return <ToolActivityEntry>[
+  return [
     for (final e in rows)
       if (!done.contains(e.id)) e,
   ];
@@ -268,16 +263,15 @@ class AskUserCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final answer = onAnswer;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
-      child: FolioSurface(
+    return BistreSpacing.only(b: BistreSpacing.s12).pad(
+      FolioSurface(
         tone: FolioTone.elevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
           children: [
             InkText(question.question, color: theme.inkPrimary),
-            if (question.options.isNotEmpty) ...[
-              const SizedBox(height: BistreSpacing.s8),
+            if (question.options.isNotEmpty)
               Wrap(
                 spacing: BistreSpacing.s8,
                 runSpacing: BistreSpacing.s8,
@@ -290,7 +284,6 @@ class AskUserCard extends StatelessWidget {
                     ),
                 ],
               ),
-            ],
           ],
         ),
       ),

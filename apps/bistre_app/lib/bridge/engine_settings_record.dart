@@ -11,8 +11,16 @@ List<String> jsonStrList(Map<String, Object?> m, String k) {
   final v = m[k];
   return v is List<Object?>
       ? v.whereType<String>().toList(growable: false)
-      : const <String>[];
+      : const [];
 }
+
+List<T> jsonMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
+    raw is List<Object?>
+    ? [
+        for (final e in raw.whereType<Map<Object?, Object?>>())
+          fn(e.cast<String, Object?>()),
+      ]
+    : List<T>.empty();
 
 class EngineSettings {
   const EngineSettings({
@@ -55,7 +63,7 @@ class EngineSettings {
     this.persistentMode = true,
     this.userAvatarPath = '',
     this.androidKeepReady = false,
-    this.disabledThinkingLevels = const <String>[],
+    this.disabledThinkingLevels = const [],
     this.promptPresetsJson = '',
     this.maskWindowTitleAndNotifications = false,
   });
@@ -174,7 +182,7 @@ class EngineSettings {
         maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'theme': theme,
     'layout_mode': layoutMode,
     'locale': locale,
@@ -271,60 +279,24 @@ class EngineSettings {
     ),
   );
 
-  List<Object?> get _props => <Object?>[
-    theme,
-    layoutMode,
-    locale,
-    trustPreset,
-    walletDailyCeilingMicros,
-    providerStatelessDefault,
-    fontSizePx,
-    lineHeightBps,
-    readingWidthPx,
-    proseFontFamily,
-    proseFontPath,
-    monoFontFamily,
-    monoFontPath,
-    accentPreset,
-    customAccentHex,
-    sidebarOpen,
-    sendOnEnter,
-    reduceMotionOverride,
-    showTokenMetrics,
-    activeProviderId,
-    activeModelId,
-    otaFeedUrl,
-    otaChannel,
-    otaAutoCheck,
-    windowBoundsJson,
-    customShortcutsJson,
-    keepAwakeWhileRunning,
-    windowsKeepAwakeOnBattery,
-    daemonKeepAliveWhenActive,
-    unattendedPolicy,
-    reasoningEffort,
-    termuxBridgeEnabled,
-    codeWrapMode,
-    pricingAutoRefresh,
-    userDisplayName,
-    autoCompactAtPercent,
-    persistentMode,
-    userAvatarPath,
-    androidKeepReady,
-    promptPresetsJson,
-    maskWindowTitleAndNotifications,
-  ];
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! EngineSettings) return false;
+    final a = toJson(), b = other.toJson();
+    for (final k in a.keys) {
+      final av = a[k], bv = b[k];
+      if (av is List<String> && bv is List<String>) {
+        if (!listEquals(av, bv)) return false;
+      } else if (av != bv) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is EngineSettings &&
-          listEquals(_props, other._props) &&
-          listEquals(disabledThinkingLevels, other.disabledThinkingLevels));
-
-  @override
-  int get hashCode => Object.hash(
-    Object.hashAll(_props),
-    Object.hashAll(disabledThinkingLevels),
-  );
+  int get hashCode => Object.hashAll(<Object?>[
+    for (final v in toJson().values) v is List<String> ? Object.hashAll(v) : v,
+  ]);
 }

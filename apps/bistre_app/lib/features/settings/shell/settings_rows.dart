@@ -41,15 +41,13 @@ class SettingsSubpageHeader extends StatelessWidget {
         ),
         if (title case final heading?) ...[
           const SizedBox(width: 12),
-          Expanded(
-            child: SettingsPageHeader(
-              title: heading,
-              role: InkTextRole.titleMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              focusNode: headingFocusNode,
-            ),
-          ),
+          SettingsPageHeader(
+            title: heading,
+            role: InkTextRole.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            focusNode: headingFocusNode,
+          ).exp,
         ],
         if (trailing case final extra?) extra,
       ],
@@ -158,18 +156,24 @@ class SettingsLabeledInput extends StatelessWidget {
     required this.focusNode,
     required this.placeholder,
     required this.onSubmitted,
+    this.inputKey,
     this.maxLines = 1,
-    this.errorText,
+    this.obscureText = false,
     this.onChanged,
+    this.errorText,
+    this.hasError = false,
   });
 
   final String label, placeholder;
   final TextEditingController controller;
   final FocusNode focusNode;
+  final Key? inputKey;
   final int maxLines;
-  final String? errorText;
+  final bool obscureText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
+  final String? errorText;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
@@ -177,15 +181,18 @@ class SettingsLabeledInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
+          key: inputKey,
           controller: controller,
           focusNode: focusNode,
           placeholder: placeholder,
           semanticsLabel: label,
-          errorText: errorText,
           maxLines: maxLines,
+          obscureText: obscureText,
+          errorText: errorText,
+          hasError: hasError || (errorText != null && errorText!.isNotEmpty),
           onChanged: onChanged,
           onSubmitted: onSubmitted,
         ),
@@ -214,7 +221,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.submitOnEnter = false,
     this.responsive = false,
     this.narrowMaxLines = 1,
-    this.extraActions = const <Widget>[],
+    this.extraActions = const [],
   });
 
   final TextEditingController controller;
@@ -259,7 +266,7 @@ class SettingsInputActionBar extends StatelessWidget {
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-              Expanded(child: field),
+              field.exp,
               const SizedBox(width: BistreSpacing.s8),
               btn,
             ],
@@ -272,7 +279,7 @@ class SettingsInputActionBar extends StatelessWidget {
         SizedBox(height: narrow ? 10 : BistreSpacing.s8),
         if (narrow)
           extraActions.isEmpty
-              ? Align(alignment: AlignmentDirectional.centerStart, child: btn)
+              ? btn.align(AlignmentDirectional.centerStart)
               : BistreActionBar(primary: btn, secondary: extraActions)
         else
           Wrap(
@@ -316,20 +323,12 @@ class SettingsNoticeBox extends StatelessWidget {
     final accent = isError ? theme.statusErr : theme.statusWarn;
     return Semantics(
       liveRegion: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: accent.withValues(alpha: isError ? 0.45 : 0.55),
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child:
-              child ??
-              InkText(message!, role: InkTextRole.captionMeta, color: accent),
-        ),
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.card,
+        border: accent.withValues(alpha: isError ? 0.45 : 0.55),
+        child: EdgeInsetsDirectional.all(isError ? 12 : 10)
+            .pad(child ?? InkText.caption(message!, color: accent)),
       ),
     );
   }
@@ -434,16 +433,10 @@ class SettingsSearchField extends StatelessWidget {
       onSubmitted: onSubmitted ?? () {},
       trailing: controller.text.isEmpty
           ? null
-          : BistreIconButton(
-              icon: BistreUiIcon.close,
-              size: 12,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-              onPressed: () {
-                controller.clear();
-                onChanged();
-              },
-            ),
+          : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
+              controller.clear();
+              onChanged();
+            }, size: 12),
     );
   }
 }
