@@ -32,6 +32,7 @@ mod queries;
 mod records;
 mod rewind;
 mod rpc_meta;
+mod search_filter;
 mod settings;
 pub mod spend;
 mod subagent;
@@ -44,16 +45,16 @@ pub use queries::{
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
     MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SearchHit,
-    SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
-    SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
-    WorkspaceCheckpointRecord,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SteeringMessage,
+    StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
+    ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
     RewindTarget,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
+pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
 pub use subagent::{

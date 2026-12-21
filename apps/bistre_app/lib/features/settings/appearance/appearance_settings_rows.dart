@@ -61,13 +61,11 @@ class AccentSwatchPill extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 7),
-              Flexible(
-                child: InkText.caption(
-                  label,
-                  singleLine: true,
-                  color: selected ? theme.inkPrimary : theme.inkSecondary,
-                ),
-              ),
+              InkText.caption(
+                label,
+                singleLine: true,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+              ).flexible,
             ],
           ),
         ),
@@ -315,47 +313,41 @@ Widget _themePreviewCard(
                     borderRadius: BistreRadius.chip,
                     child: ColoredBox(
                       color: preview.bgCanvas,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 56),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(
-                                width: 24,
-                                child: ColoredBox(color: preview.bgSurface),
-                              ),
-                              Expanded(
-                                child: const EdgeInsetsDirectional.all(8).pad(
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      InkText.label(
-                                        sampleAa,
-                                        color: preview.inkPrimary,
-                                        singleLine: true,
-                                      ),
-                                      const SizedBox(height: 5),
-                                      SizedBox(
-                                        width: 40,
-                                        height: 4,
-                                        child: DecoratedBox(
-                                          decoration: bistreBox(
-                                            preview.accentWax,
-                                            radius: BistreRadius.full,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              child: ColoredBox(color: preview.bgSurface),
+                            ),
+                            (const EdgeInsetsDirectional.all(8).pad(
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  InkText.label(
+                                    sampleAa,
+                                    color: preview.inkPrimary,
+                                    singleLine: true,
                                   ),
-                                ),
+                                  const SizedBox(height: 5),
+                                  SizedBox(
+                                    width: 40,
+                                    height: 4,
+                                    child: DecoratedBox(
+                                      decoration: bistreBox(
+                                        color: preview.accentWax,
+                                        radius: BistreRadius.full,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            )).exp,
+                          ],
                         ),
-                      ),
+                      ).constrain(minHeight: 56),
                     ),
                   ),
                   const SizedBox(height: 6),

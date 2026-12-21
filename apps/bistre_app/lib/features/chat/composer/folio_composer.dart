@@ -586,13 +586,11 @@ class _FolioComposerState extends State<FolioComposer> {
                                           BistreSpacing.steb(0, 3, 0, 0).pad(
                                             Row(
                                               children: [
-                                                Expanded(
-                                                  child: InkText.caption(
-                                                    item.content,
-                                                    color: theme.inkPrimary,
-                                                    singleLine: true,
-                                                  ),
-                                                ),
+                                                InkText.caption(
+                                                  item.content,
+                                                  color: theme.inkPrimary,
+                                                  singleLine: true,
+                                                ).exp,
                                                 const SizedBox(width: 6),
                                                 EngravedButton(
                                                   label: l10n.t(
@@ -684,19 +682,16 @@ class _FolioComposerState extends State<FolioComposer> {
                                 runSpacing: 6,
                                 children: [
                                   for (final att in ctrl.attachments)
-                                    ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxWidth:
-                                            (MediaQuery.sizeOf(context).width -
-                                                    64)
-                                                .clamp(120.0, 280.0),
-                                      ),
-                                      child: buildComposerAttachmentChip(
-                                        theme,
-                                        l10n,
-                                        ctrl,
-                                        att,
-                                      ),
+                                    buildComposerAttachmentChip(
+                                      theme,
+                                      l10n,
+                                      ctrl,
+                                      att,
+                                    ).constrain(
+                                      maxWidth:
+                                          (MediaQuery.sizeOf(context).width -
+                                                  64)
+                                              .clamp(120.0, 280.0),
                                     ),
                                 ],
                               ),
@@ -751,27 +746,22 @@ class _FolioComposerState extends State<FolioComposer> {
                                             ),
                                             SizedBox(
                                               height: 36 * iconScaleOf(context),
-                                              child: Center(
-                                                child: gaugeFor(true),
-                                              ),
+                                              child: gaugeFor(true).centered,
                                             ),
                                           ],
                                           const SizedBox(
                                             width: BistreSpacing.s8,
                                           ),
-                                          Expanded(
-                                            child: ConstrainedBox(
-                                              constraints: BoxConstraints(
+                                          composerField
+                                              .align(
+                                                AlignmentDirectional
+                                                    .centerStart,
+                                              )
+                                              .constrain(
                                                 minHeight:
                                                     36 * iconScaleOf(context),
-                                              ),
-                                              child: Align(
-                                                alignment: AlignmentDirectional
-                                                    .centerStart,
-                                                child: composerField,
-                                              ),
-                                            ),
-                                          ),
+                                              )
+                                              .exp,
                                           const SizedBox(
                                             width: BistreSpacing.s4,
                                           ),
@@ -854,43 +844,41 @@ class _FolioComposerState extends State<FolioComposer> {
                                       ComposerTrayPillScope(
                                         child: Row(
                                           children: [
-                                            Expanded(
-                                              child: Wrap(
-                                                spacing: 4,
-                                                runSpacing: 6,
-                                                crossAxisAlignment:
-                                                    WrapCrossAlignment.center,
-                                                children: [
-                                                  attachButton(),
-                                                  promptsButton(),
-                                                  ComposerFolderButton(
-                                                    controller: ctrl,
-                                                  ),
-                                                  if (BistreDesktopHost
-                                                      .canCaptureMic)
-                                                    liveButton(true),
-                                                  BistreSpacing.sym(2).pad(
-                                                    SizedBox(
-                                                      width: 1,
-                                                      height: 16,
-                                                      child: ColoredBox(
-                                                        color: theme
-                                                            .borderHairline,
-                                                      ),
+                                            Wrap(
+                                              spacing: 4,
+                                              runSpacing: 6,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                attachButton(),
+                                                promptsButton(),
+                                                ComposerFolderButton(
+                                                  controller: ctrl,
+                                                ),
+                                                if (BistreDesktopHost
+                                                    .canCaptureMic)
+                                                  liveButton(true),
+                                                BistreSpacing.sym(2).pad(
+                                                  SizedBox(
+                                                    width: 1,
+                                                    height: 16,
+                                                    child: ColoredBox(
+                                                      color:
+                                                          theme.borderHairline,
                                                     ),
                                                   ),
-                                                  ComposerToolsControl(
-                                                    controller: ctrl,
-                                                    compact: true,
-                                                  ),
-                                                  ...buildComposerModelControls(
-                                                    ctrl,
-                                                    info,
-                                                    compact: true,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
+                                                ),
+                                                ComposerToolsControl(
+                                                  controller: ctrl,
+                                                  compact: true,
+                                                ),
+                                                ...buildComposerModelControls(
+                                                  ctrl,
+                                                  info,
+                                                  compact: true,
+                                                ),
+                                              ],
+                                            ).exp,
                                             const SizedBox(width: 6),
                                             gaugeFor(true),
                                           ],

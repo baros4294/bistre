@@ -64,9 +64,7 @@ class StudioRunCard extends StatelessWidget {
     final modeKey = runModeKey(run.mode);
     final meta = l10n.joinMeta(<String>[
       if (modeKey != null) l10n.t(modeKey),
-      l10n.t(L10nKey.studioRunStep, <String, Object?>{
-        'step': run.stepIndex + 1,
-      }),
+      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
       formatMicrosUsd(
         run.costMicros,
         showSubCent: true,
@@ -80,13 +78,11 @@ class StudioRunCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText.label(
-                  runTitle,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(
+                runTitle,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
               WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
             ],
           ),
@@ -113,32 +109,28 @@ class StudioRunCard extends StatelessWidget {
       const SizedBox(height: 8),
       Row(
         children: [
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioConfirmCompleted),
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: true,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioConfirmCompleted),
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: true,
               ),
             ),
-          ),
+          ).exp,
           const SizedBox(width: 6),
-          Expanded(
-            child: EngravedButton(
-              label: l10n.t(L10nKey.studioRetryStep),
-              primary: true,
-              compact: true,
-              onPressed: () => unawaited(
-                controller.resolveIndeterminateRun(
-                  run.id,
-                  confirmCompleted: false,
-                ),
+          EngravedButton(
+            label: l10n.t(L10nKey.studioRetryStep),
+            primary: true,
+            compact: true,
+            onPressed: () => unawaited(
+              controller.resolveIndeterminateRun(
+                run.id,
+                confirmCompleted: false,
               ),
             ),
-          ),
+          ).exp,
         ],
       ),
     ],

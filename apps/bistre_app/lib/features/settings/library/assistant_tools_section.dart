@@ -48,15 +48,12 @@ class AssistantToolsSection extends StatelessWidget {
         : value.webSearchEndpoint!.trim().isEmpty
         ? 'off'
         : 'auto';
-    final toolPermOpts = settingsDropdownOptions<String>(
-      l10n,
-      const <(String, L10nKey)>[
-        ('global', L10nKey.settingsAssistantToolsInherit),
-        ('ask', L10nKey.settingsAgentPermAsk),
-        ('allow', L10nKey.settingsAgentPermAllow),
-        ('off', L10nKey.settingsAgentPermOff),
-      ],
-    );
+    final toolPermOpts = settingsDropdownOptions(l10n, const [
+      ('global', L10nKey.settingsAssistantToolsInherit),
+      ('ask', L10nKey.settingsAgentPermAsk),
+      ('allow', L10nKey.settingsAgentPermAllow),
+      ('off', L10nKey.settingsAgentPermOff),
+    ]);
 
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsAssistantToolsHeading),
@@ -78,20 +75,16 @@ class AssistantToolsSection extends StatelessWidget {
           ),
         ),
         if (enabled) ...[
-          SettingsDropdownRow<String>(
-            dropdownKey: const ValueKey<String>(
-              'assistant_tool_access_dropdown',
-            ),
+          SettingsDropdownRow(
+            dropdownKey: const ValueKey('assistant_tool_access_dropdown'),
             label: l10n.t(L10nKey.settingsTrustPresetHeading),
             description: l10n.t(trustPresetDescriptionKey(effectivePreset)),
             selected: normalizeTrustPreset(effectivePreset),
             onSelected: (next) => onChanged(value.copyWith(trustPreset: next)),
             options: trustPresetOptions(l10n),
           ),
-          SettingsDropdownRow<String>(
-            dropdownKey: const ValueKey<String>(
-              'assistant_web_search_dropdown',
-            ),
+          SettingsDropdownRow(
+            dropdownKey: const ValueKey('assistant_web_search_dropdown'),
             label: l10n.t(L10nKey.chatToolsWebSearch),
             selected: webMode,
             onSelected: (next) {
@@ -108,20 +101,15 @@ class AssistantToolsSection extends StatelessWidget {
                 );
               }
             },
-            options: settingsDropdownOptions<String>(
-              l10n,
-              const <(String, L10nKey)>[
-                ('global', L10nKey.settingsAssistantToolsInherit),
-                ('off', L10nKey.settingsAgentPermOff),
-                ('auto', L10nKey.settingsAgentWebFree),
-              ],
-            ),
+            options: settingsDropdownOptions(l10n, const [
+              ('global', L10nKey.settingsAssistantToolsInherit),
+              ('off', L10nKey.settingsAgentPermOff),
+              ('auto', L10nKey.settingsAgentWebFree),
+            ]),
           ),
           for (final (toolKey, labelKey) in _kTools)
-            SettingsDropdownRow<String>(
-              dropdownKey: ValueKey<String>(
-                'assistant_tool_perm_dropdown_$toolKey',
-              ),
+            SettingsDropdownRow(
+              dropdownKey: ValueKey('assistant_tool_perm_dropdown_$toolKey'),
               label: l10n.t(labelKey),
               selected: value.toolPermissions[toolKey] ?? 'global',
               onSelected: (next) {

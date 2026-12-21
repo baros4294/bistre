@@ -42,7 +42,9 @@ class UpdatesStorageSettingsView extends StatefulWidget {
 }
 
 class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
-    with SettingsSubTabMixin<UpdatesStorageSettingsView, UpdatesSubTab> {
+    with
+        SettingsSubTabMixin<UpdatesStorageSettingsView, UpdatesSubTab>,
+        SettingsControllerListenerMixin<UpdatesStorageSettingsView> {
   final _feedUrlCtrl = TextEditingController();
   final _feedUrlFocus = FocusNode();
   String _syncedFeedUrl = '';
@@ -55,11 +57,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   UpdatesSubTab? resolveSubTab(String? sec, String? anc) =>
       resolveUpdatesSubTab(sec, anc);
+  @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() {
+    if (!mounted) return;
+    _syncFeedUrl();
+    syncSubTabTarget();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _syncFeedUrl(force: true);
     syncSubTabTarget(fromInit: true);
     unawaited(widget.controller.ensureLibraryLoaded());
@@ -70,18 +79,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final changed = !identical(oldWidget.controller, widget.controller);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
     _syncFeedUrl(force: changed);
-    syncSubTabTarget();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) return;
-    _syncFeedUrl();
     syncSubTabTarget();
   }
 
@@ -101,7 +99,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     disposeNotifiers(<ChangeNotifier>[_feedUrlCtrl, _feedUrlFocus]);
     super.dispose();
   }
@@ -383,7 +380,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ctrl.pendingUpdateVersion != check.latestVersion)
           ColoredBox(
             color: theme.bgSurface.withValues(alpha: 0.45),
-            child: BistreSpacing.sym(16, 16).pad(
+            child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -509,21 +506,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
           },
           onSubmitted: () => unawaited(_saveFeedAndCheck()),
-          bottomExtra: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
-              setState(() {
-                _feedUrlCtrl.text = _kDefaultRepoSlug;
-                _feedUrlInvalid = false;
-              });
-              unawaited(
-                ctrl.updateSettings(
-                  s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
-                  quiet: true,
-                ),
-              );
-            }),
-          ),
+          bottomExtra: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
+            setState(() {
+              _feedUrlCtrl.text = _kDefaultRepoSlug;
+              _feedUrlInvalid = false;
+            });
+            unawaited(
+              ctrl.updateSettings(
+                s.copyWith(otaFeedUrl: _kDefaultRepoSlug),
+                quiet: true,
+              ),
+            );
+          }).align(AlignmentDirectional.centerEnd),
         ),
       ],
     );
@@ -620,13 +614,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               iconColor: theme.accentBrass,
             ),
             bottom: ctrl.isDevEnvironment
-                ? Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: WaxSealBadge(
-                      label: tr(L10nKey.settingsStorageDevBadge),
-                      status: WaxSealStatus.warn,
-                    ),
-                  )
+                ? WaxSealBadge(
+                    label: tr(L10nKey.settingsStorageDevBadge),
+                    status: WaxSealStatus.warn,
+                  ).align(AlignmentDirectional.centerStart)
                 : null,
           ),
           BistreSettingRow(

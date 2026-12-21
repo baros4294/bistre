@@ -41,15 +41,13 @@ class SettingsSubpageHeader extends StatelessWidget {
         ),
         if (title case final heading?) ...[
           const SizedBox(width: 12),
-          Expanded(
-            child: SettingsPageHeader(
-              title: heading,
-              role: InkTextRole.titleMedium,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              focusNode: headingFocusNode,
-            ),
-          ),
+          SettingsPageHeader(
+            title: heading,
+            role: InkTextRole.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            focusNode: headingFocusNode,
+          ).exp,
         ],
         if (trailing case final extra?) extra,
       ],
@@ -223,7 +221,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.submitOnEnter = false,
     this.responsive = false,
     this.narrowMaxLines = 1,
-    this.extraActions = const <Widget>[],
+    this.extraActions = const [],
   });
 
   final TextEditingController controller;
@@ -268,7 +266,7 @@ class SettingsInputActionBar extends StatelessWidget {
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
             children: [
-              Expanded(child: field),
+              field.exp,
               const SizedBox(width: BistreSpacing.s8),
               btn,
             ],
@@ -281,7 +279,7 @@ class SettingsInputActionBar extends StatelessWidget {
         SizedBox(height: narrow ? 10 : BistreSpacing.s8),
         if (narrow)
           extraActions.isEmpty
-              ? Align(alignment: AlignmentDirectional.centerStart, child: btn)
+              ? btn.align(AlignmentDirectional.centerStart)
               : BistreActionBar(primary: btn, secondary: extraActions)
         else
           Wrap(

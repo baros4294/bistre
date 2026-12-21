@@ -43,7 +43,7 @@ class McpServerRow extends StatelessWidget {
     if (report == null) {
       return l10n.joinMeta(<String>[server.transport.toUpperCase(), target]);
     }
-    final tools = l10n.t(L10nKey.settingsAgentMcpToolsCount, <String, Object?>{
+    final tools = l10n.t(L10nKey.settingsAgentMcpToolsCount, {
       'count': report.toolNames.length,
     });
     return l10n.joinMeta(<String>[
@@ -76,7 +76,7 @@ class McpServerRow extends StatelessWidget {
               runSpacing: 6,
               children: [
                 BistreSwitch(
-                  key: ValueKey<String>('mcp_enabled_${server.id}'),
+                  key: ValueKey('mcp_enabled_${server.id}'),
                   value: server.enabled,
                   semanticsLabel: server.name,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -108,13 +108,13 @@ class McpServerRow extends StatelessWidget {
           const SizedBox(height: 8),
           if (server.transport == 'stdio')
             McpEnvEditor(
-              key: ValueKey<String>('mcp_env_${server.id}'),
+              key: ValueKey('mcp_env_${server.id}'),
               controller: ctrl,
               server: server,
             )
           else
             McpTokenRow(
-              key: ValueKey<String>(server.id),
+              key: ValueKey(server.id),
               controller: ctrl,
               serverId: server.id,
               authMode: server.authMode,

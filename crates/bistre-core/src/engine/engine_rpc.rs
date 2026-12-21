@@ -18,17 +18,16 @@ use bistre_protocol::{
     SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown, WorktreeConflictResult,
     classify_rpc_method, lock_or_recover,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
-    StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     chat_files::ChatFile,
     context_breakdown::{ContextBreakdown, InspectedRequest},
     engine::engine_failover::{FailoverSlot, activate_failover},
@@ -209,6 +208,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn save_settings(settings: AppSettings) -> AppSettings;
             Reply Idempotent fn wallet_spend_micros() -> MoneyMicros;
             Reply Idempotent fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
+            Reply Idempotent fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
             Reply Idempotent fn list_agent_runs(
                 thread_id: Option<String>,
                 only_active: bool,
@@ -660,6 +660,7 @@ impl LocalIpcEngine {
         match self.call_rpc(method, wait, params).await {
             Ok(wire) => Ok(Ok(wire)),
             Err(RpcCallError::NotSent(err)) => self.try_failover().await.map(Err).ok_or(err),
+            // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
             Err(RpcCallError::Transport(err)) if mutability == RpcMutabilityKind::Idempotent => {
                 self.try_failover().await.map(Err).ok_or(err)
             }

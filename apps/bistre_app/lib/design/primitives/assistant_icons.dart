@@ -74,17 +74,15 @@ class AssistantIcon extends StatelessWidget {
     if (emoji != null) {
       return SizedBox.square(
         dimension: size,
-        child: Center(
-          child: Text(
-            emoji,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-              fontSize: size * 0.92,
-              height: 1.0,
-              color: color ?? BistreTheme.of(context).inkPrimary,
-            ),
+        child: Text(
+          emoji,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontSize: size * 0.92,
+            height: 1.0,
+            color: color ?? BistreTheme.of(context).inkPrimary,
           ),
-        ),
+        ).centered,
       );
     }
     final slug = iconSlug.trim();

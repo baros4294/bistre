@@ -213,7 +213,7 @@ Widget _buildSyntaxThemeRow(
       theme.codeCardSurface,
       radius: BistreRadius.control,
       border: theme.borderHairline,
-      child: const EdgeInsetsDirectional.all(10).pad(
+      child: (const EdgeInsetsDirectional.all(10)).pad(
         Directionality(
           textDirection: TextDirection.ltr,
           child: Text.rich(
@@ -249,14 +249,11 @@ List<WidgetBuilder> _desktopRowBuilders(
     'appearance.desktop.notify_sound',
     L10nKey.settingsDesktopNotifySound,
     'desktopNotifySound',
-    bottom: Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: EngravedButton(
-        label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
-        compact: true,
-        onPressed: () => unawaited(BistreDesktopHost.playNotificationSound()),
-      ),
-    ),
+    bottom: EngravedButton(
+      label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
+      compact: true,
+      onPressed: () => unawaited(BistreDesktopHost.playNotificationSound()),
+    ).align(AlignmentDirectional.centerStart),
   ),
   if (Platform.isWindows || Platform.isLinux) ...[
     _toggleBuilder(

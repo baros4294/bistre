@@ -146,7 +146,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         children: [
           Row(
             children: [
-              Expanded(child: InkText.label(l10n.t(L10nKey.chatToolsTitle))),
+              InkText.label(l10n.t(L10nKey.chatToolsTitle)).exp,
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 13,
@@ -169,7 +169,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 6),
-            BistreSegmentedControl<String>(
+            BistreSegmentedControl(
               expand: true,
               semanticsLabel: l10n.t(L10nKey.chatModeHeading),
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
@@ -185,20 +185,18 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: BistreSpacing.s8),
             Row(
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkText.caption(
-                        l10n.t(L10nKey.chatPersistentMode),
-                        color: theme.inkPrimary,
-                      ),
-                      const SizedBox(height: 2),
-                      InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
-                    ],
-                  ),
-                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkText.caption(
+                      l10n.t(L10nKey.chatPersistentMode),
+                      color: theme.inkPrimary,
+                    ),
+                    const SizedBox(height: 2),
+                    InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
+                  ],
+                ).exp,
                 const SizedBox(width: 8),
                 BistreSwitch(
                   value: ctrl.isPersistentMode,
@@ -214,15 +212,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           Row(
             children: [
-              Expanded(
-                child: InkText.caption(
-                  l10n.t(L10nKey.settingsTrustPresetHeading),
-                  color: theme.inkSecondary,
-                ),
-              ),
+              InkText.caption(
+                l10n.t(L10nKey.settingsTrustPresetHeading),
+                color: theme.inkSecondary,
+              ).exp,
               const SizedBox(width: 8),
-              BistreDropdown<String>(
-                key: const ValueKey<String>('composer_tool_access_dropdown'),
+              BistreDropdown(
+                key: const ValueKey('composer_tool_access_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
                 selected: normalizeTrustPreset(effectivePreset),
                 onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
@@ -234,15 +230,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: 6),
             Row(
               children: [
-                Expanded(
-                  child: InkText.caption(
-                    l10n.t(
-                      L10nKey.chatToolsAssistantOverrideBadge,
-                      <String, Object?>{'assistant': asst.name},
-                    ),
-                    color: theme.accentBrass,
-                  ),
-                ),
+                InkText.caption(
+                  l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
+                    'assistant': asst.name,
+                  }),
+                  color: theme.accentBrass,
+                ).exp,
                 const SizedBox(width: 8),
                 EngravedButton(
                   label: l10n.t(L10nKey.chatToolsResetToGlobal),
@@ -289,23 +282,21 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           // 4. Web search toggle (keyless Free default or configured endpoint)
           Row(
             children: [
-              Expanded(
-                child: _StatusRow(
-                  icon: BistreUiIcon.globe,
-                  label: l10n.t(L10nKey.chatToolsWebSearch),
-                  muted: toolsOff,
-                  detail: toolsOff && webSearch.isNotEmpty
-                      ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
-                      : webSearch.isNotEmpty
-                      ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                            ? l10n.t(L10nKey.settingsAgentWebFree)
-                            : webSearch.startsWith('searxng:')
-                            ? webSearch.substring('searxng:'.length)
-                            : webSearch)
-                      : null,
-                  active: !toolsOff && webSearch.isNotEmpty,
-                ),
-              ),
+              _StatusRow(
+                icon: BistreUiIcon.globe,
+                label: l10n.t(L10nKey.chatToolsWebSearch),
+                muted: toolsOff,
+                detail: toolsOff && webSearch.isNotEmpty
+                    ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                    : webSearch.isNotEmpty
+                    ? (webSearch == 'auto' || webSearch == 'duckduckgo'
+                          ? l10n.t(L10nKey.settingsAgentWebFree)
+                          : webSearch.startsWith('searxng:')
+                          ? webSearch.substring('searxng:'.length)
+                          : webSearch)
+                    : null,
+                active: !toolsOff && webSearch.isNotEmpty,
+              ).exp,
               const SizedBox(width: 6),
               BistreSwitch(
                 value: webSearch.isNotEmpty,
@@ -361,7 +352,11 @@ class _StatusRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Row(
       children: [
-        icon.glyph(13, active ? theme.statusOk : theme.inkMuted),
+        BistreIcon(
+          icon,
+          size: 13,
+          color: active ? theme.statusOk : theme.inkMuted,
+        ),
         const SizedBox(width: BistreSpacing.s8),
         Expanded(
           child: Column(

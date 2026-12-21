@@ -33,15 +33,13 @@ Widget _promptDialogFrame(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Flexible(
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: fields,
-            ),
+        SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: fields,
           ),
-        ),
+        ).flexible,
         const SizedBox(height: BistreSpacing.s16),
         Wrap(
           alignment: WrapAlignment.end,

@@ -75,7 +75,7 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
               l10n.joinMeta(<String>[
                 if (usage.modelId.isNotEmpty) usage.modelId,
                 if (usage.hasTokens)
-                  l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
+                  l10n.t(L10nKey.chatTokensMeta, {
                     'input': usage.inputTokens,
                     'output': usage.outputTokens,
                   }),

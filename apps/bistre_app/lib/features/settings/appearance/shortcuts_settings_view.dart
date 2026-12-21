@@ -176,10 +176,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       ShortcutRefusal.needsModifier => l10n.t(L10nKey.shortcutsNeedsModifier),
       null when quickEntry && bareKey => l10n.t(L10nKey.shortcutsNeedsModifier),
       ShortcutRefusal.editing => l10n.t(L10nKey.shortcutsKeptForEditing),
-      null when takenBy != null => l10n.t(
-        L10nKey.shortcutsTaken,
-        <String, Object?>{'action': l10n.t(takenBy)},
-      ),
+      null when takenBy != null => l10n.t(L10nKey.shortcutsTaken, {
+        'action': l10n.t(takenBy),
+      }),
       null => null,
     };
     if (refusal != null || combo == null) {
@@ -210,9 +209,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     return Row(
       children: [
-        Expanded(child: leading),
+        leading.exp,
         const SizedBox(width: 12),
-        if (flexTrailing) Flexible(child: trailing) else trailing,
+        if (flexTrailing) trailing.flexible else trailing,
       ],
     );
   }
@@ -274,7 +273,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               children: [
                 for (final spec in ShortcutActionSpec.defaults)
                   _ShortcutRow(
-                    key: ValueKey<String>('shortcut_row_${spec.id}'),
+                    key: ValueKey('shortcut_row_${spec.id}'),
                     label: l10n.t(spec.labelKey),
                     combo: ctrl.shortcutFor(spec.id),
                     recording: _recordingActionId == spec.id,
@@ -283,8 +282,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     onTap: () => _startRecording(spec.id),
                   ),
                 Padding(
-                  key: const ValueKey<String>('shortcut_row_escape'),
-                  padding: BistreSpacing.sym(BistreSpacing.s16, 14),
+                  key: const ValueKey('shortcut_row_escape'),
+                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
                   // The muted row says why it cannot be recorded.
                   child: _pairLayout(
                     stacked: stackAll,
@@ -309,16 +308,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
             ],
             const SizedBox(height: BistreSpacing.s16),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.shortcutsResetDefaults),
-                onPressed: () {
-                  _cancelRecording();
-                  unawaited(ctrl.resetShortcuts());
-                },
-              ),
-            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.shortcutsResetDefaults),
+              onPressed: () {
+                _cancelRecording();
+                unawaited(ctrl.resetShortcuts());
+              },
+            ).align(AlignmentDirectional.centerStart),
           ],
         );
       },
@@ -434,7 +430,7 @@ class _ShortcutRow extends StatelessWidget {
       onTap: onTap,
       builder: (_, hovered) => ColoredBox(
         color: recording || hovered ? theme.hoverTint : theme.bgElevated,
-        child: BistreSpacing.sym(BistreSpacing.s16, 13).pad(
+        child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
           _ShortcutsSettingsViewState._pairLayout(
             stacked: stacked,
             leading: ExcludeSemantics(
@@ -473,12 +469,12 @@ class _KeycapStrip extends StatelessWidget {
               theme.bgSurface,
               radius: BistreRadius.chip,
               border: theme.borderHairline,
-              child: BistreSpacing.steb(
+              child: (const EdgeInsetsDirectional.fromSTEB(
                 8,
                 3,
                 8,
                 3,
-              ).pad(Text(key, style: style)),
+              )).pad(Text(key, style: style)),
             ),
         ],
       ),

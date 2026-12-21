@@ -19,23 +19,26 @@ Widget _mcpTokenRow(
   int tokens, {
   bool header = false,
   bool muted = false,
-}) => Padding(
-  padding: header
-      ? const EdgeInsetsDirectional.only(top: 6)
-      : BistreSpacing.steb(12, 3, 0, 3),
-  child: LabelControlLayout(
-    gap: 8,
-    stackGap: 2,
-    label: InkText(
-      label,
-      role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-      color: muted ? theme.inkMuted : null,
-    ),
-    control: InkText.caption(
-      l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
-    ),
-  ),
-);
+}) =>
+    (header
+            ? const EdgeInsetsDirectional.only(top: 6)
+            : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3))
+        .pad(
+          LabelControlLayout(
+            gap: 8,
+            stackGap: 2,
+            label: InkText(
+              label,
+              role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+              color: muted ? theme.inkMuted : null,
+            ),
+            control: InkText.caption(
+              l10n.t(L10nKey.chatContextTokens, {
+                'tokens': l10n.compactCount(tokens),
+              }),
+            ),
+          ),
+        );
 
 /// Second page of `ContextBreakdownPanel`: lists each MCP server and its tool schemas with
 /// responsive label/token rows that wrap cleanly at 200% text scale and narrow phone widths.
@@ -66,38 +69,33 @@ Widget buildContextMcpPage(
         ],
       ),
       const SizedBox(height: BistreSpacing.s8),
-      ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: 320.0 * math.max(1.0, textScaleOf(context)),
-        ),
-        child: ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgElevated,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final srv in breakdown.mcp) ...[
-                _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
-                for (final tool in srv.tools)
-                  _mcpTokenRow(
-                    theme,
-                    l10n,
-                    tool.deferred
-                        ? l10n.t(L10nKey.chatContextToolOnDemand, {
-                            'name': tool.name,
-                          })
-                        : tool.name,
-                    tool.tokens,
-                    muted: tool.deferred,
-                  ),
-              ],
-              if (breakdown.mcpTruncated)
-                const EdgeInsetsDirectional.only(
-                  top: 6,
-                ).pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
+      ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgElevated,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final srv in breakdown.mcp) ...[
+              _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
+              for (final tool in srv.tools)
+                _mcpTokenRow(
+                  theme,
+                  l10n,
+                  tool.deferred
+                      ? l10n.t(L10nKey.chatContextToolOnDemand, {
+                          'name': tool.name,
+                        })
+                      : tool.name,
+                  tool.tokens,
+                  muted: tool.deferred,
+                ),
             ],
-          ),
+            if (breakdown.mcpTruncated)
+              (const EdgeInsetsDirectional.only(
+                top: 6,
+              )).pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
+          ],
         ),
-      ),
+      ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
     ],
   );
 }

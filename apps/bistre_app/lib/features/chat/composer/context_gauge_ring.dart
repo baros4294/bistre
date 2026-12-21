@@ -113,10 +113,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
         ? theme.statusWarn
         : theme.accentBrass;
     final label = limit == null
-        ? l10n.t(L10nKey.chatContextGaugeUsed, <String, Object?>{
+        ? l10n.t(L10nKey.chatContextGaugeUsed, {
             'used': l10n.compactCount(used),
           })
-        : l10n.t(L10nKey.chatContextGaugeOfLimit, <String, Object?>{
+        : l10n.t(L10nKey.chatContextGaugeOfLimit, {
             'used': l10n.compactCount(used),
             'limit': l10n.compactCount(limit),
           });
@@ -140,7 +140,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     );
     final shortLabel = (limit == null || limit <= 0)
         ? (used == 0 ? null : l10n.compactCount(used))
-        : l10n.t(L10nKey.chatContextGaugeShort, <String, Object?>{
+        : l10n.t(L10nKey.chatContextGaugeShort, {
             'used': l10n.compactCount(used),
             'limit': l10n.compactCount(limit),
             'percent': contextPercent(used, limit),

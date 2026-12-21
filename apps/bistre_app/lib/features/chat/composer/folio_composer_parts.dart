@@ -191,34 +191,29 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
           children: [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
             const SizedBox(width: BistreSpacing.s8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkText.caption(
+                  widget.attempt == null
+                      ? l10n.t(L10nKey.chatBackoffNotice, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                        })
+                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
+                          'duration': l10n.formatDuration(_seconds * 1000),
+                          'attempt': widget.attempt,
+                        }),
+                  color: theme.inkSecondary,
+                ),
+                if (widget.reasonDetail != null &&
+                    widget.reasonDetail!.trim().isNotEmpty)
                   InkText.caption(
-                    widget.attempt == null
-                        ? l10n.t(L10nKey.chatBackoffNotice, <String, Object?>{
-                            'duration': l10n.formatDuration(_seconds * 1000),
-                          })
-                        : l10n.t(
-                            L10nKey.chatBackoffNoticeAttempt,
-                            <String, Object?>{
-                              'duration': l10n.formatDuration(_seconds * 1000),
-                              'attempt': widget.attempt,
-                            },
-                          ),
-                    color: theme.inkSecondary,
+                    l10n.tRawKey(widget.reasonDetail!),
+                    singleLine: true,
                   ),
-                  if (widget.reasonDetail != null &&
-                      widget.reasonDetail!.trim().isNotEmpty)
-                    InkText.caption(
-                      l10n.tRawKey(widget.reasonDetail!),
-                      singleLine: true,
-                    ),
-                ],
-              ),
-            ),
+              ],
+            ).exp,
             EngravedButton(
               label: l10n.t(L10nKey.chatActionRetryNow),
               compact: true,

@@ -107,48 +107,47 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           const SizedBox(height: 10),
           const FolioDivider(),
           const SizedBox(height: 8),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: InkText.compact(
+          (filtered.isEmpty
+                  ? InkText.compact(
                       l10n.t(L10nKey.chatTreeEmpty),
                       color: theme.inkMuted,
-                    ),
-                  )
-                : ScrollEdgeFade(
-                    fadeColor: theme.bgElevated,
-                    child: ListView.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (context, idx) {
-                        final node = filtered[idx];
-                        final onActivePath = visibleIds.contains(node.id);
-                        final depth = _depthOf(node, byId);
-                        return _TreeNodeRow(
-                          depth: depth,
-                          onActivePath: onActivePath,
-                          summary: plainPreview(node.preview),
-                          roleLabel: node.role == 'assistant'
-                              ? ctrl.activeAssistant?.name ??
-                                    l10n.t(L10nKey.shellRoleAssistant)
-                              : node.role == 'compaction_summary'
-                              ? l10n.t(L10nKey.chatCompactedTitle)
-                              : ctrl.settings.userDisplayName.trim().isNotEmpty
-                              ? ctrl.settings.userDisplayName.trim()
-                              : l10n.t(L10nKey.shellRoleUser),
-                          onSelect: () {
-                            final activeId = ctrl.activeThread?.id;
-                            widget.onClose();
-                            if (activeId != null) {
-                              unawaited(ctrl.revealNode(activeId, node.id));
-                            } else {
-                              ctrl.focusBranchNode(node.id);
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ),
-          ),
+                    ).centered
+                  : ScrollEdgeFade(
+                      fadeColor: theme.bgElevated,
+                      child: ListView.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (context, idx) {
+                          final node = filtered[idx];
+                          final onActivePath = visibleIds.contains(node.id);
+                          final depth = _depthOf(node, byId);
+                          return _TreeNodeRow(
+                            depth: depth,
+                            onActivePath: onActivePath,
+                            summary: plainPreview(node.preview),
+                            roleLabel: node.role == 'assistant'
+                                ? ctrl.activeAssistant?.name ??
+                                      l10n.t(L10nKey.shellRoleAssistant)
+                                : node.role == 'compaction_summary'
+                                ? l10n.t(L10nKey.chatCompactedTitle)
+                                : ctrl.settings.userDisplayName
+                                      .trim()
+                                      .isNotEmpty
+                                ? ctrl.settings.userDisplayName.trim()
+                                : l10n.t(L10nKey.shellRoleUser),
+                            onSelect: () {
+                              final activeId = ctrl.activeThread?.id;
+                              widget.onClose();
+                              if (activeId != null) {
+                                unawaited(ctrl.revealNode(activeId, node.id));
+                              } else {
+                                ctrl.focusBranchNode(node.id);
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ))
+              .exp,
         ],
       ),
     );
@@ -206,7 +205,7 @@ class _TreeNodeRow extends StatelessWidget {
               ? theme.accentBrass.withValues(alpha: 0.55)
               : theme.borderHairline.withValues(alpha: 0.6),
           borderWidth: focused ? 1.5 : 1,
-          child: BistreSpacing.sym(10, 8).pad(
+          child: BistreSpacing.xy(10, 8).pad(
             Row(
               children: [
                 SizedBox(
@@ -222,26 +221,22 @@ class _TreeNodeRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      InkText.caption(
-                        roleLabel,
-                        color: onActivePath
-                            ? theme.accentBrass
-                            : theme.inkMuted,
-                      ),
-                      const SizedBox(height: 2),
-                      InkText.compact(
-                        summary,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkText.caption(
+                      roleLabel,
+                      color: onActivePath ? theme.accentBrass : theme.inkMuted,
+                    ),
+                    const SizedBox(height: 2),
+                    InkText.compact(
+                      summary,
+                      color: theme.inkPrimary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ).exp,
               ],
             ),
           ),

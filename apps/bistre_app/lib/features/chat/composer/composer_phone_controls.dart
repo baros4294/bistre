@@ -79,9 +79,7 @@ class ComposerCircleAction extends StatelessWidget {
                       : null,
                   boxShadow: primary && enabled ? theme.cardShadow : null,
                 ),
-                child: Center(
-                  child: BistreIcon(icon, size: iconSize, color: fg),
-                ),
+                child: BistreIcon(icon, size: iconSize, color: fg).centered,
               ),
             );
           },
@@ -139,53 +137,46 @@ class ComposerGhostChip extends StatelessWidget {
           pressScale: 0.96,
           hoverScale: 1.012,
           showDefaultFocusRing: false,
-          builder: (_, hovered, focused) => ConstrainedBox(
-            constraints: BoxConstraints(minHeight: tonal ? 30 : 32),
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: active || hovered
-                    ? theme.hoverTint
-                    : tonal
-                    ? theme.bgElevated
-                    : null,
-                borderRadius: BistreRadius.control,
-                border: focused
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : tonal
-                    ? Border.all(
-                        color: active
-                            ? theme.accentBrass.withValues(alpha: 0.45)
-                            : theme.borderHairline,
-                      )
-                    : null,
-              ),
-              child:
-                  BistreSpacing.sym(
-                    hasText ? (tonal ? 8 : 9) : 8,
-                    tonal ? 4 : 5,
-                  ).pad(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        leading,
-                        if (hasText) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: InkText.label(
-                              label,
-                              singleLine: true,
-                              softWrap: false,
-                              color: active
-                                  ? theme.inkPrimary
-                                  : theme.inkSecondary,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+          builder: (_, hovered, focused) => EaseDecoration(
+            decoration: BoxDecoration(
+              color: active || hovered
+                  ? theme.hoverTint
+                  : tonal
+                  ? theme.bgElevated
+                  : null,
+              borderRadius: BistreRadius.control,
+              border: focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : tonal
+                  ? Border.all(
+                      color: active
+                          ? theme.accentBrass.withValues(alpha: 0.45)
+                          : theme.borderHairline,
+                    )
+                  : null,
             ),
-          ),
+            child:
+                BistreSpacing.xy(
+                  hasText ? (tonal ? 8 : 9) : 8,
+                  tonal ? 4 : 5,
+                ).pad(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      leading,
+                      if (hasText) ...[
+                        const SizedBox(width: 6),
+                        InkText.label(
+                          label,
+                          softWrap: false,
+                          color: active ? theme.inkPrimary : theme.inkSecondary,
+                          singleLine: true,
+                        ).flexible,
+                      ],
+                    ],
+                  ),
+                ),
+          ).constrain(minHeight: tonal ? 30 : 32),
         ),
       ),
     );
@@ -276,7 +267,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder<TextEditingValue>(
+    return ValueListenableBuilder(
       valueListenable: textController,
       builder: (context, value, _) {
         final ready = value.text.trim().isNotEmpty || hasAttachments;
@@ -286,7 +277,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             children: [
               if (ready) ...[
                 ComposerCircleAction(
-                  key: const ValueKey<String>('composer_queue'),
+                  key: const ValueKey('composer_queue'),
                   icon: BistreUiIcon.queue,
                   size: 34,
                   iconSize: 15,
@@ -295,7 +286,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 EngravedButton(
-                  key: const ValueKey<String>('composer_steer_now'),
+                  key: const ValueKey('composer_steer_now'),
                   label: l10n.t(L10nKey.composerSteerNowAction),
                   primary: true,
                   compact: true,
@@ -304,7 +295,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               ComposerCircleAction(
-                key: const ValueKey<String>('composer_stop'),
+                key: const ValueKey('composer_stop'),
                 icon: BistreUiIcon.stop,
                 danger: true,
                 size: 34,
@@ -380,9 +371,7 @@ class ComposerSendActions extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final send = ComposerCircleAction(
-      key: ValueKey<String>(
-        streaming ? 'composer_queue_phone' : 'composer_send_phone',
-      ),
+      key: ValueKey(streaming ? 'composer_queue_phone' : 'composer_send_phone'),
       icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
       primary: hasText,
       semanticsLabel: l10n.t(
@@ -395,7 +384,7 @@ class ComposerSendActions extends StatelessWidget {
       children: [
         if (streaming) ...[
           ComposerCircleAction(
-            key: const ValueKey<String>('composer_stop_phone'),
+            key: const ValueKey('composer_stop_phone'),
             icon: BistreUiIcon.stop,
             danger: true,
             iconSize: 13,

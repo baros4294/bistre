@@ -7,7 +7,6 @@ import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
-import 'package:bistre_app/features/chat/feed/feed_search_results.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -655,66 +654,6 @@ void _registerAsyncPanelTests() {
       await t.pumpAndSettle();
       expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
       expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'FolioMessageFeed search shows skeletons during debounce/FTS5, explicit no-matches, and inline Retry on error',
-    (t) async {
-      var searchCompleter = Completer<List<EngineSearchHit>>();
-      var failSearch = false;
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<List<EngineSearchHit>>('searchNodes', (_) {
-          if (failSearch) return Future<List<EngineSearchHit>>.error('fts_err');
-          return searchCompleter.future;
-        });
-
-      await withShell(t, gw: gw, (h) async {
-        final c = h.controller;
-        final tid = c.activeThread!.id;
-        final noMatches = h.l10n.t(
-          L10nKey.shellSearchResults,
-          const <String, Object?>{'count': 0},
-        );
-
-        unawaited(c.updateSearch('wal'));
-        await t.pump();
-        expect(find.byType(FeedSearchResultsList), findsOneWidget);
-        expect(find.byType(FolioSkeletonRows), findsOneWidget);
-        expect(find.text(noMatches), findsNothing);
-
-        await t.pump(ThreadStore.searchDebounce);
-        expect(find.byType(FolioSkeletonRows), findsOneWidget);
-
-        searchCompleter.complete(const <EngineSearchHit>[]);
-        await t.pumpAndSettle();
-        expect(find.byType(FolioSkeletonRows), findsNothing);
-        expect(find.text(noMatches), findsAtLeastNWidgets(1));
-
-        failSearch = true;
-        unawaited(c.updateSearch('wal-err'));
-        await t.pump(ThreadStore.searchDebounce);
-        await t.pumpAndSettle();
-        expect(find.byType(BistreStatusMark), findsOneWidget);
-        expect(find.text(h.t(L10nKey.commonRetry)), findsOneWidget);
-
-        failSearch = false;
-        searchCompleter = Completer<List<EngineSearchHit>>()
-          ..complete(<EngineSearchHit>[
-            EngineSearchHit(
-              nodeId: 'n-1',
-              threadId: tid,
-              role: 'assistant',
-              snippet: 'Matched WAL checkpoint note',
-              createdAtMs: 1700000000000,
-            ),
-          ]);
-        await t.tap(find.text(h.t(L10nKey.commonRetry)));
-        await t.pump(ThreadStore.searchDebounce);
-        await t.pumpAndSettle();
-        expect(find.text('Matched WAL checkpoint note'), findsOneWidget);
-        expect(t.takeException(), isNull);
-      });
     },
   );
 }

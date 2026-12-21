@@ -123,21 +123,17 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
     return switch (tab) {
-      SettingsTab.providers => l10n.joinMeta(<String>[
+      SettingsTab.providers => l10n.joinMeta([
         if (ctrl.activeProvider?.name.isNotEmpty ?? false)
           ctrl.activeProvider!.name,
-        l10n.t(L10nKey.settingsSubProviders, <String, Object?>{
-          'count': ctrl.providers.length,
-        }),
+        l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
       ]),
-      SettingsTab.assistants => l10n.t(
-        L10nKey.settingsSubAssistants,
-        <String, Object?>{'count': ctrl.assistants.length},
-      ),
-      SettingsTab.projects => l10n.t(
-        L10nKey.settingsSubProjects,
-        <String, Object?>{'count': ctrl.projects.length},
-      ),
+      SettingsTab.assistants => l10n.t(L10nKey.settingsSubAssistants, {
+        'count': ctrl.assistants.length,
+      }),
+      SettingsTab.projects => l10n.t(L10nKey.settingsSubProjects, {
+        'count': ctrl.projects.length,
+      }),
       SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
       SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
@@ -179,15 +175,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       children: [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
         const SizedBox(width: BistreSpacing.s8),
-        Flexible(
-          child: SettingsPageHeader(
-            title: l10n.t(L10nKey.settingsTitle),
-            role: InkTextRole.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            focusNode: _mobileRootHeaderFocus,
-          ),
-        ),
+        SettingsPageHeader(
+          title: l10n.t(L10nKey.settingsTitle),
+          role: InkTextRole.titleMedium,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          focusNode: _mobileRootHeaderFocus,
+        ).flexible,
       ],
     );
 
@@ -195,7 +189,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       color: theme.bgSurface,
       child: BistreSafeArea(
         bottom: false,
-        child: BistreSpacing.sym(BistreSpacing.s12, 10).pad(
+        child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -216,9 +210,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                     if (pageEntry != null) ...[
                       backButton,
                       const SizedBox(width: BistreSpacing.s8),
-                      Expanded(child: _pageTitle(theme, l10n, pageEntry)),
+                      _pageTitle(theme, l10n, pageEntry).exp,
                     ] else
-                      Expanded(child: rootHeading),
+                      rootHeading.exp,
                     const SizedBox(width: BistreSpacing.s8),
                     chatButton,
                   ],
@@ -332,13 +326,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               },
               onHorizontalDragEnd: (_) {
                 if (_backSwipeAllowed && _dragDx > 72) handleBack();
-                _dragDx = 0;
-                _backSwipeAllowed = false;
+                _resetDrag();
               },
-              onHorizontalDragCancel: () {
-                _dragDx = 0;
-                _backSwipeAllowed = false;
-              },
+              onHorizontalDragCancel: _resetDrag,
               child: FolioFadeSlide(
                 key: ValueKey<SettingsTab?>(page),
                 beginOffset: Offset.zero,
@@ -353,6 +343,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
   }
 
+  void _resetDrag() {
+    _dragDx = 0;
+    _backSwipeAllowed = false;
+  }
+
   Widget _pageTitle(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -361,15 +356,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     children: [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: SettingsPageHeader(
-          title: l10n.t(entry.$2),
-          role: InkTextRole.labelStrong,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          focusNode: _mobilePageHeaderFocus,
-        ),
-      ),
+      SettingsPageHeader(
+        title: l10n.t(entry.$2),
+        role: InkTextRole.labelStrong,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        focusNode: _mobilePageHeaderFocus,
+      ).exp,
     ],
   );
 
@@ -394,24 +387,23 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     child: child,
   );
 
-  Widget buildActivePage(FolioController ctrl, SettingsTab tab) {
-    return switch (tab) {
-      SettingsTab.providers => ProvidersSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.assistants => AssistantsSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.projects => ProjectsSettingsView(
-        controller: ctrl,
-        onRegisterBackHandler: registerSubpageBack,
-      ),
-      SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
-      SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
-      SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
-      SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
-    };
-  }
+  Widget buildActivePage(FolioController ctrl, SettingsTab tab) =>
+      switch (tab) {
+        SettingsTab.providers => ProvidersSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.assistants => AssistantsSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.projects => ProjectsSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
+        SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
+        SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
+        SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
+      };
 }

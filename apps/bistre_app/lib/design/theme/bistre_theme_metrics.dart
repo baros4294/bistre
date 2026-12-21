@@ -270,8 +270,17 @@ class BistreSpacing {
       EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
   static EdgeInsetsDirectional symV(double v) =>
       EdgeInsetsDirectional.symmetric(vertical: v);
+  static EdgeInsetsDirectional xy(double h, double v) =>
+      EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
+
   static EdgeInsetsDirectional steb(double s, double t, double e, double b) =>
       EdgeInsetsDirectional.fromSTEB(s, t, e, b);
+  static EdgeInsetsDirectional only({
+    double s = 0,
+    double t = 0,
+    double e = 0,
+    double b = 0,
+  }) => EdgeInsetsDirectional.only(start: s, top: t, end: e, bottom: b);
 }
 
 /// Shorthand for wrapping a widget in [Padding] without nesting boilerplate.
@@ -279,19 +288,46 @@ extension BistreEdgeInsetsPad on EdgeInsetsGeometry {
   Widget pad(Widget child) => Padding(padding: this, child: child);
 }
 
-/// Concise [BoxDecoration] builder for bordered/rounded surfaces.
-BoxDecoration bistreBox(
-  Color? color, {
-  BorderRadiusGeometry? radius,
-  Color? border,
+/// Shorthand layout wrappers for [Expanded], [Flexible], and [ConstrainedBox].
+extension BistreWidgetLayout on Widget {
+  Widget get exp => Expanded(child: this);
+  Widget get flexible => Flexible(child: this);
+  Widget get centered => Center(child: this);
+  Widget align(AlignmentGeometry alignment) =>
+      Align(alignment: alignment, child: this);
+  Widget constrain({
+    double minWidth = 0,
+    double maxWidth = double.infinity,
+    double minHeight = 0,
+    double maxHeight = double.infinity,
+  }) => ConstrainedBox(
+    constraints: BoxConstraints(
+      minWidth: minWidth,
+      maxWidth: maxWidth,
+      minHeight: minHeight,
+      maxHeight: maxHeight,
+    ),
+    child: this,
+  );
+}
+
+/// Rounded surface decoration with optional border and shadow.
+BoxDecoration bistreBox({
+  Color? color,
+  Color? borderColor,
   double borderWidth = 1,
+  BorderRadius? radius,
+  List<BoxShadow>? boxShadow,
 }) => BoxDecoration(
   color: color,
-  borderRadius: radius,
-  border: border == null ? null : Border.all(color: border, width: borderWidth),
+  borderRadius: radius ?? BistreRadius.control,
+  border: borderColor == null
+      ? null
+      : Border.all(color: borderColor, width: borderWidth),
+  boxShadow: boxShadow,
 );
 
-/// Shorthand for a [DecoratedBox] styled with [bistreBox].
+/// Shorthand for a [DecoratedBox] with optional color, radius, and border.
 Widget bistrePanel(
   Color? color, {
   BorderRadiusGeometry? radius,
@@ -299,11 +335,12 @@ Widget bistrePanel(
   double borderWidth = 1,
   Widget? child,
 }) => DecoratedBox(
-  decoration: bistreBox(
-    color,
-    radius: radius,
-    border: border,
-    borderWidth: borderWidth,
+  decoration: BoxDecoration(
+    color: color,
+    borderRadius: radius,
+    border: border == null
+        ? null
+        : Border.all(color: border, width: borderWidth),
   ),
   child: child,
 );

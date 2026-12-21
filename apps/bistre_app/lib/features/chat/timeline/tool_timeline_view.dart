@@ -25,7 +25,7 @@ class ToolActivityEntry {
     this.durationMs = 0,
     this.threadId = '',
     this.runId = '',
-    this.attachments = const <EngineNodeAttachment>[],
+    this.attachments = const [],
   });
 
   final String id, toolName, summary, status, argumentsJson;
@@ -306,25 +306,23 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (canSplit)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: const EdgeInsetsDirectional.only(bottom: 6).pad(
-                  EngravedButton(
-                    label: split
-                        ? l10n.t(L10nKey.toolDiffUnified)
-                        : l10n.t(L10nKey.toolDiffSplit),
-                    compact: true,
-                    onPressed: () => setState(() => _split = !split),
-                  ),
-                ),
-              ),
+              (const EdgeInsetsDirectional.only(bottom: 6))
+                  .pad(
+                    EngravedButton(
+                      label: split
+                          ? l10n.t(L10nKey.toolDiffUnified)
+                          : l10n.t(L10nKey.toolDiffSplit),
+                      compact: true,
+                      onPressed: () => setState(() => _split = !split),
+                    ),
+                  )
+                  .align(AlignmentDirectional.centerEnd),
             SizedBox(
               height: viewportHeight,
               child: DecoratedBox(
                 decoration: bistreBox(
-                  theme.bgCanvas,
-                  radius: BistreRadius.control,
-                  border: theme.borderHairline,
+                  color: theme.bgCanvas,
+                  borderColor: theme.borderHairline,
                 ),
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
@@ -356,9 +354,8 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
 }
 
 Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
-  Widget cell(String? line) => Expanded(
-    child: line == null ? const SizedBox.shrink() : _diffLine(line, theme),
-  );
+  Widget cell(String? line) =>
+      (line == null ? const SizedBox.shrink() : _diffLine(line, theme)).exp;
   return Row(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -387,16 +384,13 @@ Widget _diffLine(String line, BistreThemeData theme) {
       : theme.inkSecondary;
   return ColoredBox(
     color: bg ?? theme.bgCanvas.withValues(alpha: 0),
-    child: BistreSpacing.sym(6, 1).pad(
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: InkText(
-          line,
-          role: InkTextRole.codeBlock,
-          color: fg,
-          singleLine: true,
-        ),
-      ),
+    child: BistreSpacing.xy(6, 1).pad(
+      InkText(
+        line,
+        role: InkTextRole.codeBlock,
+        color: fg,
+        singleLine: true,
+      ).align(AlignmentDirectional.centerStart),
     ),
   );
 }

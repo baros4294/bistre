@@ -11,7 +11,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart';
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_timeline_view.dart';
@@ -167,12 +166,10 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               children: [
                 const BistreIcon.accent(BistreUiIcon.document, size: 14),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: InkText.label(
-                    l10n.t(L10nKey.chatCompactedTitle),
-                    color: theme.accentBrass,
-                  ),
-                ),
+                InkText.label(
+                  l10n.t(L10nKey.chatCompactedTitle),
+                  color: theme.accentBrass,
+                ).exp,
               ],
             ),
             const SizedBox(height: 8),
@@ -211,10 +208,10 @@ class StreamingPassageCard extends StatelessWidget {
     required this.assistantName,
     required this.provider,
     required this.modelId,
-    this.committedSteps = const <TurnTimelineStep>[],
+    this.committedSteps = const [],
     this.committedDurationMs = 0,
     this.hasSignature = false,
-    this.toolActivities = const <ToolActivityEntry>[],
+    this.toolActivities = const [],
     required this.layoutMode,
     this.prefs = const UiDisplayPrefs(),
     required this.reduceMotionOverride,
@@ -261,13 +258,11 @@ class StreamingPassageCard extends StatelessWidget {
       children: [
         providerLabIcon(provider, modelId: modelId, size: 15),
         const SizedBox(width: BistreSpacing.s8),
-        Flexible(
-          child: InkText.label(
-            assistantName,
-            color: theme.inkPrimary,
-            singleLine: true,
-          ),
-        ),
+        InkText.label(
+          assistantName,
+          color: theme.inkPrimary,
+          singleLine: true,
+        ).flexible,
         const SizedBox(width: BistreSpacing.s8),
         FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
       ],
@@ -276,14 +271,14 @@ class StreamingPassageCard extends StatelessWidget {
       children: [
         Flexible(flex: 0, child: staticHeaderPrefix),
         const SizedBox(width: BistreSpacing.s12),
-        Expanded(child: InlineLiveRunStatus(controller: controller)),
+        InlineLiveRunStatus(controller: controller).exp,
       ],
     );
     final liveStatusWidget = InlineLiveRunStatus(
       controller: controller,
       compactMetaOnly: true,
     );
-    return ValueListenableBuilder<LiveTurn?>(
+    return ValueListenableBuilder(
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
@@ -296,7 +291,7 @@ class StreamingPassageCard extends StatelessWidget {
             : '';
         final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
         final headerRow = hasActivity
-            ? Row(children: [Flexible(child: staticHeaderPrefix)])
+            ? Row(children: [staticHeaderPrefix.flexible])
             : cachedHeaderRow!;
         final contentChildren = <Widget>[
           if (hasActivity)
@@ -396,12 +391,10 @@ class ReadingColumn extends StatelessWidget {
     final horizontalPad = isPhoneWidth(context)
         ? BistreSpacing.s12
         : BistreSpacing.s24;
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: readingWidth),
-        child: BistreSpacing.sym(horizontalPad).pad(child),
-      ),
-    );
+    return BistreSpacing.sym(horizontalPad)
+        .pad(child)
+        .constrain(maxWidth: readingWidth)
+        .centered;
   }
 }
 
@@ -473,7 +466,7 @@ class _FeedSystemNote extends StatelessWidget {
         children: [
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
-          Expanded(child: InkText.caption(l10n.t(labelKey))),
+          InkText.caption(l10n.t(labelKey)).exp,
         ],
       ),
     );

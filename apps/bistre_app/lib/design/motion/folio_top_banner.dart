@@ -40,9 +40,8 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final msg = InkText(
+    final msg = InkText.compact(
       message,
-      role: InkTextRole.bodyCompact,
       color: theme.inkPrimary,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -60,28 +59,26 @@ class FolioTopBanner extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6),
-                child: Row(
+              (const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6)).pad(
+                Row(
                   children: [
                     BistreIcon(icon, size: 15, color: accent),
                     const SizedBox(width: 10),
-                    Expanded(
-                      child: hasAction
-                          ? LabelControlLayout(
-                              gap: 10,
-                              stackGap: 6,
-                              minLabelWidth: 140,
-                              label: msg,
-                              control: EngravedButton(
-                                label: actionLabel!,
-                                primary: actionPrimary,
-                                compact: true,
-                                onPressed: actionEnabled ? onAction : null,
-                              ),
-                            )
-                          : msg,
-                    ),
+                    (hasAction
+                            ? LabelControlLayout(
+                                gap: 10,
+                                stackGap: 6,
+                                minLabelWidth: 140,
+                                label: msg,
+                                control: EngravedButton(
+                                  label: actionLabel!,
+                                  primary: actionPrimary,
+                                  compact: true,
+                                  onPressed: actionEnabled ? onAction : null,
+                                ),
+                              )
+                            : msg)
+                        .exp,
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),
                       BistreIconButton(

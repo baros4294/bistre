@@ -150,15 +150,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return SingleChildScrollView(
       child: _col([
         if (hasActive)
-          const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8).pad(
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: EngravedButton(
-                label: l10n.t(L10nKey.chatMediaReset),
-                compact: true,
-                onPressed: _resetActive,
-              ),
-            ),
+          (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8)).pad(
+            EngravedButton(
+              label: l10n.t(L10nKey.chatMediaReset),
+              compact: true,
+              onPressed: _resetActive,
+            ).align(AlignmentDirectional.centerEnd),
           ),
         switch (_kind) {
           MediaControlKind.image => _buildImageControls(theme, l10n),
@@ -295,7 +292,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           (c) => emit(img.copyWith(background: c, clearBackground: c == null)),
         ),
         if (img.background == 'transparent')
-          const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8).pad(
+          (const EdgeInsetsDirectional.only(bottom: BistreSpacing.s8)).pad(
             InkText.caption(
               l10n.t(L10nKey.chatMediaTransparentPngNote),
               color: theme.accentBrass,
@@ -504,7 +501,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
     DisclosureReveal(
       open: _moreOpen,
-      child: const EdgeInsetsDirectional.only(top: BistreSpacing.s12)
+      child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s12))
           .pad(_col(children)),
     ),
   ]);
@@ -605,18 +602,16 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     final (ctrl, focus) = _fields[field]!;
     return Row(
       children: [
-        Expanded(
-          child: QuillInput(
-            controller: ctrl,
-            focusNode: focus,
-            placeholder: l10n.t(placeholderKey),
-            semanticsLabel: l10n.t(placeholderKey),
-            maxLines: maxLines,
-            compact: true,
-            submitOnEnter: maxLines == 1,
-            onSubmitted: () => onApply(ctrl.text.trim()),
-          ),
-        ),
+        QuillInput(
+          controller: ctrl,
+          focusNode: focus,
+          placeholder: l10n.t(placeholderKey),
+          semanticsLabel: l10n.t(placeholderKey),
+          maxLines: maxLines,
+          compact: true,
+          submitOnEnter: maxLines == 1,
+          onSubmitted: () => onApply(ctrl.text.trim()),
+        ).exp,
         const SizedBox(width: BistreSpacing.s8),
         EngravedButton(
           label: l10n.t(L10nKey.chatThinkingCustomApply),

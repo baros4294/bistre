@@ -39,14 +39,17 @@ class BistreScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
+    final bottomAvoidance = insets.bottom > pad.bottom
+        ? insets.bottom
+        : pad.bottom;
+
     return ColoredBox(
-      color: BistreTheme.of(context).bgCanvas,
+      color: theme.bgCanvas,
       child: pad
-          .copyWith(
-            bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
-          )
+          .copyWith(bottom: bottomAvoidance)
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,18 +91,20 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final color = switch (tone) {
+      FolioTone.canvas => theme.bgCanvas,
+      FolioTone.surface => theme.bgSurface,
+      FolioTone.elevated => theme.bgElevated,
+    };
+
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: switch (tone) {
-          FolioTone.canvas => theme.bgCanvas,
-          FolioTone.surface => theme.bgSurface,
-          FolioTone.elevated => theme.bgElevated,
-        },
+        color: color,
         borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
       ),
-      child: Padding(padding: padding, child: child),
+      child: padding.pad(child),
     );
   }
 }
@@ -114,9 +119,9 @@ class InkText extends StatelessWidget {
     this.fontWeight,
     this.maxLines,
     this.overflow,
+    this.singleLine = false,
     this.softWrap,
     this.textAlign,
-    this.singleLine = false,
     this.isHeader = false,
   });
 
@@ -127,9 +132,9 @@ class InkText extends StatelessWidget {
     this.fontWeight,
     this.maxLines,
     this.overflow,
+    this.singleLine = false,
     this.softWrap,
     this.textAlign,
-    this.singleLine = false,
     this.isHeader = false,
   }) : role = InkTextRole.captionMeta;
 
@@ -150,14 +155,14 @@ class InkText extends StatelessWidget {
     this.data, {
     super.key,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
     this.isHeader = false,
-  }) : role = InkTextRole.bodyCompact,
-       fontWeight = null,
-       softWrap = null,
-       textAlign = null;
+  }) : role = InkTextRole.bodyCompact;
 
   const InkText.title(
     this.data, {
@@ -178,24 +183,25 @@ class InkText extends StatelessWidget {
   final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
+  final bool singleLine;
   final bool? softWrap;
   final TextAlign? textAlign;
-  final bool singleLine;
   final bool isHeader;
 
   @override
   Widget build(BuildContext context) {
+    final effectiveStyle = resolveInkTextStyle(
+      role,
+      BistreTheme.of(context),
+      color: color,
+      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+      fontWeight: fontWeight,
+    );
     final text = Text(
       data,
-      style: resolveInkTextStyle(
-        role,
-        BistreTheme.of(context),
-        color: color,
-        boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-        fontWeight: fontWeight,
-      ),
-      maxLines: singleLine ? 1 : maxLines,
-      overflow: singleLine ? TextOverflow.ellipsis : overflow,
+      style: effectiveStyle,
+      maxLines: maxLines ?? (singleLine ? 1 : null),
+      overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
     );
@@ -312,60 +318,57 @@ class _EngravedButtonState extends State<EngravedButton> {
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
               onPointerUp: (_) => _setPressed(false),
               onPointerCancel: (_) => _setPressed(false),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minH, minWidth: 40),
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: secondaryFocus ? theme.accentBrass : outline,
-                      width: secondaryFocus ? 2 : 1,
-                    ),
-                    boxShadow: !enabled || !widget.primary
-                        ? null
-                        : focused
-                        ? dualFocusRingShadows(
-                            theme,
-                            baseShadows: theme.cardShadow,
-                          )
-                        : theme.cardShadow,
-                  ),
-                  child:
-                      BistreSpacing.sym(
-                        widget.compact ? 12 : 14,
-                        widget.compact ? 6 : 8,
-                      ).pad(
-                        Center(
-                          widthFactor: 1,
-                          heightFactor: 1,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (leadingWidget != null) ...[
-                                tint(leadingWidget),
-                                if (widget.label.isNotEmpty)
-                                  const SizedBox(width: 7),
-                              ],
+              child: EaseDecoration(
+                decoration: bistreBox(
+                  color: bg,
+                  radius: BorderRadius.circular(9),
+                  borderColor: secondaryFocus ? theme.accentBrass : outline,
+                  borderWidth: secondaryFocus ? 2 : 1,
+                  boxShadow: !enabled || !widget.primary
+                      ? null
+                      : focused
+                      ? dualFocusRingShadows(
+                          theme,
+                          baseShadows: theme.cardShadow,
+                        )
+                      : theme.cardShadow,
+                ),
+                child:
+                    BistreSpacing.xy(
+                      widget.compact ? 12 : 14,
+                      widget.compact ? 6 : 8,
+                    ).pad(
+                      Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (leadingWidget != null) ...[
+                              tint(leadingWidget),
                               if (widget.label.isNotEmpty)
-                                Flexible(
-                                  child: InkText.label(
-                                    widget.label,
-                                    color: fg,
-                                    singleLine: true,
-                                    softWrap: false,
-                                  ),
-                                ),
-                              if (widget.trailing != null) ...[
-                                const SizedBox(width: 6),
-                                tint(widget.trailing!),
-                              ],
+                                const SizedBox(width: 7),
                             ],
-                          ),
+                            if (widget.label.isNotEmpty)
+                              Flexible(
+                                child: InkText(
+                                  widget.label,
+                                  role: InkTextRole.labelStrong,
+                                  color: fg,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            if (widget.trailing != null) ...[
+                              const SizedBox(width: 6),
+                              tint(widget.trailing!),
+                            ],
+                          ],
                         ),
                       ),
-                ),
-              ),
+                    ),
+              ).constrain(minHeight: minH, minWidth: 40),
             );
           },
         ),
@@ -397,13 +400,11 @@ class WaxSealBadge extends StatelessWidget {
 
     return Semantics(
       label: label,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: accent),
-        ),
-        child: BistreSpacing.sym(BistreSpacing.s12, 6).pad(
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BorderRadius.circular(999),
+        border: accent,
+        child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -657,22 +658,18 @@ class _QuillInputState extends State<QuillInput>
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
-      surface = DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: hasError
-                ? theme.statusErr
-                : (_focused ? theme.accentBrass : theme.borderControl),
-            width: _focused ? 1.8 : 1,
-          ),
-        ),
-        child: BistreSpacing.steb(
-          BistreSpacing.s12,
-          vPad,
-          trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-          vPad,
+      surface = bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(10),
+        border: hasError
+            ? theme.statusErr
+            : (_focused ? theme.accentBrass : theme.borderControl),
+        borderWidth: _focused ? 1.8 : 1,
+        child: BistreSpacing.only(
+          s: BistreSpacing.s12,
+          e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
+          t: vPad,
+          b: vPad,
         ).pad(surface),
       );
     } else if (_focused) {
@@ -713,11 +710,14 @@ class FolioDivider extends StatelessWidget {
   final bool vertical;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: vertical ? 1 : double.infinity,
-    height: vertical ? double.infinity : 1,
-    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return SizedBox(
+      width: vertical ? 1 : double.infinity,
+      height: vertical ? double.infinity : 1,
+      child: ColoredBox(color: theme.borderHairline),
+    );
+  }
 }
 
 /// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics & focus ring.
@@ -755,39 +755,34 @@ class InkChip extends StatelessWidget {
           pressScale: 0.96,
           hoverScale: 1.012,
           focusBorderRadius: 6,
-          builder: (context, _, _) => ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: selected ? theme.bgElevated : theme.bgSurface,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: selected ? theme.accentBrass : theme.borderControl,
-                ),
-              ),
-              child: BistreSpacing.sym(BistreSpacing.s12, 6).pad(
-                Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (leading != null) leading!,
-                      if (leading != null) const SizedBox(width: 6),
-                      Flexible(
-                        child: InkText.caption(
-                          label,
-                          color: selected
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                        ),
-                      ),
+          builder: (context, _, _) => EaseDecoration(
+            decoration: bistreBox(
+              color: selected ? theme.bgElevated : theme.bgSurface,
+              borderColor: selected ? theme.accentBrass : theme.borderControl,
+              radius: BorderRadius.circular(6),
+            ),
+            child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+              Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (leading case final lead?) ...[
+                      lead,
+                      const SizedBox(width: 6),
                     ],
-                  ),
+                    Flexible(
+                      child: InkText.caption(
+                        label,
+                        color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
+          ).constrain(minHeight: 36, minWidth: 36),
         ),
       ),
     );
@@ -809,29 +804,32 @@ class FolioOverlay extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => OverlayPortal(
-    controller: controller,
-    overlayChildBuilder: (ctx) => Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            !isPrimaryFocusImeComposing()) {
-          if (!HoverHint.dismissActive()) controller.hide();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: switch (controller) {
-        final FolioOverlayController c => FolioOverlayFade(
-          controller: c,
-          child: overlayBuilder(ctx),
-        ),
-        _ => overlayBuilder(ctx),
-      },
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    return OverlayPortal(
+      controller: controller,
+      overlayChildBuilder: (ctx) => Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
+              !isPrimaryFocusImeComposing()) {
+            if (HoverHint.dismissActive()) return KeyEventResult.handled;
+            controller.hide();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: switch (controller) {
+          final FolioOverlayController c => FolioOverlayFade(
+            controller: c,
+            child: overlayBuilder(ctx),
+          ),
+          _ => overlayBuilder(ctx),
+        },
+      ),
+      child: child,
+    );
+  }
 }
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled

@@ -73,7 +73,7 @@ int openFenceCodeStartOffset(String source, List<MdBlock> blocks) {
 /// and unchanged [MdTable] rows preserve object identity across streaming frames.
 List<MdBlock> reconcileMarkdownBlocks(List<MdBlock> prev, List<MdBlock> next) {
   if (prev.isEmpty || next.isEmpty) return next;
-  return <MdBlock>[
+  return [
     for (var i = 0; i < next.length; i++)
       if (i < prev.length) _reconcileBlock(prev[i], next[i]) else next[i],
   ];
@@ -376,7 +376,7 @@ MdBlock? _stabilizeBlock(MdBlock block) {
       ordered: block.ordered,
       start: block.start,
       tight: block.tight,
-      items: <MdListItem>[
+      items: [
         ...block.items.sublist(0, block.items.length - 1),
         MdListItem(
           marker: last.marker,

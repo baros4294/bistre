@@ -48,7 +48,7 @@ class SentPictureThumb extends StatelessWidget {
               fit: BoxFit.cover,
               excludeFromSemantics: true,
               errorBuilder: (_, _, _) =>
-                  Center(child: BistreUiIcon.eye.glyph(20, theme.inkMuted)),
+                  BistreUiIcon.eye.glyph(20, theme.inkMuted).centered,
             ),
           ),
         ),

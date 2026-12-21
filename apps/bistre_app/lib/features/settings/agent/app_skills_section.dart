@@ -75,7 +75,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
       title: l10n.t(L10nKey.skillsAppTitle),
       subtitle: l10n.t(L10nKey.skillsAppHint),
       children: [
-        const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
           SettingsInputActionBar(
             controller: _linkCtrl,
             focusNode: _linkFocus,
@@ -113,7 +113,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
           ),
         ),
         if (ctrl.appSkills.isEmpty)
-          const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
             InkText.compact(
               l10n.t(L10nKey.skillsAppEmpty),
               color: theme.inkMuted,
@@ -124,28 +124,25 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
               Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkText.label(sk.name),
-                        if (sk.description.isNotEmpty)
-                          InkText.caption(
-                            sk.description,
-                            color: theme.inkSecondary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
-                    ),
-                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkText.label(sk.name),
+                      if (sk.description.isNotEmpty)
+                        InkText.caption(
+                          sk.description,
+                          color: theme.inkSecondary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ).exp,
                   BistreTwoPressConfirmButton.icon(
-                    key: ValueKey<String>('skill_remove_${sk.path}'),
+                    key: ValueKey('skill_remove_${sk.path}'),
                     icon: BistreUiIcon.trash,
-                    semanticsLabel: l10n.t(
-                      L10nKey.skillsRemove,
-                      <String, Object?>{'name': sk.name},
-                    ),
+                    semanticsLabel: l10n.t(L10nKey.skillsRemove, {
+                      'name': sk.name,
+                    }),
                     confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
                     onConfirmed: () => unawaited(ctrl.removeAppSkill(sk)),
                   ),

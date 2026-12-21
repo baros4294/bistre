@@ -51,9 +51,7 @@ String scheduleInWords(
   if (f[1] == '*' && (f[0] == '*' || everyMinutes != null)) {
     final n = f[0] == '*' ? 1 : int.tryParse(everyMinutes!.group(1)!);
     if (n == null || n <= 0) return raw;
-    return l10n.t(L10nKey.automationsEveryMinutes, <String, Object?>{
-      'count': n,
-    });
+    return l10n.t(L10nKey.automationsEveryMinutes, {'count': n});
   }
   final minute = int.tryParse(f[0]);
   final hour = int.tryParse(f[1]);
@@ -68,12 +66,12 @@ String scheduleInWords(
   final m = (displayMinutes % 60).toString().padLeft(2, '0');
   final time = '$h:$m';
   if (effectiveZone != null && effectiveZone.isNotEmpty) {
-    return l10n.t(L10nKey.automationsDailyAtTz, <String, Object?>{
+    return l10n.t(L10nKey.automationsDailyAtTz, {
       'time': time,
       'zone': effectiveZone,
     });
   }
-  return l10n.t(L10nKey.automationsDailyAt, <String, Object?>{'time': time});
+  return l10n.t(L10nKey.automationsDailyAt, {'time': time});
 }
 
 /// The last run's outcome in words; nothing before the first run.

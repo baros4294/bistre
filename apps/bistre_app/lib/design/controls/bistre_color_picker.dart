@@ -100,7 +100,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
       minAboveBeforeFlip: 270,
       alignStart: widget.alignStart,
       reduceMotionOverride: widget.reduceMotionOverride,
-      surfaceKey: const ValueKey<String>('bistre_color_picker_popover'),
+      surfaceKey: const ValueKey('bistre_color_picker_popover'),
       verticalGap: 6,
       scrollable: true,
       child: BistreColorPicker(
@@ -579,9 +579,9 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
               dimension: 26,
               child: DecoratedBox(
                 decoration: bistreBox(
-                  currentColor,
+                  color: currentColor,
+                  borderColor: theme.borderControl,
                   radius: BorderRadius.circular(6),
-                  border: theme.borderControl,
                 ),
               ),
             ),
@@ -607,10 +607,9 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
             if (ratio != null)
               WaxSealBadge(
-                label: l10n.t(
-                  L10nKey.settingsAppearanceContrastRatio,
-                  <String, Object?>{'ratio': ratio.toStringAsFixed(1)},
-                ),
+                label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
+                  'ratio': ratio.toStringAsFixed(1),
+                }),
                 status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
               ),
           ],

@@ -21,7 +21,7 @@ class HoverHint extends StatefulWidget {
   static int _activeOverlayCount = 0;
   static bool _suppressedUntilMove = false;
   static Offset? _suppressedAtPosition;
-  static final Set<_HoverHintState> _mountedHints = <_HoverHintState>{};
+  static final Set<_HoverHintState> _mountedHints = {};
 
   /// Scopes descendant [HoverHint]s to overlay [depth] so hints inside the
   /// topmost active overlay stay enabled while lower layers stay suppressed.
@@ -119,7 +119,7 @@ class _HoverHintState extends State<HoverHint> {
   static const Duration _delay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   static const double _moveUnsuppressPx = 4.0;
-  static const Set<PointerDeviceKind> _touchDevices = <PointerDeviceKind>{
+  static const Set<PointerDeviceKind> _touchDevices = {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
   };
@@ -218,9 +218,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) {
-      return;
-    }
+    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) return;
     final anchor = HoverHint._suppressedAtPosition;
     if (anchor == null) {
       HoverHint._suppressedAtPosition = event.position;
@@ -404,20 +402,14 @@ class _HoverHintState extends State<HoverHint> {
             onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
-                child: FolioSurface(
-                  key: _surfaceKey,
-                  tone: FolioTone.elevated,
-                  padding: BistreSpacing.sym(8, 4),
-                  borderRadius: 6,
-                  boxShadow: theme.cardShadow,
-                  child: InkText.caption(
-                    widget.message,
-                    color: theme.inkPrimary,
-                  ),
-                ),
-              ),
+              child: FolioSurface(
+                key: _surfaceKey,
+                tone: FolioTone.elevated,
+                padding: BistreSpacing.xy(8, 4),
+                borderRadius: 6,
+                boxShadow: theme.cardShadow,
+                child: InkText.caption(widget.message, color: theme.inkPrimary),
+              ).constrain(maxWidth: 260),
             ),
           ),
         ),

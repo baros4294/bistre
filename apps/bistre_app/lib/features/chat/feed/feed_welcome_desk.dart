@@ -30,7 +30,7 @@ class FolioWelcomeDesk extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         controller: scrollController,
-        padding: EdgeInsetsDirectional.fromSTEB(
+        padding: BistreSpacing.steb(
           0,
           needsSetup
               ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
@@ -38,44 +38,43 @@ class FolioWelcomeDesk extends StatelessWidget {
           0,
           BistreSpacing.s24,
         ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
-              0.0,
-              double.infinity,
-            ),
-          ),
-          child: Align(
-            alignment: needsSetup
-                ? AlignmentDirectional.topCenter
-                : AlignmentDirectional.bottomCenter,
-            child: ReadingColumn(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DecoratedBox(
-                    decoration: rubricMark(theme),
-                    child: BistreSpacing.steb(
-                      BistreSpacing.s12,
-                      BistreSpacing.s4,
-                      BistreSpacing.s8,
-                      BistreSpacing.s4,
-                    ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+        child:
+            ReadingColumn(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DecoratedBox(
+                        decoration: rubricMark(theme),
+                        child: BistreSpacing.steb(
+                          BistreSpacing.s12,
+                          BistreSpacing.s4,
+                          BistreSpacing.s8,
+                          BistreSpacing.s4,
+                        ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+                      ),
+                      if (needsSetup) ...[
+                        const SizedBox(height: BistreSpacing.s24),
+                        ProviderQuickSetupCard(
+                          controller: controller,
+                          onOpenProviders: () =>
+                              controller.openSettings(SettingsTab.providers),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (needsSetup) ...[
-                    const SizedBox(height: BistreSpacing.s24),
-                    ProviderQuickSetupCard(
-                      controller: controller,
-                      onOpenProviders: () =>
-                          controller.openSettings(SettingsTab.providers),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
+                )
+                .align(
+                  needsSetup
+                      ? AlignmentDirectional.topCenter
+                      : AlignmentDirectional.bottomCenter,
+                )
+                .constrain(
+                  minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
+                ),
       ),
     );
   }

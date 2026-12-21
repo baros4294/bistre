@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
@@ -14,16 +15,16 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
+import '../feed/search_highlight_spans.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
-import 'markdown_code_card.dart'
-    show CopiedFeedbackMixin, buildMarkdownCardFrame;
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
 export 'code_wrap_scope.dart' show MdDisplay, typedMath;
 
-class GfmTableCard extends StatefulWidget {
+class GfmTableCard extends StatelessWidget {
   const GfmTableCard({
     super.key,
     required this.headers,
@@ -39,11 +40,6 @@ class GfmTableCard extends StatefulWidget {
   final String rawMarkdown;
   final ValueChanged<String> onCopy;
 
-  @override
-  State<GfmTableCard> createState() => _GfmTableCardState();
-}
-
-class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
   String _buildCsv() {
     String escape(String raw) {
       final cell = markdownToPlainText(raw);
@@ -53,23 +49,18 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
       return cell;
     }
 
-    final buf = StringBuffer()..writeln(widget.headers.map(escape).join(','));
-    for (final row in widget.rows) {
+    final buf = StringBuffer()..writeln(headers.map(escape).join(','));
+    for (final row in rows) {
       buf.writeln(row.map(escape).join(','));
     }
     return buf.toString().trimRight();
-  }
-
-  void _copy(String mode, String text) {
-    widget.onCopy(text);
-    flashCopied(mode);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final colCount = widget.headers.length;
+    final colCount = headers.length;
     final maxCellWidth =
         300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     final headerStyle = BistreTypography.labelStrong(
@@ -81,43 +72,24 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
       config: theme.typography,
     );
     final headerLabels = <String?>[
-      for (final h in widget.headers)
-        switch (markdownToPlainText(h).trim()) {
-          '' => null,
-          final t => t,
-        },
+      for (final h in headers)
+        if (markdownToPlainText(h).trim() case final t) t.isEmpty ? null : t,
     ];
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
-    final altRowDec = bistreBox(theme.bgSurface.withValues(alpha: 0.25));
+    final altRowDec = BoxDecoration(
+      color: theme.bgSurface.withValues(alpha: 0.25),
+    );
 
     Widget cell(String text, TextStyle style, int col) =>
-        BistreSpacing.sym(14, 8).pad(
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxCellWidth),
-            child: InlineRichText(
-              text: text,
-              baseStyle: style,
-              textAlign: col < widget.alignments.length
-                  ? widget.alignments[col]
-                  : TextAlign.start,
-            ),
-          ),
+        BistreSpacing.xy(14, 8).pad(
+          InlineRichText(
+            text: text,
+            baseStyle: style,
+            textAlign: col < alignments.length
+                ? alignments[col]
+                : TextAlign.start,
+          ).constrain(maxWidth: maxCellWidth),
         );
-
-    Widget copyBtn(
-      String mode,
-      BistreUiIcon icon,
-      L10nKey label,
-      String Function() text,
-    ) => BistreIconButton(
-      icon: copiedTag == mode ? BistreUiIcon.check : icon,
-      size: 13,
-      dimension: 28,
-      semanticsLabel: l10n.t(
-        copiedTag == mode ? L10nKey.chatActionCopied : label,
-      ),
-      onPressed: () => _copy(mode, text()),
-    );
 
     return buildMarkdownCardFrame(
       theme,
@@ -125,22 +97,21 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
         SelectionContainer.disabled(
           child: ColoredBox(
             color: theme.bgSurface,
-            child: BistreSpacing.steb(12, 5, 8, 5).pad(
+            child: (const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5)).pad(
               Row(
                 children: [
                   const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
                   const Spacer(),
-                  copyBtn(
-                    'csv',
-                    BistreUiIcon.exportIcon,
-                    L10nKey.chatTableCopyCsv,
-                    _buildCsv,
+                  BistreCopyIconButton(
+                    icon: BistreUiIcon.exportIcon,
+                    semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: () => onCopy(_buildCsv()),
                   ),
-                  copyBtn(
-                    'md',
-                    BistreUiIcon.copy,
-                    L10nKey.chatTableCopyMd,
-                    () => widget.rawMarkdown,
+                  BistreCopyIconButton(
+                    semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: () => onCopy(rawMarkdown),
                   ),
                 ],
               ),
@@ -152,51 +123,44 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
           builder: (_, c) => FocusableHorizontalScroller(
             fadeColor: cardBg,
             borderRadius: BistreRadius.card,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
-              ),
-              child: Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-                border: TableBorder.symmetric(
-                  inside: BorderSide(
-                    color: theme.borderHairline.withValues(alpha: 0.65),
-                  ),
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+              border: TableBorder.symmetric(
+                inside: BorderSide(
+                  color: theme.borderHairline.withValues(alpha: 0.65),
                 ),
-                children: [
+              ),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(
+                    color: theme.bgSurface.withValues(alpha: 0.60),
+                  ),
+                  children: [
+                    for (var c = 0; c < colCount; c++)
+                      Semantics(
+                        header: true,
+                        child: cell(headers[c], headerStyle, c),
+                      ),
+                  ],
+                ),
+                for (var r = 0; r < rows.length; r++)
                   TableRow(
-                    decoration: bistreBox(
-                      theme.bgSurface.withValues(alpha: 0.60),
-                    ),
+                    decoration: r.isOdd ? altRowDec : null,
                     children: [
                       for (var c = 0; c < colCount; c++)
                         Semantics(
-                          header: true,
-                          child: cell(widget.headers[c], headerStyle, c),
+                          container: true,
+                          label: headerLabels[c],
+                          child: cell(
+                            c < rows[r].length ? rows[r][c] : '',
+                            cellStyle,
+                            c,
+                          ),
                         ),
                     ],
                   ),
-                  for (var r = 0; r < widget.rows.length; r++)
-                    TableRow(
-                      decoration: r.isOdd ? altRowDec : null,
-                      children: [
-                        for (var c = 0; c < colCount; c++)
-                          Semantics(
-                            container: true,
-                            label: headerLabels[c],
-                            child: cell(
-                              c < widget.rows[r].length
-                                  ? widget.rows[r][c]
-                                  : '',
-                              cellStyle,
-                              c,
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
+              ],
+            ).constrain(minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0),
           ),
         ),
       ],
@@ -217,7 +181,7 @@ class TaskCheckbox extends StatelessWidget {
       checked: checked,
       readOnly: true,
       child: SelectionContainer.disabled(
-        child: const EdgeInsetsDirectional.only(top: 3, end: 8).pad(
+        child: (const EdgeInsetsDirectional.only(top: 3, end: 8)).pad(
           SizedBox(
             width: side,
             height: side,
@@ -227,12 +191,9 @@ class TaskCheckbox extends StatelessWidget {
               border: checked ? theme.accentWax : theme.borderControl,
               borderWidth: 1.2,
               child: checked
-                  ? Center(
-                      child: BistreUiIcon.check.glyph(
-                        side * 0.72,
-                        theme.onAccentWax,
-                      ),
-                    )
+                  ? BistreUiIcon.check
+                        .glyph(side * 0.72, theme.onAccentWax)
+                        .centered
                   : null,
             ),
           ),
@@ -279,7 +240,7 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               onTap: _toggle,
               builder: (_, hovered, _) => bistrePanel(
                 hovered ? theme.hoverTint : null,
-                child: BistreSpacing.steb(12, 8, 12, 8).pad(
+                child: (const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8)).pad(
                   Row(
                     children: [
                       BistreIcon(
@@ -290,15 +251,13 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
                         color: theme.inkSecondary,
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: InlineRichText(
-                          text: label,
-                          baseStyle: BistreTypography.labelStrong(
-                            theme.inkPrimary,
-                            config: theme.typography,
-                          ),
+                      InlineRichText(
+                        text: label,
+                        baseStyle: BistreTypography.labelStrong(
+                          theme.inkPrimary,
+                          config: theme.typography,
                         ),
-                      ),
+                      ).exp,
                     ],
                   ),
                 ),
@@ -311,7 +270,7 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const FolioDivider(),
-                const EdgeInsetsDirectional.all(BistreSpacing.s12)
+                (const EdgeInsetsDirectional.all(BistreSpacing.s12))
                     .pad(widget.child),
               ],
             ),
@@ -352,6 +311,7 @@ class InlineRichTextState extends State<InlineRichText> {
   }
 
   ValueChanged<String>? _onOpenLink;
+  SearchHighlightCursor? _activeCursor;
   BistreLocalizationController? _l10n;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
@@ -383,8 +343,14 @@ class InlineRichTextState extends State<InlineRichText> {
       return;
     }
     if (nodes.length == 1 && nodes.first is MdText) {
-      _cachedPlain = (nodes.first as MdText).text;
-      _cachedSpan = null;
+      final text = (nodes.first as MdText).text;
+      _cachedSpan = buildHighlightedSingleSpan(
+        text,
+        widget.baseStyle,
+        theme,
+        _activeCursor,
+      );
+      _cachedPlain = _cachedSpan == null ? text : null;
       return;
     }
     _cachedPlain = null;
@@ -432,50 +398,22 @@ class InlineRichTextState extends State<InlineRichText> {
     void addChildren(List<MdInline> kids, TextStyle s) => spans.addAll(
       _renderInlineNodes(kids, s, theme, rendersMath, isRtl, inLink: inLink),
     );
-    void addScript(String text) {
-      final baseSz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
-      spans.add(
-        TextSpan(
-          text: text,
-          style: currentStyle.copyWith(
-            fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
-          ),
-        ),
-      );
-    }
+    void addHighlightedText(String text, TextStyle style) =>
+        appendHighlightedTextSpans(spans, text, style, theme, _activeCursor);
 
     for (final node in nodes) {
       switch (node) {
         case MdText(:final text):
-          spans.add(TextSpan(text: text, style: currentStyle));
+          addHighlightedText(text, currentStyle);
         case MdLineBreak():
           spans.add(TextSpan(text: '\n', style: currentStyle));
         case MdCodeSpan(:final code):
-          final inlineCodeSize = (theme.typography.baseFontSizePx - 1.5).clamp(
-            11.0,
-            22.0,
-          );
           // Wrap inline code in LRI/PDI Unicode isolates inside RTL paragraphs so
           // punctuation in identifiers or flags never visually reorders.
           final isolated = isRtl ? bidiIsolateLtr(code) : code;
-          spans.add(
-            TextSpan(
-              text: isolated,
-              style:
-                  BistreTypography.codeBlock(
-                    theme.accentBrass,
-                    config: theme.typography,
-                  ).copyWith(
-                    backgroundColor: theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.65 : 0.90,
-                    ),
-                    fontSize: inlineCodeSize,
-                    fontStyle: FontStyle.normal,
-                    fontWeight: currentStyle.fontWeight,
-                    decoration: currentStyle.decoration,
-                    decorationColor: currentStyle.decorationColor,
-                  ),
-            ),
+          addHighlightedText(
+            isolated,
+            inlineCodeTextStyle(theme, currentStyle),
           );
         case MdStrong(:final children):
           addChildren(
@@ -552,7 +490,15 @@ class InlineRichTextState extends State<InlineRichText> {
             spans.add(TextSpan(text: raw, style: currentStyle));
           }
         case MdSubscript(:final text) || MdSuperscript(:final text):
-          addScript(text);
+          final sz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
+          spans.add(
+            TextSpan(
+              text: text,
+              style: currentStyle.copyWith(
+                fontSize: (sz * 0.78).clamp(9.0, 18.0),
+              ),
+            ),
+          );
       }
     }
     return spans;
@@ -566,6 +512,7 @@ class InlineRichTextState extends State<InlineRichText> {
     _onOpenLink = MdDisplay.linkOpener(context);
     final rawRefs = MdDisplay.refsOf(context);
     final refs = rawRefs.isEmpty ? const <String, MdLinkDef>{} : rawRefs;
+    _activeCursor = SearchHighlightScope.maybeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (
       widget.text,
@@ -575,12 +522,14 @@ class InlineRichTextState extends State<InlineRichText> {
       isRtl,
       _l10n?.activeLocale,
       theme.accentBrass,
+      theme.accentWax,
       theme.bgSurface,
       theme.inkPrimary,
       theme.inkSecondary,
       theme.isDark,
       theme.typography.baseFontSizePx,
       theme.typography.monoFontFamily,
+      _activeCursor?.spec,
     );
     if ((_cachedSpan == null && _cachedPlain == null) || _cachedKey != key) {
       debugCacheMisses++;

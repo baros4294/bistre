@@ -38,7 +38,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[_jsonCtrl, _jsonFocus]);
+    disposeNotifiers([_jsonCtrl, _jsonFocus]);
     super.dispose();
   }
 
@@ -103,7 +103,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
         ),
         const SizedBox(height: BistreSpacing.s12),
         QuillInput(
-          key: const ValueKey<String>('mcp_import_json_input'),
+          key: const ValueKey('mcp_import_json_input'),
           controller: _jsonCtrl,
           focusNode: _jsonFocus,
           placeholder: l10n.t(L10nKey.settingsAgentMcpImportPlaceholder),

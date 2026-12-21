@@ -73,7 +73,7 @@ class SidebarSelectionCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return const EdgeInsetsDirectional.only(end: 8).pad(
+    return (const EdgeInsetsDirectional.only(end: 8)).pad(
       SizedBox.square(
         dimension: 16,
         child: bistrePanel(
@@ -82,7 +82,7 @@ class SidebarSelectionCheckbox extends StatelessWidget {
           border: checked ? theme.accentBrass : theme.borderHairline,
           borderWidth: 1.2,
           child: checked
-              ? Center(child: BistreUiIcon.check.glyph(11, theme.bgElevated))
+              ? BistreUiIcon.check.glyph(11, theme.bgElevated).centered
               : null,
         ),
       ),
@@ -144,14 +144,12 @@ class SidebarBulkActionBar extends StatelessWidget {
     BistreLocalizationController l10n,
   ) => Row(
     children: [
-      Expanded(
-        child: BistreLiveStatus.text(
-          l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
-          role: InkTextRole.labelStrong,
-          color: theme.inkPrimary,
-          singleLine: true,
-        ),
-      ),
+      BistreLiveStatus.text(
+        l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
+        role: InkTextRole.labelStrong,
+        color: theme.inkPrimary,
+        singleLine: true,
+      ).exp,
       if (hasVisibleThreads)
         _bulkChipButton(
           theme,
@@ -250,7 +248,7 @@ Widget _bulkChipButton(
           ? theme.statusErr
           : theme.borderHairline,
       borderWidth: focused ? 1.4 : 1,
-      child: BistreSpacing.steb(8, 5, 8, 5).pad(
+      child: (const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5)).pad(
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -314,7 +312,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
                 onTap: () => onSelect(project.id),
               ),
             if (projects.isEmpty)
-              BistreSpacing.steb(10, 8, 10, 4).pad(
+              (const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4)).pad(
                 InkText.caption(
                   l10n.t(L10nKey.chatInspectorNoProject),
                   color: theme.inkMuted,
@@ -334,7 +332,7 @@ Widget _projectPickerRow(
   required bool selected,
   required VoidCallback onTap,
   bool autofocus = false,
-}) => const EdgeInsetsDirectional.only(bottom: 4).pad(
+}) => (const EdgeInsetsDirectional.only(bottom: 4)).pad(
   BistreInteractive(
     selected: selected,
     autofocus: autofocus,
@@ -350,29 +348,31 @@ Widget _projectPickerRow(
           ? theme.borderHairline
           : theme.hoverTint.withValues(alpha: 0),
       borderWidth: focused ? 1.4 : 1,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minTapTarget),
-        child: BistreSpacing.steb(10, 6, 10, 6).pad(
-          Row(
-            children: [
-              icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkText(
+      child: (const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6))
+          .pad(
+            Row(
+              children: [
+                BistreIcon(
+                  icon,
+                  size: 14,
+                  color: selected ? theme.accentBrass : theme.inkSecondary,
+                ),
+                const SizedBox(width: 8),
+                InkText(
                   label,
                   role: selected
                       ? InkTextRole.labelStrong
                       : InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  singleLine: true,
-                ),
-              ),
-              if (selected)
-                const BistreIcon.accent(BistreUiIcon.check, size: 13),
-            ],
-          ),
-        ),
-      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (selected)
+                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
+              ],
+            ),
+          )
+          .constrain(minHeight: minTapTarget),
     ),
   ),
 );

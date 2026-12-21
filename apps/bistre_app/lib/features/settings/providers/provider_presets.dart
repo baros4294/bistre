@@ -16,7 +16,7 @@ Widget buildProviderPresetPicker(
 }) => VerticalFuzzyPicker<EngineProviderPreset>(
   items: presets,
   maxHeight: 180,
-  searchFieldKey: const ValueKey<String>('provider_preset_search'),
+  searchFieldKey: const ValueKey('provider_preset_search'),
   searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchPresets),
   labelOf: (tpl) => tpl.name,
   searchFieldsOf: (tpl) => <String>[tpl.name, tpl.dialect, tpl.iconSlug],

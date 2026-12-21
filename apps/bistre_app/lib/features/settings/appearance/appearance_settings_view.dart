@@ -482,26 +482,21 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                         );
                       },
                     ),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: textScaledWidth(context, 148),
+                    QuillInput(
+                      controller: _fields.ctrls[0],
+                      focusNode: _fields.focus[0],
+                      placeholder: tr(L10nKey.placeholderHexColor),
+                      semanticsLabel: tr(
+                        L10nKey.settingsAppearanceCustomAccentHex,
                       ),
-                      child: QuillInput(
-                        controller: _fields.ctrls[0],
-                        focusNode: _fields.focus[0],
-                        placeholder: tr(L10nKey.placeholderHexColor),
-                        semanticsLabel: tr(
-                          L10nKey.settingsAppearanceCustomAccentHex,
-                        ),
-                        errorText: _hexInvalid
-                            ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                            : null,
-                        maxLines: 1,
-                        submitOnEnter: false,
-                        onChanged: (_) => _clearHexInvalid(),
-                        onSubmitted: _applyCustomHex,
-                      ),
-                    ),
+                      errorText: _hexInvalid
+                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                          : null,
+                      maxLines: 1,
+                      submitOnEnter: false,
+                      onChanged: (_) => _clearHexInvalid(),
+                      onSubmitted: _applyCustomHex,
+                    ).constrain(maxWidth: textScaledWidth(context, 148)),
                     EngravedButton(
                       label: tr(L10nKey.settingsBudgetApplyAmount),
                       compact: true,
@@ -573,12 +568,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         label: tr(L10nKey.settingsAppearanceMoreOptions),
         expanded: _moreDisplayOpen,
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 4,
-            vertical: 10,
-          ),
-          child: Row(
+        child: BistreSpacing.xy(4, 10).pad(
+          Row(
             children: [
               BistreIcon(
                 _moreDisplayOpen
@@ -588,13 +579,10 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 color: theme.inkMuted,
               ),
               const SizedBox(width: BistreSpacing.s8),
-              Expanded(
-                child: InkText(
-                  tr(L10nKey.settingsAppearanceMoreOptions),
-                  role: InkTextRole.labelStrong,
-                  color: theme.inkSecondary,
-                ),
-              ),
+              InkText.label(
+                tr(L10nKey.settingsAppearanceMoreOptions),
+                color: theme.inkSecondary,
+              ).exp,
             ],
           ),
         ),

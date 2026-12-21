@@ -71,16 +71,14 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   @override
   void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
-    rebindBackHandler(
-      oldWidget.onRegisterBackHandler,
-      widget.onRegisterBackHandler,
-      _handleMobileBack,
-    );
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleMobileBack);
+    }
     _syncFromController();
   }
 
@@ -357,10 +355,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             label: p.name,
             selected: !cardRow && p.id == _selectedId,
             cardRow: cardRow,
-            leading: BistreIcon(
-              BistreUiIcon.folder,
-              size: 15,
-              color: cardRow || p.id == _selectedId
+            leading: BistreUiIcon.folder.glyph(
+              15,
+              cardRow || p.id == _selectedId
                   ? theme.accentBrass
                   : theme.inkSecondary,
             ),

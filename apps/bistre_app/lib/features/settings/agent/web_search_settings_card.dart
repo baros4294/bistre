@@ -136,28 +136,23 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 children: [
                   const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: SettingsPageHeader(
-                      title: l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentWebSearch),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
-              control: BistreDropdown<String>(
-                key: const ValueKey<String>('web_search_provider_dropdown'),
+              control: BistreDropdown(
+                key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
                 selected: _selectedMode,
                 onSelected: _onModeSelected,
-                options: settingsDropdownOptions<String>(
-                  l10n,
-                  const <(String, L10nKey)>[
-                    ('off', L10nKey.settingsAppearanceOff),
-                    ('auto', L10nKey.settingsAgentWebFree),
-                    ('searxng', L10nKey.settingsAgentWebSearxng),
-                    ('custom', L10nKey.settingsAgentWebCustom),
-                  ],
-                ),
+                options: settingsDropdownOptions(l10n, const [
+                  ('off', L10nKey.settingsAppearanceOff),
+                  ('auto', L10nKey.settingsAgentWebFree),
+                  ('searxng', L10nKey.settingsAgentWebSearxng),
+                  ('custom', L10nKey.settingsAgentWebCustom),
+                ]),
               ),
             ),
             if (showUrlInput) ...[

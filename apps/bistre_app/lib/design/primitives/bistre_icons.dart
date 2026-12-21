@@ -416,7 +416,7 @@ class LabIconCatalog {
         }),
   );
 
-  static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
+  static final Map<String, LabIconEntry> _bySlug = {
     for (final e in all) e.slug: e,
   };
 
@@ -482,7 +482,7 @@ class LabIcon extends StatelessWidget {
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = <String, bool>{};
+  static final Map<String, bool> _existsCache = {};
 
   static bool _customIconExists(String path) {
     if (_existsCache.length > 128) _existsCache.clear();

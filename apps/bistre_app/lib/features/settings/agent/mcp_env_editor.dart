@@ -135,9 +135,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     children: [
       if (keys.isNotEmpty)
         InkText.caption(
-          l10n.t(L10nKey.settingsAgentMcpEnvCount, <String, Object?>{
-            'count': keys.length,
-          }),
+          l10n.t(L10nKey.settingsAgentMcpEnvCount, {'count': keys.length}),
           color: theme.inkMuted,
         ),
       EngravedButton(
@@ -153,16 +151,10 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   );
 
   Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
-      const EdgeInsetsDirectional.only(bottom: 4).pad(
+      (const EdgeInsetsDirectional.only(bottom: 4)).pad(
         Row(
           children: [
-            Expanded(
-              child: InkText(
-                key,
-                role: InkTextRole.codeBlock,
-                singleLine: true,
-              ),
-            ),
+            InkText(key, role: InkTextRole.codeBlock, singleLine: true).exp,
             const SizedBox(width: 8),
             BistreIconButton(
               icon: BistreUiIcon.trash,
@@ -220,36 +212,32 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: QuillInput(
-                controller: _fields.ctrls[0],
-                focusNode: _fields.focus[0],
-                placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
-                errorText: _keyInvalid
-                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
-                    : null,
-                maxLines: 1,
-                onChanged: (_) => _clearError(val: false),
-                onSubmitted: _fields.focus[1].requestFocus,
-              ),
-            ),
+            QuillInput(
+              controller: _fields.ctrls[0],
+              focusNode: _fields.focus[0],
+              placeholder: l10n.t(L10nKey.settingsAgentMcpEnvKeyPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvKeyLabel),
+              errorText: _keyInvalid
+                  ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                  : null,
+              maxLines: 1,
+              onChanged: (_) => _clearError(val: false),
+              onSubmitted: _fields.focus[1].requestFocus,
+            ).exp,
             const SizedBox(width: 8),
-            Expanded(
-              child: QuillInput(
-                controller: _fields.ctrls[1],
-                focusNode: _fields.focus[1],
-                placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
-                errorText: _valInvalid
-                    ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
-                    : null,
-                maxLines: 1,
-                obscureText: true,
-                onChanged: (_) => _clearError(key: false),
-                onSubmitted: () => unawaited(_addVariable()),
-              ),
-            ),
+            QuillInput(
+              controller: _fields.ctrls[1],
+              focusNode: _fields.focus[1],
+              placeholder: l10n.t(L10nKey.settingsAgentMcpEnvValPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvValLabel),
+              errorText: _valInvalid
+                  ? l10n.t(L10nKey.settingsAgentMcpEnvRequired)
+                  : null,
+              maxLines: 1,
+              obscureText: true,
+              onChanged: (_) => _clearError(key: false),
+              onSubmitted: () => unawaited(_addVariable()),
+            ).exp,
           ],
         ),
         const SizedBox(height: 8),

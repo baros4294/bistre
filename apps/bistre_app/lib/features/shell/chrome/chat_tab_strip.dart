@@ -60,42 +60,40 @@ class _ChatTabStripState extends State<ChatTabStrip> {
       height: tabH,
       child: Row(
         children: [
-          Expanded(
-            child: ScrollEdgeFade(
-              axis: Axis.horizontal,
-              fadeColor: theme.bgCanvas,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final (i, thread) in tabs.indexed)
-                    _ChatTab(
-                      key: ValueKey<String>(thread.id),
-                      thread: thread,
-                      focusNode: _tabFocusNodes.nodeFor(thread.id),
-                      selected: thread.id == activeId,
-                      streaming: ctrl.isThreadStreaming(thread.id),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onSelect: () => unawaited(ctrl.selectThread(thread.id)),
-                      onClose: () => _closeTabWithFocusRecovery(tabs, i),
-                      onCloseOthers: () {
-                        for (final other in List<EngineThread>.of(tabs)) {
-                          if (other.id != thread.id) {
-                            unawaited(ctrl.closeTab(other.id));
-                          }
+          ScrollEdgeFade(
+            axis: Axis.horizontal,
+            fadeColor: theme.bgCanvas,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final (i, thread) in tabs.indexed)
+                  _ChatTab(
+                    key: ValueKey<String>(thread.id),
+                    thread: thread,
+                    focusNode: _tabFocusNodes.nodeFor(thread.id),
+                    selected: thread.id == activeId,
+                    streaming: ctrl.isThreadStreaming(thread.id),
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onSelect: () => unawaited(ctrl.selectThread(thread.id)),
+                    onClose: () => _closeTabWithFocusRecovery(tabs, i),
+                    onCloseOthers: () {
+                      for (final other in List<EngineThread>.of(tabs)) {
+                        if (other.id != thread.id) {
+                          unawaited(ctrl.closeTab(other.id));
                         }
-                      },
-                    ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.plus,
-                    size: 13,
-                    dimension: 30,
-                    semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
-                    onPressed: () => unawaited(ctrl.createNewFolio()),
+                      }
+                    },
                   ),
-                ],
-              ),
+                BistreIconButton(
+                  icon: BistreUiIcon.plus,
+                  size: 13,
+                  dimension: 30,
+                  semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
+                  onPressed: () => unawaited(ctrl.createNewFolio()),
+                ),
+              ],
             ),
-          ),
+          ).exp,
           const SizedBox(width: BistreSpacing.s8),
           // The tabs show how many are open; the overview button names the count in
           // its hint and screen-reader label only.
@@ -179,39 +177,31 @@ class _ChatTab extends StatelessWidget {
                       showDefaultFocusRing: false,
                       semanticsLabel: thread.title,
                       onTap: onSelect,
-                      builder: (_, _, _) => ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 24),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (streaming) ...[
-                              StreamingPulseDot(
-                                color: theme.accentBrass,
-                                reduceMotionOverride: reduceMotionOverride,
-                                semanticsLabel: l10n.t(
-                                  L10nKey.sidebarRunRunning,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 200),
-                              child: ExcludeSemantics(
-                                child: OwnDirection(
-                                  text: thread.title,
-                                  child: InkText.caption(
-                                    thread.title,
-                                    color: selected
-                                        ? theme.inkPrimary
-                                        : theme.inkSecondary,
-                                    singleLine: true,
-                                  ),
-                                ),
+                      builder: (_, _, _) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (streaming) ...[
+                            StreamingPulseDot(
+                              color: theme.accentBrass,
+                              reduceMotionOverride: reduceMotionOverride,
+                              semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          ExcludeSemantics(
+                            child: OwnDirection(
+                              text: thread.title,
+                              child: InkText.caption(
+                                thread.title,
+                                color: selected
+                                    ? theme.inkPrimary
+                                    : theme.inkSecondary,
+                                singleLine: true,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
+                          ).constrain(maxWidth: 200),
+                        ],
+                      ).constrain(minHeight: 24),
                     ),
                     const SizedBox(width: 4),
                     BistreIconButton(

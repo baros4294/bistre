@@ -558,14 +558,11 @@ class _BistreSwitchState extends State<BistreSwitch>
                         ? dualFocusRingShadows(theme)
                         : null,
                   ),
-                  child: const EdgeInsetsDirectional.all(2).pad(
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Transform.translate(
-                        offset: Offset(dx, 0),
-                        child: child,
-                      ),
-                    ),
+                  child: (const EdgeInsetsDirectional.all(2)).pad(
+                    Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    ).align(AlignmentDirectional.centerStart),
                   ),
                 );
               },
@@ -608,7 +605,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 
   static const double _tilePadH = 9.0, _tileGap = 2.0;
   static const int _kMaxWidthCacheEntries = 64;
-  static final Map<Object, double> _widthCache = <Object, double>{};
+  static final Map<Object, double> _widthCache = {};
 
   double _measureTileWidth(
     BistreSegmentedOption<T> opt,
@@ -707,7 +704,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
               theme.bgSurface,
               radius: BorderRadius.circular(9),
               border: theme.borderControl,
-              child: const EdgeInsetsDirectional.all(3).pad(content),
+              child: (const EdgeInsetsDirectional.all(3)).pad(content),
             );
           },
         ),
@@ -800,29 +797,26 @@ class _SegmentTile<T> extends StatelessWidget {
           ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: BistreSpacing.sym(9, 6).pad(
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (option.leading != null) ...[
-                  option.leading!,
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: InkText.caption(
+        child: BistreSpacing.xy(9, 6)
+            .pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (option.leading != null) ...[
+                    option.leading!,
+                    const SizedBox(width: 5),
+                  ],
+                  InkText.caption(
                     option.label,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     singleLine: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                  ).flexible,
+                ],
+              ),
+            )
+            .constrain(minHeight: 32),
       ),
     );
   }

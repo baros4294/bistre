@@ -160,9 +160,11 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               semanticsHint: hint,
               expanded: _open,
               focusBorderRadius: BistreRadius.r6,
-              builder: (_, hovered, _) => bistrePanel(
-                hovered || _open ? theme.hoverTint : null,
-                radius: BistreRadius.chip,
+              builder: (_, hovered, _) => DecoratedBox(
+                decoration: bistreBox(
+                  color: hovered || _open ? theme.hoverTint : null,
+                  radius: BistreRadius.chip,
+                ),
                 child: InkText.caption(
                   visibleSummary,
                   color: hovered || _open ? theme.accentBrass : theme.inkMuted,
@@ -216,14 +218,12 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: InkText.label(
-                            u.modelId.isNotEmpty
-                                ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                                : l10n.t(L10nKey.shellRoleAssistant),
-                            singleLine: true,
-                          ),
-                        ),
+                        InkText.label(
+                          u.modelId.isNotEmpty
+                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                              : l10n.t(L10nKey.shellRoleAssistant),
+                          singleLine: true,
+                        ).exp,
                         BistreIconButton(
                           icon: BistreUiIcon.close,
                           size: 11,
@@ -257,10 +257,9 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                             },
                           ),
                           InkChip(
-                            label: l10n.t(
-                              L10nKey.usageScopeWholeTurn,
-                              <String, Object?>{'count': turn.requestCount},
-                            ),
+                            label: l10n.t(L10nKey.usageScopeWholeTurn, {
+                              'count': turn.requestCount,
+                            }),
                             tooltip: l10n.t(L10nKey.usageScopeWholeTurnHint),
                             selected: _showWholeTurn,
                             onSelected: () {
@@ -293,19 +292,14 @@ Widget _detailRow(
   bool accent = false,
 }) => Row(
   children: [
-    Expanded(child: InkText.caption(label, color: theme.inkSecondary)),
+    InkText.caption(label, color: theme.inkSecondary).exp,
     const SizedBox(width: 8),
-    Flexible(
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: InkText.caption(
-          value,
-          color: accent ? theme.accentBrass : theme.inkPrimary,
-          textAlign: TextAlign.end,
-          singleLine: true,
-        ),
-      ),
-    ),
+    InkText.caption(
+      value,
+      color: accent ? theme.accentBrass : theme.inkPrimary,
+      textAlign: TextAlign.end,
+      singleLine: true,
+    ).align(AlignmentDirectional.centerEnd).flexible,
   ],
 );
 

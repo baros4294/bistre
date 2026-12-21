@@ -98,12 +98,10 @@ class SidebarPinnedList extends StatelessWidget {
         BistreSpacing.steb(10, pinnedThreads.isEmpty ? 4 : 12, 10, 4).pad(
           Row(
             children: [
-              Expanded(
-                child: sidebarSectionHeader(
-                  theme,
-                  l10n.t(L10nKey.chatPinnedRepliesTitle),
-                ),
-              ),
+              sidebarSectionHeader(
+                theme,
+                l10n.t(L10nKey.chatPinnedRepliesTitle),
+              ).exp,
               EngravedButton(
                 label: l10n.t(L10nKey.chatPinnedRepliesOpen),
                 compact: true,
@@ -148,14 +146,12 @@ Widget _buildPinnedNodeTile(
           children: [
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
             const SizedBox(width: 7),
-            Expanded(
-              child: InkText.caption(
-                node.content.replaceAll('\n', ' ').trim(),
-                color: theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            InkText.caption(
+              node.content.replaceAll('\n', ' ').trim(),
+              color: theme.inkPrimary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ).exp,
           ],
         ),
       ),
@@ -177,15 +173,13 @@ Widget sidebarQuietFooter(
         UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
         const SizedBox(width: 8),
       ],
-      Expanded(
-        child: quietSidebarAction(
-          theme,
-          icon: BistreUiIcon.settings,
-          label: l10n.t(L10nKey.sidebarSettings),
-          selected: ctrl.settingsOpen,
-          onTap: () => onCloseThen(ctrl.openSettings),
-        ),
-      ),
+      quietSidebarAction(
+        theme,
+        icon: BistreUiIcon.settings,
+        label: l10n.t(L10nKey.sidebarSettings),
+        selected: ctrl.settingsOpen,
+        onTap: () => onCloseThen(ctrl.openSettings),
+      ).exp,
       if (showStudioButton) ...[
         const SizedBox(width: 4),
         BistreIconButton(

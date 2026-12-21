@@ -11,9 +11,9 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
-    SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast,
+    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient,
     chat_files::ChatFile,
     context_breakdown::{ContextBreakdown, InspectedRequest},
@@ -314,6 +314,13 @@ pub trait EngineClient:
         thread_id: Option<String>,
         limit: u32,
     ) -> EngineFuture<'_, Vec<SearchHit>>;
+    fn search_nodes_filtered(
+        &self,
+        query: String,
+        thread_id: Option<String>,
+        limit: u32,
+        filter: SearchNodesFilter,
+    ) -> EngineFuture<'_, Vec<SearchHit>>;
     fn list_agent_runs(
         &self,
         thread_id: Option<String>,
@@ -448,30 +455,19 @@ pub trait EngineClient:
         pinned: bool,
     ) -> BoxFuture<'_, BistreResult<MemoryEntryRecord>>;
     fn delete_memory_entry(&self, entry_id: String) -> EngineFuture<'_, ()>;
-    fn discover_workspace_skills(
-        &self,
-        workspace_root: String,
-    ) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
-    fn load_skill_body(
-        &self,
-        workspace_root: String,
-        skill_path: String,
-    ) -> EngineFuture<'_, String>;
+    fn discover_workspace_skills(&self, root: String) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
+    fn load_skill_body(&self, root: String, path: String) -> EngineFuture<'_, String>;
     /// Web sources used by the replies in a chat (search results and citations).
     fn list_thread_grounding(&self, thread_id: String) -> EngineFuture<'_, Vec<NodeGrounding>>;
     /// The workspace's `.bistre/hooks.json` hooks, their digest, and whether the user approved
     /// exactly this file. `None` when the workspace has no hooks file.
     fn workspace_hooks_status(
         &self,
-        workspace_root: String,
+        root: String,
     ) -> EngineFuture<'_, Option<WorkspaceHooksStatus>>;
     /// Approves the hooks file whose digest the user reviewed; a file changed since then is
     /// refused (`hooks_changed`) so the user approves only what they saw.
-    fn approve_workspace_hooks(
-        &self,
-        workspace_root: String,
-        digest: String,
-    ) -> EngineFuture<'_, ()>;
+    fn approve_workspace_hooks(&self, root: String, digest: String) -> EngineFuture<'_, ()>;
     fn list_cron_jobs(&self) -> EngineFuture<'_, Vec<CronJobRecord>>;
     fn upsert_cron_job(&self, job: CronJobRecord) -> EngineFuture<'_, CronJobRecord>;
     fn delete_cron_job(&self, job_id: String) -> EngineFuture<'_, ()>;
@@ -480,7 +476,7 @@ pub trait EngineClient:
     /// Builds the exact credential-free wire request core would send next for `thread_id`.
     fn inspect_next_request(
         &self,
-        thread_id: String,
+        tid: String,
         draft: String,
     ) -> EngineFuture<'_, InspectedRequest>;
     /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
@@ -495,11 +491,7 @@ pub trait EngineClient:
         node_id: String,
         target_language: Option<String>,
     ) -> EngineFuture<'_, NodeRecord>;
-    fn export_provider_share_code(
-        &self,
-        provider_id: String,
-        include_api_key: bool,
-    ) -> EngineFuture<'_, String>;
+    fn export_provider_share_code(&self, id: String, with_key: bool) -> EngineFuture<'_, String>;
     fn import_provider_share_code(&self, code: String) -> EngineFuture<'_, ProviderProfile>;
     fn list_nodes_window(
         &self,
@@ -527,7 +519,7 @@ pub trait EngineClient:
     fn kill_background_task(&self, task_id: String) -> EngineFuture<'_, bool>;
     fn get_background_task_output(
         &self,
-        task_id: String,
+        id: String,
     ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
     fn list_subagent_transcript(
         &self,
@@ -546,10 +538,7 @@ pub trait EngineClient:
         action: String,
         sub_run_id: Option<String>,
     ) -> EngineFuture<'_, WorktreeConflictResult>;
-    fn list_skills_state(
-        &self,
-        thread_id: Option<String>,
-    ) -> EngineFuture<'_, Vec<SkillStateEntry>>;
+    fn list_skills_state(&self, tid: Option<String>) -> EngineFuture<'_, Vec<SkillStateEntry>>;
     fn set_skill_enabled(
         &self,
         slug: String,

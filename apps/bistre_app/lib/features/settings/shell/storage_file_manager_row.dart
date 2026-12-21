@@ -29,19 +29,13 @@ class StorageFileManagerRow extends StatelessWidget {
       padding: BistreSpacing.steb(10, 5, 6, 5),
       child: Row(
         children: [
-          Expanded(
-            child: InkText(
-              f.relPath,
-              role: InkTextRole.codeBlock,
-              singleLine: true,
-            ),
-          ),
+          InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
           const SizedBox(width: 8),
           InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
           if (f.deletable) ...[
             const SizedBox(width: 6),
             BistreTwoPressConfirmButton.icon(
-              key: ValueKey<String>('storage_delete_${f.relPath}'),
+              key: ValueKey('storage_delete_${f.relPath}'),
               icon: BistreUiIcon.trash,
               iconSize: 12,
               semanticsLabel: l10n.t(

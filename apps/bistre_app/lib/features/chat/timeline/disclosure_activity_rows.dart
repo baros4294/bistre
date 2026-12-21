@@ -45,7 +45,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = widget.durationMs > 0
-        ? l10n.t(L10nKey.chatThinkingDuration, <String, Object?>{
+        ? l10n.t(L10nKey.chatThinkingDuration, {
             'duration': l10n.formatDuration(
               widget.durationMs < 1000 ? 1000 : widget.durationMs,
             ),
@@ -69,16 +69,13 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             compact: true,
           ),
           if (widget.onQuote != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: BistreIconButton(
-                icon: BistreUiIcon.reply,
-                size: 12,
-                dimension: 24,
-                semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                onPressed: () => widget.onQuote!(widget.text),
-              ),
-            ),
+            BistreIconButton(
+              icon: BistreUiIcon.reply,
+              size: 12,
+              dimension: 24,
+              semanticsLabel: l10n.t(L10nKey.chatActionReply),
+              onPressed: () => widget.onQuote!(widget.text),
+            ).align(AlignmentDirectional.centerEnd),
         ],
       ),
     );
@@ -123,7 +120,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
           for (var i = 0; i < widget.entries.length; i++) ...[
             if (i > 0) const SizedBox(height: 4),
             ToolTimelineRow(
-              key: ValueKey<String>(widget.entries[i].id),
+              key: ValueKey(widget.entries[i].id),
               entry: widget.entries[i],
               onOpenLink: widget.onOpenLink,
               onRewindCheckpoint: widget.onRewindCheckpoint,
@@ -173,9 +170,7 @@ class _DisclosureActivityRow extends StatelessWidget {
                 else
                   chevron,
                 const SizedBox(width: 6),
-                Expanded(
-                  child: InkText.caption(label, color: color, singleLine: true),
-                ),
+                InkText.caption(label, color: color, singleLine: true).exp,
                 if (leadingIcon != null) chevron,
               ],
             ),

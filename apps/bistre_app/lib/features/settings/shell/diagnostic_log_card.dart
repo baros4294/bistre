@@ -13,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_helpers.dart' show rebindListenable;
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -69,7 +68,7 @@ class MobileSettingsCard extends StatelessWidget {
                 borderRadius: BistreRadius.surface,
                 onPressed: onTap,
                 child: ExcludeSemantics(
-                  child: BistreSpacing.sym(14, 13).pad(
+                  child: BistreSpacing.xy(14, 13).pad(
                     Row(
                       children: [
                         SizedBox.square(
@@ -78,31 +77,27 @@ class MobileSettingsCard extends StatelessWidget {
                             theme.accentBrass.withValues(alpha: 0.14),
                             radius: BistreRadius.control,
                             border: theme.accentBrass.withValues(alpha: 0.45),
-                            child: Center(
-                              child: BistreIcon(
-                                icon,
-                                size: 18,
-                                color: theme.accentBrass,
-                              ),
-                            ),
+                            child: BistreIcon(
+                              icon,
+                              size: 18,
+                              color: theme.accentBrass,
+                            ).centered,
                           ),
                         ),
                         const SizedBox(width: BistreSpacing.s12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkText.label(label),
-                              const SizedBox(height: 2),
-                              InkText.caption(
-                                summary,
-                                color: theme.inkSecondary,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkText.label(label),
+                            const SizedBox(height: 2),
+                            InkText.caption(
+                              summary,
+                              color: theme.inkSecondary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ).exp,
                         const SizedBox(width: 10),
                         BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
                       ],
@@ -175,7 +170,7 @@ class _MobileMatchChip extends StatelessWidget {
           border: muted
               ? theme.borderHairline
               : theme.accentBrass.withValues(alpha: 0.35),
-          child: BistreSpacing.sym(9, 5).pad(
+          child: BistreSpacing.xy(9, 5).pad(
             InkText.caption(
               label,
               color: muted ? theme.inkSecondary : theme.accentBrass,
@@ -214,11 +209,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
     _maybeExpandForSearch();
   }
 
@@ -323,21 +317,17 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
                     FolioSurface(
                       borderRadius: 8,
                       padding: const EdgeInsetsDirectional.all(10),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 240),
-                        child: SingleChildScrollView(
-                          child: SelectableRegion(
-                            selectionControls: _selection,
-                            contextMenuBuilder:
-                                buildBistreSelectableContextMenu,
-                            child: InkText(
-                              _logText,
-                              role: InkTextRole.codeBlock,
-                              color: theme.inkSecondary,
-                            ),
+                      child: SingleChildScrollView(
+                        child: SelectableRegion(
+                          selectionControls: _selection,
+                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                          child: InkText(
+                            _logText,
+                            role: InkTextRole.codeBlock,
+                            color: theme.inkSecondary,
                           ),
                         ),
-                      ),
+                      ).constrain(maxHeight: 240),
                     ),
                     const SizedBox(height: 6),
                     Wrap(

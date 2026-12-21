@@ -42,9 +42,9 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
     return FutureBuilder<List<EnginePurposeUsage>?>(
       future: _usage,
       builder: (context, snap) {
-        final rows = snap.data ?? const <EnginePurposeUsage>[];
+        final rows = snap.data ?? const [];
         if (rows.isEmpty) return const SizedBox.shrink();
-        return const EdgeInsetsDirectional.only(top: BistreSpacing.s24).pad(
+        return (const EdgeInsetsDirectional.only(top: BistreSpacing.s24)).pad(
           BistreSettingsSection(
             title: l10n.t(L10nKey.settingsDefaultModelsUsageHeading),
             children: [
@@ -52,17 +52,14 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                 BistreSettingRow(
                   label: l10n.t(_label(u.purpose)),
                   trailing: InkText.caption(
-                    l10n.t(
-                      L10nKey.settingsDefaultModelsUsageValue,
-                      <String, Object?>{
-                        'requests': u.requests,
-                        'cost': formatMicrosUsd(
-                          u.costMicros,
-                          showSubCent: true,
-                          isolateLtr: l10n.textDirection == TextDirection.rtl,
-                        ),
-                      },
-                    ),
+                    l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
+                      'requests': u.requests,
+                      'cost': formatMicrosUsd(
+                        u.costMicros,
+                        showSubCent: true,
+                        isolateLtr: l10n.textDirection == TextDirection.rtl,
+                      ),
+                    }),
                     color: theme.inkSecondary,
                   ),
                 ),

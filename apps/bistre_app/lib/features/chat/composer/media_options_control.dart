@@ -43,9 +43,7 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final summary = widget.value.summaryFor(l10n, widget.info);
-    final full = l10n.t(L10nKey.chatMediaChip, <String, Object?>{
-      'value': summary,
-    });
+    final full = l10n.t(L10nKey.chatMediaChip, {'value': summary});
     final active = widget.value.hasActiveFor(widget.info);
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -101,18 +99,16 @@ class MediaShapeGlyph extends StatelessWidget {
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: _box,
-        child: Center(
-          child: SizedBox(
-            width: w,
-            height: h,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BistreRadius.tiny,
-                border: Border.all(color: theme.inkSecondary, width: 1.2),
-              ),
+        child: SizedBox(
+          width: w,
+          height: h,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BistreRadius.tiny,
+              border: Border.all(color: theme.inkSecondary, width: 1.2),
             ),
           ),
-        ),
+        ).centered,
       ),
     );
   }

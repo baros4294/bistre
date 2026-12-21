@@ -27,18 +27,16 @@ class ManageProvidersRow extends StatelessWidget {
       builder: (_, hovered, _) => bistrePanel(
         hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
-        child: BistreSpacing.sym(10, 8).pad(
+        child: BistreSpacing.xy(10, 8).pad(
           Row(
             children: [
               const BistreIcon.accent(BistreUiIcon.settings, size: 14),
               const SizedBox(width: 8),
-              Expanded(
-                child: InkText.label(
-                  label,
-                  color: theme.accentBrass,
-                  singleLine: true,
-                ),
-              ),
+              InkText.label(
+                label,
+                color: theme.accentBrass,
+                singleLine: true,
+              ).exp,
             ],
           ),
         ),

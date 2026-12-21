@@ -72,7 +72,7 @@ Widget buildProviderSidebarList({
       if (showSearch) ...[
         const SizedBox(height: BistreSpacing.s8),
         SettingsSearchField(
-          fieldKey: const ValueKey<String>('providers_sidebar_search'),
+          fieldKey: const ValueKey('providers_sidebar_search'),
           controller: searchCtrl,
           focusNode: searchFocus,
           placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
@@ -83,7 +83,7 @@ Widget buildProviderSidebarList({
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
         BistreLiveStatus.text(
           l10n.t(L10nKey.commonNoMatches),
-          padding: BistreSpacing.sym(8, 10),
+          padding: BistreSpacing.xy(8, 10),
           debounce: BistreLiveStatus.defaultDebounce,
         )
       else if (shown.isNotEmpty)
@@ -198,22 +198,19 @@ class ProviderFieldRow extends StatelessWidget {
     final invalid = hasError || (err != null && err.isNotEmpty);
     return BistreSettingRow(
       label: label,
-      trailing: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: textScaledWidth(context, 148)),
-        child: QuillInput(
-          controller: ctrl,
-          focusNode: focus,
-          placeholder: placeholder,
-          semanticsLabel: label,
-          errorText: err,
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          hasError: invalid,
-          onChanged: onChanged,
-          onSubmitted: () {},
-        ),
-      ),
+      trailing: QuillInput(
+        controller: ctrl,
+        focusNode: focus,
+        placeholder: placeholder,
+        semanticsLabel: label,
+        errorText: err,
+        maxLines: 1,
+        compact: true,
+        submitOnEnter: false,
+        hasError: invalid,
+        onChanged: onChanged,
+        onSubmitted: () {},
+      ).constrain(maxWidth: textScaledWidth(context, 148)),
     );
   }
 }
@@ -307,7 +304,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
     return BistreSettingsSection(
       title: l10n.t(L10nKey.providerImportTitle),
       children: [
-        const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

@@ -649,7 +649,6 @@ void main() {
         ),
         (L10nKey.usageScopeLastRequest, L10nKey.usageScopeLastRequestHint),
         (L10nKey.chatNavPromptsOnly, L10nKey.chatNavPromptsOnlyHint),
-        (L10nKey.chatSearchThreadScope, L10nKey.chatSearchThreadScopeHint),
         (L10nKey.chatSearchAllScope, L10nKey.chatSearchAllScopeHint),
         (L10nKey.chatSvgPreview, L10nKey.chatSvgPreviewHint),
         (L10nKey.chatSvgSource, L10nKey.chatSvgSourceHint),

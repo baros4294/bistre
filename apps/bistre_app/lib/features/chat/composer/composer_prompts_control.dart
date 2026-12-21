@@ -173,18 +173,16 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       children: [
         Row(
           children: [
-            Expanded(
-              child: QuillInput(
-                key: const Key('composer_prompts_search_input'),
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                maxLines: 1,
-                semanticsLabel: l10n.t(L10nKey.composerPromptsSearch),
-                placeholder: l10n.t(L10nKey.composerPromptsSearch),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: () {},
-              ),
-            ),
+            QuillInput(
+              key: const Key('composer_prompts_search_input'),
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              maxLines: 1,
+              semanticsLabel: l10n.t(L10nKey.composerPromptsSearch),
+              placeholder: l10n.t(L10nKey.composerPromptsSearch),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: () {},
+            ).exp,
             const SizedBox(width: BistreSpacing.s8),
             _compactBtn(
               'composer_prompts_new_btn',
@@ -200,7 +198,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         _buildTagBar(l10n, tags, activeTag, hasHidden),
         const SizedBox(height: BistreSpacing.s8),
         const FolioDivider(),
-        Flexible(child: _buildPromptList(context, l10n, ctrl, filtered)),
+        _buildPromptList(context, l10n, ctrl, filtered).flexible,
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s8),
         _buildFooter(l10n, draft),
@@ -280,9 +278,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<EnginePromptTemplate> filtered,
   ) {
     if (filtered.isEmpty) {
-      return BistreSpacing.symV(BistreSpacing.s24).pad(
-        Center(child: InkText.caption(l10n.t(L10nKey.composerPromptsEmpty))),
-      );
+      return BistreSpacing.symV(BistreSpacing.s24)
+          .pad(InkText.caption(l10n.t(L10nKey.composerPromptsEmpty)).centered);
     }
     return ScrollEdgeFade(
       fadeColor: BistreTheme.of(context).bgElevated,
@@ -324,55 +321,51 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final subtitle = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     return Row(
       children: [
-        Expanded(
-          child: BistreInteractive(
-            onTap: () {
-              _popover.hide();
-              widget.onSelectPrompt(prompt);
-            },
-            semanticsLabel: prompt.title,
-            builder: (_, hovered, _) => bistrePanel(
-              hovered ? theme.hoverTint : null,
-              radius: BistreRadius.control,
-              child: BistreSpacing.sym(8, 6).pad(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkText.label(
-                            prompt.title,
-                            color: prompt.isHidden
-                                ? theme.inkMuted
-                                : theme.inkPrimary,
-                            singleLine: true,
-                          ),
-                        ),
-                        if (varCount > 0) ...[
-                          const SizedBox(width: 6),
-                          InkText.caption(
-                            l10n.t(L10nKey.composerPromptsVarsBadge, {
-                              'count': varCount,
-                            }),
-                            color: theme.accentBrass,
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (subtitle.isNotEmpty)
-                      InkText.caption(
-                        subtitle,
-                        color: theme.inkMuted,
+        BistreInteractive(
+          onTap: () {
+            _popover.hide();
+            widget.onSelectPrompt(prompt);
+          },
+          semanticsLabel: prompt.title,
+          builder: (_, hovered, _) => bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.control,
+            child: BistreSpacing.sym(8, 6).pad(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      InkText.label(
+                        prompt.title,
+                        color: prompt.isHidden
+                            ? theme.inkMuted
+                            : theme.inkPrimary,
                         singleLine: true,
-                      ),
-                  ],
-                ),
+                      ).exp,
+                      if (varCount > 0) ...[
+                        const SizedBox(width: 6),
+                        InkText.caption(
+                          l10n.t(L10nKey.composerPromptsVarsBadge, {
+                            'count': varCount,
+                          }),
+                          color: theme.accentBrass,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (subtitle.isNotEmpty)
+                    InkText.caption(
+                      subtitle,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                    ),
+                ],
               ),
             ),
           ),
-        ),
+        ).exp,
         ..._rowActions(l10n, ctrl, prompt),
       ],
     );

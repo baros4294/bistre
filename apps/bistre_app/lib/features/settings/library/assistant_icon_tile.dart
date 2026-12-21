@@ -76,7 +76,7 @@ class AssistantIconPickerRow extends StatelessWidget {
           selectedBorderColor: theme.accentBrass,
           badgeInset: -4,
           checkSize: 8,
-          child: Center(child: child),
+          child: child.centered,
         ),
       ),
     ),
@@ -89,14 +89,11 @@ class AssistantIconPickerRow extends StatelessWidget {
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: EngravedButton(
-          label: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-          compact: true,
-          onPressed: iconSlug.isEmpty ? null : () => onSelectPreset(''),
-        ),
-      ),
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAssistantsParamsDefault),
+        compact: true,
+        onPressed: iconSlug.isEmpty ? null : () => onSelectPreset(''),
+      ).align(AlignmentDirectional.centerStart),
       const SizedBox(height: BistreSpacing.s8),
       Wrap(
         spacing: 6,
@@ -130,20 +127,17 @@ class AssistantIconPickerRow extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s12),
       InkText.caption(l10n.t(L10nKey.settingsAssistantCustomEmoji)),
       const SizedBox(height: 6),
-      ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: textScaledWidth(context, 220)),
-        child: QuillInput(
-          controller: emojiController,
-          focusNode: emojiFocusNode,
-          placeholder: l10n.t(L10nKey.settingsAssistantCustomEmojiPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.settingsAssistantCustomEmoji),
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          onChanged: onEmojiChanged,
-          onSubmitted: () {},
-        ),
-      ),
+      QuillInput(
+        controller: emojiController,
+        focusNode: emojiFocusNode,
+        placeholder: l10n.t(L10nKey.settingsAssistantCustomEmojiPlaceholder),
+        semanticsLabel: l10n.t(L10nKey.settingsAssistantCustomEmoji),
+        maxLines: 1,
+        compact: true,
+        submitOnEnter: false,
+        onChanged: onEmojiChanged,
+        onSubmitted: () {},
+      ).constrain(maxWidth: textScaledWidth(context, 220)),
     ],
   );
 }

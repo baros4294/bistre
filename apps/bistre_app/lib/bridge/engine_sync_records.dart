@@ -69,7 +69,7 @@ class EngineSyncConfigInput {
   final bool clearCachedPassphrase;
   final String? secret, cachedPassphrase;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'backend': backend,
     'endpoint': endpoint,
     'remote_prefix': remotePrefix,

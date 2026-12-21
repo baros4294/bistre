@@ -43,9 +43,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   FocusNode _node(_SyncField f) => _fields.node(f);
 
   String _backend = 'disabled';
-  bool _includeProviders = false;
-  bool _rememberPassphrase = false;
-  bool _dirty = false;
+  bool _includeProviders = false, _rememberPassphrase = false, _dirty = false;
 
   void _attachSync() {
     _sync = SnapshotSyncController(widget.controller)
@@ -170,9 +168,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _SyncField field, {
     String placeholder = '',
     bool obscure = false,
-  }) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 10),
-    child: SettingsLabeledInput(
+  }) => (const EdgeInsetsDirectional.only(bottom: 10)).pad(
+    SettingsLabeledInput(
       inputKey: Key(keyName),
       label: label,
       controller: _ctrl(field),
@@ -189,66 +186,73 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   Widget _buildFields(BistreLocalizationController l10n, EngineSyncConfig cfg) {
     final isS3 = _backend == 's3';
     final savedHint = l10n.t(L10nKey.settingsSyncSecretSavedHint);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 6),
-      child: Column(
+    final specs = <(String, L10nKey, _SyncField, String, bool)>[
+      (
+        'sync.endpoint',
+        L10nKey.settingsSyncEndpoint,
+        _SyncField.endpoint,
+        l10n.t(L10nKey.settingsSyncEndpointPlaceholder),
+        false,
+      ),
+      if (isS3) ...[
+        (
+          'sync.bucket',
+          L10nKey.settingsSyncBucket,
+          _SyncField.bucket,
+          'my-bistre-snapshots',
+          false,
+        ),
+        (
+          'sync.region',
+          L10nKey.settingsSyncRegion,
+          _SyncField.region,
+          'us-east-1',
+          false,
+        ),
+      ],
+      (
+        'sync.prefix',
+        L10nKey.settingsSyncPrefix,
+        _SyncField.prefix,
+        l10n.t(L10nKey.settingsSyncPrefixPlaceholder),
+        false,
+      ),
+      (
+        'sync.username',
+        isS3 ? L10nKey.settingsSyncAccessKey : L10nKey.settingsSyncUsername,
+        _SyncField.username,
+        '',
+        false,
+      ),
+      (
+        'sync.secret',
+        isS3 ? L10nKey.settingsSyncSecretKey : L10nKey.settingsSyncPassword,
+        _SyncField.secret,
+        cfg.hasCredentials ? savedHint : '',
+        true,
+      ),
+      (
+        'sync.passphrase',
+        L10nKey.settingsSyncPassphrase,
+        _SyncField.passphrase,
+        cfg.hasCachedPassphrase
+            ? savedHint
+            : l10n.t(L10nKey.settingsSyncPassphrasePlaceholder),
+        true,
+      ),
+    ];
+    return BistreSpacing.steb(16, 16, 16, 6).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _field(
-            'sync.endpoint',
-            l10n.t(L10nKey.settingsSyncEndpoint),
-            _SyncField.endpoint,
-            placeholder: l10n.t(L10nKey.settingsSyncEndpointPlaceholder),
-          ),
-          if (isS3) ...[
+          for (final (key, labelKey, field, placeholder, obscure) in specs)
             _field(
-              'sync.bucket',
-              l10n.t(L10nKey.settingsSyncBucket),
-              _SyncField.bucket,
-              placeholder: 'my-bistre-snapshots',
+              key,
+              l10n.t(labelKey),
+              field,
+              placeholder: placeholder,
+              obscure: obscure,
             ),
-            _field(
-              'sync.region',
-              l10n.t(L10nKey.settingsSyncRegion),
-              _SyncField.region,
-              placeholder: 'us-east-1',
-            ),
-          ],
-          _field(
-            'sync.prefix',
-            l10n.t(L10nKey.settingsSyncPrefix),
-            _SyncField.prefix,
-            placeholder: l10n.t(L10nKey.settingsSyncPrefixPlaceholder),
-          ),
-          _field(
-            'sync.username',
-            l10n.t(
-              isS3
-                  ? L10nKey.settingsSyncAccessKey
-                  : L10nKey.settingsSyncUsername,
-            ),
-            _SyncField.username,
-          ),
-          _field(
-            'sync.secret',
-            l10n.t(
-              isS3
-                  ? L10nKey.settingsSyncSecretKey
-                  : L10nKey.settingsSyncPassword,
-            ),
-            _SyncField.secret,
-            placeholder: cfg.hasCredentials ? savedHint : '',
-            obscure: true,
-          ),
-          _field(
-            'sync.passphrase',
-            l10n.t(L10nKey.settingsSyncPassphrase),
-            _SyncField.passphrase,
-            placeholder: cfg.hasCachedPassphrase
-                ? savedHint
-                : l10n.t(L10nKey.settingsSyncPassphrasePlaceholder),
-            obscure: true,
-          ),
         ],
       ),
     );
@@ -261,17 +265,15 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     EngineRemoteSyncManifest conflict,
   ) => ColoredBox(
     color: theme.bgSurface.withValues(alpha: 0.55),
-    child: Padding(
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      child: Column(
+    child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkText(
-            l10n.t(L10nKey.settingsSyncConflictBanner, <String, Object?>{
+          InkText.caption(
+            l10n.t(L10nKey.settingsSyncConflictBanner, {
               'rev': conflict.revision,
               'device': conflict.deviceId,
             }),
-            role: InkTextRole.captionMeta,
             color: theme.statusWarn,
           ),
           const SizedBox(height: 10),
@@ -306,9 +308,8 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: BistreActionBar(
+  ) => (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+    BistreActionBar(
       breakpoint: 520,
       primary: EngravedButton(
         key: const Key('sync.save'),
@@ -404,18 +405,14 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             _buildConflictBanner(theme, l10n, ctrl, conflict),
           _buildActionBar(theme, l10n, ctrl),
         ] else if (_dirty)
-          Padding(
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: EngravedButton(
-                key: const Key('sync.save'),
-                label: l10n.t(L10nKey.settingsSyncSave),
-                primary: true,
-                compact: true,
-                onPressed: _sync.busy ? null : () => unawaited(_saveConfig()),
-              ),
-            ),
+          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            EngravedButton(
+              key: const Key('sync.save'),
+              label: l10n.t(L10nKey.settingsSyncSave),
+              primary: true,
+              compact: true,
+              onPressed: _sync.busy ? null : () => unawaited(_saveConfig()),
+            ).align(AlignmentDirectional.centerStart),
           ),
       ],
     );

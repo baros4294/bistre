@@ -68,7 +68,7 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     if (widget.sources.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final label = l10n.t(L10nKey.chatSourcesDrawerLabel, <String, Object?>{
+    final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
     return const EdgeInsetsDirectional.only(top: 8).pad(
