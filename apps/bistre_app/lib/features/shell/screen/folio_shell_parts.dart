@@ -52,12 +52,17 @@ class CompactTabBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final active = backgroundStreaming;
+    final streamingLabel = BistreLocalizations.of(context)
+        .t(L10nKey.shellTabsReplyingBackground);
+    final label = active && !semanticsLabel.contains(streamingLabel)
+        ? '$semanticsLabel · $streamingLabel'
+        : semanticsLabel;
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: semanticsLabel,
+        message: label,
         child: BistreInteractive(
-          semanticsLabel: semanticsLabel,
+          semanticsLabel: label,
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
@@ -445,4 +450,17 @@ class ShellChatColumn extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Live-region status announcement for the shell message search bar.
+String folioSearchLiveStatusText(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) {
+  if (ctrl.searchQuery.isEmpty) return '';
+  if (ctrl.searchLoading) return l10n.t(L10nKey.asyncPanelLoading);
+  if (ctrl.searchError != null) return l10n.t(L10nKey.asyncPanelLoadFailed);
+  return l10n.t(L10nKey.shellSearchResults, <String, Object?>{
+    'count': ctrl.searchHits.length,
+  });
 }

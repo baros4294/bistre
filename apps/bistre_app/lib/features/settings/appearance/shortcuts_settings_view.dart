@@ -10,7 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../quick_ask/quick_ask_app.dart' show QuickEntryNoticeText;
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
@@ -122,7 +122,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       key == LogicalKeyboardKey.arrowLeft ||
       key == LogicalKeyboardKey.arrowRight;
 
-  bool get _showQuickEntry => widget.showQuickEntry ?? Platform.isWindows;
+  bool get _showQuickEntry =>
+      widget.showQuickEntry ?? (Platform.isWindows || Platform.isLinux);
 
   KeyEventResult _handleKeyCapture(FocusNode node, KeyEvent event) {
     if (_recordingActionId == null || event is! KeyDownEvent) {
@@ -385,23 +386,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     l10n.t(L10nKey.shortcutsQuickEntryHint),
                     role: InkTextRole.captionMeta,
                   ),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: BistreDesktopHost.quickEntryRefused,
-                    builder: (context, refused, _) =>
-                        refused && combo.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 6),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: InkText(
-                                l10n.t(L10nKey.shortcutsQuickEntryRefused),
-                                role: InkTextRole.captionMeta,
-                                color: theme.statusWarn,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
+                  QuickEntryNoticeText(combo: combo),
                   if (combo.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     EngravedButton(

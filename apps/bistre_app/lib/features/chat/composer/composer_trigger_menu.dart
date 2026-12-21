@@ -129,15 +129,8 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                       vertical: 4,
                     ),
                     itemCount: items.length,
-                    itemBuilder: (_, index) {
-                      final item = items[index];
-                      return _TriggerRow(
-                        item: item,
-                        selected: index == safeIdx,
-                        onHover: () => widget.onHoverIndex(index),
-                        onTap: () => widget.onSelect(item),
-                      );
-                    },
+                    itemBuilder: (_, index) =>
+                        _buildRow(theme, items[index], index == safeIdx, index),
                   ),
                 ),
               ),
@@ -147,96 +140,83 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
       ),
     );
   }
-}
 
-class _TriggerRow extends StatelessWidget {
-  const _TriggerRow({
-    required this.item,
-    required this.selected,
-    required this.onHover,
-    required this.onTap,
-  });
-
-  final ComposerTriggerItem item;
-  final bool selected;
-  final VoidCallback onHover;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      onTap: onTap,
-      selected: selected,
-      semanticsLabel: item.semanticLabel,
-      onHoverChanged: (inside) {
-        if (inside) onHover();
-      },
-      builder: (_, _, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
+  Widget _buildRow(
+    BistreThemeData theme,
+    ComposerTriggerItem item,
+    bool selected,
+    int index,
+  ) => BistreInteractive(
+    onTap: () => widget.onSelect(item),
+    selected: selected,
+    semanticsLabel: item.semanticLabel,
+    onHoverChanged: (inside) {
+      if (inside) widget.onHoverIndex(index);
+    },
+    builder: (_, _, _) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: selected ? theme.hoverTint : null,
+        borderRadius: BistreRadius.control,
+      ),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+          horizontal: 10,
+          vertical: 7,
         ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
-          child: Row(
-            children: [
-              BistreIcon(
-                item.icon,
-                size: 14,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+        child: Row(
+          children: [
+            BistreIcon(
+              item.icon,
+              size: 14,
+              color: selected ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText(
+                    item.label,
+                    role: InkTextRole.labelStrong,
+                    color: selected ? theme.accentBrass : theme.inkPrimary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (item.description.isNotEmpty)
                     InkText(
-                      item.label,
-                      role: InkTextRole.labelStrong,
-                      color: selected ? theme.accentBrass : theme.inkPrimary,
+                      item.description,
+                      role: InkTextRole.captionMeta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (item.description.isNotEmpty)
-                      InkText(
-                        item.description,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
+                ],
+              ),
+            ),
+            if (item.badge != null && item.badge!.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.bgSurface,
+                  borderRadius: BistreRadius.chip,
+                  border: Border.all(color: theme.borderHairline),
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: InkText(
+                    item.badge!,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkSecondary,
+                  ),
                 ),
               ),
-              if (item.badge != null && item.badge!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.chip,
-                    border: Border.all(color: theme.borderHairline),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText(
-                      item.badge!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkSecondary,
-                    ),
-                  ),
-                ),
-              ],
             ],
-          ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }

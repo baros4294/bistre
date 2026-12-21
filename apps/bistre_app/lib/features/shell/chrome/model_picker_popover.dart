@@ -191,10 +191,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final height = MediaQuery.sizeOf(context).height;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final padTop = MediaQuery.paddingOf(context).top;
-    final usableHeight = (height - insetB - padTop - 96).clamp(180.0, 520.0);
+    final usableHeight =
+        (MediaQuery.sizeOf(context).height -
+                MediaQuery.viewInsetsOf(context).bottom -
+                MediaQuery.paddingOf(context).top -
+                96)
+            .clamp(180.0, 520.0);
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
       link: widget.link,
@@ -226,9 +228,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     };
     final vendorMap = <String, int>{};
     for (final o in allOptions) {
-      if (_providerFilter.isNotEmpty && o.provider.id != _providerFilter)
-        continue;
-      if (o.vendorGroup.isNotEmpty) {
+      if ((_providerFilter.isEmpty || o.provider.id == _providerFilter) &&
+          o.vendorGroup.isNotEmpty) {
         vendorMap[o.vendorGroup] = (vendorMap[o.vendorGroup] ?? 0) + 1;
       }
     }

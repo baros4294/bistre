@@ -43,6 +43,9 @@ mixin FolioSessionMixin on FolioControllerBase {
       case RunStartedEvent():
         session.clearBackoffFor(event.threadId);
         onRunStarted(event.threadId, event.nodeId);
+        if (!threadStore.threads.any((t) => t.id == event.threadId)) {
+          unawaited(_refreshAfterRun(event.threadId));
+        }
         unawaited(syncAndroidService());
         unawaited(refreshRunsAndPower());
         notify(StoreMask.run);
@@ -66,6 +69,9 @@ mixin FolioSessionMixin on FolioControllerBase {
       case NodeCommittedEvent():
         onStepCommitted(event.node);
         threadStore.bumpThreadRevision(event.node.threadId);
+        if (!threadStore.threads.any((t) => t.id == event.node.threadId)) {
+          unawaited(_refreshAfterRun(event.node.threadId));
+        }
         if (threadStore.activeThread?.id == event.node.threadId) {
           final exists = threadStore.nodes.any((n) => n.id == event.node.id);
           if (!exists) {
@@ -99,16 +105,13 @@ mixin FolioSessionMixin on FolioControllerBase {
                         .firstOrNull
                         ?.title ??
                     threadStore.defaultThreadTitle);
-          unawaited(() async {
-            if (await BistreDesktopHost.isWindowFocused() || session.disposed) {
-              return;
-            }
-            await BistreDesktopHost.showNotification(
-              title: 'Bistre',
+          unawaited(
+            BistreQuickAskHost.notifyIfUnfocused(
               body: body,
               playSound: prefs.uiPrefs.desktopNotifySound,
-            );
-          }());
+              shouldSkip: () => session.disposed,
+            ),
+          );
         }
         unawaited(_refreshAfterRun(event.threadId));
         notify(StoreMask.run);
@@ -179,19 +182,23 @@ mixin FolioSessionMixin on FolioControllerBase {
         recordUiLog('warn', 'event_bus', 'events_lagged');
         unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
-        if (event.action == 'open') {
-          unawaited(
-            BistreDesktopHost.presentWindow(
-              activationToken: event.activationToken,
-            ),
-          );
-        } else if (event.action == 'quit') {
-          unawaited(BistreDesktopHost.quitWindow());
-        }
+        unawaited(
+          BistreQuickAskHost.dispatchWindowAction(
+            event.action,
+            activationToken: event.activationToken,
+          ),
+        );
       case EventStreamRestoredEvent():
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());
         notify(StoreMask.sessionComposer);
+      case SubagentTranscriptUpdatedEvent() || SubagentMailboxUpdatedEvent():
+        notify(StoreMask.run);
+      case ContextStateInvalidatedEvent():
+        if (event.threadId == null ||
+            event.threadId == threadStore.activeThread?.id) {
+          notify(StoreMask.threadCtx);
+        }
       case UnknownEngineEvent():
         debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }
@@ -380,6 +387,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     session.activeThreadId = thread.id;
     catalog.activeAssistantId = thread.assistantId;
     commitStore();
+    catalog.library.checkpointsSlot.succeed(thread.id);
     session.setPendingSteeringFor(thread.id, steering);
     session.chatState
       ..excluded = const <String>{}
@@ -450,13 +458,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         draft: draft,
       ),
     );
-    if (hits != null && search.query == query) search.update(hits: hits);
+    if (hits != null && search.query == query) {
+      search.update(hits: hits, loading: false, clearError: true);
+    }
   }
 
   Future<void> selectThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     if (threadStore.activeThread?.id != target.id) {
       session.chatState.dictationSeq++;
@@ -498,9 +506,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   });
 
   Future<void> togglePinThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     await guardVoid(() async {
       final nextPinned = !target.isPinned;

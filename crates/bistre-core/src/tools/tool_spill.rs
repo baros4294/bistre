@@ -14,11 +14,13 @@ use uuid::Uuid;
 use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
 use crate::tools::ToolExecutionOutput;
 
-const SPILL_HALF_PREVIEW_BYTES: usize = 8 * 1024;
+const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
 /// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`, `A-124`).
 const MAX_BLOB_SCAN_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SINGLE_LINE_BYTES: usize = 64 * 1024;
+const DEFAULT_BLOB_GREP_MATCHES: usize = 50;
+const MAX_BLOB_GREP_MATCHES: usize = 200;
 
 /// Deterministic 8-hex-char thread prefix so each thread can read only its own spilled blobs.
 pub(crate) fn thread_blob_prefix(thread_id: &str) -> String {
@@ -232,4 +234,186 @@ fn stream_blob_line_window(
         line_no
     };
     Ok((body, display_to, reached_eof, stopped_at))
+}
+
+/// JSON schema for linear-time `blob_grep` over a thread-owned spilled tool blob.
+pub(crate) fn blob_grep_schema() -> serde_json::Value {
+    serde_json::json!({
+        "name": "blob_grep",
+        "description": "Search a thread-owned spilled tool output blob (blob:<filename>) using a linear-time regular expression.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "blob_id": { "type": "string", "description": "Spilled blob filename (with or without leading 'blob:')." },
+                "pattern": { "type": "string", "description": "Regular expression pattern to search for." },
+                "max_matches": { "type": "integer", "minimum": 1, "maximum": 200 }
+            },
+            "required": ["blob_id", "pattern"]
+        }
+    })
+}
+
+fn open_thread_blob_for_grep(
+    data_dir: &Path,
+    thread_id: &str,
+    raw_blob_id: &str,
+) -> BistreResult<(String, cap_std::fs::File)> {
+    let name = raw_blob_id
+        .trim()
+        .strip_prefix("blob:")
+        .unwrap_or_else(|| raw_blob_id.trim());
+    let expected_prefix = thread_blob_prefix(thread_id);
+    let valid_name = !name.is_empty()
+        && name.len() <= 128
+        && name.starts_with(&expected_prefix)
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !valid_name {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "blob_access_denied",
+        ));
+    }
+    let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    let file = dir
+        .open(name)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+    Ok((name.to_owned(), file))
+}
+
+/// Linear-time regex search over a thread-owned spilled tool blob with strict byte caps
+/// checked before pushing each match (`4B-3`).
+pub(crate) fn grep_thread_blob(
+    data_dir: &Path,
+    thread_id: &str,
+    raw_blob_id: &str,
+    pattern: &str,
+    max_matches: Option<usize>,
+) -> BistreResult<ToolExecutionOutput> {
+    if pattern.is_empty() || pattern.len() > 256 {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_regex",
+        ));
+    }
+    let regex: regex::Regex = pattern
+        .parse()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
+    let (name, file) = open_thread_blob_for_grep(data_dir, thread_id, raw_blob_id)?;
+
+    let limit = max_matches
+        .unwrap_or(DEFAULT_BLOB_GREP_MATCHES)
+        .clamp(1, MAX_BLOB_GREP_MATCHES);
+    let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
+    let mut line_buf = Vec::with_capacity(1024);
+    let mut out = format!("# blob_grep blob:{name} /{pattern}/\n");
+    let mut line_no = 0_usize;
+    let mut matched = 0_usize;
+    let mut truncated = false;
+
+    loop {
+        line_buf.clear();
+        let read = (&mut reader)
+            .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
+            .read_until(b'\n', &mut line_buf)
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
+            })?;
+        if read == 0 {
+            break;
+        }
+        line_no = line_no.saturating_add(1);
+        while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
+            line_buf.pop();
+        }
+        let line_text = String::from_utf8_lossy(&line_buf);
+        if !regex.is_match(&line_text) {
+            continue;
+        }
+        let formatted = format!("{line_no}: {line_text}\n");
+        if out.len().saturating_add(formatted.len()) > MAX_BLOB_READ_BYTES {
+            truncated = true;
+            break;
+        }
+        out.push_str(&formatted);
+        matched = matched.saturating_add(1);
+        if matched >= limit {
+            truncated = true;
+            break;
+        }
+    }
+    if matched == 0 {
+        out.push_str("(no matches)\n");
+    } else if truncated {
+        out.push_str("[truncated]\n");
+    }
+    Ok(ToolExecutionOutput {
+        tool_name: "blob_grep".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        ok: true,
+        summary: format!("blob_grep {name}: {matched} match(es)"),
+        output_text: out,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: 0,
+        media_attachments: Vec::new(),
+    })
+}
+
+/// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).
+pub(crate) fn gc_thread_blobs(data_dir: &Path, thread_id: &str) -> u32 {
+    let dir_path = data_dir.join("tool_blobs");
+    let Ok(entries) = std::fs::read_dir(&dir_path) else {
+        return 0;
+    };
+    let prefix = thread_blob_prefix(thread_id);
+    let mut removed = 0_u32;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with(&prefix) {
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => removed = removed.saturating_add(1),
+                Err(err) => tracing::warn!(%err, file = %name_str, "failed to remove thread blob"),
+            }
+        }
+    }
+    removed
+}
+
+/// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
+/// so forked threads retain readable `blob:` handles (`A-058`).
+pub(crate) fn copy_thread_blobs_for_fork(
+    data_dir: &Path,
+    source_thread_id: &str,
+    target_thread_id: &str,
+) -> u32 {
+    let dir_path = data_dir.join("tool_blobs");
+    let Ok(entries) = std::fs::read_dir(&dir_path) else {
+        return 0;
+    };
+    let src_prefix = thread_blob_prefix(source_thread_id);
+    let dst_prefix = thread_blob_prefix(target_thread_id);
+    let mut copied = 0_u32;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        let Some(suffix) = name_str.strip_prefix(&src_prefix) else {
+            continue;
+        };
+        let dst = dir_path.join(format!("{dst_prefix}{suffix}"));
+        if std::fs::symlink_metadata(&dst).is_ok() {
+            continue;
+        }
+        match std::fs::copy(entry.path(), &dst) {
+            Ok(_) => copied = copied.saturating_add(1),
+            Err(err) => tracing::warn!(%err, file = %name_str, "failed to copy fork tool blob"),
+        }
+    }
+    copied
 }

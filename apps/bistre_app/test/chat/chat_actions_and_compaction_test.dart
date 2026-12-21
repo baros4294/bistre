@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -500,72 +501,6 @@ void main() {
   );
 
   testWidgets(
-    'ModelPickerPopover filters to ready providers, refreshes models inline, and deep-links unconfigured provider to Settings',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.providers.add(
-        const EngineProvider(
-          id: 'prov_unconfigured',
-          name: 'Backup Cloud',
-          dialect: 'openai',
-          baseUrl: 'https://api.example.invalid/v1',
-          defaultModel: 'test-unconfigured-model',
-          keyHint: '',
-          hasApiKey: false,
-          isEnabled: true,
-          isBuiltin: false,
-          useServerStateCache: false,
-          createdAtMs: 3,
-          updatedAtMs: 3,
-        ),
-      );
-      gw.on<List<EngineProviderModel>>(
-        'fetchProviderModels',
-        (_) => const <EngineProviderModel>[
-          EngineProviderModel(id: kTestChatModel, displayName: 'Test Chat'),
-          EngineProviderModel(
-            id: 'test-refreshed-model',
-            displayName: 'Refreshed',
-          ),
-        ],
-      );
-
-      await withShell(t, gw: gw, (s) async {
-        await tapVisible(t, find.textContaining(kTestChatModel).first);
-        await pumpFrames(t, 4);
-
-        expect(find.byType(ModelPickerPopover), findsOneWidget);
-        expect(find.text('test-unconfigured-model'), findsNothing);
-        expect(find.text('test-refreshed-model'), findsNothing);
-
-        await tapVisible(t, find.byKey(const Key('model_picker_refresh')));
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('fetchProviderModels'), isNotEmpty);
-        expect(find.byType(ModelPickerPopover), findsOneWidget);
-        expect(find.text('test-refreshed-model'), findsOneWidget);
-
-        await tapVisible(
-          t,
-          find.byKey(const Key('model_picker_unconfigured_toggle')),
-        );
-        await t.pumpAndSettle();
-        await tapVisible(
-          t,
-          find.byKey(
-            const ValueKey('model_picker_unconfigured_prov_unconfigured'),
-          ),
-        );
-        await t.pumpAndSettle();
-
-        expect(s.controller.settingsOpen, isTrue);
-        expect(s.controller.settingsTab, SettingsTab.providers);
-        expect(_ed('https://api.example.invalid/v1'), findsOneWidget);
-      });
-    },
-  );
-
-  testWidgets(
     'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
     (t) async {
       final sem = t.ensureSemantics();
@@ -719,4 +654,50 @@ void main() {
       expect(pos.pixels, 0);
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
 }

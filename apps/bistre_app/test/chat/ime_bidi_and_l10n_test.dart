@@ -2,16 +2,18 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
@@ -21,7 +23,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -563,93 +564,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'local server presets prefill canonical URLs, roll back unreachable Ollama, and connect when reachable',
-    (t) async {
-      final gw = RecordingStubGateway();
-      var reachable = false;
-      gw.on<List<EngineProviderModel>>('fetchProviderModels', (_) {
-        if (!reachable) {
-          throw StateError('diag.network.unreachable');
-        }
-        return const <EngineProviderModel>[
-          EngineProviderModel(
-            id: 'test-ollama-model',
-            displayName: 'Ollama Test',
-          ),
-        ];
-      });
-
-      await withShell(t, gw: gw, (s) async {
-        String urlText() => t
-            .widget<EditableText>(
-              find.descendant(
-                of: find.byKey(const Key('quick_setup_server_url_input')),
-                matching: find.byType(EditableText),
-              ),
-            )
-            .controller
-            .text;
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_chip_custom')),
-        );
-        expect(urlText(), 'http://127.0.0.1:11434/v1');
-        expect(
-          find.text(
-            'Models are loaded automatically after connection is verified.',
-          ),
-          findsOneWidget,
-        );
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_lmstudio')),
-        );
-        expect(urlText(), 'http://127.0.0.1:1234/v1');
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_vllm')),
-        );
-        expect(urlText(), 'http://127.0.0.1:8000/v1');
-
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey('quick_setup_preset_ollama')),
-        );
-        expect(urlText(), 'http://127.0.0.1:11434/v1');
-
-        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
-        await t.pumpAndSettle();
-
-        expect(gw.callsTo('deleteProvider'), isNotEmpty);
-        expect(s.controller.hasConfiguredProvider, isFalse);
-        expect(
-          find.text(
-            'Could not reach Ollama at 127.0.0.1:11434. Start Ollama and try again.',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const Key('quick_setup_save_anyway')),
-          findsOneWidget,
-        );
-
-        reachable = true;
-        await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
-        await t.pumpAndSettle();
-
-        expect(s.controller.hasConfiguredProvider, isTrue);
-        expect(find.byType(FolioComposer), findsOneWidget);
-        expect(s.controller.providers.last.dialect, 'custom_openai');
-        expect(s.controller.providers.last.iconSlug, 'ollama');
-        expect(s.controller.settings.activeModelId, 'test-ollama-model');
-      });
-    },
-  );
-
   testWidgets('Studio file cards omit BLAKE3 hashes and show timestamps', (
     t,
   ) async {
@@ -706,4 +620,74 @@ void main() {
       });
     }
   });
+
+  testWidgets(
+    'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
+    (tester) async {
+      Finder checkIconsIn(Finder root) => find.descendant(
+        of: root,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+        ),
+      );
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AccentSwatchPill(
+                        label: 'Warm Sepia Accent Label',
+                        swatch: BistreThemeData.warmSepia.accentWax,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      AccentSwatchPill(
+                        label: 'Brass',
+                        swatch: BistreThemeData.warmSepia.accentBrass,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  ThemePresetChoices(
+                    activePresetId: 'night',
+                    l10n: BistreLocalizations.of(context),
+                    onSelectPreset: (_) {},
+                  ),
+                  AssistantIconPickerRow(
+                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                    open: true,
+                    emojiController: emojiController,
+                    emojiFocusNode: emojiFocusNode,
+                    onToggleOpen: () {},
+                    onSelectPreset: (_) {},
+                    onEmojiChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
+      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
+      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
+    },
+  );
 }

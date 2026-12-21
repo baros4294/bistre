@@ -43,7 +43,7 @@ class ComposerAsides extends StatelessWidget {
           ),
         if (goal != null && ctrl.sideQuestion.isNotEmpty)
           const SizedBox(height: BistreSpacing.s8),
-        if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(controller: ctrl),
+        if (ctrl.sideQuestion.isNotEmpty) _buildSideAnswerCard(context, ctrl),
       ],
     );
   }
@@ -225,87 +225,78 @@ Widget _sideAnswerHeader(
   ],
 );
 
-class _SideAnswerCard extends StatelessWidget {
-  const _SideAnswerCard({required this.controller});
-
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final answer = controller.sideAnswer;
-    final height = MediaQuery.sizeOf(context).height;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final padV = MediaQuery.paddingOf(context).vertical;
-    final viewportCap = math.min(
-      420.0,
-      math.max(0.0, height - insetB - padV) * 0.38,
-    );
-    final maxBodyHeight = math.min(
-      MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
-      viewportCap,
-    );
-    final answerView = answer == null
-        ? InkText(
-            l10n.t(L10nKey.composerSideAnswering),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-          )
-        : MarkdownFolioView(
-            markdown: answer,
-            onCopyCode: controller.copyCode,
-            onOpenLink: controller.openLink,
-            renderMath: controller.uiPrefs.renderMathFormulas,
-          );
-    final compact = viewportCap < 96.0;
-    final liveAnswer = Semantics(
-      liveRegion: true,
-      child: compact || answer == null
-          ? answerView
-          : ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxBodyHeight),
-              child: ScrollEdgeFade.singleChild(
-                fadeColor: theme.bgElevated,
-                child: answerView,
-              ),
+Widget _buildSideAnswerCard(BuildContext context, FolioController controller) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final answer = controller.sideAnswer;
+  final available =
+      MediaQuery.sizeOf(context).height -
+      MediaQuery.viewInsetsOf(context).bottom -
+      MediaQuery.paddingOf(context).vertical;
+  final viewportCap = math.min(420.0, math.max(0.0, available) * 0.38);
+  final maxBodyHeight = math.min(
+    MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
+    viewportCap,
+  );
+  final answerView = answer == null
+      ? InkText(
+          l10n.t(L10nKey.composerSideAnswering),
+          role: InkTextRole.bodyCompact,
+          color: theme.inkMuted,
+        )
+      : MarkdownFolioView(
+          markdown: answer,
+          onCopyCode: controller.copyCode,
+          onOpenLink: controller.openLink,
+          renderMath: controller.uiPrefs.renderMathFormulas,
+        );
+  final compact = viewportCap < 96.0;
+  final liveAnswer = Semantics(
+    liveRegion: true,
+    child: compact || answer == null
+        ? answerView
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxBodyHeight),
+            child: ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: answerView,
             ),
-    );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _sideAnswerHeader(l10n, controller, answer),
-        InkText(
-          controller.sideQuestion,
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        if (compact) liveAnswer else Flexible(child: liveAnswer),
-      ],
-    );
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: viewportCap),
-      child: FolioSurface(
-        tone: FolioTone.elevated,
-        borderRadius: 11,
-        boxShadow: theme.cardShadow,
-        padding: EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          compact ? 4 : 8,
-          6,
-          compact ? 4 : 10,
-        ),
-        child: compact
-            ? ScrollEdgeFade.singleChild(
-                fadeColor: theme.bgElevated,
-                child: content,
-              )
-            : content,
+          ),
+  );
+  final content = Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _sideAnswerHeader(l10n, controller, answer),
+      InkText(
+        controller.sideQuestion,
+        role: InkTextRole.captionMeta,
+        color: theme.inkSecondary,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
-    );
-  }
+      const SizedBox(height: BistreSpacing.s8),
+      if (compact) liveAnswer else Flexible(child: liveAnswer),
+    ],
+  );
+  return ConstrainedBox(
+    constraints: BoxConstraints(maxHeight: viewportCap),
+    child: FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: 11,
+      boxShadow: theme.cardShadow,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        BistreSpacing.s12,
+        compact ? 4 : 8,
+        6,
+        compact ? 4 : 10,
+      ),
+      child: compact
+          ? ScrollEdgeFade.singleChild(
+              fadeColor: theme.bgElevated,
+              child: content,
+            )
+          : content,
+    ),
+  );
 }

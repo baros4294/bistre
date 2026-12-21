@@ -448,10 +448,7 @@ pub fn offer(
     {
         return;
     }
-    let at = catalog
-        .canonical_schemas
-        .partition_point(|s| s.get("name").and_then(Value::as_str) < Some(GOAL_COMPLETE));
-    catalog.canonical_schemas.insert(at, schema());
+    catalog.canonical_schemas.push(schema());
 }
 
 /// Runs `goal_complete`: closes the open goal with what was done and how it was checked.

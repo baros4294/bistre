@@ -14,9 +14,7 @@ class ParsedWebSearchHit {
     required this.url,
   });
 
-  final String title;
-  final String host;
-  final String url;
+  final String title, host, url;
 }
 
 /// Short basename of a workspace path (for compact summaries).

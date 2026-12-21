@@ -105,6 +105,7 @@ Future<EngineProvider?> verifyCustomProviderFlow(
 }) async {
   if (name.trim().isEmpty || baseUrl.trim().isEmpty) return null;
   EngineProvider? created;
+  final trimmedKey = apiKey?.trim();
   final ok = await _runVerifiedFlow(
     ctrl,
     stage: () async {
@@ -115,9 +116,7 @@ Future<EngineProvider?> verifyCustomProviderFlow(
         defaultModel: defaultModel.trim(),
         iconSlug: iconSlug.trim(),
         customIconPath: '',
-        apiKey: apiKey != null && apiKey.trim().isNotEmpty
-            ? apiKey.trim()
-            : null,
+        apiKey: trimmedKey != null && trimmedKey.isNotEmpty ? trimmedKey : null,
       );
       return created!.id;
     },

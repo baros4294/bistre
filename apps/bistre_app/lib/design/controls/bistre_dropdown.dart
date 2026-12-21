@@ -313,21 +313,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var i = 0; i < widget.options.length; i++)
-                  _DropdownOptionRow<T>(
-                    key: _roving.keyFor(i),
-                    focusNode: _roving.focusNodeFor(i),
-                    autofocus: i == _highlightedIndex,
-                    option: widget.options[i],
-                    selected: widget.options[i].value == widget.selected,
-                    highlighted: i == _highlightedIndex,
-                    showFocusBorder: i == _highlightedIndex && _keyboardFocus,
-                    onHover: (inside) {
-                      if (inside && _highlightedIndex != i) {
-                        setState(() => _highlightedIndex = i);
-                      }
-                    },
-                    onTap: () => _selectOption(widget.options[i]),
-                  ),
+                  _buildOptionRow(theme, i),
               ],
             ),
           ),
@@ -335,42 +321,26 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       ),
     );
   }
-}
 
-class _DropdownOptionRow<T> extends StatelessWidget {
-  const _DropdownOptionRow({
-    super.key,
-    required this.focusNode,
-    required this.autofocus,
-    required this.option,
-    required this.selected,
-    required this.highlighted,
-    required this.showFocusBorder,
-    required this.onHover,
-    required this.onTap,
-  });
-
-  final FocusNode focusNode;
-  final bool autofocus;
-  final BistreDropdownOption<T> option;
-  final bool selected;
-  final bool highlighted;
-  final bool showFocusBorder;
-  final ValueChanged<bool> onHover;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
+  Widget _buildOptionRow(BistreThemeData theme, int i) {
+    final option = widget.options[i];
+    final selected = option.value == widget.selected;
+    final highlighted = i == _highlightedIndex;
+    final showFocusBorder = highlighted && _keyboardFocus;
     return BistreInteractive(
-      focusNode: focusNode,
-      autofocus: autofocus,
-      onTap: onTap,
+      key: _roving.keyFor(i),
+      focusNode: _roving.focusNodeFor(i),
+      autofocus: highlighted,
+      onTap: () => _selectOption(option),
       selected: selected,
       inMutuallyExclusiveGroup: true,
       excludeSemantics: true,
       semanticsLabel: option.label,
-      onHoverChanged: onHover,
+      onHoverChanged: (inside) {
+        if (inside && _highlightedIndex != i) {
+          setState(() => _highlightedIndex = i);
+        }
+      },
       showDefaultFocusRing: false,
       builder: (_, _, focused) => ConstrainedBox(
         constraints: BoxConstraints(minHeight: minTapTarget),

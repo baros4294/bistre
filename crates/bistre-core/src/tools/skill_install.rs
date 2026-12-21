@@ -180,6 +180,15 @@ fn write_skill(
         return Err(io_err("skill_write")(err));
     }
     let dest = root.join(&folder);
+    if is_installed_skill_read_only(&dest) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "skill_read_only",
+        ));
+    }
+    if let Some(existing_text) = read_existing_skill_text(&dest) {
+        crate::context::skills::validate_template_tokens_preserved(&existing_text, &text)?;
+    }
     let old = root.join(format!(".old-{}", Uuid::now_v7()));
     let cleanup = |p: &Path, msg: &str| {
         if let Err(clean) = std::fs::remove_dir_all(p) {
@@ -414,14 +423,46 @@ pub(crate) fn save_text_as_skill(
     };
     let name_line = one_line(name, MAX_SKILL_NAME_CHARS);
     let description = one_line(body, MAX_SAVED_DESCRIPTION_CHARS);
-    let text = format!("---\nname: {name_line}\ndescription: {description}\n---\n\n{body}\n");
+    let frontmatter =
+        crate::context::skills::serialize_safe_frontmatter(&name_line, &description, &[]);
+    let text = format!("{frontmatter}\n{body}\n");
     let mut files = SkillFiles::new();
     files.add(PathBuf::from(SKILL_FILE), text.into_bytes())?;
     write_skill(data_dir, &files, &name_line, false)
 }
 
+fn read_existing_skill_text(skill_dir: &Path) -> Option<String> {
+    let skill_md = skill_dir.join(SKILL_FILE);
+    if !matches!(is_path_reparse_or_symlink(&skill_md), Ok(false)) {
+        return None;
+    }
+    let Ok(file) = open_file_nofollow(&skill_md, false) else {
+        return None;
+    };
+    let Ok(raw) = read_open_file_bounded(file, MAX_SKILL_BYTES) else {
+        return None;
+    };
+    match String::from_utf8(raw) {
+        Ok(text) => Some(text),
+        Err(_) => None,
+    }
+}
+
+fn is_installed_skill_read_only(skill_dir: &Path) -> bool {
+    let Some(text) = read_existing_skill_text(skill_dir) else {
+        return false;
+    };
+    crate::context::skills::parse_full_frontmatter(&text, "").read_only
+}
+
 /// Removes the installed skill whose `SKILL.md` is at `skill_path` (inside Bistre's folder).
 pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
+    if !matches!(is_path_reparse_or_symlink(skill_path), Ok(false)) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "skill_symlink",
+        ));
+    }
     let root = std::fs::canonicalize(skills_dir(data_dir)).map_err(io_err("skills_dir"))?;
     let file = std::fs::canonicalize(skill_path).map_err(io_err("skill_not_found"))?;
     let folder = file
@@ -429,6 +470,12 @@ pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
         .filter(|f| f.parent() == Some(root.as_path()))
         .filter(|_| file.file_name().is_some_and(|n| n == SKILL_FILE))
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside"))?;
+    if is_installed_skill_read_only(folder) {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolTierBlocked,
+            "skill_read_only",
+        ));
+    }
     std::fs::remove_dir_all(folder).map_err(io_err("skill_remove"))
 }
 

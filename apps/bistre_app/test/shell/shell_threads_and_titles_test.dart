@@ -22,6 +22,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+import 'onboarding_verify_and_picker_cases.dart';
 
 Finder _headerSem(String label) => find.descendant(
   of: find.byType(ChatHeaderActions),
@@ -687,4 +688,5 @@ void main() {
       expect(find.byType(QuillInlineError), findsOneWidget);
     },
   );
+  registerOnboardingVerifyAndPickerTests();
 }
