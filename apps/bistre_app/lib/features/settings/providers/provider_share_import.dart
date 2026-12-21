@@ -128,10 +128,8 @@ class ProviderModelsList extends StatelessWidget {
   final List<EngineProviderModel> models;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
-  final ValueChanged<String> onFilterChanged,
-      onSelectModel,
-      onConfigureModel,
-      onHideModel;
+  final ValueChanged<String> onFilterChanged, onSelectModel, onConfigureModel;
+  final ValueChanged<String> onHideModel;
 
   @override
   Widget build(BuildContext context) {
@@ -190,10 +188,9 @@ class ProviderFieldRow extends StatelessWidget {
     this.onChanged,
   });
 
-  final String label;
+  final String label, placeholder;
   final TextEditingController ctrl;
   final FocusNode focus;
-  final String placeholder;
   final String? errorText;
   final bool hasError;
   final ValueChanged<String>? onChanged;
@@ -247,8 +244,7 @@ class ProviderShareImportCard extends StatefulWidget {
 class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
   final TextEditingController _code = TextEditingController();
   final FocusNode _focus = FocusNode();
-  bool _failed = false;
-  bool _confirmKeyImport = false;
+  bool _failed = false, _confirmKeyImport = false;
 
   @override
   void initState() {

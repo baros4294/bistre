@@ -55,16 +55,13 @@ class UsageDetailsPill extends StatefulWidget {
 class _UsageDetailsPillState extends State<UsageDetailsPill> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _open = false;
-  bool _showWholeTurn = false;
+  bool _open = false, _showWholeTurn = false;
 
   /// Hover opens the breakdown after a short rest; a click or Enter pins it open.
   static const Duration _hoverDelay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   Timer? _hoverTimer;
-  bool _pinned = false;
-  bool _openedByHover = false;
-  bool _pillHovered = false;
+  bool _pinned = false, _openedByHover = false, _pillHovered = false;
   bool _surfaceHovered = false;
 
   void _cancelHoverTimer() {

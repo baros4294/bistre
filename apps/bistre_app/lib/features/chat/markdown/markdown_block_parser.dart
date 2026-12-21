@@ -53,9 +53,8 @@ final class MdList extends MdBlock {
     required this.items,
   });
 
-  final bool ordered;
+  final bool ordered, tight;
   final int start;
-  final bool tight;
   final List<MdListItem> items;
 }
 
@@ -73,13 +72,11 @@ final class MdCodeBlock extends MdBlock {
     this.codeEnd = 0,
   }) : _code = code;
 
-  final String language, info, _code;
+  final String language, info, _code, fenceChar;
   final String? sourceBuffer;
   final LiveTextRope? sourceRope;
-  final int codeStart, codeEnd;
+  final int codeStart, codeEnd, fenceLen;
   final bool open;
-  final String fenceChar;
-  final int fenceLen;
 
   String get code => sourceRope != null
       ? sourceRope!.sliceRange(codeStart, codeEnd)
@@ -622,8 +619,7 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
   final trimmed = lines[i].text.trim();
   String latex;
   bool closed;
-  int endIdx;
-  int nextIndex;
+  int endIdx, nextIndex;
   if (trimmed.length >= 4 && trimmed.endsWith(closeDelim)) {
     latex = trimmed.substring(2, trimmed.length - 2).trim();
     closed = true;

@@ -271,16 +271,13 @@ class BistreAnchoredPopover extends StatefulWidget {
   final BuildContext anchorContext;
   final LayerLink link;
   final VoidCallback onDismiss;
-  final double preferredWidth;
-  final double? minWidth;
-  final bool scaleWidthWithText;
-  final double preferredMaxHeight, minAboveBeforeFlip;
-  final bool alignStart, preferAbove, preferBelow, reduceMotionOverride;
-  final EdgeInsetsGeometry padding;
-  final bool scrollable;
-  final Key? surfaceKey;
+  final double preferredWidth, preferredMaxHeight, minAboveBeforeFlip;
   final double borderRadius, verticalGap;
-  final bool autofocus;
+  final double? minWidth;
+  final bool scaleWidthWithText, alignStart, preferAbove, preferBelow;
+  final bool reduceMotionOverride, scrollable, autofocus;
+  final EdgeInsetsGeometry padding;
+  final Key? surfaceKey;
   final ValueChanged<bool>? onSurfaceHoverChanged;
   final Widget child;
 

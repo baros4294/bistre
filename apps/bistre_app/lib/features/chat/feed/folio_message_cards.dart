@@ -78,8 +78,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     with AutomaticKeepAliveClientMixin<CompactionSummaryCard> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode();
-  bool _editing = false;
-  bool _saving = false;
+  bool _editing = false, _saving = false;
 
   /// An open edit survives scrolling the card out of view.
   @override
@@ -237,19 +236,16 @@ class StreamingPassageCard extends StatelessWidget {
   });
 
   final FolioController controller;
-  final String assistantName;
+  final String assistantName, modelId;
   final EngineProvider? provider;
-  final String modelId;
   final List<TurnTimelineStep> committedSteps;
   final int committedDurationMs;
-  final bool hasSignature;
+  final bool hasSignature, reduceMotionOverride;
   final List<ToolActivityEntry> toolActivities;
   final FolioLayoutMode layoutMode;
   final UiDisplayPrefs prefs;
-  final bool reduceMotionOverride;
   final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onOpenLink;
-  final ValueChanged<String>? onQuoteThinking;
+  final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final FutureOr<void> Function(String)? onApproveToolOnce;
   final FutureOr<void> Function(String)? onApproveToolChat;
   final FutureOr<void> Function(String)? onDenyTool;

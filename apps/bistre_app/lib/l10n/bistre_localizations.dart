@@ -259,10 +259,8 @@ class BistreLocalizationController extends ChangeNotifier {
   List<String> _bundledLocales;
   final AssetBundle? _assetBundle;
   final Set<String> _loadingLocales = <String>{};
-  String _activeLocale;
-  String _desiredLocale;
-  bool _disposed = false;
-  bool _hydrated = false;
+  String _activeLocale, _desiredLocale;
+  bool _disposed = false, _hydrated = false;
 
   String get activeLocale => _activeLocale;
 

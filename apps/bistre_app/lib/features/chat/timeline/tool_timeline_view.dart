@@ -28,17 +28,10 @@ class ToolActivityEntry {
     this.attachments = const <EngineNodeAttachment>[],
   });
 
-  final String id, toolName, summary;
-
-  /// One of: `running`, `completed`, `failed`, `awaiting_approval`.
-  final String status, argumentsJson, riskTier, outputText;
+  final String id, toolName, summary, status, argumentsJson;
+  final String riskTier, outputText, threadId, runId;
   final String? diffText, checkpointId;
   final int durationMs;
-
-  /// The chat and run that own this call; approvals are answered to exactly this run.
-  final String threadId, runId;
-
-  /// Attachments produced by this tool call (e.g. workspace images returned by `read`).
   final List<EngineNodeAttachment> attachments;
 
   /// This row with its output replaced (the timeline keeps a capped copy).
@@ -151,8 +144,7 @@ final RegExp _hunkHeaderRe = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 /// or `null` when no hunk header is present.
 String? diffLineRangeLabel(String? diffText) {
   if (diffText == null || diffText.isEmpty) return null;
-  int? minStart;
-  int? maxEnd;
+  int? minStart, maxEnd;
   for (final line in diffText.split('\n')) {
     final m = _hunkHeaderRe.firstMatch(line);
     if (m == null) continue;

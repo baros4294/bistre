@@ -23,8 +23,7 @@ class SentPictureThumb extends StatelessWidget {
     required this.onOpen,
   });
 
-  final String path;
-  final String name;
+  final String path, name;
   final VoidCallback onOpen;
 
   @override

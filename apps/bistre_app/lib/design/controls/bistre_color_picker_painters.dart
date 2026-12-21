@@ -57,8 +57,7 @@ class SvThumbPainter extends CustomPainter {
     required this.textDirection,
   });
 
-  final double saturation;
-  final double value;
+  final double saturation, value;
   final Color thumbStroke;
   final TextDirection textDirection;
 
@@ -116,8 +115,7 @@ class HueThumbPainter extends CustomPainter {
   });
 
   final double hue;
-  final Color thumbStroke;
-  final Color thumbOuter;
+  final Color thumbStroke, thumbOuter;
   final TextDirection textDirection;
 
   @override

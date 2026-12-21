@@ -40,18 +40,14 @@ class ToastMessage {
   static const int defaultMaxExtensions = 10;
   static const Duration defaultExtensionDuration = Duration(seconds: 20);
 
-  final int id;
+  final int id, extensionsUsed, maxExtensions;
   final L10nKey key;
   final Map<String, Object?>? args;
   final ToastTone tone;
   final L10nKey? actionKey;
-  final VoidCallback? onAction;
-  final VoidCallback? onExpire;
-  final bool extendable;
-  final int extensionsUsed;
-  final int maxExtensions;
+  final VoidCallback? onAction, onExpire;
+  final bool extendable, expiryWarning;
   final Duration extensionDuration;
-  final bool expiryWarning;
 
   bool get canExtend => extendable && extensionsUsed < maxExtensions;
 
@@ -83,8 +79,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
 
   final Stopwatch _stopwatch;
   int _nextId = 0;
-  Timer? _timer;
-  Timer? _warningTimer;
+  Timer? _timer, _warningTimer;
   Duration _remaining = Duration.zero;
   bool _paused = false;
 
@@ -208,8 +203,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
 class SearchNotifier extends ChangeNotifier {
   String _query = '';
   List<EngineSearchHit> _hits = const <EngineSearchHit>[];
-  bool _allThreads = false;
-  bool _loading = false;
+  bool _allThreads = false, _loading = false;
   Object? _error;
 
   String get query => _query;

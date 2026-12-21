@@ -32,15 +32,11 @@ class ProviderModelConfigRow extends StatelessWidget {
   final String providerId;
   final bool loadingModels;
   final List<EngineProviderModel> loadedModels, filteredModels;
-  final TextEditingController modelCtrl;
-  final FocusNode modelFocus;
-  final TextEditingController modelFilterCtrl;
-  final FocusNode modelFilterFocus;
+  final TextEditingController modelCtrl, modelFilterCtrl;
+  final FocusNode modelFocus, modelFilterFocus;
   final VoidCallback onLoadModels, onChanged, onSubmitted;
-  final ValueChanged<String> onFilterChanged,
-      onSelectModel,
-      onConfigureModel,
-      onHideModel;
+  final ValueChanged<String> onFilterChanged, onSelectModel;
+  final ValueChanged<String> onConfigureModel, onHideModel;
 
   @override
   Widget build(BuildContext context) {

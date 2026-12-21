@@ -49,8 +49,7 @@ class SettingsSearchEntry {
   });
 
   final SettingsTab tab;
-  final String sectionKey;
-  final String anchorKey;
+  final String sectionKey, anchorKey;
   final L10nKey labelKey;
   final L10nKey? descriptionKey;
   final String? disclosureId;

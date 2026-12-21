@@ -48,15 +48,11 @@ class FolioSidebar extends StatefulWidget {
 
 class _FolioSidebarState extends State<FolioSidebar> {
   final TextEditingController _filterController = TextEditingController();
-  final FocusNode _filterFocus = FocusNode();
   final TextEditingController _renameController = TextEditingController();
-  final FocusNode _renameFocus = FocusNode();
-  bool _filterFocused = false;
-  bool _hasFilter = false;
-  String? _renamingThreadId;
-  String? _pendingDeleteThreadId;
-  bool _selectionMode = false;
+  final FocusNode _filterFocus = FocusNode(), _renameFocus = FocusNode();
+  bool _filterFocused = false, _hasFilter = false, _selectionMode = false;
   bool _confirmingBulkDelete = false;
+  String? _renamingThreadId, _pendingDeleteThreadId;
   final Set<String> _selectedThreadIds = <String>{};
   List<String>? _projectPickerThreadIds;
   String? _projectPickerCurrentId;

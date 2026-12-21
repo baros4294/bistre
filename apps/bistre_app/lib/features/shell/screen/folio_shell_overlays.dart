@@ -10,6 +10,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
+import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
@@ -18,6 +19,16 @@ import '../chrome/inline_editor_dialog.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
+
+/// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
+bool hasFolioModalOverlayOpen(FolioController ctrl) =>
+    ctrl.commandPaletteOpen ||
+    ctrl.tabSwitcherOpen ||
+    ctrl.sessionTreeOpen ||
+    ctrl.rewindMenuOpen ||
+    ctrl.pinnedPanelOpen ||
+    ctrl.inspectingTurnNode != null ||
+    ctrl.previewingAttachment != null;
 
 /// Leaf-scoped listener that rebuilds only when [selector] yields a different value.
 class ListenableSelector<T> extends StatefulWidget {
@@ -82,8 +93,7 @@ class FolioModalOverlays extends StatelessWidget {
   });
 
   final FolioController controller;
-  final bool isWide;
-  final bool canDockInspector;
+  final bool isWide, canDockInspector;
   final VoidCallback onTriggerSearch;
 
   @override
@@ -103,6 +113,8 @@ class FolioModalOverlays extends StatelessWidget {
         ctrl.tabSwitcherOpen,
         ctrl.sessionTreeOpen,
         ctrl.sessionTreePromptsOnly,
+        ctrl.rewindMenuOpen,
+        ctrl.rewindCheckpointId,
         ctrl.pinnedPanelOpen,
         ctrl.inspectingTurnNode,
         ctrl.previewingAttachment,
@@ -140,6 +152,12 @@ class FolioModalOverlays extends StatelessWidget {
           controller: ctrl,
           onlyUserPrompts: ctrl.sessionTreePromptsOnly,
           onClose: ctrl.closeSessionTree,
+        ),
+      if (ctrl.rewindMenuOpen)
+        TurnRewindOverlay(
+          controller: ctrl,
+          checkpointId: ctrl.rewindCheckpointId,
+          onClose: ctrl.closeRewindMenu,
         ),
       if (ctrl.pinnedPanelOpen)
         PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),

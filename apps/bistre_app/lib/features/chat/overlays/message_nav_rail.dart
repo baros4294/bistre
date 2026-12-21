@@ -31,11 +31,10 @@ class MessageNavRail extends StatefulWidget {
   });
 
   final List<EngineNode> nodes;
-  final bool visible;
+  final bool visible, reduceMotionOverride;
   final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
   final ValueChanged<bool>? onHoverChanged;
-  final bool reduceMotionOverride;
 
   @override
   State<MessageNavRail> createState() => _MessageNavRailState();

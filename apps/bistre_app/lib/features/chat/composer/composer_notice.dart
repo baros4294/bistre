@@ -124,19 +124,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     ),
   );
 
-  List<Widget> _buildActions(
-    String diag,
-    bool interrupted,
-    bool isChatCapBlock,
-    FolioController ctrl,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => <Widget>[
-    ?_fixFor(diag, interrupted, isChatCapBlock, ctrl, l10n),
-    if (interrupted || _kSwitchModelDiags.contains(diag))
-      _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -160,9 +147,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : (isChatCapBlock
               ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
               : l10n.resolveDiagnosticText(diag));
+    final hasInterrupted = interrupted != null;
 
     return DiagnosticBannerSurface(
-      dotColor: needsContinue || isHealNotice || interrupted != null
+      dotColor: needsContinue || isHealNotice || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
@@ -170,68 +158,47 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ? l10n.formatDiagnosticReason(providerReason)
           : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      onDismiss: interrupted != null
+      onDismiss: hasInterrupted
           ? ctrl.dismissInterruptedRun
           : ctrl.clearDiagnostic,
       onCopyDetails: ctrl.lastDiagnosticKey != null && !isHealNotice
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
-      actions: _buildActions(
-        diag,
-        interrupted != null,
-        isChatCapBlock,
-        ctrl,
-        theme,
-        l10n,
-      ),
+      actions: <Widget>[
+        ?_fixFor(diag, hasInterrupted, isChatCapBlock, ctrl, l10n),
+        if (hasInterrupted || _kSwitchModelDiags.contains(diag))
+          _buildSwitchModelButton(
+            ctrl,
+            theme,
+            l10n,
+            interrupted: hasInterrupted,
+          ),
+      ],
     );
   }
 
-  static const _p = SettingsTab.providers;
-  static const _a = SettingsTab.agent;
-  static const _u = SettingsTab.updates;
-  static const _providersTab = (L10nKey.settingsTabProviders, _p, null);
+  static const _p = SettingsTab.providers, _a = SettingsTab.agent;
+  static const _u = SettingsTab.updates, _t = SettingsTab.trust;
+  static const _prov = L10nKey.settingsTabProviders;
+  static const _providersTab = (_prov, _p, null);
+  static const _kPerm = L10nKey.chatFixToolPermissions;
+  static const _perms = (_kPerm, _a, 'agent.permissions');
+  static const _storage = (L10nKey.chatFixStorage, _u, 'updates.db_size');
+  static const _sync = (L10nKey.chatFixSyncSettings, _u, 'updates.sync');
+  static const _kWs = L10nKey.chatFixWorkspaceFolders;
   static const _kSettingsLinks = <String, (L10nKey, SettingsTab, String?)>{
-    'diag.crypto.vault_unavailable': (
-      L10nKey.settingsTabProviders,
-      _p,
-      'providers.enabled',
-    ),
-    'diag.network.destination_blocked': (
-      L10nKey.settingsTabProviders,
-      _p,
-      'providers.base_url',
-    ),
+    'diag.crypto.vault_unavailable': (_prov, _p, 'providers.enabled'),
+    'diag.network.destination_blocked': (_prov, _p, 'providers.base_url'),
     'diag.hooks.approval_required': (L10nKey.chatFixReviewHooks, _a, null),
     'diag.mcp.request_failed': (L10nKey.chatFixMcpServers, _a, 'agent.mcp'),
-    'diag.tool.path_denied': (
-      L10nKey.chatFixWorkspaceFolders,
-      _a,
-      'agent.workspace_dir',
-    ),
-    'diag.tool.tier_blocked': (
-      L10nKey.chatFixToolPermissions,
-      _a,
-      'agent.permissions',
-    ),
-    'diag.tool.approval_required': (
-      L10nKey.chatFixToolPermissions,
-      _a,
-      'agent.permissions',
-    ),
-    'diag.storage.disk_full': (L10nKey.chatFixStorage, _u, 'updates.db_size'),
-    'diag.storage.search_index_corrupt': (
-      L10nKey.chatFixStorage,
-      _u,
-      'updates.db_size',
-    ),
-    'diag.sync.conflict': (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
-    'diag.sync.failed': (L10nKey.chatFixSyncSettings, _u, 'updates.sync'),
-    'diag.wallet.check_unavailable': (
-      L10nKey.chatFixSpendingLimit,
-      SettingsTab.trust,
-      null,
-    ),
+    'diag.tool.path_denied': (_kWs, _a, 'agent.workspace_dir'),
+    'diag.tool.tier_blocked': _perms,
+    'diag.tool.approval_required': _perms,
+    'diag.storage.disk_full': _storage,
+    'diag.storage.search_index_corrupt': _storage,
+    'diag.sync.conflict': _sync,
+    'diag.sync.failed': _sync,
+    'diag.wallet.check_unavailable': (L10nKey.chatFixSpendingLimit, _t, null),
   };
 
   static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>

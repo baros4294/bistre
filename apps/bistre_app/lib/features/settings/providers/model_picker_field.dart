@@ -38,10 +38,9 @@ class ModelPickerField extends StatefulWidget {
   });
 
   final FolioController controller;
-  final String providerId;
+  final String providerId, placeholder;
   final TextEditingController textController;
   final FocusNode focusNode;
-  final String placeholder;
   final ValueChanged<String> onSelectedModel;
   final String? semanticsLabel;
 

@@ -61,15 +61,10 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final List<TurnTimelineStep> steps;
   final String liveThinking;
   final LiveTextRope? liveThinkingRope;
-  final int liveThinkingVersion;
+  final int liveThinkingVersion, totalDurationMs;
   final Object? liveThinkingStreamId;
-  final int totalDurationMs;
-  final bool isStreaming,
-      hasSignature,
-      autoCollapse,
-      renderMath,
-      foldCodeBlocks,
-      reduceMotionOverride;
+  final bool isStreaming, hasSignature, autoCollapse, renderMath;
+  final bool foldCodeBlocks, reduceMotionOverride;
   final Widget? liveStatusWidget;
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
@@ -94,8 +89,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   late bool _expanded = widget.isStreaming
       ? false
       : !widget.autoCollapse && (widget.steps.isNotEmpty || _hasLiveThinking);
-  bool _userToggled = false;
-  bool _showAllSteps = false;
+  bool _userToggled = false, _showAllSteps = false;
   List<TurnTimelineStep>? _headerSteps;
   Object? _headerKey;
   String? _cachedHeader;

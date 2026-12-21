@@ -23,9 +23,8 @@ class _StepMeta {
   });
 
   final List<_Call> calls;
-  final String resultCallId, resultName;
+  final String resultCallId, resultName, riskTier;
   final bool isError;
-  final String riskTier;
   final String? diffText, checkpointId;
   final int durationMs;
 

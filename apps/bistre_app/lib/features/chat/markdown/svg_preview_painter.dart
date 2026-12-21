@@ -189,8 +189,7 @@ class _PathReader {
   _PathReader(this._s);
 
   final String _s;
-  int _i = 0;
-  int _numbers = 0;
+  int _i = 0, _numbers = 0;
 
   static final RegExp _numberAt = RegExp(
     r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?',
@@ -254,8 +253,7 @@ class SafeSvgPreviewPainter extends CustomPainter {
   });
 
   final String svgSource;
-  final Color fallbackStroke;
-  final Color fallbackFill;
+  final Color fallbackStroke, fallbackFill;
 
   static final RegExp _tagPattern = RegExp(
     r'<(rect|circle|ellipse|line|polygon|polyline|path)\b([^>]*)/?>',

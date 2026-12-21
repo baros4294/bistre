@@ -159,17 +159,13 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   final ChunkedPendingQueue _pendingThinkingBuf = ChunkedPendingQueue();
   final ChunkedTextAccumulator _publishedText = ChunkedTextAccumulator();
   final ChunkedTextAccumulator _publishedThinking = ChunkedTextAccumulator();
-  int _textVersion = 0;
-  int _thinkingVersion = 0;
-  int _textWordCount = 0;
-  bool _textInWord = false;
+  int _textVersion = 0, _thinkingVersion = 0, _textWordCount = 0;
   int _thinkingWordCount = 0;
-  bool _thinkingInWord = false;
+  bool _textInWord = false, _thinkingInWord = false;
   int? _frameCallbackId;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
-  double _carryText = 0;
-  double _carryThinking = 0;
+  double _carryText = 0, _carryThinking = 0;
 
   static bool _never() => false;
 

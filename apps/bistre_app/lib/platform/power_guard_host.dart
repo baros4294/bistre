@@ -12,10 +12,8 @@ class AndroidPowerState {
     this.standbyBucket = 0,
   });
 
-  final bool fgsActive,
-      batteryUnrestricted,
-      backgroundRestricted,
-      notificationsEnabled;
+  final bool fgsActive, batteryUnrestricted, backgroundRestricted;
+  final bool notificationsEnabled;
 
   /// `UsageStatsManager.appStandbyBucket` (`40` = rare, `45` = restricted, `0` = unknown).
   final int standbyBucket;
