@@ -98,7 +98,9 @@ Future<void> hoverAndClickThreadDelete(
   );
   await mouse.moveTo(t.getCenter(row));
   await t.pump(const Duration(milliseconds: 200));
-  await t.tap(iconButtonByLabel(s.t(L10nKey.threadDelete)));
+  await t.tap(
+    iconButtonByLabel(s.l10n.t(L10nKey.threadDeleteNamed, {'title': title})),
+  );
   await t.pump();
 }
 
