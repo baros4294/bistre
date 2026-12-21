@@ -615,16 +615,6 @@ object SafWorkspaceMirror {
     fun findMirrorForTreeUri(context: Context, treeUri: String): String? =
         loadAllMirrorStates(context).firstOrNull { it.treeUri == treeUri }?.mirrorPath
 
-    fun mirrorStatusSummary(context: Context): List<Map<String, Any>> =
-        loadAllMirrorStates(context).map { state ->
-            mapOf(
-                "mirrorId" to state.mirrorId,
-                "treeUri" to state.treeUri,
-                "mirrorPath" to state.mirrorPath,
-                "trackedFiles" to state.files.size,
-            )
-        }
-
     /** Deletes orphaned Termux staging folders older than [maxAgeMs] (`A-016`). */
     fun pruneStaleTermuxStaging(context: Context, maxAgeMs: Long = 6L * 60L * 60L * 1000L) {
         val base = context.getExternalFilesDir(TERMUX_STAGING_DIR) ?: return
