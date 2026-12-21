@@ -55,15 +55,9 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
   final FolioOverlayController _menuCtrl = FolioOverlayController();
   final LayerLink _menuLink = LayerLink();
   final GlobalKey _menuKey = GlobalKey();
-  bool _menuOpen = false;
-
-  void _setMenuOpen(bool open) {
-    if (_menuOpen != open && mounted) setState(() => _menuOpen = open);
-    open ? _menuCtrl.show() : _menuCtrl.hide();
-  }
 
   void _runMenuAction(VoidCallback action) {
-    _setMenuOpen(false);
+    _menuCtrl.hide();
     action();
   }
 
@@ -73,13 +67,14 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
-    bool active = false,
+    bool? active,
     String? shortcutId,
   }) {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
-      active: active,
+      active: active ?? false,
+      toggled: active,
       semanticsLabel: label,
       tooltip: shortcutId == null
           ? null
@@ -178,12 +173,15 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       label,
       ctrl.shortcutFor('palette'),
     );
-    return FolioOverlay(
+    return anchoredPopoverTrigger(
+      key: const ValueKey<String>('chat_header_overflow'),
+      targetKey: _menuKey,
       controller: _menuCtrl,
+      link: _menuLink,
       overlayBuilder: (ctx) => BistreAnchoredPopover(
         anchorContext: _menuKey.currentContext ?? ctx,
         link: _menuLink,
-        onDismiss: () => _setMenuOpen(false),
+        onDismiss: _menuCtrl.hide,
         preferredWidth: textScaledWidth(ctx, 268),
         alignStart: false,
         preferBelow: true,
@@ -194,49 +192,46 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           builder: (c, _) => _buildMenuList(c, ctrl),
         ),
       ),
-      child: CompositedTransformTarget(
-        key: _menuKey,
-        link: _menuLink,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: SizedBox.square(
-            dimension: 34 * scale,
-            child: HoverHint(
-              message: tooltip,
-              child: PressFeedback(
-                child: BistreInteractive(
-                  semanticsLabel: label,
-                  excludeSemantics: true,
-                  onTap: () => _setMenuOpen(!_menuCtrl.isShowing),
-                  builder: (_, hovered, focused) {
-                    final fg = _menuOpen
-                        ? theme.accentBrass
-                        : (hovered ? theme.inkPrimary : theme.inkSecondary);
-                    final dot = DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: fg,
-                        shape: BoxShape.circle,
+      builder: (_, menuOpen) => TapTargetExpander(
+        minSize: minTapTarget,
+        child: SizedBox.square(
+          dimension: 34 * scale,
+          child: HoverHint(
+            message: tooltip,
+            child: PressFeedback(
+              child: BistreInteractive(
+                semanticsLabel: label,
+                expanded: menuOpen,
+                excludeSemantics: true,
+                onTap: _menuCtrl.toggle,
+                builder: (_, hovered, focused) {
+                  final fg = menuOpen
+                      ? theme.accentBrass
+                      : (hovered ? theme.inkPrimary : theme.inkSecondary);
+                  final dot = DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: fg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: SizedBox.square(dimension: 2.4 * scale),
+                  );
+                  return EaseDecoration(
+                    decoration: BoxDecoration(
+                      color: menuOpen || hovered ? theme.hoverTint : null,
+                      borderRadius: BistreRadius.control,
+                      border: focused
+                          ? Border.all(color: theme.accentBrass, width: 1.6)
+                          : null,
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 2.6 * scale,
+                        children: [dot, dot, dot],
                       ),
-                      child: SizedBox.square(dimension: 2.4 * scale),
-                    );
-                    return EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: _menuOpen || hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.control,
-                        border: focused
-                            ? Border.all(color: theme.accentBrass, width: 1.6)
-                            : null,
-                      ),
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 2.6 * scale,
-                          children: [dot, dot, dot],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

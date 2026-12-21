@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -60,7 +61,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.provider.model_required',
   };
 
-  final OverlayPortalController _modelPickerCtrl = OverlayPortalController();
+  final FolioOverlayController _modelPickerCtrl = FolioOverlayController();
   final LayerLink _modelPickerLink = LayerLink();
   final GlobalKey _modelPickerKey = GlobalKey();
 
@@ -109,8 +110,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     BistreThemeData theme,
     BistreLocalizationController l10n, {
     required bool interrupted,
-  }) => FolioOverlay(
+  }) => anchoredPopoverTrigger(
+    targetKey: _modelPickerKey,
     controller: _modelPickerCtrl,
+    link: _modelPickerLink,
     overlayBuilder: (_) => ModelPickerPopover(
       controller: ctrl,
       link: _modelPickerLink,
@@ -125,20 +128,17 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         ),
       ),
     ),
-    child: CompositedTransformTarget(
-      key: _modelPickerKey,
-      link: _modelPickerLink,
-      child: EngravedButton(
-        label: l10n.t(L10nKey.chatFixSwitchModel),
-        semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
-        compact: true,
-        trailing: BistreIcon(
-          BistreUiIcon.chevronDown,
-          size: 11,
-          color: theme.inkMuted,
-        ),
-        onPressed: _modelPickerCtrl.toggle,
+    builder: (_, open) => EngravedButton(
+      label: l10n.t(L10nKey.chatFixSwitchModel),
+      semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
+      expanded: open,
+      compact: true,
+      trailing: BistreIcon(
+        BistreUiIcon.chevronDown,
+        size: 11,
+        color: theme.inkMuted,
       ),
+      onPressed: _modelPickerCtrl.toggle,
     ),
   );
 

@@ -161,6 +161,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               onTap: _toggle,
               semanticsLabel: widget.spokenLabel ?? widget.summaryText,
               semanticsHint: hint,
+              expanded: _open,
               focusBorderRadius: BistreRadius.r6,
               builder: (_, hovered, _) => DecoratedBox(
                 decoration: bistreBox(

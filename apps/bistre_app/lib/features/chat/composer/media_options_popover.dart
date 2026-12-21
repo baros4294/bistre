@@ -546,6 +546,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   ) => _col([
     EngravedButton(
       label: l10n.t(L10nKey.chatMediaMoreOptions),
+      expanded: _moreOpen,
       compact: true,
       onPressed: () => setState(() => _moreOpen = !_moreOpen),
     ),
@@ -658,14 +659,10 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     L10nKey placeholderKey,
     ValueChanged<String> onApply, {
     int maxLines = 1,
-  }) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      InkText(l10n.t(title), role: InkTextRole.labelStrong),
-      const SizedBox(height: BistreSpacing.s4),
-      _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
-      const SizedBox(height: BistreSpacing.s12),
-    ],
-  );
+  }) => _col([
+    InkText(l10n.t(title), role: InkTextRole.labelStrong),
+    const SizedBox(height: BistreSpacing.s4),
+    _customApplyRow(l10n, field, placeholderKey, onApply, maxLines: maxLines),
+    const SizedBox(height: BistreSpacing.s12),
+  ]);
 }
