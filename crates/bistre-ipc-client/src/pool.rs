@@ -15,8 +15,6 @@ use bistre_protocol::{
     IPC_PROTOCOL_VERSION,
 };
 use parking_lot::Mutex;
-use serde::de::DeserializeOwned;
-use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::DaemonRelauncher;
@@ -24,120 +22,10 @@ use crate::client::{
     DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_OPEN, MAX_IPC_FRAME_BYTES, open_daemon_stream,
     read_ipc_frame_within, write_ipc_frame,
 };
-use crate::framing::{MAX_IPC_CHUNKS, MAX_RETAINED_FRAME_BUF_BYTES, decode_frame_header};
+pub use crate::pool_reader::PersistentFrameReader;
 use crate::relaunch::RelaunchCoordinator;
 
 const MUX_WRITE_QUEUE_CAP: usize = 64;
-
-/// Cancel-safe length-prefixed JSON frame reader safe for direct use inside `tokio::select!`.
-/// Supports inline frames (`<= 4 MiB`) and bounded chunked payloads (`<= 64 MiB`), releasing
-/// oversized buffers back to the allocator after each frame (`A-085`).
-#[derive(Debug, Default)]
-pub struct PersistentFrameReader {
-    len_buf: [u8; 4],
-    len_read: usize,
-    chunk_target: usize,
-    chunk_is_final: bool,
-    chunks_seen: usize,
-    body: Vec<u8>,
-    scratch: Vec<u8>,
-}
-
-impl PersistentFrameReader {
-    fn reset_after_frame(&mut self) {
-        self.len_read = 0;
-        self.chunk_target = 0;
-        self.chunk_is_final = false;
-        self.chunks_seen = 0;
-        if self.body.capacity() > MAX_RETAINED_FRAME_BUF_BYTES {
-            self.body = Vec::new();
-        } else {
-            self.body.clear();
-        }
-    }
-
-    /// Exposes retained body capacity for buffer-shrinking tests.
-    #[cfg(test)]
-    pub(crate) fn retained_capacity(&self) -> usize {
-        self.body.capacity()
-    }
-
-    async fn read_next_header<R: AsyncRead + Unpin>(
-        &mut self,
-        reader: &mut R,
-    ) -> BistreResult<bool> {
-        let unavail = || BistreError::new(DiagnosticKey::DaemonUnavailable);
-        while self.len_read < 4 {
-            let n = reader
-                .read(self.len_buf.get_mut(self.len_read..4).unwrap_or(&mut []))
-                .await
-                .map_err(|_| unavail())?;
-            if n == 0 {
-                return if self.len_read == 0 && self.body.is_empty() {
-                    Ok(false)
-                } else {
-                    Err(unavail())
-                };
-            }
-            self.len_read += n;
-        }
-        let header = decode_frame_header(u32::from_be_bytes(self.len_buf))?;
-        self.chunks_seen = self.chunks_seen.saturating_add(1);
-        let next_target = self.body.len().saturating_add(header.len);
-        if self.chunks_seen > MAX_IPC_CHUNKS || next_target > MAX_IPC_FRAME_BYTES {
-            self.reset_after_frame();
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "ipc_frame_too_large",
-            ));
-        }
-        self.chunk_target = next_target;
-        self.chunk_is_final = header.is_final;
-        self.len_read = 0;
-        Ok(true)
-    }
-
-    /// Reads the next complete frame (inline or chunked) without losing buffered bytes if
-    /// cancelled mid-poll. Returns `Ok(None)` on clean EOF between frames.
-    pub async fn read_next<R, T>(&mut self, reader: &mut R) -> BistreResult<Option<T>>
-    where
-        R: AsyncRead + Unpin,
-        T: DeserializeOwned,
-    {
-        let unavail = || BistreError::new(DiagnosticKey::DaemonUnavailable);
-        loop {
-            if self.chunk_target == 0 && !self.read_next_header(reader).await? {
-                return Ok(None);
-            }
-            if self.scratch.is_empty() {
-                self.scratch.resize(8 * 1024, 0);
-            }
-            while self.body.len() < self.chunk_target {
-                let want = (self.chunk_target - self.body.len()).min(self.scratch.len());
-                let n = reader
-                    .read(self.scratch.get_mut(..want).unwrap_or(&mut []))
-                    .await
-                    .map_err(|_| unavail())?;
-                if n == 0 {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::DaemonUnavailable,
-                        "ipc_short_frame",
-                    ));
-                }
-                self.body
-                    .extend_from_slice(self.scratch.get(..n).unwrap_or(&[]));
-            }
-            self.chunk_target = 0;
-            if self.chunk_is_final {
-                let decoded = serde_json::from_slice::<T>(&self.body).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_decode")
-                });
-                self.reset_after_frame();
-                return decoded.map(Some);
-            }
-        }
-    }
-}
 
 /// Transport-layer error split preserving `D5-6` non-replay semantics for mutating RPCs.
 #[derive(Debug)]
@@ -261,6 +149,7 @@ fn fail_all_pending(pending: &PendingMap, key: DiagnosticKey) {
 pub struct IpcMuxPool {
     endpoint: String,
     conn: tokio::sync::Mutex<Option<Arc<MuxConnection>>>,
+    active_conn: Mutex<Option<Arc<MuxConnection>>>,
     mux_unsupported: AtomicBool,
 }
 
@@ -278,6 +167,7 @@ impl IpcMuxPool {
         Self {
             endpoint,
             conn: tokio::sync::Mutex::new(None),
+            active_conn: Mutex::new(None),
             mux_unsupported: AtomicBool::new(false),
         }
     }
@@ -292,19 +182,44 @@ impl IpcMuxPool {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        let conn = loop {
+        // R2-E4/R2-F4: validate frame size locally before sending so an oversized request never
+        // tears down a healthy shared multiplexed connection.
+        let encoded_len = serde_json::to_vec(&request)
+            .map_err(|_| {
+                MuxCallError::NotSent(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    "ipc_encode",
+                ))
+            })?
+            .len();
+        if encoded_len > MAX_IPC_FRAME_BYTES {
+            return Err(MuxCallError::NotSent(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "ipc_frame_too_large",
+            )));
+        }
+        let (conn, resp_rx) = loop {
             match self.get_or_connect(coordinator, data_dir, relaunch).await? {
                 ConnectOutcome::SingleShot => {
                     return self
                         .call_single_shot(request, limit, coordinator, data_dir, relaunch)
                         .await;
                 }
-                ConnectOutcome::Mux(c) if c.is_alive() => break c,
-                ConnectOutcome::Mux(c) => self.evict_if_same(&c).await,
+                ConnectOutcome::Mux(c) => {
+                    // R2-F4: re-check `alive` under `pending.lock()` before inserting so a waiter
+                    // is never parked on a connection whose reader/writer already drained `pending`.
+                    let mut pending = c.pending.lock();
+                    if c.is_alive() {
+                        let (resp_tx, resp_rx) = oneshot::channel();
+                        pending.insert(request.request_id, resp_tx);
+                        drop(pending);
+                        break (c, resp_rx);
+                    }
+                    drop(pending);
+                    self.evict_if_same(&c).await;
+                }
             }
         };
-        let (resp_tx, resp_rx) = oneshot::channel();
-        conn.pending.lock().insert(request.request_id, resp_tx);
         self.write_and_await(conn, request, resp_rx, limit).await
     }
 
@@ -337,23 +252,49 @@ impl IpcMuxPool {
         limit: Duration,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
         let request_id = request.request_id;
+        let deadline = tokio::time::Instant::now() + limit;
         let unavailable = || BistreError::new(DiagnosticKey::DaemonUnavailable);
+        let timeout_err =
+            || BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout");
         let (written_tx, written_rx) = oneshot::channel();
         let frame = OutboundFrame {
             request,
             written_tx,
         };
-        if conn.outbound_tx.send(frame).await.is_err() {
-            conn.pending.lock().remove(&request_id);
-            self.evict_if_same(&conn).await;
-            return Err(MuxCallError::NotSent(unavailable()));
+        // R2-F4: wrap both channel enqueue and frame write completion inside `deadline` so a
+        // stalled peer never hangs a caller past `limit`.
+        match tokio::time::timeout_at(deadline, conn.outbound_tx.send(frame)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::NotSent(unavailable()));
+            }
+            Err(_) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::NotSent(timeout_err()));
+            }
         }
-        if let Err(err) = written_rx.await.unwrap_or_else(|_| Err(unavailable())) {
-            conn.pending.lock().remove(&request_id);
-            self.evict_if_same(&conn).await;
-            return Err(MuxCallError::Transport(err));
+        match tokio::time::timeout_at(deadline, written_rx).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(err))) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(err));
+            }
+            Ok(Err(_)) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(unavailable()));
+            }
+            Err(_) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(timeout_err()));
+            }
         }
-        let response = match tokio::time::timeout(limit, resp_rx).await {
+        let response = match tokio::time::timeout_at(deadline, resp_rx).await {
             Ok(Ok(Ok(resp))) => resp,
             Ok(Ok(Err(err))) => {
                 self.evict_if_same(&conn).await;
@@ -365,10 +306,7 @@ impl IpcMuxPool {
             }
             Err(_) => {
                 conn.pending.lock().remove(&request_id);
-                return Err(MuxCallError::Transport(BistreError::with_detail(
-                    DiagnosticKey::DaemonUnavailable,
-                    "ipc_timeout",
-                )));
+                return Err(MuxCallError::Transport(timeout_err()));
             }
         };
         validate_response(response, request_id)
@@ -445,6 +383,7 @@ impl IpcMuxPool {
         }
         let mux = MuxConnection::spawn(stream);
         *slot = Some(Arc::clone(&mux));
+        *self.active_conn.lock() = Some(Arc::clone(&mux));
         Ok(ConnectOutcome::Mux(mux))
     }
 
@@ -455,10 +394,18 @@ impl IpcMuxPool {
         {
             old.close();
         }
+        let mut active = self.active_conn.lock();
+        if active.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, dead)) {
+            *active = None;
+        }
     }
 
-    /// Closes any open persistent connection cleanly on engine shutdown or drop.
+    /// Closes any open persistent connection cleanly on engine shutdown or drop,
+    /// even if `self.conn` is contended by an in-flight connect (`R2-F4`).
     pub fn close_now(&self) {
+        if let Some(conn) = self.active_conn.lock().take() {
+            conn.close();
+        }
         if let Ok(mut slot) = self.conn.try_lock()
             && let Some(conn) = slot.take()
         {
@@ -488,3 +435,7 @@ fn validate_response(
     }
     Ok(response)
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;

@@ -562,10 +562,9 @@ impl LocalIpcEngine {
         P: Serialize,
         R: DeserializeOwned,
     {
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let request = DaemonRpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
-            request_id,
+            request_id: self.next_request_id.fetch_add(1, Ordering::Relaxed),
             method: method.to_owned(),
             params: to_payload(params).map_err(RpcCallError::Remote)?,
         };

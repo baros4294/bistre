@@ -170,17 +170,22 @@ impl StorageHandle {
         provider_meta_json: Option<String>,
         created_at_ms: i64,
     ) -> BistreResult<NodeRecord> {
+        if parent_id.trim().is_empty() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "empty_parent_id",
+            ));
+        }
         let sibling_id = Uuid::now_v7().to_string();
         self.write_node_change_tx(move |tx| {
             let (source_parent, source_created_ms, has_children) =
                 load_manual_continue_source(tx, &source_node_id, &thread_id)?;
 
             let committed = if has_children {
-                let effective_parent = (!parent_id.trim().is_empty()).then_some(parent_id.clone());
                 let sibling = NodeRecord {
                     id: sibling_id.clone(),
                     thread_id: thread_id.clone(),
-                    parent_id: effective_parent,
+                    parent_id: Some(parent_id.clone()),
                     role: NodeRole::Assistant,
                     content: content.clone(),
                     provider_meta_json: provider_meta_json.clone(),

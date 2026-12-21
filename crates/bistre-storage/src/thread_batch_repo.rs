@@ -139,7 +139,7 @@ impl StorageHandle {
         if ids.is_empty() {
             return Ok(0);
         }
-        let purge_ids = ids.clone();
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         let deleted = self.write_node_change(move |conn| {
             let tx = immediate_tx(conn)?;
             let mut count = 0u32;
@@ -152,11 +152,11 @@ impl StorageHandle {
                 crate::forensic_scrub::mark_forensic_scrub_pending(&tx)?;
             }
             tx.commit().map_err(map_sqlite_err)?;
+            for id in &ids {
+                event_ring.purge_thread(id);
+            }
             Ok(count)
         })?;
-        for id in &purge_ids {
-            self.event_ring.purge_thread(id);
-        }
         self.finish_node_delete(deleted > 0);
         Ok(deleted)
     }
