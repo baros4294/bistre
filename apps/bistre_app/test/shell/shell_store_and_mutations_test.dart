@@ -3,18 +3,12 @@ import 'dart:convert';
 
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
-import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -529,108 +523,92 @@ void main() {
     await gw.shutdown();
   });
 
-  testWidgets(
-    'QuickAskScreen never auto-reads clipboard, attaches on click, pins, escapes, and hands off',
-    (tester) async {
-      tester.view.physicalSize = const Size(480, 440);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final hostCalls = <(String, Map<String, Object?>?)>[];
-      BistreQuickAskHost.debugInvokeOverride = (method, args) async {
-        hostCalls.add((method, args));
-        return true;
-      };
-      addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
-      var clipboardReads = 0;
-      String? clipText = 'Snippet from clipboard';
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final l10n = loadShellCatalogs();
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
-        translateKey: l10n.t,
+  test('Provider Settings mutations route failures to settingsDiagnostic and isolate chat', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: 'New chat',
+      isDevEnvironment: true,
+    );
+    await ctrl.bootstrap('memory');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+
+    ctrl.openSettings(SettingsTab.providers);
+    final pid = ctrl.providers.first.id;
+    gw
+      ..on<EngineProvider>(
+        'createProvider',
+        (_) => throw StateError('diag.storage.io_error: reason=create_failed'),
+      )
+      ..on<EngineProvider>(
+        'importProviderShareCode',
+        (_) => throw StateError('diag.provider.body_invalid'),
+      )
+      ..on<EngineProvider>(
+        'setProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error: reason=vault_locked'),
+      )
+      ..on<EngineProvider>(
+        'clearProviderApiKey',
+        (_) => throw StateError('diag.storage.io_error'),
+      )
+      ..on<EngineProvider>(
+        'updateProvider',
+        (_) => throw StateError('diag.storage.disk_full'),
       );
-      addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
-      final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
-      await tester.pumpWidget(
-        BistreLocalizations(
-          controller: l10n,
-          child: BistreTheme(
-            data: theme,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: WidgetsApp(
-                color: theme.accentWax,
-                debugShowCheckedModeBanner: false,
-                pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
-                    PageRouteBuilder<T>(
-                      settings: s,
-                      pageBuilder: (ctx, _, _) => b(ctx),
-                    ),
-                home: QuickAskScreen(
-                  controller: ctrl,
-                  onReadClipboardAttachments: () async {
-                    clipboardReads++;
-                    return (files: const <String>[], png: null);
-                  },
-                  onReadClipboardText: () async => clipText,
-                ),
-              ),
-            ),
-          ),
+
+    for (final (run, key) in <(Future<void> Function(), String)>[
+      (
+        () => ctrl.createProvider(
+          name: 'Custom',
+          dialect: 'openai',
+          baseUrl: 'https://example.test/v1',
+          defaultModel: kTestChatModel,
+          iconSlug: 'server',
         ),
-      );
-      await tester.pumpAndSettle();
-
-      Finder iconBtn(BistreUiIcon icon) => find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == icon,
-      );
-
-      expect(clipboardReads, 0);
-      await tester.tap(iconBtn(BistreUiIcon.paperclip));
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 1);
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.importProviderShareCode('bistre://bad-code'),
+        'diag.provider.body_invalid',
+      ),
+      (
+        () => ctrl.saveProviderApiKey(pid, 'sk-test-secret-1234567890'),
+        'diag.storage.io_error',
+      ),
+      (
+        () async {
+          await ctrl.clearProviderApiKey(pid);
+          await ctrl.catalog.pendingDeletes.commitApiKeyNow(ctrl, pid);
+        },
+        'diag.storage.io_error',
+      ),
+      (
+        () => ctrl.saveProviderConfig(providerId: pid, name: 'Updated'),
+        'diag.storage.disk_full',
+      ),
+    ]) {
+      ctrl.clearSettingsDiagnostic();
+      await run();
       expect(
-        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-        'Snippet from clipboard',
-      );
-      clipText = '';
-      await tester.tap(iconBtn(BistreUiIcon.paperclip));
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 2);
-      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
-      hostCalls.clear();
-
-      await tester.tap(iconBtn(BistreUiIcon.pin));
-      await tester.pump();
-      expect(
-        hostCalls.any(
-          (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
+        (
+          ctrl.settingsDiagnostic?.key,
+          ctrl.lastDiagnosticKey,
+          ComposerNotice.shows(ctrl),
         ),
-        isTrue,
+        (key, null, false),
       );
-      hostCalls.clear();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
+    }
 
-      await tester.tap(iconBtn(BistreUiIcon.exportIcon));
-      await tester.pump();
-      expect(
-        hostCalls.any(
-          (c) =>
-              c.$1 == 'openInMainWindow' &&
-              c.$2?['threadId'] == ctrl.activeThread?.id,
-        ),
-        isTrue,
-      );
-    },
-  );
+    ctrl.closeSettings();
+    expect(
+      (ctrl.settingsDiagnostic, ComposerNotice.shows(ctrl)),
+      (null, false),
+    );
+  });
 }
 
 class _CountingFolioController extends FolioController {

@@ -13,6 +13,7 @@ import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -617,6 +618,64 @@ void main() {
         expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    'Mobile SettingsErrorBanner renders with live region and clears on subsequent success',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, layout: ShellLayout.phone, (s) async {
+          final ctrl = s.controller;
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final pid = ctrl.providers.first.id;
+          var shouldFail = true;
+          s.gateway.on<EngineProvider>('setProviderApiKey', (_) {
+            if (shouldFail) {
+              throw StateError(
+                'diag.storage.io_error: reason=vault_write_failed',
+              );
+            }
+            return ctrl.providers.first;
+          });
+
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+
+          shouldFail = false;
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isTrue,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+          expect(
+            (ctrl.settingsDiagnostic, ctrl.lastDiagnosticKey),
+            (null, null),
+          );
+        });
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

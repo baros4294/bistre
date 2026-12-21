@@ -117,56 +117,40 @@ class BistreQuickAskHost {
     return () => _openThreadFromQuickAskListeners.remove(callback);
   }
 
-  static Future<bool> showQuickAskWindow({String? activationToken}) async {
-    if (debugInvokeOverride == null &&
-        !Platform.isWindows &&
-        !Platform.isLinux) {
-      return false;
-    }
-    return _invoke<bool>(
-      'showQuickAskWindow',
-      args: <String, Object?>{
-        if (activationToken != null && activationToken.isNotEmpty)
-          'activationToken': activationToken,
-      },
-      fallback: false,
-    );
-  }
+  static bool get _canInvoke =>
+      debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
 
-  static Future<bool> hideQuickAskWindow() async {
-    if (debugInvokeOverride == null &&
-        !Platform.isWindows &&
-        !Platform.isLinux) {
-      return false;
-    }
-    return _invoke<bool>('hideQuickAskWindow', fallback: false);
-  }
+  static Future<bool> showQuickAskWindow({String? activationToken}) =>
+      !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>(
+          'showQuickAskWindow',
+          args: <String, Object?>{
+            if (activationToken != null && activationToken.isNotEmpty)
+              'activationToken': activationToken,
+          },
+          fallback: false,
+        );
 
-  static Future<bool> setQuickAskPinned(bool pinned) async {
-    if (debugInvokeOverride == null &&
-        !Platform.isWindows &&
-        !Platform.isLinux) {
-      return false;
-    }
-    return _invoke<bool>(
-      'setQuickAskPinned',
-      args: <String, Object?>{'pinned': pinned},
-      fallback: false,
-    );
-  }
+  static Future<bool> hideQuickAskWindow() => !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>('hideQuickAskWindow', fallback: false);
 
-  static Future<bool> openInMainWindow({String? threadId}) async {
-    if (debugInvokeOverride == null &&
-        !Platform.isWindows &&
-        !Platform.isLinux) {
-      return false;
-    }
-    return _invoke<bool>(
-      'openInMainWindow',
-      args: <String, Object?>{'threadId': threadId ?? ''},
-      fallback: false,
-    );
-  }
+  static Future<bool> setQuickAskPinned(bool pinned) => !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>(
+          'setQuickAskPinned',
+          args: <String, Object?>{'pinned': pinned},
+          fallback: false,
+        );
+
+  static Future<bool> openInMainWindow({String? threadId}) => !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>(
+          'openInMainWindow',
+          args: <String, Object?>{'threadId': threadId ?? ''},
+          fallback: false,
+        );
 
   static Future<QuickAskWindowBounds?> readQuickAskBounds() async {
     if (!Platform.isWindows && !Platform.isLinux) return null;
