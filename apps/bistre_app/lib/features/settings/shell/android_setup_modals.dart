@@ -12,7 +12,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-Future<void> _pushSetupModal(
+/// Pushes an opaque-free modal route backed by [BistreModalDialog].
+Future<void> pushSettingsModal(
   BuildContext context,
   Widget Function(VoidCallback onClose) buildModal,
 ) => Navigator.of(context).push<void>(
@@ -29,7 +30,7 @@ Future<void> _pushSetupModal(
 Future<void> showAndroidPhoneUseSetupModal(
   BuildContext context, {
   required FolioController controller,
-}) => _pushSetupModal(
+}) => pushSettingsModal(
   context,
   (onClose) =>
       _AndroidPhoneUseSetupModal(controller: controller, onClose: onClose),
@@ -40,7 +41,7 @@ Future<void> showAndroidTermuxSetupModal(
   BuildContext context, {
   required FolioController controller,
   bool showReinstallHint = false,
-}) => _pushSetupModal(
+}) => pushSettingsModal(
   context,
   (onClose) => _AndroidTermuxSetupModal(
     controller: controller,
@@ -49,7 +50,8 @@ Future<void> showAndroidTermuxSetupModal(
   ),
 );
 
-Widget _buildSetupDialog(
+/// Shared scrollable [BistreModalDialog] layout for settings modals.
+Widget buildSettingsModalDialog(
   BuildContext context, {
   required FolioController controller,
   required String title,
@@ -110,7 +112,7 @@ class _AndroidPhoneUseSetupModal extends StatelessWidget {
         final a11y = controller.androidAccessibilityStatus;
         final showRestrictedNote =
             a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
-        return _buildSetupDialog(
+        return buildSettingsModalDialog(
           context,
           controller: controller,
           title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
@@ -206,7 +208,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             status.installed &&
             status.permissionDeclared &&
             !status.permissionGranted;
-        return _buildSetupDialog(
+        return buildSettingsModalDialog(
           context,
           controller: widget.controller,
           title: l10n.t(L10nKey.settingsAgentTermuxModalTitle),

@@ -310,9 +310,23 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }
   }
 
-  Future<void> addMcpServer(EngineMcpServerConfig server) {
-    catalog.mcpServers = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    return _persistMcpServers(toast: L10nKey.toastSettingsSaved);
+  Future<void> addMcpServer(EngineMcpServerConfig server) async {
+    final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
+    final payload = jsonEncode(
+      wire.map((s) => s.toJson()).toList(growable: false),
+    );
+    if (await persistControllerKv(
+      this,
+      'agent.mcp_servers',
+      payload,
+      savedToastKey: L10nKey.toastSettingsSaved,
+    )) {
+      catalog.mcpServers = <EngineMcpServerConfig>[
+        ...catalog.mcpServers,
+        server.withoutPlaintextEnv(),
+      ];
+      notify(StoreMask.catalog);
+    }
   }
 
   Future<void> setMcpServerEnabled(String serverId, bool enabled) {

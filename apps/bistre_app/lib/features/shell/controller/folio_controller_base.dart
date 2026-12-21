@@ -422,6 +422,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> setWorkspaceRootPath(String path);
   Future<void> setWebSearchEndpoint(String endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server);
+  Future<bool> setMcpToken(String serverId, String token);
   void closeAttachmentPreview();
   void closePinnedPanel();
   void closeTurnDetails();

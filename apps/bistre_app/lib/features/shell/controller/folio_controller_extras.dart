@@ -15,6 +15,7 @@ import '../../chat/composer/media_options_control.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
+import 'mcp_json_import.dart';
 import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 
@@ -347,57 +348,35 @@ mixin FolioExtrasMixin on FolioControllerBase {
     }
   }
 
+  /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
+  /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
+  Future<int> importMcpJsonText(String rawJson) async {
+    try {
+      final entries = parseMcpJsonEntries(rawJson);
+      if (entries.isEmpty) return 0;
+      for (final entry in entries) {
+        await addMcpServer(entry.server);
+        final token = entry.bearerToken;
+        if (token != null &&
+            token.isNotEmpty &&
+            catalog.mcpServers.any((s) => s.id == entry.server.id)) {
+          await setMcpToken(entry.server.id, token);
+        }
+      }
+      showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
+      return entries.length;
+    } catch (e) {
+      noteNonFatal('mcp_import', e);
+      return 0;
+    }
+  }
+
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
   Future<int> importMcpJsonFile(String filePath) async {
     try {
       final file = File(filePath);
       final raw = await readFileStringCapped(file, kMaxMcpConfigBytes);
-      final decoded = jsonDecode(raw);
-      final imported = <EngineMcpServerConfig>[];
-      void parseEntry(String name, Map<String, Object?> obj) {
-        final url = (obj['url'] as String? ?? '').trim();
-        final cmd = Platform.isAndroid
-            ? ''
-            : (obj['command'] as String? ?? '').trim();
-        final rawArgs = obj['args'];
-        final argList = rawArgs is List<Object?>
-            ? rawArgs.whereType<String>().toList(growable: false)
-            : const <String>[];
-        if (url.isEmpty && cmd.isEmpty) return;
-        imported.add(
-          EngineMcpServerConfig(
-            id: 'mcp_imp_${DateTime.now().microsecondsSinceEpoch}_${imported.length}',
-            name: name.trim().isEmpty ? 'Imported MCP' : name.trim(),
-            transport: url.isNotEmpty ? 'http' : 'stdio',
-            url: url,
-            command: cmd,
-            args: argList,
-            enabled: false,
-          ),
-        );
-      }
-
-      if (decoded is Map<String, Object?>) {
-        final servers = decoded['mcpServers'] ?? decoded['servers'];
-        if (servers is Map<String, Object?>) {
-          for (final e in servers.entries) {
-            if (e.value is Map<String, Object?>) {
-              parseEntry(e.key, e.value! as Map<String, Object?>);
-            }
-          }
-        }
-      } else if (decoded is List<Object?>) {
-        for (final item in decoded.whereType<Map<String, Object?>>()) {
-          parseEntry(item['name'] as String? ?? '', item);
-        }
-      }
-      for (final srv in imported) {
-        await addMcpServer(srv);
-      }
-      if (imported.isNotEmpty) {
-        showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-      }
-      return imported.length;
+      return await importMcpJsonText(raw);
     } catch (e) {
       noteNonFatal('mcp_import', e);
       return 0;
