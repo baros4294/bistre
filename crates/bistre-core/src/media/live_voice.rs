@@ -115,33 +115,12 @@ impl LiveVoiceManager {
         let sid = session_id.clone();
         let mut sessions = lock_or_recover(&self.sessions, "live_voice_sessions");
         let handle = tokio::spawn(async move {
-            emit(
-                &events_tx,
-                EngineEvent::LiveVoiceState {
-                    session_id: sid.clone(),
-                    state: "connecting".to_owned(),
-                    detail: None,
-                },
-            );
+            emit_live_state(&events_tx, &sid, "connecting", None);
             let res = run_live_voice_ws(&sid, cfg, rx, &events_tx).await;
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
             match res {
-                Ok(()) => emit(
-                    &events_tx,
-                    EngineEvent::LiveVoiceState {
-                        session_id: sid,
-                        state: "closed".to_owned(),
-                        detail: None,
-                    },
-                ),
-                Err(err) => emit(
-                    &events_tx,
-                    EngineEvent::LiveVoiceState {
-                        session_id: sid,
-                        state: "error".to_owned(),
-                        detail: Some(err.to_string()),
-                    },
-                ),
+                Ok(()) => emit_live_state(&events_tx, &sid, "closed", None),
+                Err(err) => emit_live_state(&events_tx, &sid, "error", Some(err.to_string())),
             }
         });
         sessions.insert(session_id.clone(), ActiveLiveSession { tx, handle });
@@ -474,14 +453,7 @@ impl LiveStreamState {
         }
         if !self.speaking {
             self.speaking = true;
-            emit(
-                events_tx,
-                EngineEvent::LiveVoiceState {
-                    session_id: session_id.to_owned(),
-                    state: "speaking".to_owned(),
-                    detail: None,
-                },
-            );
+            emit_live_state(events_tx, session_id, "speaking", None);
         }
         let wav = wrap_pcm16_as_wav(pcm_slice, self.sample_rate_hz);
         emit(
@@ -534,14 +506,7 @@ impl LiveStreamState {
         self.pcm_buf.clear();
         if self.speaking {
             self.speaking = false;
-            emit(
-                events_tx,
-                EngineEvent::LiveVoiceState {
-                    session_id: session_id.to_owned(),
-                    state: "listening".to_owned(),
-                    detail: None,
-                },
-            );
+            emit_live_state(events_tx, session_id, "listening", None);
         }
     }
 
@@ -558,14 +523,7 @@ impl LiveStreamState {
             if cancel_remote_response {
                 self.pending_cancel_response = true;
             }
-            emit(
-                events_tx,
-                EngineEvent::LiveVoiceState {
-                    session_id: session_id.to_owned(),
-                    state: "interrupted".to_owned(),
-                    detail: None,
-                },
-            );
+            emit_live_state(events_tx, session_id, "interrupted", None);
         }
     }
 
@@ -657,14 +615,7 @@ where
     if let Some(b) = billing.as_mut() {
         b.mark_connected();
     }
-    emit(
-        events_tx,
-        EngineEvent::LiveVoiceState {
-            session_id: session_id.to_owned(),
-            state: "listening".to_owned(),
-            detail: None,
-        },
-    );
+    emit_live_state(events_tx, session_id, "listening", None);
 
     let (reader, mut writer) = tokio::io::split(stream);
     let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
@@ -708,4 +659,20 @@ where
         b.settle_if_connected();
     }
     result
+}
+
+fn emit_live_state(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    session_id: &str,
+    state: &str,
+    detail: Option<String>,
+) {
+    emit(
+        events_tx,
+        EngineEvent::LiveVoiceState {
+            session_id: session_id.to_owned(),
+            state: state.to_owned(),
+            detail,
+        },
+    );
 }

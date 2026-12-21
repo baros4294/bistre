@@ -429,44 +429,33 @@ impl VideoApi {
         prompt: &str,
         frames: &[&str],
     ) -> (&'static str, Value) {
+        let frame_entries = |role_key: &str| -> Vec<Value> {
+            frames
+                .iter()
+                .zip(["first_frame", "last_frame"])
+                .map(|(url, role)| {
+                    json!({
+                        "type": "image_url",
+                        "image_url": { "url": url },
+                        role_key: role,
+                    })
+                })
+                .collect()
+        };
         match self {
             Self::Videos => {
                 let mut body = json!({ "model": model, "prompt": prompt });
-                if let Some(first) = frames.first() {
-                    let mut list = vec![json!({
-                        "type": "image_url",
-                        "image_url": { "url": first },
-                        "frame_type": "first_frame",
-                    })];
-                    if let Some(last) = frames.get(1) {
-                        list.push(json!({
-                            "type": "image_url",
-                            "image_url": { "url": last },
-                            "frame_type": "last_frame",
-                        }));
-                    }
-                    if let Some(obj) = body.as_object_mut() {
-                        obj.insert("frame_images".to_owned(), Value::Array(list));
-                    }
+                let list = frame_entries("frame_type");
+                if !list.is_empty()
+                    && let Some(obj) = body.as_object_mut()
+                {
+                    obj.insert("frame_images".to_owned(), Value::Array(list));
                 }
                 ("/videos", body)
             }
             Self::Tasks => {
                 let mut content = vec![json!({ "type": "text", "text": prompt })];
-                if let Some(first) = frames.first() {
-                    content.push(json!({
-                        "type": "image_url",
-                        "image_url": { "url": first },
-                        "role": "first_frame",
-                    }));
-                }
-                if let Some(last) = frames.get(1) {
-                    content.push(json!({
-                        "type": "image_url",
-                        "image_url": { "url": last },
-                        "role": "last_frame",
-                    }));
-                }
+                content.extend(frame_entries("role"));
                 (
                     "/contents/generations/tasks",
                     json!({ "model": model, "content": content }),

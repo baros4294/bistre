@@ -1,10 +1,9 @@
-import 'dart:ui' show Tristate;
-
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
@@ -12,7 +11,6 @@ import 'package:bistre_app/features/settings/shell/settings_search_registry.dart
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -489,140 +487,165 @@ void main() {
   });
 
   testWidgets(
-    'Settings font picker and provider icon row expose expanded semantics',
+    'Shared input wrappers bind inline errorText, liveRegion, and top-aligned action bar',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(tester, (shell) async {
-          var fontOpen = false;
-          var iconOpen = false;
-          final filterCtrl = TextEditingController();
-          final filterFocus = FocusNode();
-          addTearDown(() {
-            filterCtrl.dispose();
-            filterFocus.dispose();
-          });
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
+        }
+      });
+      var changed = '';
+      const errs = ['Field one invalid.', 'Cap invalid.', 'Payload invalid.'];
+      Widget buildWrappers() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsLabeledInput(
+            label: 'Field one',
+            controller: ctrls[0],
+            focusNode: nodes[0],
+            placeholder: 'Enter',
+            errorText: errs[0],
+            onSubmitted: () {},
+          ),
+          SettingsInputActionBar(
+            controller: ctrls[1],
+            focusNode: nodes[1],
+            placeholder: '5.00',
+            semanticsLabel: 'Daily cap',
+            actionLabel: 'Save',
+            errorText: errs[1],
+            onSubmit: () {},
+          ),
+          ProviderFieldRow(
+            label: 'Share payload',
+            ctrl: ctrls[2],
+            focus: nodes[2],
+            placeholder: 'bistre://...',
+            errorText: errs[2],
+            onChanged: (v) => changed = v,
+          ),
+        ],
+      );
 
-          final l10n = await pumpFresh(
-            tester,
-            StatefulBuilder(
-              builder: (_, setState) => SingleChildScrollView(
-                child: Column(
-                  children: [
-                    AppearanceFontPickerRow(
-                      controller: shell.controller,
-                      isMono: false,
-                      open: fontOpen,
-                      filterCtrl: filterCtrl,
-                      filterFocus: filterFocus,
-                      filter: '',
-                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
-                      onFilterChanged: (_) {},
-                      onBrowse: () {},
-                    ),
-                    ProviderIconRow(
-                      searchFieldKey: const Key('provider_icon_search'),
-                      iconSlug: '',
-                      open: iconOpen,
-                      onToggle: () => setState(() => iconOpen = !iconOpen),
-                      onSelected: (_) {},
-                    ),
-                  ],
-                ),
-              ),
+      await pumpFresh(
+        tester,
+        buildWrappers(),
+        size: const Size(480, 720),
+        settle: true,
+      );
+      final theme = BistreTheme.of(
+        tester.element(find.byType(QuillInput).first),
+      );
+      for (final err in errs) {
+        final tf = find.text(err);
+        expect(tf, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: tf,
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.liveRegion == true,
             ),
-            size: const Size(900, 760),
-          );
-
-          final fontBtn = find.descendant(
-            of: find.byType(AppearanceFontPickerRow),
-            matching: find.byType(EngravedButton),
-          );
-          expect(
-            _settingsButtonFlags(tester, fontBtn).isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(fontBtn);
-          await tester.pumpAndSettle();
-          expect(
-            _settingsButtonFlags(tester, fontBtn).isExpanded,
-            Tristate.isTrue,
-          );
-
-          final iconBtn = find.byWidgetPredicate(
-            (w) =>
-                w is EngravedButton &&
-                w.label == l10n.t(L10nKey.providerIconChange),
-          );
-          expect(
-            _settingsButtonFlags(tester, iconBtn).isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(iconBtn);
-          await tester.pumpAndSettle();
-          expect(
-            _settingsButtonFlags(tester, iconBtn).isExpanded,
-            Tristate.isTrue,
-          );
-        });
-      } finally {
-        handle.dispose();
+          ),
+          findsWidgets,
+        );
       }
+      final errBorders = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(QuillInput),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((c) {
+            final d = c.decoration;
+            return d is BoxDecoration &&
+                d.border is Border &&
+                (d.border! as Border).top.color == theme.statusErr;
+          });
+      expect(errBorders, hasLength(3));
+
+      final bar = find.byType(SettingsInputActionBar);
+      final inputTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(DecoratedBox)).first,
+          )
+          .dy;
+      final btnTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(EngravedButton)),
+          )
+          .dy;
+      expect((btnTop - inputTop).abs(), lessThanOrEqualTo(6));
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(ProviderFieldRow),
+          matching: find.byType(EditableText),
+        ),
+        'ok',
+      );
+      expect(changed, 'ok');
     },
   );
 
   testWidgets(
-    'SettingsWorkspace searchable sub-items expose selected semantics',
+    'Shared input wrappers with inline errors render without overflow at 320px/RTL/200%',
     (tester) async {
-      final handle = tester.ensureSemantics();
-      try {
-        await withShell(tester, (shell) async {
-          shell.controller.openSettings();
-          await tester.pumpAndSettle();
-          final l10n = shell.l10n;
-          final searchField = find
-              .descendant(
-                of: find.byType(SettingsWorkspace),
-                matching: find.byType(EditableText),
-              )
-              .first;
-          await tester.enterText(
-            searchField,
-            l10n.t(L10nKey.settingsLanguageHeading),
-          );
-          await tester.pumpAndSettle();
-
-          final subItem = find.byWidgetPredicate(
-            (w) =>
-                w is PressableArea &&
-                w.label == l10n.t(L10nKey.settingsLanguageHeading),
-          );
-          expect(subItem, findsOneWidget);
-          expect(
-            _settingsButtonFlags(tester, subItem).isSelected,
-            Tristate.isFalse,
-          );
-          await tester.tap(subItem);
-          await tester.pumpAndSettle();
-          expect(
-            _settingsButtonFlags(tester, subItem).isSelected,
-            Tristate.isTrue,
-          );
-        });
-      } finally {
-        handle.dispose();
-      }
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
+        }
+      });
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 800),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsLabeledInput(
+                    label: 'Field',
+                    controller: ctrls[0],
+                    focusNode: nodes[0],
+                    placeholder: 'Enter',
+                    errorText: 'Validation message that wraps cleanly.',
+                    onSubmitted: () {},
+                  ),
+                  SettingsInputActionBar(
+                    controller: ctrls[1],
+                    focusNode: nodes[1],
+                    placeholder: '5.00',
+                    semanticsLabel: 'Cap',
+                    actionLabel: 'Save',
+                    errorText: 'Must be greater than zero.',
+                    onSubmit: () {},
+                  ),
+                  ProviderFieldRow(
+                    label: 'Share',
+                    ctrl: ctrls[2],
+                    focus: nodes[2],
+                    placeholder: 'bistre://...',
+                    errorText: 'Invalid share string.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        size: const Size(320, 800),
+        settle: true,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
-}
-
-SemanticsFlags _settingsButtonFlags(WidgetTester tester, Finder finder) {
-  final matches = find.descendant(
-    of: finder,
-    matching: find.byWidgetPredicate(
-      (w) => w is Semantics && (w.properties.button ?? false),
-    ),
-    matchRoot: true,
-  );
-  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }

@@ -381,3 +381,55 @@ async fn notify_cron_scheduler_wakes_waiter_immediately() {
             .is_ok()
     );
 }
+
+#[test]
+fn poll_due_cron_jobs_with_next_due_returns_earliest_enabled_deadline() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let now = utc(2026, 6, 1, 10, 0);
+    storage.upsert_cron_job(sample_job("Due", "every 5m", "Run now", now - 1_000))?;
+    storage.upsert_cron_job(sample_job("Soon", "every 10m", "Run soon", now + 120_000))?;
+    let mut disabled = sample_job("Disabled", "every 1m", "Skip", now + 10_000);
+    disabled.enabled = false;
+    storage.upsert_cron_job(disabled)?;
+
+    let outcome = poll_due_cron_jobs_with_next_due(&storage, now)?;
+    assert_eq!(outcome.due_jobs.len(), 1);
+    assert_eq!(outcome.next_due_ms, Some(now + 120_000));
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn prune_completed_cron_worktrees_runs_off_worker_and_skips_write_when_unchanged()
+-> TestResult {
+    let data = tempdir()?;
+    let src = tempdir()?;
+    bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
+    let storage = StorageHandle::open(data.path().join("cron.sqlite"))?;
+
+    let wt = create_isolated_cron_worktree(&storage, data.path(), src.path(), "j0", "t0").await?;
+    let writes_before = storage.write_commit_count();
+
+    // Quiescing the SQLite read pool blocks any read until `quiesce` is dropped by the
+    // concurrent async task. If `prune_completed_cron_worktrees` ran SQLite reads on this
+    // `current_thread` async worker, it would deadlock until the timeout.
+    let quiesce = storage.quiesce_read_pool();
+    let prune_fut = prune_completed_cron_worktrees(&storage, data.path(), MAX_SCHEDULED_WORKTREES);
+    let release_fut = async move {
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        drop(quiesce);
+    };
+    let (removed_res, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async move {
+        tokio::join!(prune_fut, release_fut)
+    })
+    .await?;
+    assert_eq!(removed_res?, 0);
+    assert_eq!(
+        storage.write_commit_count(),
+        writes_before,
+        "prune must perform zero SQLite writes when removed == 0"
+    );
+    assert!(std::fs::symlink_metadata(&wt).is_ok());
+    Ok(())
+}
