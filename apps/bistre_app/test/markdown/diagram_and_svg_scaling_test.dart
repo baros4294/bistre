@@ -1,19 +1,68 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_diagram_model.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller_models.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
+
+Widget _withKeyboardHost(Widget child) => Shortcuts(
+  shortcuts: WidgetsApp.defaultShortcuts,
+  child: Actions(
+    actions: WidgetsApp.defaultActions,
+    child: FocusScope(
+      autofocus: true,
+      child: FocusTraversalGroup(child: child),
+    ),
+  ),
+);
+
+List<SemanticsNode> _collectSemantics(WidgetTester tester) {
+  final root =
+      tester.binding.renderViews.first.owner?.semanticsOwner?.rootSemanticsNode;
+  final out = <SemanticsNode>[];
+  void walk(SemanticsNode node) {
+    out.add(node);
+    node.visitChildren((child) {
+      walk(child);
+      return true;
+    });
+  }
+
+  if (root != null) walk(root);
+  return out;
+}
+
+bool _hasFocusRing(WidgetTester tester, Finder scope) {
+  const theme = BistreThemeData.warmSepia;
+  return tester
+      .widgetList<DecoratedBox>(
+        find.descendant(of: scope, matching: find.byType(DecoratedBox)),
+      )
+      .any((box) {
+        final dec = box.decoration;
+        if (dec is! BoxDecoration || dec.border is! Border) return false;
+        final top = (dec.border! as Border).top;
+        return top.width == 2 && top.color == theme.accentBrass;
+      });
+}
 
 const double _kMaxLinearRatio = 6.0;
 
@@ -286,5 +335,275 @@ sequenceDiagram
         );
       }
     });
+  });
+
+  group('non-text content alternatives and keyboard horizontal scrollers', () {
+    testWidgets(
+      'MermaidCanvasView and SVG preview expose localized image labels',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final l10n = loadShellCatalogs();
+          expect(
+            extractSvgAccessibleLabel(
+              '<svg><title>Flow &amp; Map</title><desc>Details</desc></svg>',
+              'fallback',
+            ),
+            'Flow & Map',
+          );
+          expect(
+            extractSvgAccessibleLabel(
+              '<svg><desc>Only description</desc></svg>',
+              'fallback',
+            ),
+            'Only description',
+          );
+          expect(
+            extractSvgAccessibleLabel('<svg><rect/></svg>', 'fallback'),
+            'fallback',
+          );
+
+          await pumpThemed(
+            tester,
+            SingleChildScrollView(
+              child: MarkdownFolioView(
+                markdown: '''
+```mermaid
+flowchart TD
+  A[Start] --> B[End]
+```
+
+```svg
+<svg viewBox="0 0 100 100"><title>Signal chart</title><rect x="0" y="0" width="50" height="50"/></svg>
+```
+''',
+                onCopyCode: (_) {},
+              ),
+            ),
+            size: const Size(520, 800),
+            withOverlay: false,
+            settle: true,
+          );
+
+          await tester.tap(find.text(l10n.t(L10nKey.chatSvgPreview)));
+          await tester.pumpAndSettle();
+
+          final imageLabels = <String>[
+            for (final n in _collectSemantics(tester))
+              if (n.getSemanticsData().flagsCollection.isImage) n.label,
+          ];
+          expect(
+            imageLabels,
+            contains(
+              l10n.t(L10nKey.chatMermaidA11ySummary, <String, Object?>{
+                'kind': l10n.t(L10nKey.chatMermaidKindFlowchartTd),
+                'nodes': 2,
+                'edges': 1,
+              }),
+            ),
+          );
+          expect(imageLabels, contains('Signal chart'));
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets('AttachmentViewerModal exposes filename and image semantics', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final dir = Directory.systemTemp.createTempSync('bistre_a11y_img_');
+        addTearDown(() async {
+          PaintingBinding.instance.imageCache.clear();
+          await tester.runAsync(() async {
+            await Future<void>.delayed(Duration.zero);
+            if (dir.existsSync()) dir.deleteSync(recursive: true);
+          });
+        });
+        final png = File('${dir.path}${Platform.pathSeparator}diagram.png')
+          ..writeAsBytesSync(base64Decode(kTinyPngBase64));
+        await tester.runAsync(() async {
+          await pumpAttachmentViewer(
+            tester,
+            ComposerAttachment(
+              id: 'img-1',
+              name: 'diagram.png',
+              mimeType: 'image/png',
+              path: png.path,
+              sizeBytes: png.lengthSync(),
+              isImage: true,
+            ),
+          );
+        });
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump();
+          final raw = find.byType(RawImage);
+          if (raw.evaluate().isNotEmpty &&
+              tester.widget<RawImage>(raw.first).image != null) {
+            break;
+          }
+        }
+        final viewerImageLabels = <String>[
+          for (final n in _collectSemantics(tester))
+            if (n.getSemanticsData().flagsCollection.isImage) n.label,
+        ];
+        expect(viewerImageLabels, contains('diagram.png'));
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets(
+      'FocusableHorizontalScroller accepts Tab focus only when overflowing and scrolls with Left, Right, Home, and End',
+      (tester) async {
+        final wideCtrl = ScrollController();
+        final narrowCtrl = ScrollController();
+        addTearDown(() {
+          wideCtrl.dispose();
+          narrowCtrl.dispose();
+        });
+
+        await pumpThemed(
+          tester,
+          _withKeyboardHost(
+            SizedBox(
+              width: 240,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  FocusableHorizontalScroller(
+                    controller: narrowCtrl,
+                    child: const SizedBox(width: 120, height: 24),
+                  ),
+                  FocusableHorizontalScroller(
+                    controller: wideCtrl,
+                    child: const SizedBox(width: 900, height: 24),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          size: const Size(320, 400),
+          withOverlay: false,
+          settle: true,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(
+          _hasFocusRing(tester, find.byType(FocusableHorizontalScroller).last),
+          isTrue,
+        );
+        expect(
+          _hasFocusRing(tester, find.byType(FocusableHorizontalScroller).first),
+          isFalse,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(wideCtrl.offset, greaterThan(0));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.pumpAndSettle();
+        expect(wideCtrl.offset, closeTo(wideCtrl.position.maxScrollExtent, 1));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(wideCtrl.offset, lessThan(wideCtrl.position.maxScrollExtent));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.pumpAndSettle();
+        expect(wideCtrl.offset, closeTo(0, 1));
+      },
+    );
+
+    testWidgets(
+      'wide GfmTableCard, MarkdownCodeCard, MermaidCanvasView, and MathFolioView scroll via keyboard',
+      (tester) async {
+        await tester.runAsync(() async {
+          final file =
+              File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
+              ? File('assets/fonts/noto-sans-math-regular.ttf')
+              : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
+          await MathFontGate.ensureLoaded(
+            source: Future<ByteData>.value(
+              ByteData.sublistView(file.readAsBytesSync()),
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+        });
+        await tester.pump();
+
+        final overrides = CodeWrapOverrides();
+        addTearDown(overrides.dispose);
+        final wideLine = 'final longIdentifier = "${'x' * 120}";';
+        await pumpThemed(
+          tester,
+          _withKeyboardHost(
+            CodeWrapScope(
+              wrapByDefault: false,
+              overrides: overrides,
+              child: SingleChildScrollView(
+                child: SizedBox(
+                  width: 320,
+                  child: MarkdownFolioView(
+                    markdown:
+                        '''
+| ColA | ColB | ColC | ColD | ColE |
+| - | - | - | - | - |
+| LongValueAlpha12345 | LongValueBeta12345 | LongValueGamma12345 | LongValueDelta12345 | LongValueEpsilon12345 |
+
+```dart
+$wideLine
+```
+
+```mermaid
+flowchart LR
+  A[First Node] --> B[Second Node] --> C[Third Node] --> D[Fourth Node] --> E[Fifth Node]
+```
+
+\$\$a_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15}\$\$
+''',
+                    onCopyCode: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+          size: const Size(320, 900),
+          withOverlay: false,
+          settle: true,
+        );
+
+        final scrollers = find.byType(FocusableHorizontalScroller);
+        expect(scrollers, findsNWidgets(4));
+        for (var i = 0; i < 4; i++) {
+          final scroller = scrollers.at(i);
+          final focusNode = tester
+              .widget<FocusableActionDetector>(
+                find.descendant(
+                  of: scroller,
+                  matching: find.byType(FocusableActionDetector),
+                ),
+              )
+              .focusNode!;
+          expect(focusNode.canRequestFocus, isTrue);
+          focusNode.requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.end);
+          await tester.pumpAndSettle();
+          final scrollView = tester.widget<SingleChildScrollView>(
+            find.descendant(
+              of: scroller,
+              matching: find.byType(SingleChildScrollView),
+            ),
+          );
+          expect(scrollView.controller!.offset, greaterThan(0));
+        }
+      },
+    );
   });
 }

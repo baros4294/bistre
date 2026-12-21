@@ -1,14 +1,13 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart'
-    show bidiIsolateAuto, bidiIsolateLtr;
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_inline_parser.dart' show MdInline, MdLinkDef, MdText;
 import 'svg_preview_painter.dart';
 
@@ -28,7 +27,6 @@ InlineSpan isolateMarkdownLink(
   List<MdInline> children,
   List<InlineSpan> spans,
   TextStyle style,
-  TapGestureRecognizer recognizer,
 ) {
   final isLtr =
       children.length == 1 &&
@@ -37,10 +35,9 @@ InlineSpan isolateMarkdownLink(
   return TextSpan(
     text: isLtr ? _kBidiLri : _kBidiFsi,
     style: style,
-    recognizer: recognizer,
     children: <InlineSpan>[
       ...spans,
-      TextSpan(text: _kBidiPdi, style: style, recognizer: recognizer),
+      TextSpan(text: _kBidiPdi, style: style),
     ],
   );
 }
@@ -99,6 +96,37 @@ const int kCodeChunkLines = 8;
 /// long fences keep `<= ~25` composited layers while never repainting frozen prefix buckets.
 const int _kChunksPerRepaintBucket = 8;
 
+final RegExp _kSvgLabelRe = RegExp(
+  r'<(title|desc)\b[^>]*>([\s\S]*?)</\1>',
+  caseSensitive: false,
+);
+final RegExp _kXmlTagRe = RegExp(r'<[^>]*>');
+final RegExp _kWhitespaceRe = RegExp(r'\s+');
+
+/// Extracts a concise accessible label from `<title>` or `<desc>` in [svgSource],
+/// falling back to [fallback] when neither contains visible text.
+String extractSvgAccessibleLabel(String svgSource, String fallback) {
+  String? desc;
+  for (final match in _kSvgLabelRe.allMatches(svgSource)) {
+    final text = (match.group(2) ?? '')
+        .replaceAll(_kXmlTagRe, ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll(_kWhitespaceRe, ' ')
+        .trim();
+    if (text.isEmpty) continue;
+    final clipped = text.length > 160
+        ? text.substring(0, 160).trimRight()
+        : text;
+    if (match.group(1)!.toLowerCase() == 'title') return clipped;
+    desc ??= clipped;
+  }
+  return desc ?? fallback;
+}
+
 /// SVG diagram preview widget rendered when a fenced `svg` block toggles preview on.
 class _CodeSvgPreview extends StatelessWidget {
   const _CodeSvgPreview({required this.svgSource});
@@ -108,17 +136,27 @@ class _CodeSvgPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final label = extractSvgAccessibleLabel(
+      svgSource,
+      l10n.t(L10nKey.chatSvgA11yFallback),
+    );
     return Padding(
       padding: const EdgeInsetsDirectional.all(14),
       child: SizedBox(
         height: 220,
-        child: CustomPaint(
-          painter: SafeSvgPreviewPainter(
-            svgSource: svgSource,
-            fallbackStroke: theme.inkPrimary,
-            fallbackFill: theme.accentBrass,
+        child: Semantics(
+          container: true,
+          image: true,
+          label: label,
+          child: CustomPaint(
+            painter: SafeSvgPreviewPainter(
+              svgSource: svgSource,
+              fallbackStroke: theme.inkPrimary,
+              fallbackFill: theme.accentBrass,
+            ),
+            size: const Size(double.infinity, 220),
           ),
-          size: const Size(double.infinity, 220),
         ),
       ),
     );

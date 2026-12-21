@@ -653,6 +653,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               policy: ResizeImagePolicy.fit,
             ),
             fit: BoxFit.contain,
+            semanticLabel: att.name.trim().isNotEmpty
+                ? att.name.trim()
+                : l10n.t(L10nKey.viewerImageFallback),
             errorBuilder: (_, _, _) =>
                 _note(theme, l10n.t(L10nKey.viewerNoPreview)),
           ),
@@ -668,13 +671,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     return FutureBuilder<(String, bool)?>(
       future: text,
       builder: (context, snap) {
-        if (snap.hasError) {
-          return _note(theme, l10n.t(L10nKey.viewerNoPreview));
-        }
         if (snap.connectionState != ConnectionState.done) {
           return const SizedBox(height: 48);
         }
-        final data = snap.data;
+        final data = snap.hasError ? null : snap.data;
         if (data == null) {
           return _note(theme, l10n.t(L10nKey.viewerNoPreview));
         }

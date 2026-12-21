@@ -1837,6 +1837,26 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.mermaid.a11y_summary": {
+      "message": "{kind} diagram, {nodes} nodes, {edges} edges",
+      "context": "Screen reader summary for a rendered Mermaid diagram",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "kind": {
+          "type": "string",
+          "example": "Flowchart (top-down)"
+        },
+        "nodes": {
+          "type": "int",
+          "example": "4"
+        },
+        "edges": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.mermaid.copy_source": {
       "message": "Copy Mermaid",
       "context": "Action button to copy diagram source code",
@@ -2264,6 +2284,13 @@
           "example": "85 words · 5s"
         }
       }
+    },
+    "chat.svg.a11y_fallback": {
+      "message": "SVG image preview",
+      "context": "Screen reader fallback label for an SVG preview without title or description",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
     },
     "chat.svg.preview": {
       "message": "Preview",
@@ -10422,6 +10449,13 @@
       "context": "Copies the picture shown in the file viewer to the clipboard",
       "tone": "concise_action",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.image_fallback": {
+      "message": "Image attachment",
+      "context": "Screen reader fallback label for an image attachment without a filename",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "viewer.no_preview": {

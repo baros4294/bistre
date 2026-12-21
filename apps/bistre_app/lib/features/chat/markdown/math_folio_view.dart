@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
@@ -114,8 +115,7 @@ class _MathFolioViewState extends State<MathFolioView> {
         child: Row(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              child: FocusableHorizontalScroller(
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
                   child: rendered,
@@ -507,12 +507,12 @@ String _renderInlineMath(String tex) {
   // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
   out = out.replaceAllMapped(_kTexSupPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSuperscripts);
+    final mapped = _toUnicodeScript(body, _kSupFrom, _kSupTo);
     return mapped ?? '^${m.group(1) != null ? '{$body}' : body}';
   });
   out = out.replaceAllMapped(_kTexSubPattern, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSubscripts);
+    final mapped = _toUnicodeScript(body, _kSubFrom, _kSubTo);
     return mapped ?? '_${m.group(1) != null ? '{$body}' : body}';
   });
   return out
@@ -522,95 +522,22 @@ String _renderInlineMath(String tex) {
       .trim();
 }
 
-String? _toUnicodeScript(String raw, Map<String, String> table) {
+String? _toUnicodeScript(String raw, String from, String to) {
   final buf = StringBuffer();
   for (var i = 0; i < raw.length; i++) {
     final ch = raw[i];
     if (ch == ' ') continue;
-    final mapped = table[ch];
-    if (mapped == null) return null;
-    buf.write(mapped);
+    final idx = from.indexOf(ch);
+    if (idx < 0) return null;
+    buf.write(to[idx]);
   }
   return buf.isEmpty ? null : buf.toString();
 }
 
-const Map<String, String> _kSuperscripts = <String, String>{
-  '0': '⁰',
-  '1': '¹',
-  '2': '²',
-  '3': '³',
-  '4': '⁴',
-  '5': '⁵',
-  '6': '⁶',
-  '7': '⁷',
-  '8': '⁸',
-  '9': '⁹',
-  '+': '⁺',
-  '-': '⁻',
-  '=': '⁼',
-  '(': '⁽',
-  ')': '⁾',
-  'n': 'ⁿ',
-  'i': 'ⁱ',
-  'a': 'ᵃ',
-  'b': 'ᵇ',
-  'c': 'ᶜ',
-  'd': 'ᵈ',
-  'e': 'ᵉ',
-  'f': 'ᶠ',
-  'g': 'ᵍ',
-  'h': 'ʰ',
-  'j': 'ʲ',
-  'k': 'ᵏ',
-  'l': 'ˡ',
-  'm': 'ᵐ',
-  'o': 'ᵒ',
-  'p': 'ᵖ',
-  'r': 'ʳ',
-  's': 'ˢ',
-  't': 'ᵗ',
-  'u': 'ᵘ',
-  'v': 'ᵛ',
-  'w': 'ʷ',
-  'x': 'ˣ',
-  'y': 'ʸ',
-  'z': 'ᶻ',
-};
-
-const Map<String, String> _kSubscripts = <String, String>{
-  '0': '₀',
-  '1': '₁',
-  '2': '₂',
-  '3': '₃',
-  '4': '₄',
-  '5': '₅',
-  '6': '₆',
-  '7': '₇',
-  '8': '₈',
-  '9': '₉',
-  '+': '₊',
-  '-': '₋',
-  '=': '₌',
-  '(': '₍',
-  ')': '₎',
-  'a': 'ₐ',
-  'e': 'ₑ',
-  'h': 'ₕ',
-  'i': 'ᵢ',
-  'j': 'ⱼ',
-  'k': 'ₖ',
-  'l': 'ₗ',
-  'm': 'ₘ',
-  'n': 'ₙ',
-  'o': 'ₒ',
-  'p': 'ₚ',
-  'r': 'ᵣ',
-  's': 'ₛ',
-  't': 'ₜ',
-  'u': 'ᵤ',
-  'v': 'ᵥ',
-  'x': 'ₓ',
-};
+const String _kSupFrom = '0123456789+-=()niabcdefghjklmoprstuvwxyz';
+const String _kSupTo = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ';
+const String _kSubFrom = '0123456789+-=()aehijklmnoprstuvx';
+const String _kSubTo = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
 
 final RegExp _kTextMacroPattern = RegExp(
   r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',

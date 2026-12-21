@@ -332,85 +332,19 @@ bool _usesHashComments(String lang) =>
 bool _usesDashComments(String lang) =>
     lang == 'sql' || lang == 'lua' || lang == 'haskell' || lang == 'hs';
 
-const Set<String> _kHashCommentLanguages = <String>{
-  'py',
-  'python',
-  'sh',
-  'bash',
-  'zsh',
-  'shell',
-  'yaml',
-  'yml',
-  'toml',
-  'rb',
-  'ruby',
-  'perl',
-  'pl',
-  'r',
-  'dockerfile',
-  'makefile',
-  'make',
-  'cmake',
-  'ini',
-  'conf',
-  'powershell',
-  'ps1',
-  'pwsh',
-  'nix',
-  'elixir',
-  'ex',
-  'coffee',
-};
+final Set<String> _kHashCommentLanguages =
+    'py python sh bash zsh shell yaml yml toml rb ruby perl pl r dockerfile '
+            'makefile make cmake ini conf powershell ps1 pwsh nix elixir ex coffee'
+        .split(' ')
+        .toSet();
 
-const Set<String> _codeKeywords = <String>{
-  'pub',
-  'fn',
-  'let',
-  'mut',
-  'const',
-  'static',
-  'struct',
-  'enum',
-  'impl',
-  'trait',
-  'match',
-  'if',
-  'else',
-  'for',
-  'while',
-  'loop',
-  'return',
-  'async',
-  'await',
-  'use',
-  'mod',
-  'where',
-  'class',
-  'final',
-  'void',
-  'var',
-  'import',
-  'export',
-  'from',
-  'def',
-  'function',
-  'type',
-  'interface',
-  'true',
-  'false',
-  'null',
-  'None',
-  'self',
-  'this',
-  'super',
-  'PRAGMA',
-  'SELECT',
-  'FROM',
-  'WHERE',
-  'INSERT',
-  'UPDATE',
-  'DELETE',
-};
+final Set<String> _codeKeywords =
+    'pub fn let mut const static struct enum impl trait match if else for while '
+            'loop return async await use mod where class final void var import '
+            'export from def function type interface true false null None self '
+            'this super PRAGMA SELECT FROM WHERE INSERT UPDATE DELETE'
+        .split(' ')
+        .toSet();
 
 bool _isTypeToken(String token, int first) {
   if (first >= 0x41 && first <= 0x5A) return true;

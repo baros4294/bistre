@@ -227,8 +227,15 @@ void main() {
         ),
         locale: 'ar',
       );
-      final rich = tester.widget<RichText>(find.byType(RichText).first);
-      final plain = rich.text.toPlainText();
+      final plain = tester
+          .widgetList<RichText>(
+            find.descendant(
+              of: find.byType(MarkdownFolioView),
+              matching: find.byType(RichText),
+            ),
+          )
+          .map((w) => w.text.toPlainText())
+          .join(' ');
       expect(plain, contains('\u2068رابط عربي\u2069'));
       expect(plain, isNot(contains('\u2066رابط عربي\u2069')));
       expect(plain, contains('\u2066https://example.test/api\u2069'));

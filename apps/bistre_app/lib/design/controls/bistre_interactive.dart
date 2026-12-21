@@ -19,6 +19,7 @@ class BistreInteractive extends StatefulWidget {
     this.toggled,
     this.expanded,
     this.inMutuallyExclusiveGroup,
+    this.link = false,
     this.excludeSemantics = false,
     this.enabled = true,
     this.autofocus = false,
@@ -49,6 +50,7 @@ class BistreInteractive extends StatefulWidget {
   final bool? toggled;
   final bool? expanded;
   final bool? inMutuallyExclusiveGroup;
+  final bool link;
   final bool excludeSemantics;
   final bool enabled;
   final bool autofocus;
@@ -115,7 +117,8 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       );
     }
     return Semantics(
-      button: true,
+      button: !widget.link,
+      link: widget.link,
       enabled: active,
       selected: widget.selected,
       checked: widget.checked,
@@ -158,6 +161,8 @@ class PressableArea extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
     this.expanded,
     this.selected,
+    this.link = false,
+    this.excludeSemantics = false,
   });
 
   final String label;
@@ -166,15 +171,19 @@ class PressableArea extends StatelessWidget {
   final BorderRadius borderRadius;
   final bool? expanded;
   final bool? selected;
+  final bool link;
+  final bool excludeSemantics;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return BistreInteractive(
+      link: link,
       onTap: onPressed,
       semanticsLabel: label,
       expanded: expanded,
       selected: selected,
+      excludeSemantics: excludeSemantics,
       showDefaultFocusRing: false,
       pressScale: 1.0,
       builder: (_, _, focused) => DecoratedBox(
