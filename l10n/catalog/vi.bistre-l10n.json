@@ -2161,7 +2161,7 @@
       "placeholders": {}
     },
     "chat.peek.signature_verified": {
-      "message": "Suy luận đã ký",
+      "message": "Suy nghĩ đã xác minh",
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
@@ -3788,7 +3788,7 @@
       "placeholders": {}
     },
     "notice.heal.strip_reply_prefill": {
-      "message": "Đã bỏ qua phần điền sẵn câu trả lời vì mô hình này không hỗ trợ.",
+      "message": "Đã bỏ qua phần mở đầu câu trả lời vì mô hình này không hỗ trợ.",
       "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -5057,7 +5057,7 @@
       "placeholders": {}
     },
     "settings.agent.termux_modal_play_note": {
-      "message": "Bản Termux đã cài không khai báo quyền RUN_COMMAND. Hãy cài Termux từ F-Droid hoặc GitHub.",
+      "message": "Bản Termux đã cài không có quyền chạy lệnh. Hãy cài Termux từ F-Droid hoặc GitHub.",
       "context": "Explains Termux build lacks RUN_COMMAND and to install from F-Droid or GitHub",
       "tone": "calm_editorial",
       "max_chars": 220,
@@ -5169,14 +5169,14 @@
       "placeholders": {}
     },
     "settings.agent.transport_http": {
-      "message": "HTTP truyền dòng",
+      "message": "Máy chủ web (HTTP)",
       "context": "MCP server transport option: Streamable HTTP",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.transport_stdio": {
-      "message": "Stdio",
+      "message": "Lệnh cục bộ",
       "context": "MCP server transport option: standard I/O process",
       "tone": "concise_action",
       "max_chars": 20,
@@ -6517,7 +6517,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "Lõi v{version} · Schema v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
+      "message": "Lõi v{version} · Định dạng lưu trữ v{schema} · {threads} chat · {nodes} tin nhắn · Đang chạy: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -6545,7 +6545,7 @@
       }
     },
     "settings.engine.telemetry": {
-      "message": "Không thu thập dữ liệu · Khóa API mã hóa cục bộ · SQLite ngoại tuyến",
+      "message": "Không thu thập dữ liệu · Khóa API mã hóa cục bộ · Lưu trữ cục bộ ngoại tuyến",
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7650,7 +7650,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "Giao thức & xác thực",
+      "message": "Định dạng API & xác thực",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -10768,7 +10768,7 @@
       "placeholders": {}
     },
     "tool.name.subagent": {
-      "message": "Tác nhân phụ",
+      "message": "Trợ lý phụ",
       "context": "Short display label for a delegated subagent call",
       "tone": "concise_action",
       "max_chars": 32,

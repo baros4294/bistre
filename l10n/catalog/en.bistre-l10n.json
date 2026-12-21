@@ -2161,7 +2161,7 @@
       "placeholders": {}
     },
     "chat.peek.signature_verified": {
-      "message": "Signed reasoning",
+      "message": "Verified thinking",
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
@@ -3177,7 +3177,7 @@
       "placeholders": {}
     },
     "diag.daemon.unavailable": {
-      "message": "Background daemon unavailable. Running directly inside the app.",
+      "message": "Background service unavailable. Running directly inside the app.",
       "context": "Diagnostic message when desktop daemon IPC falls back to in-process",
       "tone": "calm_editorial",
       "max_chars": 100,
@@ -3788,7 +3788,7 @@
       "placeholders": {}
     },
     "notice.heal.strip_reply_prefill": {
-      "message": "Assistant reply prefill was omitted because this model does not support it.",
+      "message": "Starting reply text was omitted because this model does not support it.",
       "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -5057,7 +5057,7 @@
       "placeholders": {}
     },
     "settings.agent.termux_modal_play_note": {
-      "message": "Installed Termux does not declare RUN_COMMAND. Install Termux from F-Droid or GitHub instead.",
+      "message": "Installed Termux does not include the command-running permission. Install Termux from F-Droid or GitHub instead.",
       "context": "Explains Termux build lacks RUN_COMMAND and to install from F-Droid or GitHub",
       "tone": "calm_editorial",
       "max_chars": 220,
@@ -5169,14 +5169,14 @@
       "placeholders": {}
     },
     "settings.agent.transport_http": {
-      "message": "Streamable HTTP",
+      "message": "Web server (HTTP)",
       "context": "MCP server transport option: Streamable HTTP",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.transport_stdio": {
-      "message": "Stdio",
+      "message": "Local command",
       "context": "MCP server transport option: standard I/O process",
       "tone": "concise_action",
       "max_chars": 20,
@@ -6517,7 +6517,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "Core v{version} · Schema v{schema} · {threads, plural, one{1 chat} other{{threads} chats}} · {nodes, plural, one{1 message} other{{nodes} messages}} · Active: {runs}",
+      "message": "Core v{version} · Storage format v{schema} · {threads, plural, one{1 chat} other{{threads} chats}} · {nodes, plural, one{1 message} other{{nodes} messages}} · Active: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -6545,7 +6545,7 @@
       }
     },
     "settings.engine.telemetry": {
-      "message": "Zero telemetry · Encrypted local API keys · Offline SQLite storage",
+      "message": "Zero telemetry · Encrypted local API keys · Offline local storage",
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7650,7 +7650,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "Protocol & authentication",
+      "message": "API format & authentication",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 37,
@@ -9621,7 +9621,7 @@
       "placeholders": {}
     },
     "studio.bg_tasks.daemon_badge": {
-      "message": "Daemon",
+      "message": "Background service",
       "context": "Badge on a persistent background server or watcher task",
       "tone": "concise_action",
       "max_chars": 20,
@@ -10709,14 +10709,14 @@
       "placeholders": {}
     },
     "tool.name.glob": {
-      "message": "Glob",
+      "message": "Find files",
       "context": "Short display label for the file pattern search tool",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "tool.name.grep": {
-      "message": "Grep",
+      "message": "Search files",
       "context": "Short display label for the content search tool",
       "tone": "concise_action",
       "max_chars": 24,
@@ -10768,7 +10768,7 @@
       "placeholders": {}
     },
     "tool.name.subagent": {
-      "message": "Subagent",
+      "message": "Helper",
       "context": "Short display label for a delegated subagent call",
       "tone": "concise_action",
       "max_chars": 32,

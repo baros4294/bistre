@@ -2161,7 +2161,7 @@
       "placeholders": {}
     },
     "chat.peek.signature_verified": {
-      "message": "تفكير موقّع",
+      "message": "تفكير موثّق",
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
@@ -3788,7 +3788,7 @@
       "placeholders": {}
     },
     "notice.heal.strip_reply_prefill": {
-      "message": "تم استبعاد التعبئة المسبقة للرد لأن هذا النموذج لا يدعمها.",
+      "message": "تم تجاوز نص بداية الرد لأن هذا النموذج لا يدعمه.",
       "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -5057,7 +5057,7 @@
       "placeholders": {}
     },
     "settings.agent.termux_modal_play_note": {
-      "message": "نسخة Termux المثبتة لا تعلن عن إذن RUN_COMMAND. ثبّت Termux من F-Droid أو GitHub.",
+      "message": "نسخة Termux المثبتة لا تتضمن إذن تشغيل الأوامر. ثبّت Termux من F-Droid أو GitHub.",
       "context": "Explains Termux build lacks RUN_COMMAND and to install from F-Droid or GitHub",
       "tone": "calm_editorial",
       "max_chars": 220,
@@ -5169,14 +5169,14 @@
       "placeholders": {}
     },
     "settings.agent.transport_http": {
-      "message": "HTTP متدفق",
+      "message": "خادم ويب (HTTP)",
       "context": "MCP server transport option: Streamable HTTP",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.transport_stdio": {
-      "message": "Stdio",
+      "message": "أمر محلي",
       "context": "MCP server transport option: standard I/O process",
       "tone": "concise_action",
       "max_chars": 20,
@@ -6517,7 +6517,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "النواة v{version} · المخطط v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
+      "message": "النواة v{version} · تنسيق التخزين v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -6545,7 +6545,7 @@
       }
     },
     "settings.engine.telemetry": {
-      "message": "دون تتبع · مفاتيح مشفرة محلياً · تخزين SQLite دون اتصال",
+      "message": "دون تتبع · مفاتيح مشفرة محلياً · تخزين محلي دون اتصال",
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7650,7 +7650,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "البروتوكول والتوثيق",
+      "message": "صيغة API والمصادقة",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -10768,7 +10768,7 @@
       "placeholders": {}
     },
     "tool.name.subagent": {
-      "message": "وكيل فرعي",
+      "message": "مساعد",
       "context": "Short display label for a delegated subagent call",
       "tone": "concise_action",
       "max_chars": 32,

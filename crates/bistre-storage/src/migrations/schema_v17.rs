@@ -3,10 +3,8 @@
 //! Tracks provider-side ephemeral uploaded `file_id`s in `pending_remote_deletions` so interrupted
 //! runs, cancelled uploads, or transient provider errors never strand remote files across restarts.
 
-use std::path::Path;
-
 use bistre_protocol::BistreResult;
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use uuid::Uuid;
 
 use crate::StorageHandle;
@@ -38,18 +36,6 @@ pub struct PendingRemoteDeletion {
     pub attempts: u32,
     pub next_retry_at_ms: i64,
     pub created_at_ms: i64,
-}
-
-/// Runs the idempotent `v16 -> v17` migration step when `current_v < 17`.
-pub(crate) fn apply_if_needed(
-    conn: &mut Connection,
-    db_path: &Path,
-    current_v: u32,
-) -> BistreResult<()> {
-    if current_v < 17 {
-        crate::schema::run_tx_migration(conn, db_path, 17, "v16_to_v17", apply_v16_to_v17_tx)?;
-    }
-    Ok(())
 }
 
 /// Applies the idempotent `v16 -> v17` migration inside the caller's `BEGIN IMMEDIATE` transaction.
