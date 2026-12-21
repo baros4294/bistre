@@ -316,6 +316,7 @@ class InspectorActionsSection extends StatelessWidget {
     final canMutate = !controller.isStreaming && hasNodes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         EngravedButton(
           label: l10n.t(L10nKey.chatCompactAction),
@@ -331,7 +332,6 @@ class InspectorActionsSection extends StatelessWidget {
               ? () => unawaited(controller.compactActiveThread())
               : null,
         ),
-        const SizedBox(height: 8),
         EngravedButton(
           label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
           compact: true,
@@ -344,17 +344,17 @@ class InspectorActionsSection extends StatelessWidget {
               ? () => unawaited(controller.summarizeIntoNewChat())
               : null,
         ),
-        const SizedBox(height: 12),
         InkText(
           l10n.t(L10nKey.chatInspectorExportSection),
           role: InkTextRole.captionMeta,
         ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < ChatExportFormat.values.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          _exportBtn(l10n, ChatExportFormat.values[i]),
-        ],
-        const SizedBox(height: 12),
+        for (final fmt in ChatExportFormat.values)
+          EngravedButton(
+            label: l10n.t(fmt.inspectorKey),
+            compact: true,
+            leading: BistreIcon(fmt.icon, size: 13),
+            onPressed: () => fmt.run(l10n, controller),
+          ),
         // Clearing cannot be undone: the first press asks, the second clears.
         BistreTwoPressConfirmButton.labeled(
           key: ValueKey<String?>(controller.activeThread?.id),
@@ -368,12 +368,4 @@ class InspectorActionsSection extends StatelessWidget {
       ],
     );
   }
-
-  Widget _exportBtn(BistreLocalizationController l10n, ChatExportFormat fmt) =>
-      EngravedButton(
-        label: l10n.t(fmt.inspectorKey),
-        compact: true,
-        leading: BistreIcon(fmt.icon, size: 13),
-        onPressed: () => fmt.run(l10n, controller),
-      );
 }

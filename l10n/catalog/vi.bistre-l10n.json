@@ -1634,6 +1634,181 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.cubed": {
+      "message": "{base} lập phương",
+      "context": "Screen reader announcement for a mathematical expression raised to the third power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.formula_fallback": {
+      "message": "biểu thức toán học",
+      "context": "Fallback screen reader label when a math formula has no spoken text",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.math.spoken.fraction": {
+      "message": "{numerator} trên {denominator}",
+      "context": "Screen reader announcement for a simple mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "b"
+        }
+      }
+    },
+    "chat.math.spoken.fraction_nested": {
+      "message": "phân số, {numerator} trên {denominator}, hết phân số",
+      "context": "Screen reader announcement with explicit boundaries for a nested or compound mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a plus b"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "c"
+        }
+      }
+    },
+    "chat.math.spoken.matrix": {
+      "message": "ma trận {rows} nhân {columns}: {content}",
+      "context": "Screen reader announcement for a mathematical matrix with dimensions and row contents",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "rows": {
+          "type": "int",
+          "example": "2"
+        },
+        "columns": {
+          "type": "int",
+          "example": "2"
+        },
+        "content": {
+          "type": "string",
+          "example": "row 1: a, b; row 2: c, d"
+        }
+      }
+    },
+    "chat.math.spoken.matrix_row": {
+      "message": "hàng {index}: {cells}",
+      "context": "Screen reader announcement for a single row inside a mathematical matrix",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "1"
+        },
+        "cells": {
+          "type": "string",
+          "example": "a, b"
+        }
+      }
+    },
+    "chat.math.spoken.script_both": {
+      "message": "{base} chỉ số dưới {index}, mũ {exponent}",
+      "context": "Screen reader announcement for a math symbol with both subscript and superscript",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt": {
+      "message": "căn bậc hai của {radicand}",
+      "context": "Screen reader announcement for a simple square root expression",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt_nested": {
+      "message": "căn bậc hai của {radicand}, hết căn",
+      "context": "Screen reader announcement with explicit ending boundary for a compound or nested square root",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "a plus b"
+        }
+      }
+    },
+    "chat.math.spoken.squared": {
+      "message": "{base} bình phương",
+      "context": "Screen reader announcement for a mathematical expression raised to the second power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.subscript": {
+      "message": "{base} chỉ số dưới {index}",
+      "context": "Screen reader announcement for a mathematical base with a subscript",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        }
+      }
+    },
+    "chat.math.spoken.superscript": {
+      "message": "{base} mũ {exponent}",
+      "context": "Screen reader announcement for a mathematical base raised to an exponent",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "n"
+        }
+      }
+    },
     "chat.media.background": {
       "message": "Nền",
       "context": "Image background transparency group label",

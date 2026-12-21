@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
-import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -331,45 +330,4 @@ String defaultExportFileName(String? title, String format) {
       .trim()
       .replaceAll(' ', '-');
   return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
-}
-
-/// Shared async error-handling helpers for `FolioController` mixins.
-extension FolioControllerGuardExt on FolioControllerBase {
-  Future<bool> guardBool(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
-    try {
-      await action();
-      return true;
-    } catch (e) {
-      fail(e, threadId: threadId);
-      return false;
-    }
-  }
-
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      fail(e);
-      return fallback;
-    }
-  }
-
-  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
-      nonFatalOr<void>(where, null, action);
-
-  Future<T> nonFatalOr<T>(
-    String where,
-    T fallback,
-    Future<T> Function() action,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-      return fallback;
-    }
-  }
 }

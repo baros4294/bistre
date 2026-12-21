@@ -118,7 +118,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
 
   Widget _btn(
     BistreLocalizationController l10n,
-    FolioController ctrl,
     BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
@@ -132,7 +131,11 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       semanticsLabel: label,
       tooltip: shortcutId == null
           ? null
-          : formatHeaderTooltip(l10n, label, ctrl.shortcutFor(shortcutId)),
+          : formatHeaderTooltip(
+              l10n,
+              label,
+              widget.controller.shortcutFor(shortcutId),
+            ),
       onPressed: onPressed,
     );
   }
@@ -142,10 +145,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     child: FolioDivider(),
   );
 
-  List<Widget> _buildExportMenuRows(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) => <Widget>[
+  List<Widget> _buildExportMenuRows(BistreLocalizationController l10n) => [
     _menuDivider,
     Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
@@ -158,7 +158,8 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       ContextMenuRow(
         icon: fmt.icon,
         label: l10n.t(fmt.inspectorKey),
-        onSelected: () => _runMenuAction(() => fmt.run(l10n, ctrl)),
+        onSelected: () =>
+            _runMenuAction(() => fmt.run(l10n, widget.controller)),
       ),
   ];
 
@@ -231,7 +232,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
                   ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
                   : null,
             ),
-            ..._buildExportMenuRows(l10n, ctrl),
+            ..._buildExportMenuRows(l10n),
           ],
         ],
       ),
@@ -338,7 +339,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       if (!widget.isWide || !widget.sidebarOpen)
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.newChat,
           L10nKey.sidebarNewFolio,
           () => unawaited(ctrl.createNewFolio()),
@@ -347,7 +347,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       if (widget.isWide) ...[
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.search,
           L10nKey.shellHeaderSearchMessages,
           widget.onToggleSearch,
@@ -356,7 +355,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
         ),
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.sliders,
           L10nKey.chatInspectorTitle,
           ctrl.toggleInspector,
@@ -365,7 +363,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
         if (widget.canDockInspector)
           _btn(
             l10n,
-            ctrl,
             BistreUiIcon.bookOpen,
             L10nKey.paletteSplitView,
             ctrl.toggleSplitView,
@@ -373,7 +370,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           ),
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.server,
           L10nKey.studioTitle,
           ctrl.toggleStudioPane,
@@ -384,7 +380,6 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
       if (widget.isWide && !widget.sidebarOpen)
         _btn(
           l10n,
-          ctrl,
           BistreUiIcon.settings,
           L10nKey.sidebarSettings,
           ctrl.openSettings,

@@ -27,7 +27,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned_updated
     ON memory_entries (pinned DESC, updated_at_ms DESC);
 ";
 
-const REBUILD_AGENT_RUN_CHUNKS_SQL: &str = r"
+const REBUILD_AGENT_RUN_CHUNKS_SQL: &str = "\
 DROP TABLE IF EXISTS agent_run_chunks_v16;
 CREATE TABLE agent_run_chunks_v16 (
     run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
@@ -43,25 +43,9 @@ DROP TABLE agent_run_chunks;
 ALTER TABLE agent_run_chunks_v16 RENAME TO agent_run_chunks;
 ";
 
-const REBUILD_NODES_AU_TRIGGER_SQL: &str = r"
-DROP TRIGGER IF EXISTS nodes_au;
-CREATE TRIGGER nodes_au AFTER UPDATE OF content ON nodes
-WHEN OLD.content IS NOT NEW.content
-BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
-END;
-";
+const REBUILD_NODES_AU_TRIGGER_SQL: &str = "DROP TRIGGER IF EXISTS nodes_au; CREATE TRIGGER nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;";
 
-const REBUILD_NODES_TRI_AU_TRIGGER_SQL: &str = r"
-DROP TRIGGER IF EXISTS nodes_tri_au;
-CREATE TRIGGER nodes_tri_au AFTER UPDATE OF content ON nodes
-WHEN OLD.content IS NOT NEW.content
-BEGIN
-    INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
-END;
-";
+const REBUILD_NODES_TRI_AU_TRIGGER_SQL: &str = "DROP TRIGGER IF EXISTS nodes_tri_au; CREATE TRIGGER nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;";
 
 /// Applies the idempotent `v15 -> v16` migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v15_to_v16_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

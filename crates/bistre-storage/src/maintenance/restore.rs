@@ -234,6 +234,8 @@ fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHe
     configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite)?;
     fresh.set_prepared_statement_cache_capacity(64);
     verify_db_integrity(&fresh, db_path)?;
+    crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
+    crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
     let _fts_sd = enable_fts5_secure_delete(&fresh)?;
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let seed_cursor = harness_recovery::seed_latest_cursor(&fresh)?;
