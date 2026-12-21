@@ -95,12 +95,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final status = threadStore.workspaceHooks;
     final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
+    });
     await refreshWorkspaceHooks();
   }
 

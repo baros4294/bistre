@@ -113,11 +113,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       return false;
     } finally {
       catalog.library.installingSkill = false;
-      notify(
-        StoreMask.catalog |
-            (failed ? StoreMask.session : 0) |
-            (failed ? StoreMask.composerSession : 0),
-      );
+      notify(StoreMask.catalog | (failed ? StoreMask.sessionComposer : 0));
     }
   }
 
@@ -261,32 +257,26 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   // --- MCP Server Catalog & Bulk Chat Clear ---
 
+  Future<bool> _persistMcpList(
+    List<EngineMcpServerConfig> list, {
+    L10nKey? toast,
+  }) => persistControllerKv(
+    this,
+    'agent.mcp_servers',
+    jsonEncode(list.map((s) => s.toJson()).toList(growable: false)),
+    savedToastKey: toast,
+  );
+
   @override
   Future<void> persistMcpServers({L10nKey? toast}) async {
-    final payload = jsonEncode(
-      catalog.mcpServers.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: toast,
-    )) {
+    if (await _persistMcpList(catalog.mcpServers, toast: toast)) {
       notify(StoreMask.catalog);
     }
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
     final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    final payload = jsonEncode(
-      wire.map((s) => s.toJson()).toList(growable: false),
-    );
-    if (await persistControllerKv(
-      this,
-      'agent.mcp_servers',
-      payload,
-      savedToastKey: L10nKey.toastSettingsSaved,
-    )) {
+    if (await _persistMcpList(wire, toast: L10nKey.toastSettingsSaved)) {
       catalog.mcpServers = <EngineMcpServerConfig>[
         ...catalog.mcpServers,
         server.withoutPlaintextEnv(),

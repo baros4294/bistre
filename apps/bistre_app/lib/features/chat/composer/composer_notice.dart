@@ -66,9 +66,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       await ctrl.retryInterruptedRun();
       return;
     }
-    final lastUser = ctrl.visibleBranchNodes.reversed
-        .where((n) => n.role == 'user')
-        .firstOrNull;
+    final lastUser = ctrl.lastVisibleByRole('user');
     if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
   }
 

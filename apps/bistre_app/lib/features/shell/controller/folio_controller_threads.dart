@@ -246,11 +246,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (session.disposed) return;
       catalog.walletDailySpendMicros = spend;
     } catch (e) {
-      if (!quiet) {
-        fail(e);
-      } else {
-        noteNonFatal('auto_title', e);
-      }
+      quiet ? noteNonFatal('auto_title', e) : fail(e);
     } finally {
       session.chatState.generatingTitleThreads.remove(threadId);
       if (!session.disposed) {

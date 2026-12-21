@@ -60,18 +60,20 @@ class McpServerRow extends StatelessWidget {
     ]);
   }
 
-  Future<void> _copyFailureDetails(McpDiscoveryFailure err) async {
-    final lines = <String>[
-      'diagnostic=${err.diagnosticKey}',
-      'server=${server.name}',
-      'transport=${server.transport}',
-      if (server.transport == 'http' && server.url.trim().isNotEmpty)
-        'url=${server.url.trim()}',
-      if (err.detail?.trim() case final d? when d.isNotEmpty) 'detail=$d',
-      if (err.reason?.trim() case final r? when r.isNotEmpty) 'reason=$r',
-    ];
-    await controller.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
-  }
+  Future<void> _copyFailureDetails(McpDiscoveryFailure err) =>
+      controller.copyText(
+        CrashRecorder.redactSecrets(
+          <String>[
+            'diagnostic=${err.diagnosticKey}',
+            'server=${server.name}',
+            'transport=${server.transport}',
+            if (server.transport == 'http' && server.url.trim().isNotEmpty)
+              'url=${server.url.trim()}',
+            if (err.detail?.trim() case final d? when d.isNotEmpty) 'detail=$d',
+            if (err.reason?.trim() case final r? when r.isNotEmpty) 'reason=$r',
+          ].join('\n'),
+        ),
+      );
 
   Widget _buildInlineFailure(
     BuildContext context,

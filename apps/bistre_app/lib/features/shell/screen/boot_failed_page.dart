@@ -44,15 +44,16 @@ class BootFailedPage extends StatefulWidget {
     final dir = (bootDataDir ?? '').trim();
     final hasDir = dir.isNotEmpty && dir != 'memory';
     final crash = hasDir ? CrashRecorder.peekCrashReport(dir) : null;
-    final lines = <String>[
-      'Bistre boot failure diagnostics',
-      'diagnostic=${key.isEmpty ? 'boot.failed' : key}',
-      'platform=${Platform.operatingSystem}',
-      if (detail.isNotEmpty) 'detail=$detail',
-      if (hasDir) 'data_dir=$dir',
-      if (crash != null && crash.isNotEmpty) ...<String>['', crash],
-    ];
-    return CrashRecorder.redactSecrets(lines.join('\n'));
+    return CrashRecorder.redactSecrets(
+      <String>[
+        'Bistre boot failure diagnostics',
+        'diagnostic=${key.isEmpty ? 'boot.failed' : key}',
+        'platform=${Platform.operatingSystem}',
+        if (detail.isNotEmpty) 'detail=$detail',
+        if (hasDir) 'data_dir=$dir',
+        if (crash != null && crash.isNotEmpty) ...<String>['', crash],
+      ].join('\n'),
+    );
   }
 
   @override
@@ -63,12 +64,15 @@ class _BootFailedPageState extends State<BootFailedPage> {
   bool _copied = false;
 
   Future<void> _copyDetails() async {
-    final report = BootFailedPage.buildDiagnosticReport(
-      diagnosticKey: widget.diagnosticKey,
-      diagnosticDetail: widget.diagnosticDetail,
-      bootDataDir: widget.bootDataDir,
+    await Clipboard.setData(
+      ClipboardData(
+        text: BootFailedPage.buildDiagnosticReport(
+          diagnosticKey: widget.diagnosticKey,
+          diagnosticDetail: widget.diagnosticDetail,
+          bootDataDir: widget.bootDataDir,
+        ),
+      ),
     );
-    await Clipboard.setData(ClipboardData(text: report));
     if (mounted) setState(() => _copied = true);
   }
 

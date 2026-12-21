@@ -236,18 +236,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
-      prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
+    prefs.uiPrefs = const UiDisplayPrefs();
+    if (rawUiPrefs != null && rawUiPrefs.trim().isNotEmpty) {
+      prefs.applyUiPrefsJson(
+        rawUiPrefs,
+        (e) => noteNonFatal('ui_prefs_reload', e),
+      );
     }
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
