@@ -113,10 +113,11 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
       return;
     }
+    final ctrl = widget.controller;
     _syncedName = _nameCtrl.text;
     _syncedInstructions = _instructionsCtrl.text;
     _syncedFolder = _folderPath;
-    unawaited(widget.controller.saveProject(_draftProject(widget.controller)));
+    unawaited(ctrl.saveProject(_draftProject(ctrl)));
   }
 
   void _discardDirty() {

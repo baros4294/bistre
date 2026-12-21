@@ -1,8 +1,9 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, ThreadMode,
-    UnattendedPolicy, Uuid, WorkspaceCheckpointRecord, map_sqlite_err, now_unix_ms, params,
+    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
+    WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row,
+    map_sqlite_err, now_unix_ms, params,
 };
 
 /// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
@@ -222,14 +223,23 @@ impl StorageHandle {
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
         let conn = self.open_reader()?;
-        crate::query_all(
-            &conn,
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-             FROM memory_entries WHERE (?1 IS NULL OR scope = ?1)
-             ORDER BY pinned DESC, updated_at_ms DESC",
-            params![scope],
-            map_memory_row,
-        )
+        if let Some(sc) = scope {
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
+                [sc],
+                map_memory_row,
+            )
+        } else {
+            crate::query_all(
+                &conn,
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
+                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
+                [],
+                map_memory_row,
+            )
+        }
     }
 
     /// Deletes a memory entry by ID.
@@ -362,50 +372,4 @@ impl StorageHandle {
             .sum();
         Ok((rows.len(), total_bytes))
     }
-}
-
-fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceCheckpointRecord> {
-    Ok(WorkspaceCheckpointRecord {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        run_id: row.get(2)?,
-        node_id: row.get(3)?,
-        file_path: row.get(4)?,
-        before_blake3: row.get(5)?,
-        after_blake3: row.get(6)?,
-        pre_image_blob: row.get(7)?,
-        created_at_ms: row.get(8)?,
-    })
-}
-
-fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
-    let pinned: i64 = row.get(6)?;
-    Ok(MemoryEntryRecord {
-        id: row.get(0)?,
-        scope: row.get(1)?,
-        scope_id: row.get(2)?,
-        key: row.get(3)?,
-        content: row.get(4)?,
-        source_thread_id: row.get(5)?,
-        pinned: pinned != 0,
-        updated_at_ms: row.get(7)?,
-    })
-}
-
-fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> {
-    Ok(CronJobRecord {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        workspace_id: row.get(2)?,
-        assistant_id: row.get(3)?,
-        schedule_expr: row.get(4)?,
-        prompt: row.get(5)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(6)?),
-        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
-        use_worktree: row.get::<_, i64>(8)? != 0,
-        enabled: row.get::<_, i64>(9)? != 0,
-        next_run_ms: row.get(10)?,
-        last_run_id: row.get(11)?,
-        last_status: row.get(12)?,
-    })
 }

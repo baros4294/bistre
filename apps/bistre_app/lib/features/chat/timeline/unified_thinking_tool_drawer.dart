@@ -600,9 +600,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         var durMs = 0;
         var j = i;
         while (j < visible.length && visible[j] is ThoughtTimelineStep) {
-          final t = visible[j++] as ThoughtTimelineStep;
+          final t = visible[j] as ThoughtTimelineStep;
           if (t.text.trim().isNotEmpty) texts.add(t.text.trim());
           durMs += t.durationMs;
+          j++;
         }
         if (texts.isNotEmpty) {
           rows.add(

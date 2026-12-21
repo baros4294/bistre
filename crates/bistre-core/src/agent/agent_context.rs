@@ -92,11 +92,14 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
             "https://html.duckduckgo.com/html/?q={encoded_query}"
         ));
     }
-    let invalid_err =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint");
-    let parsed = reqwest::Url::parse(clean).map_err(|_| invalid_err())?;
+    let parsed = reqwest::Url::parse(clean).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
+    })?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(invalid_err());
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_search_endpoint",
+        ));
     }
     if clean.contains("{query}") {
         return Ok(clean.replace("{query}", encoded_query));

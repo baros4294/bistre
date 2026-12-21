@@ -669,6 +669,10 @@ void main() {
 
           s.controller.openSettings(SettingsTab.updates);
           await tester.pumpAndSettle();
+          await tapVisible(
+            tester,
+            find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+          );
           for (final fmt in ChatExportFormat.values) {
             await tapVisible(tester, find.text(s.t(fmt.settingsKey)));
             expect(saves.last['filterLabel'], s.t(fmt.filterKey));
