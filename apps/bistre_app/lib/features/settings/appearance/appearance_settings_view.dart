@@ -491,22 +491,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           ? 'system'
                           : (ctrl.isDark ? 'night' : 'day'),
                       onSelected: (v) => _patchSettings(s.copyWith(theme: v)),
-                      options: <BistreDropdownOption<String>>[
-                        for (final (v, k, icon) in const [
-                          (
-                            'system',
-                            L10nKey.shellThemeSystem,
-                            BistreUiIcon.systemTheme,
-                          ),
-                          ('day', L10nKey.shellThemeDay, BistreUiIcon.sun),
-                          ('night', L10nKey.shellThemeNight, BistreUiIcon.moon),
-                        ])
-                          BistreDropdownOption<String>(
-                            value: v,
-                            label: l10n.t(k),
-                            leading: BistreIcon(icon, size: 13),
-                          ),
-                      ],
+                      options: _iconDropdownOptions(l10n, const [
+                        (
+                          'system',
+                          L10nKey.shellThemeSystem,
+                          BistreUiIcon.systemTheme,
+                        ),
+                        ('day', L10nKey.shellThemeDay, BistreUiIcon.sun),
+                        ('night', L10nKey.shellThemeNight, BistreUiIcon.moon),
+                      ]),
                     ),
                     BistreSettingRow(
                       anchorKey: 'appearance.theme_presets',
@@ -630,25 +623,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       selected: s.layoutMode,
                       onSelected: (v) =>
                           _patchSettings(s.copyWith(layoutMode: v)),
-                      options: <BistreDropdownOption<String>>[
-                        for (final (v, k, icon) in const [
-                          (
-                            'open_folio',
-                            L10nKey.shellLayoutFolio,
-                            BistreUiIcon.document,
-                          ),
-                          (
-                            'bubbles',
-                            L10nKey.shellLayoutBubbles,
-                            BistreUiIcon.bubbles,
-                          ),
-                        ])
-                          BistreDropdownOption<String>(
-                            value: v,
-                            label: l10n.t(k),
-                            leading: BistreIcon(icon, size: 13),
-                          ),
-                      ],
+                      options: _iconDropdownOptions(l10n, const [
+                        (
+                          'open_folio',
+                          L10nKey.shellLayoutFolio,
+                          BistreUiIcon.document,
+                        ),
+                        (
+                          'bubbles',
+                          L10nKey.shellLayoutBubbles,
+                          BistreUiIcon.bubbles,
+                        ),
+                      ]),
                     ),
                     SettingsDropdownRow<String>(
                       anchorKey: 'appearance.code_wrap',
@@ -845,6 +831,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }),
     onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
   );
+
+  static List<BistreDropdownOption<String>> _iconDropdownOptions(
+    BistreLocalizationController l10n,
+    List<(String, L10nKey, BistreUiIcon)> items,
+  ) => <BistreDropdownOption<String>>[
+    for (final (v, k, icon) in items)
+      BistreDropdownOption<String>(
+        value: v,
+        label: l10n.t(k),
+        leading: BistreIcon(icon, size: 13),
+      ),
+  ];
 
   static String _accentLabel(BistreLocalizationController l10n, String id) =>
       switch (id) {

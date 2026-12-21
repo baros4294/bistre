@@ -203,11 +203,13 @@ class StreamingPulseDot extends StatefulWidget {
     this.color,
     this.size = 7,
     this.reduceMotionOverride = false,
+    this.semanticsLabel,
   });
 
   final Color? color;
   final double size;
   final bool reduceMotionOverride;
+  final String? semanticsLabel;
 
   @override
   State<StreamingPulseDot> createState() => _StreamingPulseDotState();
@@ -273,7 +275,7 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
   @override
   Widget build(BuildContext context) {
     final color = widget.color ?? BistreTheme.of(context).accentBrass;
-    return RepaintBoundary(
+    final dot = RepaintBoundary(
       child: CustomPaint(
         size: Size.square(widget.size),
         painter: _AnimatedColorPainter(
@@ -290,6 +292,11 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
         ),
       ),
     );
+    final label = widget.semanticsLabel;
+    if (label != null && label.isNotEmpty) {
+      return Semantics(label: label, child: dot);
+    }
+    return ExcludeSemantics(child: dot);
   }
 }
 

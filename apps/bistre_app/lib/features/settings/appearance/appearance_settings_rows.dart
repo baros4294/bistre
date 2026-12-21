@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_selection_frame.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -38,46 +39,41 @@ class AccentSwatchPill extends StatelessWidget {
         selected: selected,
         borderRadius: BistreRadius.full,
         onTap: onTap,
-        builder: (_, hovered) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.bgSurface
-                : (hovered ? theme.hoverTint : theme.bgCanvas),
-            borderRadius: BistreRadius.full,
-            border: Border.all(
-              color: selected ? swatch : theme.borderHairline,
-              width: selected ? 1.5 : 1,
-            ),
+        builder: (_, hovered) => BistreSelectionFrame(
+          selected: selected,
+          borderRadius: BistreRadius.full,
+          backgroundColor: selected
+              ? theme.bgSurface
+              : (hovered ? theme.hoverTint : theme.bgCanvas),
+          selectedBorderColor: swatch,
+          checkColor: theme.inkPrimary,
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 10,
+            vertical: 6,
           ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 6,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 12,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: swatch,
-                      shape: BoxShape.circle,
-                    ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: swatch,
+                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                  ),
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: InkText(
+                  label,
+                  role: InkTextRole.captionMeta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  color: selected ? theme.inkPrimary : theme.inkSecondary,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -328,87 +324,85 @@ Widget _themePreviewCard(
         child: ExcludeSemantics(
           child: SizedBox(
             width: width,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.bgElevated,
-                borderRadius: BistreRadius.card,
-                border: Border.all(
-                  color: selected ? theme.accentWax : theme.borderHairline,
-                  width: selected ? 1.5 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BistreRadius.chip,
-                      child: ColoredBox(
-                        color: preview.bgCanvas,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 56),
-                          child: IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(
-                                  width: 24,
-                                  child: ColoredBox(color: preview.bgSurface),
-                                ),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsetsDirectional.all(8),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        InkText(
-                                          sampleAa,
-                                          role: InkTextRole.labelStrong,
-                                          color: preview.inkPrimary,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        const SizedBox(height: 5),
-                                        SizedBox(
-                                          width: 40,
-                                          height: 4,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: preview.accentWax,
-                                              borderRadius: BistreRadius.full,
-                                            ),
+            child: BistreSelectionFrame(
+              selected: selected,
+              placement: BistreSelectionCheckPlacement.cornerBadge,
+              borderRadius: BistreRadius.card,
+              backgroundColor: theme.bgElevated,
+              selectedBorderColor: theme.accentWax,
+              badgeColor: theme.accentWax,
+              checkColor: theme.onAccentWax,
+              badgeInset: 10,
+              checkSize: 10,
+              padding: const EdgeInsetsDirectional.all(6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BistreRadius.chip,
+                    child: ColoredBox(
+                      color: preview.bgCanvas,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 56),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                child: ColoredBox(color: preview.bgSurface),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.all(8),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      InkText(
+                                        sampleAa,
+                                        role: InkTextRole.labelStrong,
+                                        color: preview.inkPrimary,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      const SizedBox(height: 5),
+                                      SizedBox(
+                                        width: 40,
+                                        height: 4,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: preview.accentWax,
+                                            borderRadius: BistreRadius.full,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 2,
-                      ),
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: selected ? theme.accentWax : theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 2,
                     ),
-                  ],
-                ),
+                    child: InkText(
+                      label,
+                      role: InkTextRole.captionMeta,
+                      color: selected ? theme.accentWax : theme.inkPrimary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
