@@ -333,6 +333,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                               ),
                               InkChip(
                                 label: l10n.t(L10nKey.chatNavPromptsOnly),
+                                tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
                                 selected: _promptsOnly,
                                 onSelected: () => setState(() {
                                   _promptsOnly = !_promptsOnly;

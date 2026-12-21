@@ -15,8 +15,6 @@ use tokio::sync::broadcast;
 
 pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
-};
-pub(crate) use crate::agent_approvals::{
     pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::engine_runs::StreamServices;
@@ -116,9 +114,6 @@ impl ActiveToolCatalog {
 
     /// Formats `canonical_schemas` into the exact wire shape expected by `dialect`.
     pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<Value> {
-        if self.canonical_schemas.is_empty() {
-            return Vec::new();
-        }
         self.canonical_schemas
             .iter()
             .filter_map(|t| {

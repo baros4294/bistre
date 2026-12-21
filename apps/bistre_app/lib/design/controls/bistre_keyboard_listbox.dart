@@ -47,25 +47,24 @@ abstract final class BistreListboxScroll {
   }) {
     if (itemKey == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) {
-        _ensureKeyedVisibleNow(
-          context,
-          itemKey,
-          alignment: alignment,
-          alignmentPolicy: alignmentPolicy,
-          reduceMotionOverride: reduceMotionOverride,
-        );
-      }
+      if (!context.mounted) return;
+      _ensureKeyedVisibleNow(
+        context,
+        itemKey,
+        alignment,
+        alignmentPolicy,
+        reduceMotionOverride,
+      );
     });
   }
 
   static void _ensureKeyedVisibleNow(
     BuildContext context,
-    GlobalKey itemKey, {
-    double alignment = 0.0,
+    GlobalKey itemKey,
+    double alignment,
     ScrollPositionAlignmentPolicy? alignmentPolicy,
-    bool reduceMotionOverride = false,
-  }) {
+    bool reduceMotionOverride,
+  ) {
     final itemCtx = itemKey.currentContext;
     if (itemCtx == null || !itemCtx.mounted) return;
     final policy = alignmentPolicy ?? _policyForItem(itemCtx);
@@ -194,7 +193,9 @@ class BistreRovingFocusList {
       BistreListboxScroll._ensureKeyedVisibleNow(
         context,
         key,
-        reduceMotionOverride: reduceMotionOverride,
+        0.0,
+        null,
+        reduceMotionOverride,
       );
     });
   }
