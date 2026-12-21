@@ -8436,6 +8436,60 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "sidebar.bulk.delete": {
+      "message": "Delete",
+      "context": "Bulk action bar button to delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.deselect_all": {
+      "message": "Deselect all",
+      "context": "Bulk action bar button to clear all selected visible chats",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.move": {
+      "message": "Move",
+      "context": "Bulk action bar button to move selected chats to a project",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.pin": {
+      "message": "Pin",
+      "context": "Bulk action bar button to pin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.select_all": {
+      "message": "Select all",
+      "context": "Bulk action bar button to select all visible chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.selected_count": {
+      "message": "{count} selected",
+      "context": "Label in sidebar bulk action bar showing how many chats are selected",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "sidebar.bulk.unpin": {
+      "message": "Unpin",
+      "context": "Bulk action bar button to unpin selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "sidebar.clear_all": {
       "message": "Clear all",
       "context": "Quiet sidebar button to clear all conversations",
@@ -8568,6 +8622,13 @@
       "context": "Spoken label of the small dot on a chat in the sidebar: this chat is replying right now",
       "tone": "calm_editorial",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.select_chats": {
+      "message": "Select chats",
+      "context": "Tooltip and button label to toggle sidebar multi-select mode",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "sidebar.settings": {
@@ -9068,6 +9129,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.move_to_project": {
+      "message": "Move to project",
+      "context": "Menu and row action to move a chat into or out of a project",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "thread.pin": {
       "message": "Pin chat",
       "context": "Pin chat to top of sidebar",
@@ -9179,6 +9247,54 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
+    },
+    "toast.chats_deleted": {
+      "message": "{count, plural, one{1 chat deleted} other{{count} chats deleted}}",
+      "context": "Toast after bulk deleting selected chats with an Undo action",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_moved": {
+      "message": "{count, plural, one{1 chat moved} other{{count} chats moved}}",
+      "context": "Toast after bulk moving selected chats to a project",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_pinned": {
+      "message": "{count, plural, one{1 chat pinned} other{{count} chats pinned}}",
+      "context": "Toast after bulk pinning selected chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "toast.chats_unpinned": {
+      "message": "{count, plural, one{1 chat unpinned} other{{count} chats unpinned}}",
+      "context": "Toast after bulk unpinning selected chats",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
     },
     "toast.copied": {
       "message": "Copied to clipboard",

@@ -34,6 +34,16 @@ class AssistantsSettingsView extends StatefulWidget {
   State<AssistantsSettingsView> createState() => _AssistantsSettingsViewState();
 }
 
+enum _AssistantField {
+  name,
+  subtitle,
+  prompt,
+  greeting,
+  model,
+  maxTokens,
+  emoji,
+}
+
 class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   String? _selectedId;
   bool _creating = false;
@@ -43,20 +53,20 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   bool _nameRequiredError = false;
   bool _maxTokensError = false;
 
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _subtitleCtrl = TextEditingController();
-  final TextEditingController _promptCtrl = TextEditingController();
-  final TextEditingController _greetingCtrl = TextEditingController();
-  final FocusNode _greetingFocus = FocusNode();
-  final TextEditingController _modelCtrl = TextEditingController();
-  final TextEditingController _maxTokensCtrl = TextEditingController();
-  final TextEditingController _emojiCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _subtitleFocus = FocusNode();
-  final FocusNode _promptFocus = FocusNode();
-  final FocusNode _modelFocus = FocusNode();
-  final FocusNode _maxTokensFocus = FocusNode();
-  final FocusNode _emojiFocus = FocusNode();
+  final List<TextEditingController> _ctrls =
+      List<TextEditingController>.generate(
+        _AssistantField.values.length,
+        (_) => TextEditingController(),
+        growable: false,
+      );
+  final List<FocusNode> _focus = List<FocusNode>.generate(
+    _AssistantField.values.length,
+    (_) => FocusNode(),
+    growable: false,
+  );
+
+  TextEditingController _ctrl(_AssistantField f) => _ctrls[f.index];
+  FocusNode _node(_AssistantField f) => _focus[f.index];
 
   String _iconSlug = '';
   String _defaultProviderId = '';
@@ -72,15 +82,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   bool get _isDirty =>
       !_creating &&
       _selectedId != null &&
-      (_nameCtrl.text != _syncedName ||
-          _subtitleCtrl.text != _syncedSubtitle ||
-          _promptCtrl.text != _syncedPrompt ||
-          _modelCtrl.text != _syncedModel ||
-          _maxTokensCtrl.text != _syncedMaxTokens);
+      (_ctrl(_AssistantField.name).text != _syncedName ||
+          _ctrl(_AssistantField.subtitle).text != _syncedSubtitle ||
+          _ctrl(_AssistantField.prompt).text != _syncedPrompt ||
+          _ctrl(_AssistantField.model).text != _syncedModel ||
+          _ctrl(_AssistantField.maxTokens).text != _syncedMaxTokens);
 
   @override
   void deactivate() {
-    if (_isDirty && _nameCtrl.text.trim().isNotEmpty) {
+    if (_isDirty && _ctrl(_AssistantField.name).text.trim().isNotEmpty) {
       unawaited(_save());
     }
     super.deactivate();
@@ -150,8 +160,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     }
     if (current != null &&
         !_isDirty &&
-        !isImeComposing(_nameCtrl.value) &&
-        !isImeComposing(_promptCtrl.value) &&
+        !isImeComposing(_ctrl(_AssistantField.name).value) &&
+        !isImeComposing(_ctrl(_AssistantField.prompt).value) &&
         (current.name != _syncedName ||
             current.roleSubtitle != _syncedSubtitle ||
             current.systemPrompt != _syncedPrompt ||
@@ -164,22 +174,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
     widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _nameCtrl,
-      _subtitleCtrl,
-      _promptCtrl,
-      _greetingCtrl,
-      _modelCtrl,
-      _maxTokensCtrl,
-      _emojiCtrl,
-      _nameFocus,
-      _subtitleFocus,
-      _promptFocus,
-      _greetingFocus,
-      _modelFocus,
-      _maxTokensFocus,
-      _emojiFocus,
-    ]);
+    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
     super.dispose();
   }
 
@@ -194,18 +189,19 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _syncedPrompt = a.systemPrompt;
     _syncedModel = a.defaultModelId;
     _syncedMaxTokens = a.maxOutputTokens?.toString() ?? '';
-    _nameCtrl.text = a.name;
-    _subtitleCtrl.text = a.roleSubtitle;
-    _promptCtrl.text = a.systemPrompt;
-    _greetingCtrl.clear();
+    _ctrl(_AssistantField.name).text = a.name;
+    _ctrl(_AssistantField.subtitle).text = a.roleSubtitle;
+    _ctrl(_AssistantField.prompt).text = a.systemPrompt;
+    _ctrl(_AssistantField.greeting).clear();
     unawaited(_loadGreeting(a.id));
     _iconSlug = a.iconSlug;
-    _emojiCtrl.text = AssistantIcon.emojiFromSlug(a.iconSlug) ?? '';
+    _ctrl(_AssistantField.emoji).text =
+        AssistantIcon.emojiFromSlug(a.iconSlug) ?? '';
     _defaultProviderId = a.defaultProviderId;
-    _modelCtrl.text = a.defaultModelId;
+    _ctrl(_AssistantField.model).text = a.defaultModelId;
     _temperatureMilli = a.temperatureMilli;
     _topPMilli = a.topPMilli;
-    _maxTokensCtrl.text = _syncedMaxTokens;
+    _ctrl(_AssistantField.maxTokens).text = _syncedMaxTokens;
     _toolConfig = widget.controller.assistantToolsFor(a.id);
   }
 
@@ -215,15 +211,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _iconPickerOpen = false;
     _nameRequiredError = false;
     _maxTokensError = false;
-    for (final c in [
-      _nameCtrl,
-      _subtitleCtrl,
-      _promptCtrl,
-      _greetingCtrl,
-      _emojiCtrl,
-      _modelCtrl,
-      _maxTokensCtrl,
-    ]) {
+    for (final c in _ctrls) {
       c.clear();
     }
     _iconSlug = '';
@@ -232,9 +220,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _nameFocus.requestFocus();
+      if (mounted) _node(_AssistantField.name).requestFocus();
     });
   }
+
+  void _selectPresetIcon(String slug) => setState(() {
+    _iconSlug = slug;
+    _ctrl(_AssistantField.emoji).clear();
+  });
 
   void _setEmojiIcon(String raw) {
     final trimmed = raw.trim();
@@ -245,8 +238,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     final first = trimmed.characters.first;
     final nextSlug = 'emoji:$first';
     setState(() => _iconSlug = nextSlug);
-    if (!isImeComposing(_emojiCtrl.value) && _emojiCtrl.text != first) {
-      _emojiCtrl.value = TextEditingValue(
+    final emojiCtrl = _ctrl(_AssistantField.emoji);
+    if (!isImeComposing(emojiCtrl.value) && emojiCtrl.text != first) {
+      emojiCtrl.value = TextEditingValue(
         text: first,
         selection: TextSelection.collapsed(offset: first.length),
       );
@@ -256,32 +250,33 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   /// Fills the opening message field when [assistantId] is still the one shown.
   Future<void> _loadGreeting(String assistantId) async {
     final text = await widget.controller.assistantGreeting(assistantId);
+    final greetingCtrl = _ctrl(_AssistantField.greeting);
     if (mounted &&
         _selectedId == assistantId &&
-        _greetingCtrl.text.isEmpty &&
-        !isImeComposing(_greetingCtrl.value)) {
-      _greetingCtrl.text = text;
+        greetingCtrl.text.isEmpty &&
+        !isImeComposing(greetingCtrl.value)) {
+      greetingCtrl.text = text;
     }
   }
 
   Future<void> _save() async {
     final ctrl = widget.controller;
-    final name = _nameCtrl.text;
+    final name = _ctrl(_AssistantField.name).text;
     if (name.trim().isEmpty) {
       setState(() => _nameRequiredError = true);
-      _nameFocus.requestFocus();
+      _node(_AssistantField.name).requestFocus();
       return;
     }
     if (_nameRequiredError) {
       setState(() => _nameRequiredError = false);
     }
-    final rawMaxText = _maxTokensCtrl.text.trim();
+    final rawMaxText = _ctrl(_AssistantField.maxTokens).text.trim();
     int? parsedMaxTokens;
     if (rawMaxText.isNotEmpty) {
       parsedMaxTokens = parsePositiveSettingsInt(rawMaxText);
       if (parsedMaxTokens == null) {
         setState(() => _maxTokensError = true);
-        _maxTokensFocus.requestFocus();
+        _node(_AssistantField.maxTokens).requestFocus();
         return;
       }
     }
@@ -289,12 +284,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     // Snapshot form values before any await so rapid switching never mixes two assistants.
     final selectedId = _selectedId;
     final creating = _creating || selectedId == null;
-    final subtitle = _subtitleCtrl.text;
-    final prompt = _promptCtrl.text;
-    final greeting = _greetingCtrl.text;
+    final subtitle = _ctrl(_AssistantField.subtitle).text;
+    final prompt = _ctrl(_AssistantField.prompt).text;
+    final greeting = _ctrl(_AssistantField.greeting).text;
     final iconSlug = _iconSlug;
     final defaultProviderId = _defaultProviderId;
-    final defaultModelId = _modelCtrl.text.trim();
+    final defaultModelId = _ctrl(_AssistantField.model).text.trim();
     final temperatureMilli = _temperatureMilli;
     final topPMilli = _topPMilli;
     final toolConfig = _toolConfig;
@@ -501,14 +496,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
           children: [
             SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-              controller: _nameCtrl,
-              focusNode: _nameFocus,
+              controller: _ctrl(_AssistantField.name),
+              focusNode: _node(_AssistantField.name),
               placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
               errorText: _nameRequiredError
                   ? l10n.t(L10nKey.diagValidationInvalidInput)
                   : null,
               onChanged: (_) => setState(() {
-                if (_nameRequiredError && _nameCtrl.text.trim().isNotEmpty) {
+                if (_nameRequiredError &&
+                    _ctrl(_AssistantField.name).text.trim().isNotEmpty) {
                   _nameRequiredError = false;
                 }
               }),
@@ -516,8 +512,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
-              controller: _subtitleCtrl,
-              focusNode: _subtitleFocus,
+              controller: _ctrl(_AssistantField.subtitle),
+              focusNode: _node(_AssistantField.subtitle),
               placeholder: l10n.t(
                 L10nKey.settingsAssistantsSubtitlePlaceholder,
               ),
@@ -557,10 +553,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                             compact: true,
                             onPressed: _iconSlug.isEmpty
                                 ? null
-                                : () => setState(() {
-                                    _iconSlug = '';
-                                    _emojiCtrl.clear();
-                                  }),
+                                : () => _selectPresetIcon(''),
                           ),
                         ),
                         const SizedBox(height: BistreSpacing.s8),
@@ -573,10 +566,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                               _AssistantIconTile(
                                 semanticsLabel: l10n.t(preset.labelKey),
                                 selected: _iconSlug == preset.storedSlug,
-                                onTap: () => setState(() {
-                                  _iconSlug = preset.storedSlug;
-                                  _emojiCtrl.clear();
-                                }),
+                                onTap: () =>
+                                    _selectPresetIcon(preset.storedSlug),
                                 child: AssistantIcon(
                                   iconSlug: preset.storedSlug,
                                   size: 18,
@@ -589,10 +580,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                               _AssistantIconTile(
                                 semanticsLabel: entry.displayName,
                                 selected: _iconSlug == entry.slug,
-                                onTap: () => setState(() {
-                                  _iconSlug = entry.slug;
-                                  _emojiCtrl.clear();
-                                }),
+                                onTap: () => _selectPresetIcon(entry.slug),
                                 child: LabIcon(iconSlug: entry.slug, size: 18),
                               ),
                           ],
@@ -609,8 +597,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                             maxWidth: textScaledWidth(context, 220),
                           ),
                           child: QuillInput(
-                            controller: _emojiCtrl,
-                            focusNode: _emojiFocus,
+                            controller: _ctrl(_AssistantField.emoji),
+                            focusNode: _node(_AssistantField.emoji),
                             placeholder: l10n.t(
                               L10nKey.settingsAssistantCustomEmojiPlaceholder,
                             ),
@@ -630,21 +618,24 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-              controller: _promptCtrl,
-              focusNode: _promptFocus,
+              controller: _ctrl(_AssistantField.prompt),
+              focusNode: _node(_AssistantField.prompt),
               placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
               maxLines: 6,
               onChanged: (_) => setState(() {}),
             ),
             BistreSettingRow(
               label: l10n.t(L10nKey.settingsPresetsLabel),
-              bottom: PromptPresetsRow(controller: ctrl, prompt: _promptCtrl),
+              bottom: PromptPresetsRow(
+                controller: ctrl,
+                prompt: _ctrl(_AssistantField.prompt),
+              ),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsGreeting),
               description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
-              controller: _greetingCtrl,
-              focusNode: _greetingFocus,
+              controller: _ctrl(_AssistantField.greeting),
+              focusNode: _node(_AssistantField.greeting),
               placeholder: l10n.t(
                 L10nKey.settingsAssistantsGreetingPlaceholder,
               ),
@@ -687,10 +678,11 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               bottom: ModelPickerField(
                 controller: ctrl,
                 providerId: _defaultProviderId,
-                textController: _modelCtrl,
-                focusNode: _modelFocus,
+                textController: _ctrl(_AssistantField.model),
+                focusNode: _node(_AssistantField.model),
                 placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
-                onSelectedModel: (id) => setState(() => _modelCtrl.text = id),
+                onSelectedModel: (id) =>
+                    setState(() => _ctrl(_AssistantField.model).text = id),
               ),
             ),
             _milliSliderRow(
@@ -705,8 +697,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-              controller: _maxTokensCtrl,
-              focusNode: _maxTokensFocus,
+              controller: _ctrl(_AssistantField.maxTokens),
+              focusNode: _node(_AssistantField.maxTokens),
               placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
               errorText: _maxTokensError
                   ? l10n.t(L10nKey.settingsModelInvalidLimit)

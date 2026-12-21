@@ -87,6 +87,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn save_project(project: ProjectRecord) -> ProjectRecord;
             Reply Mutating fn delete_project(project_id: String) -> ();
             Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
+            Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
             Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
             Reply Mutating fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
@@ -123,6 +124,8 @@ macro_rules! with_engine_rpc_table {
             ) -> ThreadSummary;
             Reply Mutating fn update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary;
             Reply Mutating fn delete_thread(thread_id: String) -> ();
+            Reply Mutating fn set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32;
+            Reply Mutating fn delete_threads_batch(thread_ids: Vec<String>) -> u32;
             Reply Idempotent fn list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary>;
             Reply Mutating fn append_node(
                 thread_id: String,
@@ -735,11 +738,8 @@ impl EngineClient for LocalIpcEngine {
         self.stop_following();
         let failover = Arc::clone(&self.failover);
         Box::pin(async move {
-            let taken = failover.write().await.take();
-            if let Some((local, lock)) = taken {
-                let res = local.shutdown().await;
-                drop(lock);
-                return res;
+            if let Some((local, _lock)) = failover.write().await.take() {
+                return local.shutdown().await;
             }
             Ok(())
         })

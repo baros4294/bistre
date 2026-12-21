@@ -201,16 +201,11 @@ mixin FolioStudioMixin on FolioControllerBase {
       noteNonFatal('keyboard_insert_unsupported_mime', mimeType);
       return false;
     }
-    try {
-      return await _stageAndAttachPasted(
-        '$imageFileName.$ext',
-        bytes,
-        targetThreadId,
-      );
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-      return false;
-    }
+    return runOr(
+      () => _stageAndAttachPasted('$imageFileName.$ext', bytes, targetThreadId),
+      false,
+      threadId: targetThreadId,
+    );
   }
 
   /// Stages pasted bytes in Bistre's private owner-only temp directory and attaches the file.
@@ -266,18 +261,14 @@ mixin FolioStudioMixin on FolioControllerBase {
     String id,
     String path, {
     String? threadId,
-  }) async {
-    try {
-      final size = await File(path).length();
-      if (session.disposed) return;
-      if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
-    } catch (e) {
-      noteNonFatal('attachment_size', e);
-    }
-  }
+  }) => runGuarded(() async {
+    final size = await File(path).length();
+    if (session.disposed) return;
+    if (media.updateAttachmentSizeFor(threadId, id, size)) notify();
+  }, nonFatalTag: 'attachment_size');
 
-  Future<(String, String)> loadProviderOverrides(String providerId) async {
-    try {
+  Future<(String, String)> loadProviderOverrides(String providerId) => runOr(
+    () async {
       final raw = await gateway.getKvMeta('provider.overrides:$providerId');
       if (raw == null || raw.trim().isEmpty) return ('', '');
       final decoded = jsonDecode(raw);
@@ -287,30 +278,26 @@ mixin FolioStudioMixin on FolioControllerBase {
           decoded['body_json'] as String? ?? '',
         );
       }
-    } catch (e) {
-      noteNonFatal('provider_overrides_load', e);
-    }
-    return ('', '');
-  }
+      return ('', '');
+    },
+    ('', ''),
+    nonFatalTag: 'provider_overrides_load',
+  );
 
   Future<void> saveProviderOverrides({
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) async {
-    try {
-      // Rust validates both fields and binds the headers to the provider's origin.
-      await gateway.saveProviderOverrides(
-        providerId: providerId,
-        headersJson: headersJson,
-        bodyJson: bodyJson,
-      );
-      showToast(L10nKey.toastSettingsSaved);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => runGuarded(() async {
+    // Rust validates both fields and binds the headers to the provider's origin.
+    await gateway.saveProviderOverrides(
+      providerId: providerId,
+      headersJson: headersJson,
+      bodyJson: bodyJson,
+    );
+    showToast(L10nKey.toastSettingsSaved);
+    notify();
+  });
 
   // --- Memory, Progressive Skills & Scheduled Automations ---
 
@@ -320,36 +307,24 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
-  Future<void> refreshMemorySkillsAndCron() async {
-    try {
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (threadStore.workspaceRootPath.isNotEmpty) {
-        catalog.discoveredSkills = await gateway.discoverWorkspaceSkills(
-          threadStore.workspaceRootPath,
-        );
-      } else {
-        catalog.discoveredSkills = const <EngineSkillIndex>[];
-      }
-      notify();
-    } catch (e) {
-      noteNonFatal('memory_cron_skills_refresh', e);
-    }
-  }
+  Future<void> refreshMemorySkillsAndCron() => runGuarded(() async {
+    catalog.memoryEntries = await gateway.listMemoryEntries();
+    catalog.cronJobs = await gateway.listCronJobs();
+    catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
+        ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
+        : const <EngineSkillIndex>[];
+    notify();
+  }, nonFatalTag: 'memory_cron_skills_refresh');
 
   Future<void> _mutateMemory(
     Future<void> Function() action, {
     L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.memoryEntries = await gateway.listMemoryEntries();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => runGuarded(() async {
+    await action();
+    catalog.memoryEntries = await gateway.listMemoryEntries();
+    if (toast != null) showToast(toast);
+    notify();
+  });
 
   Future<void> addMemoryEntry({
     required String content,
@@ -386,30 +361,20 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   Future<String> loadSkillBody(String skillPath) async {
     if (threadStore.workspaceRootPath.isEmpty) return '';
-    try {
-      return await gateway.loadSkillBody(
-        threadStore.workspaceRootPath,
-        skillPath,
-      );
-    } catch (e) {
-      noteNonFatal('skill_body', e);
-      return '';
-    }
+    return runOr(
+      () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
+      '',
+      nonFatalTag: 'skill_body',
+    );
   }
 
-  Future<void> _mutateCron(
-    Future<void> Function() action, {
-    L10nKey? toast,
-  }) async {
-    try {
-      await action();
-      catalog.cronJobs = await gateway.listCronJobs();
-      if (toast != null) showToast(toast);
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  Future<void> _mutateCron(Future<void> Function() action, {L10nKey? toast}) =>
+      runGuarded(() async {
+        await action();
+        catalog.cronJobs = await gateway.listCronJobs();
+        if (toast != null) showToast(toast);
+        notify();
+      });
 
   Future<void> createCronJob({
     required String name,
@@ -514,12 +479,10 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshPromptInspector() async {
     final active = threadStore.activeThread;
     if (active == null) return;
-    try {
+    await runGuarded(() async {
       await _loadInspectedRequest(active.id);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Text Draft my reply wrote for the composer to add; a new epoch per draft.

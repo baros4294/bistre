@@ -16,9 +16,7 @@ pub(crate) fn run_tx_migration(
     code: &'static str,
     apply: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<()>,
 ) -> BistreResult<()> {
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
+    let tx = durability::immediate_tx(conn)?;
     let current: u32 = tx
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;

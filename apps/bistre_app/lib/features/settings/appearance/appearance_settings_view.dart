@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
@@ -247,6 +248,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     await widget.controller.setProfileAvatarPath(chosen);
   }
 
+  void _patchSettings(EngineSettings next) =>
+      unawaited(widget.controller.updateSettings(next, quiet: true));
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -330,17 +334,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       step: 0.05,
                       onReset: s.lineHeightBps == 16000
                           ? null
-                          : () => unawaited(
-                              ctrl.updateSettings(
-                                s.copyWith(lineHeightBps: 16000),
-                                quiet: true,
-                              ),
+                          : () => _patchSettings(
+                              s.copyWith(lineHeightBps: 16000),
                             ),
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(lineHeightBps: (v * 10000).round()),
-                          quiet: true,
-                        ),
+                      onChanged: (v) => _patchSettings(
+                        s.copyWith(lineHeightBps: (v * 10000).round()),
                       ),
                     ),
                     _sliderSettingRow(
@@ -363,22 +361,15 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       onReset:
                           s.readingWidthPx == BistreSpacing.readingWidthDefault
                           ? null
-                          : () => unawaited(
-                              ctrl.updateSettings(
-                                s.copyWith(
-                                  readingWidthPx: BistreSpacing
-                                      .readingWidthDefault
-                                      .toInt(),
-                                ),
-                                quiet: true,
+                          : () => _patchSettings(
+                              s.copyWith(
+                                readingWidthPx: BistreSpacing
+                                    .readingWidthDefault
+                                    .toInt(),
                               ),
                             ),
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(readingWidthPx: v.round()),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(readingWidthPx: v.round())),
                     ),
                   ],
                 ),
@@ -459,9 +450,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       selected: s.theme == 'system'
                           ? 'system'
                           : (ctrl.isDark ? 'night' : 'day'),
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(s.copyWith(theme: v), quiet: true),
-                      ),
+                      onSelected: (v) => _patchSettings(s.copyWith(theme: v)),
                       options: <BistreDropdownOption<String>>[
                         for (final (v, k, icon) in const [
                           (
@@ -487,11 +476,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           isDark: ctrl.isDark,
                         ),
                         l10n: l10n,
-                        onSelectPreset: (presetId) => unawaited(
-                          ctrl.updateSettings(
-                            s.copyWith(theme: presetId, accentPreset: 'preset'),
-                            quiet: true,
-                          ),
+                        onSelectPreset: (presetId) => _patchSettings(
+                          s.copyWith(theme: presetId, accentPreset: 'preset'),
                         ),
                       ),
                     ),
@@ -511,11 +497,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                       ? opt.nightPrimary
                                       : opt.dayPrimary,
                                   selected: s.accentPreset == opt.id,
-                                  onTap: () => unawaited(
-                                    ctrl.updateSettings(
-                                      s.copyWith(accentPreset: opt.id),
-                                      quiet: true,
-                                    ),
+                                  onTap: () => _patchSettings(
+                                    s.copyWith(accentPreset: opt.id),
                                   ),
                                 ),
                             ],
@@ -545,13 +528,10 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                       !isImeComposing(_hexCtrl.value)) {
                                     _hexCtrl.text = hex;
                                   }
-                                  unawaited(
-                                    ctrl.updateSettings(
-                                      s.copyWith(
-                                        accentPreset: 'custom',
-                                        customAccentHex: hex,
-                                      ),
-                                      quiet: true,
+                                  _patchSettings(
+                                    s.copyWith(
+                                      accentPreset: 'custom',
+                                      customAccentHex: hex,
                                     ),
                                   );
                                 },
@@ -591,12 +571,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                       label: l10n.t(L10nKey.settingsAppearanceLayout),
                       selected: s.layoutMode,
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(layoutMode: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onSelected: (v) =>
+                          _patchSettings(s.copyWith(layoutMode: v)),
                       options: <BistreDropdownOption<String>>[
                         for (final (v, k, icon) in const [
                           (
@@ -640,12 +616,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       label: l10n.t(L10nKey.settingsAppearanceShowTokens),
                       value: s.showTokenMetrics,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(showTokenMetrics: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(showTokenMetrics: v)),
                     ),
                     SettingsDropdownRow<bool>(
                       dropdownKey: const ValueKey<String>(
@@ -653,12 +625,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                       ),
                       label: l10n.t(L10nKey.settingsAppearanceMotion),
                       selected: s.reduceMotionOverride,
-                      onSelected: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(reduceMotionOverride: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onSelected: (v) =>
+                          _patchSettings(s.copyWith(reduceMotionOverride: v)),
                       options: settingsDropdownOptions<bool>(
                         l10n,
                         const <(bool, L10nKey)>[
@@ -674,12 +642,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           : l10n.t(L10nKey.settingsAppearanceEnterSendsOff),
                       value: s.sendOnEnter,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (v) => unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(sendOnEnter: v),
-                          quiet: true,
-                        ),
-                      ),
+                      onChanged: (v) =>
+                          _patchSettings(s.copyWith(sendOnEnter: v)),
                     ),
                   ],
                 ),

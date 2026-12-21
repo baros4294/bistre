@@ -295,15 +295,13 @@ pub(crate) fn list_nodes_window_on(
     let cap = limit.clamp(1, 500);
     let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(501);
     let before_rowid: i64 = match before_node_id {
-        Some(id) => conn
-            .prepare_cached("SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2")
-            .map_err(map_sqlite_err)?
-            .query_row(params![id, thread_id], |row| row.get(0))
-            .optional()
-            .map_err(map_sqlite_err)?
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor")
-            })?,
+        Some(id) => crate::query_opt(
+            conn,
+            "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
+            params![id, thread_id],
+            |row| row.get(0),
+        )?
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor"))?,
         None => i64::MAX,
     };
     let mut nodes = crate::query_all(

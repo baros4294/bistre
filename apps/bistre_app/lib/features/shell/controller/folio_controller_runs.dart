@@ -67,14 +67,12 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (run == null || lastUser == null) return;
     session.dismissedInterruptions.add(run.id);
     notify();
-    try {
-      await gateway.regenerateReply(
+    await runGuarded(
+      () => gateway.regenerateReply(
         threadId: run.threadId,
         userNodeId: lastUser.id,
-      );
-    } catch (e) {
-      fail(e);
-    }
+      ),
+    );
   }
 
   void onRunStarted(String threadId, String nodeId) {
@@ -144,26 +142,24 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) async {
-    try {
+  Future<void> markThreadViewed(String threadId) => runOr(
+    () async {
       final rev = await gateway.threadHistoryRev(threadId);
       await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    } catch (e) {
-      noteNonFatal('thread_viewed', e);
-    }
-  }
+    },
+    null,
+    nonFatalTag: 'thread_viewed',
+  );
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final List<EngineUnreadDoneEntry> entries;
-    try {
-      entries = await gateway.listUnreadDoneSummary();
-    } catch (e) {
-      noteNonFatal('unread_restore', e);
-      return;
-    }
-    if (session.disposed) return;
+    final entries = await runOr<List<EngineUnreadDoneEntry>?>(
+      gateway.listUnreadDoneSummary,
+      null,
+      nonFatalTag: 'unread_restore',
+    );
+    if (entries == null || session.disposed) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -260,14 +256,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final List<BistreEvent> waiting;
-    try {
-      waiting = await gateway.pendingToolApprovals();
-    } catch (e) {
-      noteNonFatal('pending_approvals', e);
-      return;
-    }
-    if (session.disposed) return;
+    final waiting = await runOr<List<BistreEvent>?>(
+      gateway.pendingToolApprovals,
+      null,
+      nonFatalTag: 'pending_approvals',
+    );
+    if (waiting == null || session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
@@ -280,11 +274,11 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {
     if (session.bootState != BootState.ready) return;
-    try {
-      await gateway.notifyPowerEvent('app_resumed');
-    } catch (e) {
-      noteNonFatal('app_resumed', e);
-    }
+    await runOr(
+      () => gateway.notifyPowerEvent('app_resumed'),
+      null,
+      nonFatalTag: 'app_resumed',
+    );
     await reconcileLiveRuns();
     await restorePendingApprovals();
     if (BistrePowerGuardHost.isAndroid) {
@@ -470,14 +464,16 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
-      session.powerStatus = await gateway.setAndroidPowerState(
-        fgsActive: state.fgsActive,
-        batteryUnrestricted: state.batteryUnrestricted,
-      );
-      notify();
-    } catch (e) {
-      noteNonFatal('android_fgs_sync', e);
-    }
+    await runOr(
+      () async {
+        session.powerStatus = await gateway.setAndroidPowerState(
+          fgsActive: state.fgsActive,
+          batteryUnrestricted: state.batteryUnrestricted,
+        );
+        notify();
+      },
+      null,
+      nonFatalTag: 'android_fgs_sync',
+    );
   }
 }

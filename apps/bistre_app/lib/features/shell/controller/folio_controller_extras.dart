@@ -501,14 +501,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
   @override
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.keys.toList();
+    if (ids.isEmpty) return;
     for (final id in ids) {
       threadStore.pendingThreadDeletes.remove(id)?.cancel();
       threadStore.pendingDeleteTokens.remove(id);
-      try {
-        await gateway.deleteThread(id);
-      } catch (e) {
-        noteNonFatal('flush_pending_delete', e);
+    }
+    try {
+      if (ids.length == 1) {
+        await gateway.deleteThread(ids.first);
+      } else {
+        await gateway.deleteThreadsBatch(ids);
       }
+    } catch (e) {
+      noteNonFatal('flush_pending_delete', e);
     }
   }
 

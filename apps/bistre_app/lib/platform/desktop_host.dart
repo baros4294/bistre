@@ -170,6 +170,9 @@ class BistreDesktopHost {
     }
   }
 
+  static Future<bool> _invokeBool(String method, [Object? args]) =>
+      _invoke<bool>(method, args: args, fallback: false);
+
   /// Plays a local sound or video file in Bistre's player: Media Foundation on Windows,
   /// GStreamer on Linux (when installed), `MediaPlayer` and a video screen on Android.
   /// `false` when the player cannot start it.
@@ -177,16 +180,13 @@ class BistreDesktopHost {
     required String path,
     required String title,
     required bool video,
-  }) async {
-    if (!(Platform.isWindows || Platform.isAndroid || Platform.isLinux)) {
-      return false;
-    }
-    return _invoke<bool>(
-      'playMediaFile',
-      args: <String, Object?>{'path': path, 'title': title, 'video': video},
-      fallback: false,
-    );
-  }
+  }) async =>
+      (Platform.isWindows || Platform.isAndroid || Platform.isLinux) &&
+      await _invokeBool('playMediaFile', {
+        'path': path,
+        'title': title,
+        'video': video,
+      });
 
   /// Files dragged onto the window (Windows, Linux) or the app (Android); the host keeps at
   /// most 16 per drop (Android copies each into the app's cache first).
@@ -291,16 +291,12 @@ class BistreDesktopHost {
     required Color borderColor,
   }) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
-    await _invoke<bool>(
-      'setWindowTheme',
-      args: <String, Object?>{
-        'isDark': isDark,
-        'captionRgb': captionColor.toARGB32() & 0x00FFFFFF,
-        'textRgb': textColor.toARGB32() & 0x00FFFFFF,
-        'borderRgb': borderColor.toARGB32() & 0x00FFFFFF,
-      },
-      fallback: false,
-    );
+    await _invokeBool('setWindowTheme', {
+      'isDark': isDark,
+      'captionRgb': captionColor.toARGB32() & 0x00FFFFFF,
+      'textRgb': textColor.toARGB32() & 0x00FFFFFF,
+      'borderRgb': borderColor.toARGB32() & 0x00FFFFFF,
+    });
   }
 
   /// Sets the native window caption (`<chat title> - Bistre`, live run progress included).
@@ -308,11 +304,7 @@ class BistreDesktopHost {
     if ((!Platform.isWindows && !Platform.isLinux) || title.trim().isEmpty) {
       return;
     }
-    await _invoke<bool>(
-      'setWindowTitle',
-      args: <String, Object?>{'title': title},
-      fallback: false,
-    );
+    await _invokeBool('setWindowTitle', {'title': title});
   }
 
   /// Total physical memory in bytes on Windows (`0` when unknown).
@@ -374,11 +366,10 @@ class BistreDesktopHost {
     bool playSound = false,
   }) async {
     if (Platform.isWindows) {
-      final shown = await _invoke<bool>(
-        'showNotification',
-        args: <String, Object?>{'title': title, 'body': body},
-        fallback: false,
-      );
+      final shown = await _invokeBool('showNotification', {
+        'title': title,
+        'body': body,
+      });
       if (shown && playSound) unawaited(playNotificationSound());
       return;
     }
@@ -449,11 +440,7 @@ class BistreDesktopHost {
       return Isolate.run(() => _writeLinuxAutostartSync(config, content));
     }
     if (!Platform.isWindows) return false;
-    return _invoke<bool>(
-      'setAutoStart',
-      args: <String, Object?>{'enabled': enabled},
-      fallback: false,
-    );
+    return _invokeBool('setAutoStart', {'enabled': enabled});
   }
 
   /// The XDG autostart entry that starts [executable] at sign-in.
@@ -480,41 +467,30 @@ class BistreDesktopHost {
       return;
     }
     if (!Platform.isWindows) return;
-    await _invoke<bool>(
-      'setTrayLabels',
-      args: <String, Object?>{'open': open, 'quit': quit},
-      fallback: false,
-    );
+    await _invokeBool('setTrayLabels', {'open': open, 'quit': quit});
   }
 
   /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).
   static Future<void> presentWindow({String? activationToken}) async {
     if (!Platform.isLinux) return;
-    await _invoke<bool>(
-      'presentWindow',
-      args: <String, Object?>{
-        if (activationToken != null && activationToken.isNotEmpty)
-          'activationToken': activationToken,
-      },
-      fallback: false,
-    );
+    await _invokeBool('presentWindow', {
+      if (activationToken != null && activationToken.isNotEmpty)
+        'activationToken': activationToken,
+    });
   }
 
   /// Requests a clean exit of the Linux GTK application window (triggered by tray Quit).
   static Future<void> quitWindow() async {
     if (!Platform.isLinux) return;
     await cleanupChimeTempFiles();
-    await _invoke<bool>('quitWindow', fallback: false);
+    await _invokeBool('quitWindow');
   }
 
   /// Enables or disables the native system tray icon.
   static Future<void> setTrayEnabled(bool enabled) async {
-    if (!Platform.isWindows) return;
-    await _invoke<bool>(
-      'setTrayEnabled',
-      args: <String, Object?>{'enabled': enabled},
-      fallback: false,
-    );
+    if (Platform.isWindows) {
+      await _invokeBool('setTrayEnabled', {'enabled': enabled});
+    }
   }
 
   /// Opens a native OS save-file dialog (for SQLite backups or Markdown/JSON chat export).
@@ -613,17 +589,9 @@ class BistreDesktopHost {
     final safePath = await _resolveSafeLocalEntityAsync(dirPath, isDir: true);
     if (safePath == null) return;
     if (Platform.isWindows) {
-      await _invoke<bool>(
-        'openFolder',
-        args: <String, Object?>{'path': safePath},
-        fallback: false,
-      );
-      return;
-    }
-    if (Platform.isLinux) {
-      await _invokeHostOrLinux('openFolder', 'open_folder', <String, Object?>{
-        'path': safePath,
-      });
+      await _invokeBool('openFolder', {'path': safePath});
+    } else if (Platform.isLinux) {
+      await _invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
     }
   }
 
@@ -666,11 +634,7 @@ class BistreDesktopHost {
   /// when it did not open.
   static Future<bool> installUpdate(String apkPath) async =>
       Platform.isAndroid &&
-      await _invoke<bool>(
-        'installUpdate',
-        args: {'path': apkPath},
-        fallback: false,
-      );
+      await _invokeBool('installUpdate', {'path': apkPath});
 
   /// Opens `filePath` in its default app (safe local files only); `false` when it was not
   /// opened.
@@ -690,7 +654,7 @@ class BistreDesktopHost {
     Map<String, Object?> args,
   ) async {
     if (Platform.isWindows || Platform.isAndroid) {
-      return _invoke<bool>(method, args: args, fallback: false);
+      return _invokeBool(method, args);
     }
     if (!Platform.isLinux) return false;
     if (debugLinuxHostCallOverride case final hook?) return hook(action, args);
@@ -717,11 +681,7 @@ class BistreDesktopHost {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
     if (safePath == null || !canCopyPictures) return false;
     if (Platform.isAndroid) {
-      return _invoke<bool>(
-        'copyPicture',
-        args: <String, Object?>{'path': safePath},
-        fallback: false,
-      );
+      return _invokeBool('copyPicture', {'path': safePath});
     }
     final file = File(safePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
@@ -771,16 +731,12 @@ class BistreDesktopHost {
           ? await image.toByteData(format: ui.ImageByteFormat.png)
           : null;
       if (rgba == null) return false;
-      return await _invoke<bool>(
-        'copyPicture',
-        args: <String, Object?>{
-          'rgba': rgba.buffer.asUint8List(),
-          'width': image.width,
-          'height': image.height,
-          if (png != null) 'png': png.buffer.asUint8List(),
-        },
-        fallback: false,
-      );
+      return await _invokeBool('copyPicture', {
+        'rgba': rgba.buffer.asUint8List(),
+        'width': image.width,
+        'height': image.height,
+        if (png != null) 'png': png.buffer.asUint8List(),
+      });
     } finally {
       image.dispose();
     }
@@ -794,17 +750,13 @@ class BistreDesktopHost {
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
-    await _invoke<bool>(
-      'setWindowBounds',
-      args: <String, Object?>{
-        'x': bounds.x,
-        'y': bounds.y,
-        'width': bounds.width,
-        'height': bounds.height,
-        'maximized': bounds.maximized,
-      },
-      fallback: false,
-    );
+    await _invokeBool('setWindowBounds', {
+      'x': bounds.x,
+      'y': bounds.y,
+      'width': bounds.width,
+      'height': bounds.height,
+      'maximized': bounds.maximized,
+    });
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
@@ -884,15 +836,11 @@ class BistreDesktopHost {
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;
         }
-        await _invoke<bool>(
-          'playMediaFile',
-          args: <String, Object?>{
-            'path': chimeFile.path,
-            'title': 'Bistre',
-            'video': false,
-          },
-          fallback: false,
-        );
+        await _invokeBool('playMediaFile', {
+          'path': chimeFile.path,
+          'title': 'Bistre',
+          'video': false,
+        });
       } on Object catch (e) {
         _logNonFatal('linux_chime_fallback', e);
       }
@@ -905,14 +853,10 @@ class BistreDesktopHost {
     bool waitForCompletion = false,
   }) async {
     if (wavBytes.isEmpty || !(Platform.isWindows || Platform.isAndroid)) return;
-    await _invoke<bool>(
-      'playWavBytes',
-      args: <String, Object?>{
-        'bytes': Uint8List.fromList(wavBytes),
-        'waitForCompletion': waitForCompletion,
-      },
-      fallback: false,
-    );
+    await _invokeBool('playWavBytes', {
+      'bytes': Uint8List.fromList(wavBytes),
+      'waitForCompletion': waitForCompletion,
+    });
   }
 
   /// Stops any playing sound or video, and OS speech synthesis.
@@ -941,10 +885,10 @@ class BistreDesktopHost {
   static bool get canDictate => Platform.isWindows || Platform.isAndroid;
 
   static Future<bool> startMicCapture() async =>
-      canCaptureMic && await _invoke<bool>('startMicCapture', fallback: false);
+      canCaptureMic && await _invokeBool('startMicCapture');
 
   static Future<void> stopMicCapture() async {
-    if (canCaptureMic) await _invoke<bool>('stopMicCapture', fallback: false);
+    if (canCaptureMic) await _invokeBool('stopMicCapture');
   }
 
   /// Native OS speech-to-text dictation (Windows SAPI, Android `SpeechRecognizer`).
@@ -954,7 +898,7 @@ class BistreDesktopHost {
 
   /// Ends a dictation early so it completes with what was heard so far.
   static Future<void> stopVoiceDictation() async {
-    if (canDictate) await _invoke<bool>('stopVoiceDictation', fallback: false);
+    if (canDictate) await _invokeBool('stopVoiceDictation');
   }
 
   /// Reads [text] with the system voice (Windows SAPI, Android TextToSpeech, Linux `spd-say` /

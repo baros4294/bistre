@@ -12,6 +12,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
+import 'folio_sidebar_bulk_bar.dart';
 
 const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
     <ShortcutActivator, Intent>{
@@ -173,6 +174,9 @@ class ThreadListTile extends StatelessWidget {
     required this.onRename,
     required this.onRegenerateTitle,
     required this.onRequestDelete,
+    this.onMoveToProject,
+    this.selectionMode = false,
+    this.isChecked = false,
   });
 
   final EngineThread thread;
@@ -188,6 +192,9 @@ class ThreadListTile extends StatelessWidget {
   final VoidCallback onRename;
   final VoidCallback onRegenerateTitle;
   final VoidCallback onRequestDelete;
+  final VoidCallback? onMoveToProject;
+  final bool selectionMode;
+  final bool isChecked;
 
   @override
   Widget build(BuildContext context) {
@@ -196,46 +203,34 @@ class ThreadListTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
-        entries: <ContextMenuEntry>[
-          ContextMenuEntry(
-            label: thread.isPinned
-                ? l10n.t(L10nKey.threadUnpin)
-                : l10n.t(L10nKey.threadPin),
-            icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-            onSelected: onTogglePin,
-          ),
-          ContextMenuEntry(
-            label: l10n.t(L10nKey.threadRename),
-            icon: BistreUiIcon.edit,
-            onSelected: onRename,
-          ),
-          ContextMenuEntry(
-            label: l10n.t(L10nKey.threadRegenerateTitle),
-            icon: BistreUiIcon.refresh,
-            onSelected: onRegenerateTitle,
-          ),
-          ContextMenuEntry(
-            label: l10n.t(L10nKey.threadDelete),
-            icon: BistreUiIcon.trash,
-            onSelected: onRequestDelete,
-            destructive: true,
-          ),
-        ],
+        entries: selectionMode
+            ? const <ContextMenuEntry>[]
+            : buildThreadContextMenuEntries(
+                l10n: l10n,
+                isPinned: thread.isPinned,
+                onTogglePin: onTogglePin,
+                onMoveToProject: onMoveToProject,
+                onRename: onRename,
+                onRegenerateTitle: onRegenerateTitle,
+                onRequestDelete: onRequestDelete,
+              ),
         child: BistreInteractive(
-          selected: isSelected,
+          selected: selectionMode ? isChecked : isSelected,
           shortcuts: _kEnterOnlyShortcut,
           onTap: onTap,
           builder: (_, hovered, focused) {
             // Touch has no hover: the open chat shows its actions.
             final showActions =
-                hovered ||
-                focused ||
-                isConfirmingDelete ||
-                (isTouchPlatform && isSelected);
+                !selectionMode &&
+                (hovered ||
+                    focused ||
+                    isConfirmingDelete ||
+                    (isTouchPlatform && isSelected));
+            final highlighted = selectionMode ? isChecked : isSelected;
             return DecoratedBox(
               decoration: _sidebarRowDecoration(
                 theme,
-                isSelected: isSelected,
+                isSelected: highlighted,
                 hovered: hovered,
                 focused: focused,
               ),
@@ -243,8 +238,10 @@ class ThreadListTile extends StatelessWidget {
                 padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
                 child: Row(
                   children: [
+                    if (selectionMode)
+                      SidebarSelectionCheckbox(checked: isChecked)
                     // The single bold rubric mark (`docs/DESIGN.md` §1.1).
-                    if (isSelected)
+                    else if (isSelected)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 8),
                         child: SizedBox(
@@ -303,6 +300,15 @@ class ThreadListTile extends StatelessWidget {
                             : l10n.t(L10nKey.threadPin),
                         onPressed: onTogglePin,
                       ),
+                      if (onMoveToProject != null)
+                        BistreIconButton(
+                          icon: BistreUiIcon.folder,
+                          size: 13,
+                          dimension: 24,
+                          color: theme.inkMuted,
+                          semanticsLabel: l10n.t(L10nKey.threadMoveToProject),
+                          onPressed: onMoveToProject,
+                        ),
                       BistreIconButton(
                         icon: BistreUiIcon.edit,
                         size: 13,

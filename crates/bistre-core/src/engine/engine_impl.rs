@@ -307,14 +307,6 @@ impl InProcessEngine {
         })
     }
 
-    pub fn update_thread(
-        &self,
-        thread_id: String,
-        patch: ThreadPatch,
-    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
-        Box::pin(async move { self.storage.update_thread(thread_id, patch) })
-    }
-
     pub fn delete_thread(&self, thread_id: String) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move { self.delete_thread_inner(thread_id).await })
     }

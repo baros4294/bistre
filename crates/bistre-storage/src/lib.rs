@@ -28,6 +28,7 @@ mod schema_v19;
 mod search;
 #[cfg(test)]
 mod tests;
+mod thread_batch_repo;
 mod thread_commit;
 mod thread_queries;
 mod thread_repo;
@@ -249,6 +250,20 @@ impl StorageHandle {
     #[must_use]
     pub fn bootstrap_integrity_verified(&self) -> bool {
         self.integrity_verified.load(Ordering::Acquire)
+    }
+
+    /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
+    pub(crate) fn write_tx<T, F>(&self, f: F) -> BistreResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
+    {
+        self.write(move |conn| {
+            let tx = durability::immediate_tx(conn)?;
+            let out = f(&tx)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(out)
+        })
     }
 
     /// Executes a synchronous write closure on the single-writer actor thread.

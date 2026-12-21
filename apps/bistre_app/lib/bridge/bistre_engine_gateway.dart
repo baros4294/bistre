@@ -90,6 +90,8 @@ abstract interface class EngineThreadGateway {
     bool clearTopP = false,
   });
   Future<void> deleteThread(String threadId);
+  Future<int> setThreadsPinnedBatch(List<String> threadIds, bool isPinned);
+  Future<int> deleteThreadsBatch(List<String> threadIds);
   Future<List<EngineThread>> listThreads();
   Future<EngineNode> appendNode({
     required String threadId,
@@ -335,6 +337,10 @@ abstract interface class EngineCatalogGateway {
   Future<EngineProject> saveProject(EngineProject project);
   Future<void> deleteProject(String projectId);
   Future<void> moveThreadToProject(String threadId, String? projectId);
+  Future<int> moveThreadsToProjectBatch(
+    List<String> threadIds,
+    String? projectId,
+  );
   Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);

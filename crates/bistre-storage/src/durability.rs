@@ -132,6 +132,20 @@ pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connectio
     Ok(conn)
 }
 
+/// Opens an `IMMEDIATE` SQLite transaction, mapping SQLite errors to `BistreError`.
+pub(crate) fn immediate_tx(conn: &mut Connection) -> BistreResult<rusqlite::Transaction<'_>> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(map_sqlite_err)
+}
+
+/// Runs a cached single-parameter `SELECT EXISTS(...)` query.
+pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreResult<bool> {
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row([arg], |r| r.get(0))
+        .map_err(map_sqlite_err)
+}
+
 /// Maps `rusqlite::Error` to distinct typed storage errors without swallowing `SQLITE_FULL`,
 /// `SQLITE_READONLY`, or `SQLITE_CORRUPT` (`D3-04`).
 #[expect(

@@ -5,12 +5,17 @@ import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/settings_fixtures.dart' show sendKeyChord;
+import '../support/settings_fixtures.dart'
+    show seedProjectGateway, sendKeyChord;
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
@@ -264,4 +269,199 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'context menu Move to project relocates single chat and clears back',
+    (t) async {
+      final (gw, loose, _) = _seedSidebarFixture();
+      await withShell(t, gw: gw, (s) async {
+        final row = _sidebarText(loose.title);
+        expect(row, findsOneWidget);
+
+        await t.tap(row, buttons: kSecondaryButton);
+        await t.pumpAndSettle();
+
+        final moveEntry = find.text(s.t(L10nKey.threadMoveToProject));
+        expect(moveEntry, findsOneWidget);
+        await t.tap(moveEntry);
+        await t.pumpAndSettle();
+
+        expect(find.byType(SidebarProjectPickerDialog), findsOneWidget);
+        await t.tap(
+          find.descendant(
+            of: find.byType(SidebarProjectPickerDialog),
+            matching: find.text('Novel'),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(
+          s.controller.threads.firstWhere((x) => x.id == loose.id).workspaceId,
+          'p1',
+        );
+
+        await t.tap(_sidebarText(loose.title), buttons: kSecondaryButton);
+        await t.pumpAndSettle();
+        await t.tap(find.text(s.t(L10nKey.threadMoveToProject)));
+        await t.pumpAndSettle();
+        await t.tap(
+          find.descendant(
+            of: find.byType(SidebarProjectPickerDialog),
+            matching: find.text(s.t(L10nKey.chatInspectorNoProject)),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(
+          s.controller.threads.firstWhere((x) => x.id == loose.id).workspaceId,
+          'ws-default',
+        );
+      });
+    },
+  );
+
+  testWidgets('selection mode supports bulk move, pin/unpin, and select all', (
+    t,
+  ) async {
+    final (gw, t1, t2) = _seedSidebarFixture();
+    await withShell(t, gw: gw, (s) async {
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+      await t.pumpAndSettle();
+      expect(find.byType(SidebarBulkActionBar), findsOneWidget);
+
+      await t.tap(_sidebarText(t1.title));
+      await t.tap(_sidebarText(t2.title));
+      await t.pumpAndSettle();
+
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkMove)));
+      await t.pumpAndSettle();
+      await t.tap(
+        find.descendant(
+          of: find.byType(SidebarProjectPickerDialog),
+          matching: find.text('Novel'),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(gw.callsTo('moveThreadsToProjectBatch'), hasLength(1));
+      expect(
+        s.controller.threads.firstWhere((x) => x.id == t1.id).workspaceId,
+        'p1',
+      );
+      expect(
+        s.controller.threads.firstWhere((x) => x.id == t2.id).workspaceId,
+        'p1',
+      );
+      expect(find.byType(SidebarBulkActionBar), findsNothing);
+
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkSelectAll)));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkPin)));
+      await t.pumpAndSettle();
+
+      expect(gw.callsTo('setThreadsPinnedBatch'), hasLength(1));
+      expect(s.controller.threads.every((x) => x.isPinned), isTrue);
+    });
+  });
+
+  testWidgets(
+    'bulk delete supports 8s Undo restore and commits atomically on expiry',
+    (t) async {
+      final (gw, t1, t2) = _seedSidebarFixture();
+      await withShell(t, gw: gw, (s) async {
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+        await t.pumpAndSettle();
+        await t.tap(_sidebarText(t1.title));
+        await t.tap(_sidebarText(t2.title));
+        await t.pumpAndSettle();
+
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkDelete)));
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+        expect(s.controller.threads.any((x) => x.id == t1.id), isFalse);
+        expect(s.controller.threads.any((x) => x.id == t2.id), isFalse);
+
+        final undo = find.text(s.t(L10nKey.toastUndo));
+        expect(undo, findsOneWidget);
+        await t.tap(undo);
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+        expect(s.controller.threads.any((x) => x.id == t1.id), isTrue);
+        expect(s.controller.threads.any((x) => x.id == t2.id), isTrue);
+
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+        await t.pumpAndSettle();
+        await t.tap(_sidebarText(t1.title));
+        await t.tap(_sidebarText(t2.title));
+        await t.pumpAndSettle();
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarBulkDelete)));
+        await t.pump();
+
+        for (var i = 0; i < 9; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        await t.pumpAndSettle();
+
+        expect(gw.callsTo('deleteThreadsBatch'), hasLength(1));
+        expect(gw.threads.any((x) => x.id == t1.id), isFalse);
+        expect(gw.threads.any((x) => x.id == t2.id), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'SidebarChatEntriesCache invalidates on workspace change and RTL renders cleanly',
+    (t) async {
+      final (gw, loose, _) = _seedSidebarFixture();
+      await withShell(t, gw: gw, locale: 'ar', (s) async {
+        final cache = SidebarChatEntriesCache();
+        final before = cache.resolve(
+          ctrl: s.controller,
+          threads: s.controller.threads,
+          collapsedProjects: const <String>{},
+          withProjects: true,
+        );
+        expect(
+          before.whereType<ChatListThread>().any(
+            (e) => e.thread.id == loose.id && e.inProject,
+          ),
+          isFalse,
+        );
+
+        await pumpAct(
+          t,
+          () => s.controller.moveThreadToProject(loose.id, 'p1'),
+        );
+        final after = cache.resolve(
+          ctrl: s.controller,
+          threads: s.controller.threads,
+          collapsedProjects: const <String>{},
+          withProjects: true,
+        );
+        expect(
+          after.whereType<ChatListThread>().any(
+            (e) => e.thread.id == loose.id && e.inProject,
+          ),
+          isTrue,
+        );
+
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarSelectChats)));
+        await t.pumpAndSettle();
+        expect(find.byType(SidebarBulkActionBar), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+}
+
+Finder _sidebarText(String s) =>
+    find.descendant(of: find.byType(FolioSidebar), matching: find.text(s));
+
+(RecordingStubGateway, EngineThread, EngineThread) _seedSidebarFixture() {
+  final (gw, _) = seedProjectGateway();
+  final loose = gw.threads.firstWhere((t) => t.workspaceId != 'p1');
+  final extra = gw.seedThread(title: 'Second Loose', updatedAtMs: 3000);
+  return (gw, loose, extra);
 }

@@ -380,8 +380,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
       } catch (e) {
         noteNonFatal('clear_all_cancel', e);
       }
+    }
+    if (ids.isNotEmpty) {
       try {
-        await gateway.deleteThread(id);
+        await gateway.deleteThreadsBatch(ids.toList());
       } catch (e) {
         noteNonFatal('clear_all_delete', e);
       }
