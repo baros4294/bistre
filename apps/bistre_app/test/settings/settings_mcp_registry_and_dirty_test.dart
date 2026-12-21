@@ -9,6 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
@@ -621,6 +622,73 @@ void main() {
           _quillWithLabel(s.t(L10nKey.settingsBudgetChatLimit)),
           findsNothing,
         );
+      });
+    },
+  );
+
+  testWidgets(
+    'Inline delete confirmation protects memory entries and scheduled tasks',
+    (t) async {
+      final memories = [
+        const EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise answers.',
+        ),
+      ];
+      final jobs = [
+        const EngineCronJob(
+          id: 'cron-1',
+          name: 'Morning digest',
+          scheduleExpr: '0 9 * * *',
+          prompt: 'Summarize open tasks.',
+        ),
+      ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
+        ..on<void>(
+          'deleteMemoryEntry',
+          (c) => memories.removeWhere((m) => m.id == c.arg(0)),
+        )
+        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
+        ..on<void>(
+          'deleteCronJob',
+          (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
+        );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent);
+        final mv = find.byType(MemorySkillsSettingsView);
+        Finder btn(L10nKey k) =>
+            _in(mv, find.widgetWithText(EngravedButton, s.t(k)));
+        final memDel = _in(mv, iconButtonByLabel(s.t(L10nKey.memoryDelete)));
+        await scrollSettingsTo(t, memDel);
+        expect(
+          await exerciseEscapeAndConfirm(
+            t,
+            memDel,
+            btn(L10nKey.memoryDeleteConfirm),
+            () => expect(c.memoryEntries.length, 1),
+          ),
+          (true, false),
+        );
+        expect(c.memoryEntries, isEmpty);
+        final cronDel = _in(
+          mv,
+          iconButtonByLabel(s.t(L10nKey.automationsDelete)),
+        );
+        await scrollSettingsTo(t, cronDel);
+        await tapSettled(t, cronDel);
+        expect(c.cronJobs.length, 1);
+        final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
+        expect(cronConfirm, findsOneWidget);
+        await tapSettled(t, find.text('Morning digest'));
+        expect(cronConfirm, findsNothing);
+        await tapSettled(t, cronDel);
+        await tapSettled(t, cronConfirm);
+        expect(c.cronJobs, isEmpty);
       });
     },
   );

@@ -3,8 +3,10 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
@@ -17,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -631,6 +634,60 @@ void main() {
       await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
       await t.pump();
       expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'Inline delete confirmation protects assistants and MCP servers',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..assistants.add(
+          const EngineAssistant(
+            id: 'helper',
+            name: 'Helper',
+            roleSubtitle: '',
+            systemPrompt: '',
+            defaultMode: 'chat',
+            badgeCode: 'HP',
+            isBuiltin: false,
+            createdAtMs: 2,
+          ),
+        );
+      gw.on<void>(
+        'deleteAssistant',
+        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await c.addMcpServer(kStdioLocalFilesMcp);
+        await openSettingsTab(t, c, SettingsTab.assistants);
+        final n = c.assistants.length;
+        final av = find.byType(AssistantsSettingsView);
+        final del = _in(av, _btn(s.t(L10nKey.settingsAssistantsDeleteAction)));
+        await t.ensureVisible(del);
+        await t.pumpAndSettle();
+        final r1 = await exerciseEscapeAndConfirm(
+          t,
+          del,
+          _in(av, _btn(s.t(L10nKey.settingsAssistantsDeleteConfirm))),
+          () => expect(c.assistants.length, n),
+        );
+        expect((r1, c.assistants.length), ((true, false), n - 1));
+        await openSettingsTab(t, c, SettingsTab.agent);
+        final ag = find.byType(AgentToolsSettingsView);
+        final mcpDel = _in(
+          ag,
+          iconButtonByLabel(s.t(L10nKey.settingsAgentMcpRemove)),
+        );
+        await scrollSettingsTo(t, mcpDel);
+        final r2 = await exerciseEscapeAndConfirm(
+          t,
+          mcpDel,
+          _in(ag, _btn(s.t(L10nKey.settingsAgentMcpRemoveConfirm))),
+          () => expect(c.mcpServers.length, 1),
+        );
+        expect((r2, c.mcpServers.length), ((true, false), 0));
+      });
     },
   );
 }

@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -87,15 +88,13 @@ Widget buildProviderSidebarList({
       ],
       const SizedBox(height: BistreSpacing.s12),
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
-        Padding(
+        BistreLiveStatus.text(
+          l10n.t(L10nKey.commonNoMatches),
           padding: const EdgeInsetsDirectional.symmetric(
             horizontal: 8,
             vertical: 10,
           ),
-          child: InkText(
-            l10n.t(L10nKey.commonNoMatches),
-            role: InkTextRole.captionMeta,
-          ),
+          debounce: BistreLiveStatus.defaultDebounce,
         )
       else if (shown.isNotEmpty)
         ...buildSettingsEntityList<EngineProvider>(

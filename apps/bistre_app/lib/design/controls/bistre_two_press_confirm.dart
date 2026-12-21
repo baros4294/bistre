@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../primitives/bistre_icons.dart';
+import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
@@ -148,6 +149,21 @@ class _BistreTwoPressConfirmButtonState
     _focusNode.requestFocus();
   }
 
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!_armed || event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _disarm();
+      return KeyEventResult.handled;
+    }
+    if (node.hasPrimaryFocus &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.space)) {
+      _handlePress();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -176,25 +192,28 @@ class _BistreTwoPressConfirmButtonState
                   ),
             onPressed: onPressed,
           );
-    return Focus(
-      focusNode: _focusNode,
-      skipTraversal: true,
-      onKeyEvent: (node, event) {
-        if (_armed && event is KeyDownEvent) {
-          if (event.logicalKey == LogicalKeyboardKey.escape) {
-            _disarm();
-            return KeyEventResult.handled;
-          }
-          if (node.hasPrimaryFocus &&
-              (event.logicalKey == LogicalKeyboardKey.enter ||
-                  event.logicalKey == LogicalKeyboardKey.space)) {
-            _handlePress();
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
-      child: trigger,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: <Widget>[
+        Focus(
+          focusNode: _focusNode,
+          skipTraversal: true,
+          onKeyEvent: _handleKeyEvent,
+          child: trigger,
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          child: BistreLiveStatus(
+            announcement: _armed
+                ? (widget.confirmSemanticsLabel ?? widget.confirmLabel)
+                : '',
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      ],
     );
   }
 }
