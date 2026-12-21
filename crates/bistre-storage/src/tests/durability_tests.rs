@@ -366,10 +366,14 @@ fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
         [],
     )?;
     let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
+    let c4 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(4))?;
     let page = storage.read_engine_events_after(0, 2)?;
     assert_eq!(page.len(), 2);
     assert_eq!(page.first().map(|e| e.cursor), Some(c1));
     assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
+    let tail = storage.read_engine_events_after(c3, 2)?;
+    assert_eq!(tail.len(), 1);
+    assert_eq!(tail.first().map(|e| e.cursor), Some(c4));
     Ok(())
 }
 
