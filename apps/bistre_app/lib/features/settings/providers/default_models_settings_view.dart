@@ -116,9 +116,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     super.dispose();
   }
 
-  Future<void> _save(DefaultModelsConfig next) async {
-    await widget.controller.saveDefaultModels(next);
-  }
+  void _patch(DefaultModelsConfig next) =>
+      unawaited(widget.controller.saveDefaultModels(next));
 
   Future<void> _warmProviderModels(String providerId) async {
     if (providerId.isEmpty) return;
@@ -173,7 +172,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         description: followGlobal ? inherited : null,
         value: followGlobal,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: (v) => unawaited(_save(patchFollow(v))),
+        onChanged: (v) => _patch(patchFollow(v)),
       ),
       if (!followGlobal)
         DefaultModelSlotRow(
@@ -182,9 +181,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           selectedProviderId: providerId,
           modelCtrl: _ctrl(slot),
           modelFocus: _node(slot),
-          onSelectProvider: (pid) => unawaited(_save(patchProvider(pid))),
-          onSaveModel: () =>
-              unawaited(_save(patchModel(_ctrl(slot).text.trim()))),
+          onSelectProvider: (pid) => _patch(patchProvider(pid)),
+          onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
         ),
     ];
 
@@ -212,11 +210,10 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           noneLabel: l10n.t(noneKey),
           onSelectNone: () {
             _ctrl(slot).clear();
-            unawaited(_save(patchNone()));
+            _patch(patchNone());
           },
-          onSelectProvider: (pid) => unawaited(_save(patchProvider(pid))),
-          onSaveModel: () =>
-              unawaited(_save(patchModel(_ctrl(slot).text.trim()))),
+          onSelectProvider: (pid) => _patch(patchProvider(pid)),
+          onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
         ),
       ],
     );
@@ -245,7 +242,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                           : (ctrl.activeProvider?.id ?? providers.first.id),
                       onSelected: (id) {
                         unawaited(_warmProviderModels(id));
-                        unawaited(_save(dm.copyWith(globalProviderId: id)));
+                        _patch(dm.copyWith(globalProviderId: id));
                       },
                       options: <BistreDropdownOption<String>>[
                         for (final p in providers)
@@ -267,8 +264,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 textController: _ctrl(_DmSlot.globalModel),
                 focusNode: _node(_DmSlot.globalModel),
                 placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-                onSelectedModel: (id) =>
-                    unawaited(_save(dm.copyWith(globalModelId: id))),
+                onSelectedModel: (id) => _patch(dm.copyWith(globalModelId: id)),
               ),
             ),
             BistreSettingRow(
@@ -311,17 +307,15 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     onPressed: () {
                       _ctrl(_DmSlot.titlePrompt).text =
                           widget.controller.builtInTitlePrompt;
-                      unawaited(_save(dm.copyWith(titlePromptTemplate: '')));
+                      _patch(dm.copyWith(titlePromptTemplate: ''));
                     },
                   ),
                   EngravedButton(
                     label: l10n.t(L10nKey.threadSave),
                     primary: true,
                     compact: true,
-                    onPressed: () => unawaited(
-                      _save(
-                        dm.copyWith(titlePromptTemplate: _ownTitlePrompt()),
-                      ),
+                    onPressed: () => _patch(
+                      dm.copyWith(titlePromptTemplate: _ownTitlePrompt()),
                     ),
                   ),
                 ],
@@ -373,12 +367,10 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                   size: 13,
                   color: theme.accentBrass,
                 ),
-                onSubmit: () => unawaited(
-                  _save(
-                    dm.copyWith(
-                      translationTargetLanguage: _ctrl(_DmSlot.transLang).text
-                          .trim(),
-                    ),
+                onSubmit: () => _patch(
+                  dm.copyWith(
+                    translationTargetLanguage: _ctrl(_DmSlot.transLang).text
+                        .trim(),
                   ),
                 ),
               ),

@@ -1,9 +1,9 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
 use super::{
-    AttachmentRecord, BistreResult, CronJobRecord, MemoryEntryRecord, OptionalExtension,
-    StorageHandle, Uuid, WorkspaceCheckpointRecord, map_attachment_row, map_checkpoint_row,
-    map_cron_job_row, map_memory_row, map_sqlite_err, now_unix_ms, params,
+    AttachmentRecord, BistreResult, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
+    WorkspaceCheckpointRecord, map_attachment_row, map_checkpoint_row, map_cron_job_row,
+    map_memory_row, map_sqlite_err, now_unix_ms, params,
 };
 
 impl StorageHandle {
@@ -78,15 +78,9 @@ impl StorageHandle {
         checkpoint_id: &str,
     ) -> BistreResult<Option<WorkspaceCheckpointRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
+        crate::query_opt(&conn,
                 "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 FROM workspace_checkpoints WHERE id = ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([checkpoint_id], map_checkpoint_row)
-            .optional()
-            .map_err(map_sqlite_err)
+                 FROM workspace_checkpoints WHERE id = ?1", [checkpoint_id], map_checkpoint_row)
     }
 
     /// Persists multimodal attachment metadata linked to a thread/node.

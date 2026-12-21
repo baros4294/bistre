@@ -299,28 +299,22 @@ pub(crate) fn list_nodes_window_on(
     let cap = limit.clamp(1, 500);
     let probe = i64::try_from(cap.saturating_add(1)).unwrap_or(501);
     let before_rowid: i64 = match before_node_id {
-        Some(id) => conn
-            .prepare_cached("SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2")
-            .map_err(map_sqlite_err)?
-            .query_row(params![id, thread_id], |row| row.get(0))
-            .optional()
-            .map_err(map_sqlite_err)?
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor")
-            })?,
+        Some(id) => crate::query_opt(
+            conn,
+            "SELECT rowid FROM nodes WHERE id = ?1 AND thread_id = ?2",
+            params![id, thread_id],
+            |row| row.get(0),
+        )?
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "window_anchor"))?,
         None => i64::MAX,
     };
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-             FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
-        )
-        .map_err(map_sqlite_err)?;
-    let mut nodes = stmt
-        .query_map(params![thread_id, before_rowid, probe], map_node_row)
-        .map_err(map_sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(map_sqlite_err)?;
+    let mut nodes = crate::query_all(
+        conn,
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+         FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
+        params![thread_id, before_rowid, probe],
+        map_node_row,
+    )?;
     let has_earlier = nodes.len() > cap;
     if has_earlier {
         nodes.truncate(cap);
@@ -335,23 +329,19 @@ pub(crate) fn list_branch_on(
     leaf_id: &str,
 ) -> BistreResult<Vec<NodeRecord>> {
     // Recursive CTE yields leaf-to-root (depth 0, 1, ...); reversing in Rust avoids a temp B-tree sort.
-    let mut stmt = conn
-        .prepare_cached(
-            "WITH RECURSIVE branch(id, depth) AS (
-                 SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
-                 UNION ALL
-                 SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
-                 WHERE n.parent_id IS NOT NULL AND b.depth < ?3
-             )
-             SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
-             FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
-        )
-        .map_err(map_sqlite_err)?;
-    let mut nodes = stmt
-        .query_map(params![thread_id, leaf_id, MAX_BRANCH_DEPTH], map_node_row)
-        .map_err(map_sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(map_sqlite_err)?;
+    let mut nodes = crate::query_all(
+        conn,
+        "WITH RECURSIVE branch(id, depth) AS (
+             SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
+             UNION ALL
+             SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
+             WHERE n.parent_id IS NOT NULL AND b.depth < ?3
+         )
+         SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
+         FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
+        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
+        map_node_row,
+    )?;
     nodes.reverse();
     Ok(nodes)
 }

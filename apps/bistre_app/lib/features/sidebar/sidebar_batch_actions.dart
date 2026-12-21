@@ -5,11 +5,23 @@ import '../shell/controller/folio_controller_base.dart';
 
 /// Atomic multi-thread sidebar actions (bulk move, bulk pin/unpin, bulk delete with 8 s Undo).
 extension SidebarBatchActions on FolioControllerBase {
+  List<String> _dedupIds(List<String> ids) =>
+      ids.where((id) => id.isNotEmpty).toSet().toList();
+
+  void _syncActiveThread() {
+    final activeId = threadStore.activeThread?.id;
+    if (activeId == null) return;
+    final refreshed = threadStore.threads
+        .where((t) => t.id == activeId)
+        .firstOrNull;
+    if (refreshed != null) threadStore.activeThread = refreshed;
+  }
+
   Future<void> moveThreadsToProjectBatch(
     List<String> threadIds,
     String? projectId,
   ) async {
-    final unique = threadIds.where((id) => id.isNotEmpty).toSet().toList();
+    final unique = _dedupIds(threadIds);
     if (unique.isEmpty) return;
     try {
       final moved = await gateway.moveThreadsToProjectBatch(unique, projectId);
@@ -21,13 +33,7 @@ extension SidebarBatchActions on FolioControllerBase {
       if (session.disposed) return;
       catalog.projects = projects;
       threadStore.threads = withoutPendingDeletes(threads);
-      final activeId = threadStore.activeThread?.id;
-      if (activeId != null) {
-        final refreshed = threadStore.threads
-            .where((t) => t.id == activeId)
-            .firstOrNull;
-        if (refreshed != null) threadStore.activeThread = refreshed;
-      }
+      _syncActiveThread();
       syncChatFolder();
       if (moved > 0) {
         showToast(
@@ -45,20 +51,14 @@ extension SidebarBatchActions on FolioControllerBase {
     List<String> threadIds, {
     required bool isPinned,
   }) async {
-    final unique = threadIds.where((id) => id.isNotEmpty).toSet().toList();
+    final unique = _dedupIds(threadIds);
     if (unique.isEmpty) return;
     try {
       final updated = await gateway.setThreadsPinnedBatch(unique, isPinned);
       if (session.disposed) return;
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (session.disposed) return;
-      final activeId = threadStore.activeThread?.id;
-      if (activeId != null) {
-        final refreshed = threadStore.threads
-            .where((t) => t.id == activeId)
-            .firstOrNull;
-        if (refreshed != null) threadStore.activeThread = refreshed;
-      }
+      _syncActiveThread();
       if (updated > 0) {
         showToast(
           isPinned ? L10nKey.toastChatsPinned : L10nKey.toastChatsUnpinned,
@@ -73,20 +73,30 @@ extension SidebarBatchActions on FolioControllerBase {
 
   /// Bulk-deletes [threadIds] after an 8 s Undo window. Active runs stop immediately;
   /// SQLite deletion commits in one atomic transaction only when the window expires.
-  Future<void> deleteThreadsBatch(List<String> threadIds) async {
-    final ids = threadIds.where((id) => id.isNotEmpty).toSet().toList();
+  Future<void> deleteThreadsBatch(
+    List<String> threadIds, {
+    bool single = false,
+  }) async {
+    final ids = _dedupIds(threadIds);
     if (ids.isEmpty) return;
     final idSet = ids.toSet();
     final batchToken = ++threadStore.deleteTokenSeq;
     final timer = Timer(
       const Duration(seconds: 8),
-      () => unawaited(_commitThreadDeleteBatch(ids, batchToken)),
+      () =>
+          unawaited(_commitThreadDeleteBatch(ids, batchToken, single: single)),
     );
     for (final id in ids) {
       threadStore.pendingThreadDeletes.remove(id)?.cancel();
       threadStore.pendingThreadDeletes[id] = timer;
       threadStore.pendingDeleteTokens[id] = batchToken;
-      unawaited(_cancelBatchRunOf(id));
+      unawaited(
+        runOr(
+          () => gateway.cancelActiveRun(id),
+          null,
+          nonFatalTag: single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
+        ),
+      );
       cleanupThreadState(id);
       threadStore.openTabIds.remove(id);
     }
@@ -107,10 +117,12 @@ extension SidebarBatchActions on FolioControllerBase {
     }
     if (session.disposed) return;
     showToast(
-      L10nKey.toastChatsDeleted,
-      args: <String, Object?>{'count': ids.length},
+      single ? L10nKey.toastDeleted : L10nKey.toastChatsDeleted,
+      args: single ? null : <String, Object?>{'count': ids.length},
       actionKey: L10nKey.toastUndo,
-      onAction: () => unawaited(undoDeleteThreadsBatch(ids)),
+      onAction: () => unawaited(
+        single ? undoDeleteThread(ids.first) : undoDeleteThreadsBatch(ids),
+      ),
       duration: const Duration(seconds: 8),
     );
     notify();
@@ -138,18 +150,11 @@ extension SidebarBatchActions on FolioControllerBase {
     if (!session.disposed) notify();
   }
 
-  Future<void> _cancelBatchRunOf(String threadId) async {
-    try {
-      await gateway.cancelActiveRun(threadId);
-    } catch (e) {
-      noteNonFatal('batch_delete_cancel_run', e);
-    }
-  }
-
   Future<void> _commitThreadDeleteBatch(
     List<String> threadIds,
-    int batchToken,
-  ) async {
+    int batchToken, {
+    bool single = false,
+  }) async {
     if (session.disposed) return;
     final commitIds = <String>[];
     for (final id in threadIds) {
@@ -160,8 +165,12 @@ extension SidebarBatchActions on FolioControllerBase {
       commitIds.add(id);
     }
     if (commitIds.isEmpty) return;
-    try {
-      await gateway.deleteThreadsBatch(commitIds);
+    await runGuarded(() async {
+      if (single && commitIds.length == 1) {
+        await gateway.deleteThread(commitIds.first);
+      } else {
+        await gateway.deleteThreadsBatch(commitIds);
+      }
       if (session.disposed) return;
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (session.disposed) return;
@@ -175,8 +184,6 @@ extension SidebarBatchActions on FolioControllerBase {
       session.health = await gateway.getHealth();
       catalog.storageStats = await gateway.getStorageStats();
       if (!session.disposed) notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

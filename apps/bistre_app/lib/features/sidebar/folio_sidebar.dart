@@ -9,16 +9,15 @@ import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/primitives/user_avatar_thumb.dart';
 import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
+import 'folio_sidebar_sections.dart';
 import 'sidebar_batch_actions.dart';
 
 /// Calm `268px` Warm Studio Atelier left rail:
@@ -386,17 +385,27 @@ class _FolioSidebarState extends State<FolioSidebar> {
                           emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
                           withProjects: true,
                         ),
-                        SidebarTab.pinned => _buildPinnedCombinedList(
-                          theme,
-                          l10n,
-                          ctrl,
+                        SidebarTab.pinned => SidebarPinnedList(
+                          ctrl: ctrl,
+                          buildThreadRow: (thread) => _buildThreadRow(
+                            theme,
+                            l10n,
+                            ctrl,
+                            thread,
+                            subtitle: sidebarAssistantSubtitle(ctrl, thread),
+                          ),
+                          onCloseThen: _closeThen,
                         ),
                       },
                     ),
                   ),
                 ),
                 const FolioDivider(),
-                _buildQuietFooter(theme, l10n, ctrl),
+                SidebarQuietFooter(
+                  ctrl: ctrl,
+                  showStudioButton: widget.onCloseSidebar != null,
+                  onCloseThen: _closeThen,
+                ),
               ],
             ),
           ),
@@ -492,158 +501,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     );
   }
 
-  Widget _buildPinnedCombinedList(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final pinnedThreads = ctrl.pinnedThreads;
-    final pinnedNodes = ctrl.pinnedNodes;
-    if (pinnedThreads.isEmpty && pinnedNodes.isEmpty) {
-      return _buildEmptyListState(
-        theme,
-        icon: BistreUiIcon.pin,
-        emptyText: l10n.t(L10nKey.sidebarPinnedEmpty),
-      );
-    }
-    final items = <PinnedSidebarEntry>[
-      if (pinnedThreads.isNotEmpty) ...[
-        const PinnedSidebarHeader(isReplies: false, isFirst: true),
-        for (final t in pinnedThreads) PinnedSidebarThread(t),
-      ],
-      if (pinnedNodes.isNotEmpty) ...[
-        PinnedSidebarHeader(isReplies: true, isFirst: pinnedThreads.isEmpty),
-        for (final n in pinnedNodes) PinnedSidebarNode(n),
-      ],
-    ];
-    return ListView.builder(
-      padding: kSidebarListPadding,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-      addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return switch (item) {
-          PinnedSidebarHeader(isReplies: false) => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-            child: InkText(
-              l10n.t(L10nKey.sidebarTabChat),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
-          ),
-          PinnedSidebarHeader(isReplies: true) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              item.isFirst ? 4 : 12,
-              10,
-              4,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatPinnedRepliesTitle),
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkMuted,
-                  ),
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-                  compact: true,
-                  onPressed: ctrl.togglePinnedPanel,
-                ),
-              ],
-            ),
-          ),
-          PinnedSidebarThread(:final thread) => _buildThreadRow(
-            theme,
-            l10n,
-            ctrl,
-            thread,
-            subtitle: sidebarAssistantSubtitle(ctrl, thread),
-          ),
-          PinnedSidebarNode(:final node) => Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 4),
-            // A pinned reply opens at that exact message.
-            child: BistreInteractive(
-              semanticsLabel: plainPreview(node.content),
-              onTap: () => _closeThen(
-                () => unawaited(ctrl.revealNode(node.threadId, node.id)),
-              ),
-              builder: (_, hovered, focused) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hovered ? theme.hoverTint : theme.bgCanvas,
-                  borderRadius: BistreRadius.control,
-                  border: Border.all(
-                    color: focused ? theme.accentBrass : theme.borderHairline,
-                    width: focused ? 1.5 : 1,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.pinFilled,
-                        size: 11,
-                        color: theme.accentBrass,
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: InkText(
-                          node.content.replaceAll('\n', ' ').trim(),
-                          role: InkTextRole.captionMeta,
-                          color: theme.inkPrimary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        };
-      },
-    );
-  }
-
-  Widget _buildEmptyListState(
-    BistreThemeData theme, {
-    required BistreUiIcon icon,
-    required String emptyText,
-  }) {
-    return SingleChildScrollView(
-      padding: kSidebarListPadding,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 14,
-          vertical: 36,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BistreIcon(
-              icon,
-              size: 20,
-              color: theme.inkMuted.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: 8),
-            InkText(
-              emptyText,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildGroupedChatsList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -660,8 +517,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
       selectionSig: Object.hash(_selectionMode, _selectedThreadIds.length),
     );
     if (entries.isEmpty) {
-      return _buildEmptyListState(
-        theme,
+      return SidebarEmptyListState(
         icon: BistreUiIcon.chat,
         emptyText: emptyText,
       );
@@ -821,56 +677,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
         setState(() => _pendingDeleteThreadId = null);
         unawaited(ctrl.deleteThread(thread.id));
       },
-    );
-  }
-
-  /// Minimal, calm single-row footer: zero repeated `Add API Key` clutter.
-  Widget _buildQuietFooter(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final themeIcon = ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon;
-
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
-      child: Row(
-        children: [
-          if (ctrl.profileAvatarPath.isNotEmpty) ...[
-            UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: QuietSidebarAction(
-              icon: BistreUiIcon.settings,
-              label: l10n.t(L10nKey.sidebarSettings),
-              selected: ctrl.settingsOpen,
-              onTap: () => _closeThen(ctrl.openSettings),
-            ),
-          ),
-          if (widget.onCloseSidebar != null) ...[
-            const SizedBox(width: 4),
-            BistreIconButton(
-              icon: BistreUiIcon.server,
-              size: 15,
-              dimension: 32,
-              active: ctrl.studioPaneOpen,
-              semanticsLabel: l10n.t(L10nKey.studioTitle),
-              onPressed: () => _closeThen(ctrl.toggleStudioPane),
-            ),
-          ],
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: themeIcon,
-            size: 15,
-            dimension: 32,
-            semanticsLabel: ctrl.isDark
-                ? l10n.t(L10nKey.shellThemeDay)
-                : l10n.t(L10nKey.shellThemeNight),
-            onPressed: ctrl.toggleTheme,
-          ),
-        ],
-      ),
     );
   }
 

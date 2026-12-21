@@ -42,35 +42,45 @@ sealed class BistreEvent {
   }
 
   static BistreEvent fromJson(Map<String, Object?> m) {
-    final kind = m['kind'] as String? ?? 'unknown';
+    String s(String k, [String d = '']) => m[k] as String? ?? d;
+    int n(String k, [int d = 0]) => (m[k] as num?)?.toInt() ?? d;
+    bool b(String k) => m[k] as bool? ?? false;
+    Map<String, Object?> obj(String k) =>
+        (m[k] as Map<String, Object?>?) ?? const <String, Object?>{};
+    final kind = s('kind', 'unknown');
     final seq = (m['seq'] as num?)?.toInt();
     final epoch = (m['daemon_epoch'] as num?)?.toInt();
     return switch (kind) {
       'run_started' => RunStartedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        nodeId: m['node_id'] as String? ?? '',
+        threadId: s('thread_id'),
+        nodeId: s('node_id'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'delta_batch' => _decodeDeltaBatch(m, seq: seq, epoch: epoch),
       'thinking_delta' => ThinkingDeltaEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        nodeId: m['node_id'] as String? ?? '',
-        delta: m['delta'] as String? ?? '',
+        threadId: s('thread_id'),
+        nodeId: s('node_id'),
+        delta: s('delta'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'run_finished' => RunFinishedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        nodeId: m['node_id'] as String? ?? '',
-        cancelled: m['cancelled'] as bool? ?? false,
+        threadId: s('thread_id'),
+        nodeId: s('node_id'),
+        cancelled: b('cancelled'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
-      'run_state_changed' => _decodeRunStateChanged(m, seq: seq, epoch: epoch),
+      'run_state_changed' => RunStateChangedEvent(
+        threadId: obj('run')['thread_id'] as String? ?? '',
+        payloadJson: jsonEncode(obj('run')),
+        eventSeq: seq,
+        daemonEpoch: epoch,
+      ),
       'steering_queue_changed' => SteeringQueueChangedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        pendingCount: (m['pending_count'] as num?)?.toInt() ?? 0,
+        threadId: s('thread_id'),
+        pendingCount: n('pending_count'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
@@ -80,111 +90,107 @@ sealed class BistreEvent {
         daemonEpoch: epoch,
       ),
       'node_committed' => NodeCommittedEvent(
-        EngineNode.fromJson(
-          (m['node'] as Map<String, Object?>?) ?? const <String, Object?>{},
-        ),
+        EngineNode.fromJson(obj('node')),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'draft_saved' => DraftSavedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        updatedAtMs: (m['updated_at_ms'] as num?)?.toInt() ?? 0,
+        threadId: s('thread_id'),
+        updatedAtMs: n('updated_at_ms'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'diagnostic_raised' => DiagnosticRaisedEvent(
-        key: m['key'] as String? ?? 'diag.internal.error',
+        key: s('key', 'diag.internal.error'),
         detailCode: m['detail_code'] as String?,
         threadId: m['thread_id'] as String?,
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'live_voice_state' => LiveVoiceStateEvent(
-        sessionId: m['session_id'] as String? ?? '',
-        state: m['state'] as String? ?? '',
+        sessionId: s('session_id'),
+        state: s('state'),
         detail: m['detail'] as String?,
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'live_voice_transcript' => LiveVoiceTranscriptEvent(
-        sessionId: m['session_id'] as String? ?? '',
-        role: m['role'] as String? ?? '',
-        text: m['text'] as String? ?? '',
-        isFinal: m['is_final'] as bool? ?? false,
+        sessionId: s('session_id'),
+        role: s('role'),
+        text: s('text'),
+        isFinal: b('is_final'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'live_voice_audio' => LiveVoiceAudioEvent(
-        sessionId: m['session_id'] as String? ?? '',
-        wavBase64: m['wav_base64'] as String? ?? '',
+        sessionId: s('session_id'),
+        wavBase64: s('wav_base64'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'host_action_requested' => HostActionRequestedEvent(
-        requestId: m['request_id'] as String? ?? '',
-        threadId: m['thread_id'] as String? ?? '',
-        runId: m['run_id'] as String? ?? '',
-        actionJson: m['action_json'] as String? ?? '{}',
+        requestId: s('request_id'),
+        threadId: s('thread_id'),
+        runId: s('run_id'),
+        actionJson: s('action_json', '{}'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'tool_approval_requested' => ToolApprovalRequestedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        runId: m['run_id'] as String? ?? '',
-        callId: m['call_id'] as String? ?? '',
-        toolName: m['tool_name'] as String? ?? '',
-        argumentsJson: m['arguments_json'] as String? ?? '{}',
-        riskTier: m['risk_tier'] as String? ?? 'tier2_external_side_effect',
+        threadId: s('thread_id'),
+        runId: s('run_id'),
+        callId: s('call_id'),
+        toolName: s('tool_name'),
+        argumentsJson: s('arguments_json', '{}'),
+        riskTier: s('risk_tier', 'tier2_external_side_effect'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'tool_execution_updated' => ToolExecutionUpdatedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        runId: m['run_id'] as String? ?? '',
-        callId: m['call_id'] as String? ?? '',
-        toolName: m['tool_name'] as String? ?? '',
-        argumentsJson: m['arguments_json'] as String? ?? '',
-        riskTier: m['risk_tier'] as String? ?? 'tier0_read_only',
-        status: m['status'] as String? ?? '',
-        summary: m['summary'] as String? ?? '',
-        outputText: m['output_text'] as String? ?? '',
+        threadId: s('thread_id'),
+        runId: s('run_id'),
+        callId: s('call_id'),
+        toolName: s('tool_name'),
+        argumentsJson: s('arguments_json'),
+        riskTier: s('risk_tier', 'tier0_read_only'),
+        status: s('status'),
+        summary: s('summary'),
+        outputText: s('output_text'),
         diffText: m['diff_text'] as String?,
         checkpointId: m['checkpoint_id'] as String?,
-        durationMs: (m['duration_ms'] as num?)?.toInt() ?? 0,
+        durationMs: n('duration_ms'),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'update_download_progress' => UpdateDownloadProgressEvent(
         UpdateDownloadProgress(
-          version: m['version'] as String? ?? '',
-          downloadedBytes: (m['downloaded_bytes'] as num?)?.toInt() ?? 0,
-          totalBytes: (m['total_bytes'] as num?)?.toInt() ?? 0,
-          phase: m['phase'] as String? ?? 'downloading',
+          version: s('version'),
+          downloadedBytes: n('downloaded_bytes'),
+          totalBytes: n('total_bytes'),
+          phase: s('phase', 'downloading'),
         ),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'background_task_updated' => BackgroundTaskUpdatedEvent(
-        EngineBackgroundTask.fromJson(
-          (m['task'] as Map<String, Object?>?) ?? const <String, Object?>{},
-        ),
+        EngineBackgroundTask.fromJson(obj('task')),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'goal_updated' => GoalUpdatedEvent(
-        threadId: m['thread_id'] as String? ?? '',
-        objective: m['objective'] as String? ?? '',
-        status: m['status'] as String? ?? 'active',
-        completed: m['completed'] as bool? ?? false,
-        summary: m['summary'] as String? ?? '',
-        verification: m['verification'] as String? ?? '',
-        checkCount: (m['check_count'] as num?)?.toInt() ?? 0,
-        maxChecks: (m['max_checks'] as num?)?.toInt() ?? 3,
+        threadId: s('thread_id'),
+        objective: s('objective'),
+        status: s('status', 'active'),
+        completed: b('completed'),
+        summary: s('summary'),
+        verification: s('verification'),
+        checkCount: n('check_count'),
+        maxChecks: n('max_checks', 3),
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
       'window_action_requested' => WindowActionRequestedEvent(
-        action: m['action'] as String? ?? '',
+        action: s('action'),
         activationToken: m['activation_token'] as String?,
         eventSeq: seq,
         daemonEpoch: epoch,
@@ -205,21 +211,6 @@ sealed class BistreEvent {
       nodeId: first?.nodeId ?? '',
       textDelta: first?.textDelta ?? '',
       chunks: chunks,
-      eventSeq: seq,
-      daemonEpoch: epoch,
-    );
-  }
-
-  static RunStateChangedEvent _decodeRunStateChanged(
-    Map<String, Object?> m, {
-    int? seq,
-    int? epoch,
-  }) {
-    final run =
-        (m['run'] as Map<String, Object?>?) ?? const <String, Object?>{};
-    return RunStateChangedEvent(
-      threadId: run['thread_id'] as String? ?? '',
-      payloadJson: jsonEncode(run),
       eventSeq: seq,
       daemonEpoch: epoch,
     );

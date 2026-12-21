@@ -273,79 +273,66 @@ mixin FolioSessionMixin on FolioControllerBase {
     }
   }
 
-  Future<void> refreshRunsAndPower() async {
-    try {
-      final (runs, power) = await (
-        gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
-        gateway.powerGuardStatus(),
-      ).wait;
-      if (session.disposed) return;
-      session.agentRuns = runs;
-      session.fullAgentRunsLoaded = true;
-      session.powerStatus = power;
-      notify();
-    } catch (e) {
-      noteNonFatal('runs_power_refresh', e);
-    }
-  }
+  Future<void> refreshRunsAndPower() => runGuarded(() async {
+    final (runs, power) = await (
+      gateway.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+      gateway.powerGuardStatus(),
+    ).wait;
+    if (session.disposed) return;
+    session.agentRuns = runs;
+    session.fullAgentRunsLoaded = true;
+    session.powerStatus = power;
+    notify();
+  }, nonFatalTag: 'runs_power_refresh');
 
-  Future<void> _refreshPendingSteering(String threadId) async {
-    try {
-      final list = await gateway.listPendingSteering(threadId);
-      if (session.disposed) return;
-      session.setPendingSteeringFor(threadId, list);
-      if (threadStore.activeThread?.id == threadId) notify();
-    } catch (e) {
-      noteNonFatal('steering_refresh', e);
-    }
-  }
+  Future<void> _refreshPendingSteering(String threadId) => runGuarded(() async {
+    final list = await gateway.listPendingSteering(threadId);
+    if (session.disposed) return;
+    session.setPendingSteeringFor(threadId, list);
+    if (threadStore.activeThread?.id == threadId) notify();
+  }, nonFatalTag: 'steering_refresh');
 
   Future<bool> enqueueSteeringMessage(String rawText) async {
     final clean = rawText.trim();
     final targetThreadId = threadStore.activeThread?.id;
     if (clean.isEmpty || targetThreadId == null) return false;
-    try {
-      await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
-      final list = await gateway.listPendingSteering(targetThreadId);
-      if (session.disposed) return false;
-      session.setPendingSteeringFor(targetThreadId, list);
-      showToast(L10nKey.toastSteeringQueued);
-      notify();
-      return true;
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-      return false;
-    }
+    return runOr(
+      () async {
+        await gateway.enqueueSteering(threadId: targetThreadId, content: clean);
+        final list = await gateway.listPendingSteering(targetThreadId);
+        if (session.disposed) return false;
+        session.setPendingSteeringFor(targetThreadId, list);
+        showToast(L10nKey.toastSteeringQueued);
+        notify();
+        return true;
+      },
+      false,
+      threadId: targetThreadId,
+    );
   }
 
   Future<void> removeSteeringMessage(String steeringId) async {
     final targetThreadId = threadStore.activeThread?.id;
     if (targetThreadId == null) return;
-    try {
+    await runGuarded(() async {
       await gateway.deleteSteering(steeringId);
       final list = await gateway.listPendingSteering(targetThreadId);
       if (session.disposed) return;
       session.setPendingSteeringFor(targetThreadId, list);
       notify();
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-    }
+    }, threadId: targetThreadId);
   }
 
   Future<void> resolveIndeterminateRun(
     String runId, {
     required bool confirmCompleted,
-  }) async {
-    try {
-      await gateway.resolveIndeterminateRun(
-        runId: runId,
-        confirmCompleted: confirmCompleted,
-      );
-      await refreshRunsAndPower();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => runGuarded(() async {
+    await gateway.resolveIndeterminateRun(
+      runId: runId,
+      confirmCompleted: confirmCompleted,
+    );
+    await refreshRunsAndPower();
+  });
 
   /// Whether async work started for [threadId] at [generation] may still change chat state:
   /// the same chat is open and no switch happened since.
@@ -472,12 +459,10 @@ mixin FolioSessionMixin on FolioControllerBase {
         .where((t) => t.id == threadId)
         .firstOrNull;
     if (target == null) return;
-    try {
+    await runGuarded(() async {
       await activateThread(target);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Starts a chat (in [projectId] when given) and opens it.
@@ -485,50 +470,43 @@ mixin FolioSessionMixin on FolioControllerBase {
     String? title,
     String? assistantId,
     String? projectId,
-  }) async {
-    try {
-      final resolvedAssistantId = assistantId ?? activeAssistantId;
-      final resolvedTitle = (title != null && title.trim().isNotEmpty)
-          ? title.trim()
-          : threadStore.defaultThreadTitle;
-      final created = await gateway.createThread(
-        resolvedTitle,
-        'act',
-        topic: 'general',
-        assistantId: resolvedAssistantId,
-        projectId: projectId,
-      );
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      await activateThread(created);
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-      notify();
-    } catch (e) {
-      fail(e);
-    }
-  }
+  }) => runGuarded(() async {
+    final resolvedAssistantId = assistantId ?? activeAssistantId;
+    final resolvedTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : threadStore.defaultThreadTitle;
+    final created = await gateway.createThread(
+      resolvedTitle,
+      'act',
+      topic: 'general',
+      assistantId: resolvedAssistantId,
+      projectId: projectId,
+    );
+    threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
+    await activateThread(created);
+    session.health = await gateway.getHealth();
+    catalog.storageStats = await gateway.getStorageStats();
+    notify();
+  });
 
   Future<void> togglePinThread(String threadId) async {
     final target = threadStore.threads
         .where((t) => t.id == threadId)
         .firstOrNull;
     if (target == null) return;
-    try {
+    await runGuarded(() async {
       final nextPinned = !target.isPinned;
       final updated = await gateway.updateThread(
         threadId: threadId,
         isPinned: nextPinned,
       );
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (threadStore.activeThread?.id == threadId) {
-        if (threadStore.activeThread?.id == updated.id)
-          threadStore.activeThread = updated;
+      if (threadStore.activeThread?.id == updated.id) {
+        threadStore.activeThread = updated;
       }
       showToast(nextPinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> updateActiveThreadOverrides({
@@ -550,7 +528,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     if (targetId == null) return;
     await threadStore.runSerializedOverride(() async {
       if (session.disposed) return;
-      try {
+      await runGuarded(() async {
         final updated = await gateway.updateThread(
           threadId: targetId,
           providerIdOverride: providerIdOverride,
@@ -573,9 +551,7 @@ mixin FolioSessionMixin on FolioControllerBase {
           threadStore.activeThread = updated;
         }
         notify();
-      } catch (e) {
-        fail(e);
-      }
+      });
     });
   }
 }

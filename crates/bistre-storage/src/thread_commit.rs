@@ -5,7 +5,7 @@
 //! `BEGIN IMMEDIATE` transaction so a crash can never duplicate committed text with stale WAL chunks.
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
@@ -148,9 +148,7 @@ impl StorageHandle {
     ) -> BistreResult<NodeRecord> {
         let id = Uuid::now_v7().to_string();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             insert_assistant_node_and_advance_head(
                 &tx,
                 &AssistantInsert {
@@ -198,9 +196,7 @@ impl StorageHandle {
     ) -> BistreResult<NodeRecord> {
         let sibling_id = Uuid::now_v7().to_string();
         self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             let (source_parent, source_created_ms, has_children) =
                 load_manual_continue_source(&tx, &source_node_id, &thread_id)?;
 

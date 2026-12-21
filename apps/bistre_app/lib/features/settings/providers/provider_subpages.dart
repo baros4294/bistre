@@ -85,6 +85,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     super.dispose();
   }
 
+  void _patch(ProviderAdvancedConfig next) => unawaited(_persist(next));
+
   Future<void> _persist(ProviderAdvancedConfig next) async {
     if (!widget.configLoaded) return;
     final providerId = widget.provider.id;
@@ -142,7 +144,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       value: value,
       enabled: enabled ?? loaded,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      onChanged: (v) => unawaited(_persist(patch(v))),
+      onChanged: (v) => _patch(patch(v)),
     );
 
     final sections = <Widget>[
@@ -156,8 +158,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               ),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _cfg.customDialect,
-              onSelected: (v) =>
-                  unawaited(_persist(_cfg.copyWith(customDialect: v))),
+              onSelected: (v) => _patch(_cfg.copyWith(customDialect: v)),
               options: settingsDropdownOptions<String>(
                 l10n,
                 const <(String, L10nKey)>[
@@ -185,12 +186,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               placeholder: l10n.t(L10nKey.placeholderEndpointPath),
               actionLabel: l10n.t(L10nKey.threadSave),
               actionEnabled: loaded,
-              onSubmit: () => unawaited(
-                _persist(
-                  _cfg.copyWith(
-                    endpointPathOverride: _endpointCtrl.text.trim(),
-                  ),
-                ),
+              onSubmit: () => _patch(
+                _cfg.copyWith(endpointPathOverride: _endpointCtrl.text.trim()),
               ),
             ),
           ),
@@ -198,8 +195,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             dropdownKey: const ValueKey<String>('provider_auth_mode_dropdown'),
             label: l10n.t(L10nKey.settingsProviderAuthMode),
             selected: _cfg.authHeaderMode,
-            onSelected: (v) =>
-                unawaited(_persist(_cfg.copyWith(authHeaderMode: v))),
+            onSelected: (v) => _patch(_cfg.copyWith(authHeaderMode: v)),
             options: settingsDropdownOptions<String>(
               l10n,
               const <(String, L10nKey)>[
@@ -250,8 +246,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               label: l10n.t(L10nKey.settingsProviderServiceTier),
               description: l10n.t(L10nKey.settingsProviderServiceTierHint),
               selected: _cfg.serviceTier,
-              onSelected: (v) =>
-                  unawaited(_persist(_cfg.copyWith(serviceTier: v))),
+              onSelected: (v) => _patch(_cfg.copyWith(serviceTier: v)),
               options: settingsDropdownOptions<String>(
                 l10n,
                 <(String, L10nKey)>[
@@ -355,9 +350,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                   value: _cfg.defaultThinkingEffort,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                   disabledLevels: ctrl.disabledThinkingLevels,
-                  onChanged: (effort) => unawaited(
-                    _persist(_cfg.copyWith(defaultThinkingEffort: effort)),
-                  ),
+                  onChanged: (effort) =>
+                      _patch(_cfg.copyWith(defaultThinkingEffort: effort)),
                 ),
               ],
             ),

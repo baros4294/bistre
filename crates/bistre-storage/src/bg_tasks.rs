@@ -104,44 +104,26 @@ impl StorageHandle {
         thread_id: Option<&str>,
         limit: usize,
     ) -> BistreResult<Vec<BackgroundTaskRecord>> {
+        const COLS: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon,
+            exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
+            FROM background_tasks";
         let conn = self.open_reader()?;
         let capped = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
-        let mut out = Vec::new();
         if let Some(tid) = thread_id {
-            let mut stmt = conn
-                .prepare_cached(
-                    "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                            exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                     FROM background_tasks
-                     WHERE thread_id = ?1
-                     ORDER BY started_at_ms DESC
-                     LIMIT ?2",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt
-                .query_map(params![tid, capped], map_row)
-                .map_err(map_sqlite_err)?;
-            for row in rows {
-                out.push(row.map_err(map_sqlite_err)?);
-            }
+            crate::query_all(
+                &conn,
+                &format!("{COLS} WHERE thread_id = ?1 ORDER BY started_at_ms DESC LIMIT ?2"),
+                params![tid, capped],
+                map_row,
+            )
         } else {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                            exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                     FROM background_tasks
-                     ORDER BY started_at_ms DESC
-                     LIMIT ?1",
-                )
-                .map_err(map_sqlite_err)?;
-            let rows = stmt
-                .query_map(params![capped], map_row)
-                .map_err(map_sqlite_err)?;
-            for row in rows {
-                out.push(row.map_err(map_sqlite_err)?);
-            }
+            crate::query_all(
+                &conn,
+                &format!("{COLS} ORDER BY started_at_ms DESC LIMIT ?1"),
+                params![capped],
+                map_row,
+            )
         }
-        Ok(out)
     }
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.

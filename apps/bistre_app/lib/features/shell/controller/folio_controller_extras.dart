@@ -12,6 +12,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/composer/media_options_control.dart';
+import '../../sidebar/sidebar_batch_actions.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'thread_store.dart';
@@ -50,7 +51,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> refreshThreadGrounding() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await runGuarded(() async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (session.disposed || threadStore.activeThread?.id != threadId) return;
       threadStore.threadGrounding = sources;
@@ -60,9 +61,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }
       threadStore.groundingByNode = byNode;
       notify();
-    } catch (e) {
-      noteNonFatal('thread_grounding', e);
-    }
+    }, nonFatalTag: 'thread_grounding');
   }
 
   /// Reloads the hooks of the current workspace folder.
@@ -119,11 +118,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (!kHistoryLimits.contains(limit)) return;
     prefs.historyMessageLimit = limit;
     notify();
-    try {
-      await gateway.setKvMeta(kHistoryLimitKvKey, '$limit');
-    } catch (e) {
-      noteNonFatal('history_limit_save', e);
-    }
+    await runGuarded(
+      () => gateway.setKvMeta(kHistoryLimitKvKey, '$limit'),
+      nonFatalTag: 'history_limit_save',
+    );
   }
 
   String get messageNavVisibility => prefs.uiPrefs.messageNavVisibility;
@@ -138,59 +136,55 @@ mixin FolioExtrasMixin on FolioControllerBase {
     return decoded is Map<String, Object?> ? decoded : null;
   }
 
-  Future<void> loadExtendedKvPrefs() async {
-    try {
-      // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
-      final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
-        gateway.getKvMeta('settings.default_models'),
-        gateway.getKvMeta(kHistoryLimitKvKey),
-        gateway.getKvMeta(MediaOptions.kvKey),
-        gateway.getKvMeta('agent.workspace_folders'),
-        loadProjects(),
-      ).wait;
-      final dmMap = _decodeKvMap(rawDm);
-      if (dmMap != null) {
-        catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
-      }
-      final limit = int.tryParse(rawLimit ?? '') ?? 0;
-      prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
-      // The tray and run-at-startup are re-applied each launch: the host forgets the tray,
-      // and an update may have moved the app.
-      if (prefs.uiPrefs.systemTrayEnabled) {
-        unawaited(BistreDesktopHost.setTrayEnabled(true));
-      }
-      if (prefs.uiPrefs.runOnStartup) {
-        unawaited(BistreDesktopHost.setAutoStart(true));
-      }
-      unawaited(
-        BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
-      );
-      final mediaMap = _decodeKvMap(rawMedia);
-      if (mediaMap != null) {
-        prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
-      }
-      prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
-          .toSet();
-      if (rawFolders != null && rawFolders.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawFolders);
-        if (decoded is List<Object?>) {
-          threadStore.workspaceFolders = decoded
-              .whereType<String>()
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-        }
-      } else if (threadStore.workspaceRootPath.isNotEmpty) {
-        threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
-      }
-      // Defer `.git/HEAD` filesystem probe until after Frame 1 paints.
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!session.disposed) unawaited(refreshGitBranch());
-      });
-    } catch (e) {
-      noteNonFatal('load_extended_prefs', e);
+  Future<void> loadExtendedKvPrefs() => runGuarded(() async {
+    // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
+    final (rawDm, rawLimit, rawMedia, rawFolders, _) = await (
+      gateway.getKvMeta('settings.default_models'),
+      gateway.getKvMeta(kHistoryLimitKvKey),
+      gateway.getKvMeta(MediaOptions.kvKey),
+      gateway.getKvMeta('agent.workspace_folders'),
+      loadProjects(),
+    ).wait;
+    final dmMap = _decodeKvMap(rawDm);
+    if (dmMap != null) {
+      catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
     }
-  }
+    final limit = int.tryParse(rawLimit ?? '') ?? 0;
+    prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
+    // The tray and run-at-startup are re-applied each launch: the host forgets the tray,
+    // and an update may have moved the app.
+    if (prefs.uiPrefs.systemTrayEnabled) {
+      unawaited(BistreDesktopHost.setTrayEnabled(true));
+    }
+    if (prefs.uiPrefs.runOnStartup) {
+      unawaited(BistreDesktopHost.setAutoStart(true));
+    }
+    unawaited(
+      BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
+    );
+    final mediaMap = _decodeKvMap(rawMedia);
+    if (mediaMap != null) {
+      prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
+    }
+    prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
+        .toSet();
+    if (rawFolders != null && rawFolders.trim().isNotEmpty) {
+      final decoded = jsonDecode(rawFolders);
+      if (decoded is List<Object?>) {
+        threadStore.workspaceFolders = decoded
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+      }
+    } else if (threadStore.workspaceRootPath.isNotEmpty) {
+      threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
+    }
+    // Defer `.git/HEAD` filesystem probe until after Frame 1 paints.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!session.disposed) unawaited(refreshGitBranch());
+    });
+  }, nonFatalTag: 'load_extended_prefs');
 
   /// Saves the composer's format choice across image, video, and audio modalities.
   Future<void> setMediaOptions(MediaOptions next) async {
@@ -199,13 +193,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
     await _saveKvJson(MediaOptions.kvKey, next.toJson(), 'media_options_save');
   }
 
-  Future<void> _saveKvJson(String key, Object value, String where) async {
-    try {
-      await gateway.setKvMeta(key, jsonEncode(value));
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<void> _saveKvJson(String key, Object value, String where) =>
+      runGuarded(
+        () => gateway.setKvMeta(key, jsonEncode(value)),
+        nonFatalTag: where,
+      );
 
   /// Toggles whether a slider thinking level (`off` .. `max`) is shown in the picker.
   Future<void> toggleDisabledThinkingLevel(String levelKey) async {
@@ -236,33 +228,31 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (!quiet) showToast(L10nKey.toastSettingsSaved);
   }
 
-  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
-    try {
-      final decoded = _decodeKvMap(
-        await gateway.getKvMeta('provider.adv:$providerId'),
+  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
+      runOr(
+        () async {
+          final decoded = _decodeKvMap(
+            await gateway.getKvMeta('provider.adv:$providerId'),
+          );
+          return decoded == null
+              ? const ProviderAdvancedConfig()
+              : ProviderAdvancedConfig.fromJson(decoded);
+        },
+        const ProviderAdvancedConfig(),
+        nonFatalTag: 'load_provider_adv',
       );
-      if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);
-    } catch (e) {
-      noteNonFatal('load_provider_adv', e);
-    }
-    return const ProviderAdvancedConfig();
-  }
 
   Future<void> saveProviderAdvanced(
     String providerId,
     ProviderAdvancedConfig cfg,
-  ) async {
-    try {
-      await gateway.setKvMeta(
-        'provider.adv:$providerId',
-        jsonEncode(cfg.toJson()),
-      );
-      catalog.contextLimitModel = '';
-      notify();
-    } catch (e) {
-      noteNonFatal('save_provider_adv', e);
-    }
-  }
+  ) => runGuarded(() async {
+    await gateway.setKvMeta(
+      'provider.adv:$providerId',
+      jsonEncode(cfg.toJson()),
+    );
+    catalog.contextLimitModel = '';
+    notify();
+  }, nonFatalTag: 'save_provider_adv');
 
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
@@ -360,8 +350,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
-  Future<int> importMcpJsonFile(String filePath) async {
-    try {
+  Future<int> importMcpJsonFile(String filePath) => runOr(
+    () async {
       final file = File(filePath);
       final raw = await readFileStringCapped(file, kMaxMcpConfigBytes);
       final decoded = jsonDecode(raw);
@@ -410,21 +400,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
         showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
       }
       return imported.length;
-    } catch (e) {
-      noteNonFatal('mcp_import', e);
-      return 0;
-    }
-  }
+    },
+    0,
+    nonFatalTag: 'mcp_import',
+  );
 
-  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) async {
-    try {
+  Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) => runOr(
+    () async {
       final page = await loadNodes(threadId);
       return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
-    } catch (e) {
-      noteNonFatal('split_preview_nodes', e);
-      return const <EngineNode>[];
-    }
-  }
+    },
+    const <EngineNode>[],
+    nonFatalTag: 'split_preview_nodes',
+  );
 
   void toggleSplitView({String? secondaryThreadId}) {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
@@ -484,20 +472,8 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   /// Restores a chat deleted less than 8 s ago.
   @override
-  Future<void> undoDeleteThread(String threadId) async {
-    final timer = threadStore.pendingThreadDeletes.remove(threadId);
-    threadStore.pendingDeleteTokens.remove(threadId);
-    if (timer == null || session.disposed) return;
-    timer.cancel();
-    dismissToast();
-    try {
-      threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
-    if (!session.disposed) notify();
-  }
+  Future<void> undoDeleteThread(String threadId) =>
+      undoDeleteThreadsBatch(<String>[threadId]);
 
   /// Commits every chat still inside its Undo window (app pause, close, or dispose).
   @override
@@ -508,22 +484,19 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.pendingThreadDeletes.remove(id)?.cancel();
       threadStore.pendingDeleteTokens.remove(id);
     }
-    try {
-      if (ids.length == 1) {
-        await gateway.deleteThread(ids.first);
-      } else {
-        await gateway.deleteThreadsBatch(ids);
-      }
-    } catch (e) {
-      noteNonFatal('flush_pending_delete', e);
-    }
+    await runGuarded(
+      () => ids.length == 1
+          ? gateway.deleteThread(ids.first)
+          : gateway.deleteThreadsBatch(ids),
+      nonFatalTag: 'flush_pending_delete',
+    );
   }
 
   Future<void> renameThread(String threadId, String newTitle) async {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     threadStore.manuallyRenamedThreads.add(threadId);
-    try {
+    await runGuarded(() async {
       final updated = await gateway.updateThread(
         threadId: threadId,
         title: trimmed,
@@ -533,16 +506,14 @@ mixin FolioExtrasMixin on FolioControllerBase {
         threadStore.activeThread = updated;
       }
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   Future<void> rewindCheckpoint(String checkpointId) async {
     final active = threadStore.activeThread;
     final root = workspaceRootPath;
     if (active == null || root.isEmpty) return;
-    try {
+    await runGuarded(() async {
       await gateway.rewindCheckpoint(
         workspaceRoot: root,
         checkpointId: checkpointId,
@@ -550,34 +521,27 @@ mixin FolioExtrasMixin on FolioControllerBase {
       threadStore.checkpoints = await gateway.listCheckpoints(active.id);
       showToast(L10nKey.toolRewoundToast);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) async {
-    try {
-      return await gateway.getCheckpointBlob(checkpointId);
-    } catch (e) {
-      noteNonFatal('checkpoint_blob', e);
-      return null;
-    }
-  }
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => runOr(
+    () => gateway.getCheckpointBlob(checkpointId),
+    null,
+    nonFatalTag: 'checkpoint_blob',
+  );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;
     if (active == null) return;
     final nextPin = threadStore.pinnedContextNodeId == nodeId ? null : nodeId;
-    try {
+    await runGuarded(() async {
       threadStore.pinnedContextNodeId = await gateway.setContextStartPin(
         threadId: active.id,
         nodeId: nextPin,
       );
       showToast(nextPin != null ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       notify();
-    } catch (e) {
-      fail(e);
-    }
+    });
   }
 }

@@ -736,11 +736,8 @@ impl EngineClient for LocalIpcEngine {
         self.stop_following();
         let failover = Arc::clone(&self.failover);
         Box::pin(async move {
-            let taken = failover.write().await.take();
-            if let Some((local, lock)) = taken {
-                let res = local.shutdown().await;
-                drop(lock);
-                return res;
+            if let Some((local, _lock)) = failover.write().await.take() {
+                return local.shutdown().await;
             }
             Ok(())
         })

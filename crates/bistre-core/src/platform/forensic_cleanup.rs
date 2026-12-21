@@ -367,13 +367,11 @@ impl crate::InProcessEngine {
         &self,
         thread_id: String,
     ) -> bistre_protocol::BistreResult<()> {
-        self.stop_previous_run(&thread_id).await;
-        self.bg_tasks.kill_thread_tasks(&thread_id);
-        bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
-            .forget_thread(&thread_id);
-        let plan = collect_thread_artifacts(&self.storage, &thread_id);
-        self.storage.delete_thread(thread_id)?;
-        purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan).await;
+        if self.delete_threads_batch_inner(vec![thread_id]).await? == 0 {
+            return Err(bistre_protocol::BistreError::new(
+                bistre_protocol::DiagnosticKey::StorageNotFound,
+            ));
+        }
         Ok(())
     }
 
@@ -393,8 +391,11 @@ impl crate::InProcessEngine {
             plans.push(collect_thread_artifacts(&self.storage, thread_id));
         }
         let deleted = self.storage.delete_threads_batch(thread_ids)?;
-        for plan in plans {
-            purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan).await;
+        if deleted > 0 {
+            for plan in plans {
+                purge_thread_off_worker(self.data_dir.clone(), Arc::clone(&self.storage), plan)
+                    .await;
+            }
         }
         Ok(deleted)
     }

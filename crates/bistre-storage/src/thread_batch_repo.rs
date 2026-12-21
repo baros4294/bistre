@@ -3,8 +3,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::TransactionBehavior;
-
+use super::durability::{immediate_tx, query_exists};
 use super::thread_repo::{THREAD_KV_PREFIXES, exec_cached};
 use super::{
     BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, StorageHandle, map_sqlite_err,
@@ -13,26 +12,21 @@ use super::{
 
 fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::with_capacity(thread_ids.len());
-    let mut unique = Vec::with_capacity(thread_ids.len());
-    for raw in thread_ids {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if seen.insert(trimmed.to_owned()) {
-            unique.push(trimmed.to_owned());
-        }
-    }
-    unique
+    thread_ids
+        .into_iter()
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            (!trimmed.is_empty() && seen.insert(trimmed.to_owned())).then(|| trimmed.to_owned())
+        })
+        .collect()
 }
 
 fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> BistreResult<bool> {
-    let has_runs: bool = tx
-        .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
-        .map_err(map_sqlite_err)?
-        .query_row([thread_id], |r| r.get(0))
-        .map_err(map_sqlite_err)?;
-    if has_runs {
+    if query_exists(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)",
+        thread_id,
+    )? {
         exec_cached(
             tx,
             "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
@@ -64,6 +58,24 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
     Ok(true)
 }
 
+fn exec_batch<F>(
+    tx: &rusqlite::Transaction<'_>,
+    sql: &str,
+    ids: &[String],
+    mut run: F,
+) -> BistreResult<u32>
+where
+    F: FnMut(&mut rusqlite::CachedStatement<'_>, &str) -> rusqlite::Result<usize>,
+{
+    let mut stmt = tx.prepare_cached(sql).map_err(map_sqlite_err)?;
+    let mut total = 0u32;
+    for id in ids {
+        let changed = run(&mut stmt, id).map_err(map_sqlite_err)?;
+        total = total.saturating_add(u32::try_from(changed).unwrap_or(u32::MAX));
+    }
+    Ok(total)
+}
+
 impl StorageHandle {
     /// Moves every thread in `thread_ids` into `project_id` (or the default workspace when `None`)
     /// inside a single immediate transaction. Validates the target workspace once before mutating
@@ -78,32 +90,20 @@ impl StorageHandle {
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let known: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                    params![target],
-                    |row| row.get(0),
-                )
-                .map_err(map_sqlite_err)?;
-            if !known {
+        self.write_tx(move |tx| {
+            if !query_exists(
+                tx,
+                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
+                &target,
+            )? {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            let mut moved = 0u32;
-            {
-                let mut stmt = tx
-                    .prepare_cached("UPDATE threads SET workspace_id = ?1 WHERE id = ?2")
-                    .map_err(map_sqlite_err)?;
-                for id in &ids {
-                    let changed = stmt.execute(params![target, id]).map_err(map_sqlite_err)?;
-                    moved = moved.saturating_add(u32::try_from(changed).unwrap_or(u32::MAX));
-                }
-            }
-            tx.commit().map_err(map_sqlite_err)?;
-            Ok(moved)
+            exec_batch(
+                tx,
+                "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
+                &ids,
+                |s, id| s.execute(params![target, id]),
+            )
         })
     }
 
@@ -117,28 +117,14 @@ impl StorageHandle {
         if ids.is_empty() {
             return Ok(0);
         }
-        let now = now_unix_ms();
-        let pin_flag = i64::from(is_pinned);
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let mut updated = 0u32;
-            {
-                let mut stmt = tx
-                    .prepare_cached(
-                        "UPDATE threads SET is_pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
-                    )
-                    .map_err(map_sqlite_err)?;
-                for id in &ids {
-                    let changed = stmt
-                        .execute(params![pin_flag, now, id])
-                        .map_err(map_sqlite_err)?;
-                    updated = updated.saturating_add(u32::try_from(changed).unwrap_or(u32::MAX));
-                }
-            }
-            tx.commit().map_err(map_sqlite_err)?;
-            Ok(updated)
+        let (now, pin_flag) = (now_unix_ms(), i64::from(is_pinned));
+        self.write_tx(move |tx| {
+            exec_batch(
+                tx,
+                "UPDATE threads SET is_pinned = ?1, updated_at_ms = ?2 WHERE id = ?3",
+                &ids,
+                |s, id| s.execute(params![pin_flag, now, id]),
+            )
         })
     }
 
@@ -149,16 +135,13 @@ impl StorageHandle {
         if ids.is_empty() {
             return Ok(0);
         }
-        let db_path = self.db_path.clone();
-        let purge_ids = ids.clone();
-        let fts_secure_delete = self.fts_secure_delete;
+        let (db_path, purge_ids, fts_secure_delete) =
+            (self.db_path.clone(), ids.clone(), self.fts_secure_delete);
         // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
         // completes once for the whole batch.
         let _quiesce = self.quiesce_read_pool();
         let deleted = self.write_node_change(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = immediate_tx(conn)?;
             let mut count = 0u32;
             for id in &ids {
                 if delete_thread_rows_in_tx(&tx, id)? {

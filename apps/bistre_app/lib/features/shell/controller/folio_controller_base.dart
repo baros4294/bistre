@@ -19,6 +19,8 @@ import 'thread_store.dart';
 import 'ui_display_prefs.dart';
 import 'ui_prefs_store.dart';
 
+export 'folio_controller_guarded.dart';
+
 /// Shared state-store holder and cross-domain contract for `FolioController`.
 ///
 /// Domain state lives in five standalone stores:
@@ -189,14 +191,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (prefs.splitSecondaryThreadId == threadId) {
       prefs.splitSecondaryThreadId = null;
       prefs.splitViewOpen = false;
-    }
-  }
-
-  Future<void> guardVoid(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (e) {
-      fail(e);
     }
   }
 

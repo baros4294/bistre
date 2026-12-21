@@ -5,7 +5,6 @@ use super::{
     now_unix_ms, params,
 };
 use bistre_protocol::{PurposeUsage, SpendPurpose};
-use rusqlite::TransactionBehavior;
 
 struct OpenReservationRow {
     id: String,
@@ -65,28 +64,22 @@ fn extract_committed_meta_spend(
 }
 
 fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<usize> {
-    let open: Vec<OpenReservationRow> = {
-        let mut stmt = tx
-            .prepare_cached(
-                "SELECT id, thread_id, provider_id, created_at_ms
-                 FROM wallet_ledger
-                 WHERE status = 'reserved' AND thread_id IS NOT NULL
-                 ORDER BY created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok(OpenReservationRow {
-                    id: row.get(0)?,
-                    thread_id: row.get(1)?,
-                    provider_id: row.get(2)?,
-                    created_at_ms: row.get(3)?,
-                })
+    let open = crate::query_all(
+        tx,
+        "SELECT id, thread_id, provider_id, created_at_ms
+         FROM wallet_ledger
+         WHERE status = 'reserved' AND thread_id IS NOT NULL
+         ORDER BY created_at_ms ASC",
+        [],
+        |row| {
+            Ok(OpenReservationRow {
+                id: row.get(0)?,
+                thread_id: row.get(1)?,
+                provider_id: row.get(2)?,
+                created_at_ms: row.get(3)?,
             })
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?
-    };
+        },
+    )?;
     let mut reconciled = 0_usize;
     for res in open {
         if let Some(spend) = find_unsettled_node_spend(tx, &res)? {
@@ -115,22 +108,15 @@ fn find_unsettled_node_spend(
     res: &OpenReservationRow,
 ) -> BistreResult<Option<CommittedMetaSpend>> {
     let min_ms = res.created_at_ms.saturating_sub(5_000);
-    let mut stmt = tx
-        .prepare_cached(
-            "SELECT provider_meta_json FROM nodes
-             WHERE thread_id = ?1 AND role = 'assistant'
-               AND created_at_ms >= ?2 AND provider_meta_json IS NOT NULL
-             ORDER BY rowid ASC",
-        )
-        .map_err(map_sqlite_err)?;
-    let metas = stmt
-        .query_map(params![&res.thread_id, min_ms], |row| {
-            row.get::<_, String>(0)
-        })
-        .map_err(map_sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(map_sqlite_err)?;
-    drop(stmt);
+    let metas = crate::query_all(
+        tx,
+        "SELECT provider_meta_json FROM nodes
+         WHERE thread_id = ?1 AND role = 'assistant'
+           AND created_at_ms >= ?2 AND provider_meta_json IS NOT NULL
+         ORDER BY rowid ASC",
+        params![&res.thread_id, min_ms],
+        |row| row.get::<_, String>(0),
+    )?;
     let mut check_settled = tx
         .prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
@@ -229,12 +215,9 @@ impl StorageHandle {
         }
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let spent = query_micros(
-                &tx,
+                tx,
                 "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
                 [since_unix_ms],
             )?
@@ -252,7 +235,7 @@ impl StorageHandle {
                     ));
                 };
                 let chat_spent = query_micros(
-                    &tx,
+                    tx,
                     "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
                     [tid],
                 )?
@@ -279,7 +262,6 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(id)
         })
     }
@@ -301,9 +283,7 @@ impl StorageHandle {
             .map(|r| r.trim().to_owned())
             .filter(|r| !r.is_empty());
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             if let Some(ref req_id) = clean_req {
                 let already_settled: i64 = tx
                     .query_row(
@@ -362,9 +342,7 @@ impl StorageHandle {
     /// reservations (`A-123`); called at engine start when no run is active.
     pub fn release_all_wallet_reservations(&self) -> BistreResult<usize> {
         self.write(|conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             let reconciled = reconcile_committed_reservations_tx(&tx)?;
             let deleted = tx
                 .execute("DELETE FROM wallet_ledger WHERE status = 'reserved'", [])

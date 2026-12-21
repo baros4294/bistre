@@ -229,6 +229,20 @@ impl StorageHandle {
         self.integrity_verified.load(Ordering::Acquire)
     }
 
+    /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
+    pub(crate) fn write_tx<T, F>(&self, f: F) -> BistreResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
+    {
+        self.write(move |conn| {
+            let tx = durability::immediate_tx(conn)?;
+            let out = f(&tx)?;
+            tx.commit().map_err(map_sqlite_err)?;
+            Ok(out)
+        })
+    }
+
     /// Executes a synchronous write closure on the single-writer actor thread.
     fn write<T, F>(&self, f: F) -> BistreResult<T>
     where
@@ -524,6 +538,23 @@ where
     let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
     let rows = stmt.query_map(p, f).map_err(map_sqlite_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+}
+
+pub(crate) fn query_opt<T, P, F>(
+    conn: &Connection,
+    sql: &str,
+    p: P,
+    f: F,
+) -> BistreResult<Option<T>>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    conn.prepare_cached(sql)
+        .map_err(map_sqlite_err)?
+        .query_row(p, f)
+        .optional()
+        .map_err(map_sqlite_err)
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {

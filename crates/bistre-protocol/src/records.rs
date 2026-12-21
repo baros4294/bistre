@@ -9,54 +9,41 @@ use serde::{Deserialize, Serialize};
     reason = "Independent wire usage and service-tier flags serialized with serde defaults."
 )]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UsageMetrics {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cached_input_tokens: u64,
-    #[serde(default)]
     pub cache_creation_input_tokens: u64,
     /// The part of `cache_creation_input_tokens` written with the 1-hour TTL (Anthropic
     /// `usage.cache_creation.ephemeral_1h_input_tokens`); the rest used the default TTL.
-    #[serde(default)]
     pub cache_creation_1h_input_tokens: u64,
-    #[serde(default)]
     pub reasoning_tokens: u64,
-    #[serde(default)]
     pub first_token_ms: u64,
     /// Latency from final HTTP attempt dispatch to the first visible text or tool-call delta (ms).
-    #[serde(default)]
     pub first_visible_ms: u64,
     /// True when token counts were estimated locally because the provider omitted final usage.
-    #[serde(default)]
     pub usage_estimated: bool,
     /// Provider confirmed accelerated fast-speed billing (for example Anthropic `speed: "fast"`).
-    #[serde(default)]
     pub fast_speed: bool,
     /// Provider confirmed discounted flex service tier billing.
-    #[serde(default)]
     pub flex_tier: bool,
     /// Provider confirmed accelerated priority service tier billing.
-    #[serde(default)]
     pub priority_tier: bool,
     pub estimated_cost_micros: MoneyMicros,
     /// Provider web searches billed per search (Anthropic `server_tool_use.web_search_requests`,
     /// `OpenAI` Responses `web_search_call` items).
-    #[serde(default)]
     pub web_searches: u64,
     /// Provider code sessions billed per session (`OpenAI` Responses `code_interpreter_call`
     /// containers).
-    #[serde(default)]
     pub code_sessions: u64,
     /// The part of `output_tokens` that is a picture (Gemini `IMAGE` modality, `OpenAI`
     /// `image_tokens`), billed at its own rate when the catalog has one.
-    #[serde(default)]
     pub output_image_tokens: u64,
     /// The part of `output_tokens` that is sound (`audio_tokens`, Gemini `AUDIO`).
-    #[serde(default)]
     pub output_audio_tokens: u64,
     /// First-hop input tokens reported by Gemini Interactions long decode (`initial_input_tokens`),
     /// distinct from `input_tokens` (`total_input_tokens` summed across continuation hops).
-    #[serde(default)]
     pub initial_input_tokens: u64,
 }
 
@@ -64,16 +51,17 @@ impl UsageMetrics {
     /// True only when every billable token and per-call counter is zero.
     #[must_use]
     pub const fn is_zero(&self) -> bool {
-        self.input_tokens == 0
-            && self.output_tokens == 0
-            && self.cached_input_tokens == 0
-            && self.cache_creation_input_tokens == 0
-            && self.cache_creation_1h_input_tokens == 0
-            && self.reasoning_tokens == 0
-            && self.web_searches == 0
-            && self.code_sessions == 0
-            && self.output_image_tokens == 0
-            && self.output_audio_tokens == 0
+        (self.input_tokens
+            | self.output_tokens
+            | self.cached_input_tokens
+            | self.cache_creation_input_tokens
+            | self.cache_creation_1h_input_tokens
+            | self.reasoning_tokens
+            | self.web_searches
+            | self.code_sessions
+            | self.output_image_tokens
+            | self.output_audio_tokens)
+            == 0
     }
 }
 

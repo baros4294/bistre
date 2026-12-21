@@ -9,7 +9,7 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
@@ -322,10 +322,7 @@ impl StorageHandle {
         patch: AgentRunUpdate,
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let existing = tx
                 .query_row(
                     &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
@@ -341,12 +338,11 @@ impl StorageHandle {
                 patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
             let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
             crate::harness_recovery::write_agent_run_update(
-                &tx,
+                tx,
                 &updated,
                 touch_buffers,
                 clear_chunks,
             )?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(updated)
         })
     }
@@ -392,19 +388,11 @@ impl StorageHandle {
                 format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
             }
         };
-        let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_err)?;
         let mut runs = if let Some(tid) = thread_id {
-            stmt.query_map(params![tid, capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(map_sqlite_err)?
+            crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
         } else {
-            stmt.query_map(params![capped], map_agent_run_row)
-                .map_err(map_sqlite_err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(map_sqlite_err)?
+            crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
         };
-        drop(stmt);
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -533,18 +521,15 @@ impl StorageHandle {
     /// Lists all steps for an `agent_runs` execution in order.
     pub fn list_run_steps(&self, run_id: &str) -> BistreResult<Vec<RunStepRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key,
-                        status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms
-                 FROM run_steps WHERE run_id = ?1
-                 ORDER BY step_index ASC, created_at_ms ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([run_id], map_run_step_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key,
+                    status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms
+             FROM run_steps WHERE run_id = ?1
+             ORDER BY step_index ASC, created_at_ms ASC",
+            [run_id],
+            map_run_step_row,
+        )
     }
 
     /// Enqueues a mid-stream user steering message persisted in SQLite WAL.
@@ -591,11 +576,8 @@ impl StorageHandle {
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
     pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let mut items = list_pending_steering_on(&tx, &thread_id)?;
+        self.write_tx(move |tx| {
+            let mut items = list_pending_steering_on(tx, &thread_id)?;
             if !items.is_empty() {
                 tx.execute(
                     "UPDATE steering_queue SET status = 'injected'
@@ -607,7 +589,6 @@ impl StorageHandle {
                     "injected".clone_into(&mut item.status);
                 }
             }
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(items)
         })
     }
@@ -640,9 +621,7 @@ impl StorageHandle {
         let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
         let event_ring = std::sync::Arc::clone(&self.event_ring);
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             tx.execute(
                 "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
                  VALUES (?1, ?2, ?3)",
@@ -887,9 +866,7 @@ fn write_staged_chunks(
     batch: &[crate::wal_maintenance::StagedChunkWrite],
     now: i64,
 ) -> BistreResult<()> {
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(map_sqlite_err)?;
+    let tx = crate::durability::immediate_tx(conn)?;
     {
         let mut insert_chunk = tx
             .prepare_cached(

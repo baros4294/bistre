@@ -14,7 +14,7 @@ use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent,
     RunStatus, lock_or_recover,
 };
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
 use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
@@ -220,9 +220,7 @@ impl StorageHandle {
         let event_ring = std::sync::Arc::clone(&self.event_ring);
 
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
 
             let mut runs = load_active_runs(&tx)?;
             let mut non_idempotent_steps: u32 = 0;

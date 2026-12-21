@@ -1,6 +1,6 @@
 //! Provider and assistant catalog repository (`impl StorageHandle`).
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
@@ -43,12 +43,12 @@ impl StorageHandle {
     /// Fetches a single provider profile by ID.
     pub fn get_provider(&self, provider_id: &str) -> BistreResult<Option<ProviderProfile>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{PROVIDER_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([provider_id], map_provider_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{PROVIDER_SELECT} WHERE id = ?1"),
+            [provider_id],
+            map_provider_row,
+        )
     }
 
     /// Creates a provider profile of any supported dialect (`OpenAi`, `GoogleGemini`, `Anthropic`, `CustomOpenAi`).
@@ -124,10 +124,7 @@ impl StorageHandle {
         patch: ProviderPatch,
     ) -> BistreResult<ProviderProfile> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let existing = tx
                 .query_row(
                     &format!("{PROVIDER_SELECT} WHERE id = ?1"),
@@ -158,7 +155,6 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(updated)
         })
     }
@@ -248,10 +244,7 @@ impl StorageHandle {
         assistant_id: String,
         patch: AssistantPatch,
     ) -> BistreResult<AssistantRecord> {
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let existing = tx
                 .query_row(
                     &format!("{ASSISTANT_SELECT} WHERE id = ?1"),
@@ -285,17 +278,13 @@ impl StorageHandle {
                 ],
             )
             .map_err(map_sqlite_err)?;
-            tx.commit().map_err(map_sqlite_err)?;
             Ok(updated)
         })
     }
 
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+        self.write_tx(move |tx| {
             let total: i64 = tx
                 .query_row("SELECT COUNT(*) FROM assistants", [], |r| r.get(0))
                 .map_err(map_sqlite_err)?;
@@ -332,7 +321,7 @@ impl StorageHandle {
             if deleted == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            tx.commit().map_err(map_sqlite_err)
+            Ok(())
         })
     }
 
@@ -436,9 +425,7 @@ impl StorageHandle {
                 "agent.workspace_folders",
                 "user.avatar_path",
             ];
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = crate::durability::immediate_tx(conn)?;
             for key in EXACT_KEYS {
                 tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
                     .map_err(map_sqlite_err)?;

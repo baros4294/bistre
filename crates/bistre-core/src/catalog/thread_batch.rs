@@ -1,10 +1,25 @@
 //! Atomic batch thread operations on [`InProcessEngine`].
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreResult, ThreadPatch, ThreadSummary};
 
 use crate::{BoxFuture, InProcessEngine};
 
 impl InProcessEngine {
+    /// Updates thread metadata, revoking cached tool approvals when workspace membership changes.
+    pub fn update_thread(
+        &self,
+        thread_id: String,
+        patch: ThreadPatch,
+    ) -> BoxFuture<'_, BistreResult<ThreadSummary>> {
+        Box::pin(async move {
+            let workspace_changed = patch.workspace_id.is_some();
+            let updated = self.storage.update_thread(thread_id, patch)?;
+            if workspace_changed {
+                self.revoke_approvals();
+            }
+            Ok(updated)
+        })
+    }
     /// Moves every thread in `thread_ids` into `project_id` (or out of every project with `None`)
     /// in one SQLite transaction, revoking cached tool approvals once after commit.
     pub fn move_threads_to_project_batch(
