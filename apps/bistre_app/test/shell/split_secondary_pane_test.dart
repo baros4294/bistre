@@ -2,31 +2,23 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
-import 'package:bistre_app/design/controls/bistre_interactive.dart';
-import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
-import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
-import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
-import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
-import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapVisible;
+import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
@@ -332,205 +324,259 @@ void main() {
     },
   );
 
-  List<String> collectLabels(SemanticsNode root) {
-    final out = <String>[];
-    void visit(SemanticsNode n) {
-      if (n.label.isNotEmpty) out.add(n.label);
-      n.visitChildren((c) {
-        visit(c);
-        return true;
-      });
-    }
+  test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
+    final gw = RecordingStubGateway();
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Writer');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<void>(
+      'deleteAssistant',
+      (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
+    );
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    await c.selectAssistant(a2.id);
 
-    visit(root);
-    return out;
-  }
+    final deleted = await c.deleteAssistant(a2.id);
+    expect(deleted, isTrue);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
+    expect(c.catalog.activeAssistantId, a1.id);
+    expect(c.activeAssistant?.id, a1.id);
+    expect(c.toast.value?.key, L10nKey.toastAssistantDeleted);
+    expect(c.toast.value?.extendable, isTrue);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
 
-  testWidgets(
-    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
-    (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        await pumpFresh(
-          tester,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('labeled-dot'),
-                  reduceMotionOverride: true,
-                  semanticsLabel: 'Replying',
-                ),
-              ),
-              Semantics(
-                container: true,
-                child: const StreamingPulseDot(
-                  key: ValueKey<String>('decorative-dot'),
-                  reduceMotionOverride: true,
-                ),
-              ),
-            ],
-          ),
-        );
-        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
-        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
-        expect(
-          find.descendant(of: labeled, matching: find.byType(Semantics)),
-          findsOneWidget,
-        );
-        expect(
-          tester.getSemantics(labeled).getSemanticsData().label,
-          'Replying',
-        );
-        expect(
-          find.descendant(
-            of: decorative,
-            matching: find.byType(ExcludeSemantics),
-          ),
-          findsOneWidget,
-        );
-        expect(collectLabels(tester.getSemantics(decorative)), isEmpty);
-      } finally {
-        sem.dispose();
-      }
-    },
-  );
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id, a2.id]);
+    expect(c.catalog.activeAssistantId, a2.id);
+    expect(c.activeAssistant?.id, a2.id);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
 
-  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
-    tester,
-  ) async {
-    final sem = tester.ensureSemantics();
-    try {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('memory');
-      await ctrl.selectThread(t2.id);
-      await ctrl.selectThread(t1.id);
-
-      final l10n = await pumpFresh(
-        tester,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
-              ChatHeaderActions(
-                controller: ctrl,
-                isWide: false,
-                canDockInspector: false,
-                sidebarOpen: false,
-                stacked: false,
-                onToggleSearch: () {},
-              ),
-            ],
-          ),
-        ),
-        settle: true,
-      );
-
-      final tabBtn = find.descendant(
-        of: find.byKey(ValueKey<String>(t2.id)),
-        matching: find.byType(BistreInteractive),
-      );
-      final badge = find.byType(CompactTabBadge);
-      final badgeBtn = find.descendant(
-        of: badge,
-        matching: find.byType(BistreInteractive),
-      );
-      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
-      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-      expect(
-        tester.getSemantics(tabBtn.first).getSemanticsData().label,
-        'Beta Draft',
-      );
-      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
-
-      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-      await tester.pump();
-      await tester.pump();
-
-      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
-      expect(tabSem, contains('Beta Draft'));
-      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
-
-      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
-      expect(badgeSem, contains(countText));
-      expect(badgeSem, contains(replyingBg));
-      final hint = tester.widget<HoverHint>(
-        find.descendant(of: badge, matching: find.byType(HoverHint)),
-      );
-      expect(hint.message, contains(replyingBg));
-    } finally {
-      sem.dispose();
-    }
+    await c.deleteAssistant(a2.id);
+    c.showToast(L10nKey.toastCopied);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteAssistant').map((call) => call.arg(0)), <Object?>[
+      a2.id,
+    ]);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
   });
 
   testWidgets(
-    'TabSwitcherModal and FloatingVoicePill keep StreamingPulseDot decorative',
-    (tester) async {
-      final sem = tester.ensureSemantics();
-      try {
-        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-        final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
-        final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
-        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
-        addTearDown(() async {
-          ctrl.dispose();
-          await gw.shutdown();
-        });
-        await ctrl.bootstrap('memory');
-        await ctrl.selectThread(t2.id);
-        await ctrl.selectThread(t1.id);
-        gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
-        ctrl.media.dictatingActive = true;
+    'removeProviderApiKeyAt and clearProviderApiKey defer vault writes, restore UI on undo, and wipe snapshots on commit',
+    (t) async {
+      final vaultKeys = <String>['sk-secret-alpha-1111', 'sk-secret-beta-2222'];
+      final gw = RecordingStubGateway();
+      gw.on<List<String>>(
+        'getProviderApiKeys',
+        (_) => List<String>.of(vaultKeys),
+      );
+      gw.on<void>('setProviderApiKey', (c) {
+        final raw = c.named['apiKey']! as String;
+        vaultKeys
+          ..clear()
+          ..addAll(raw.split('\n').where((k) => k.isNotEmpty));
+      });
+      gw.on<void>('clearProviderApiKey', (_) => vaultKeys.clear());
+      final logs = <String>[];
+      gw.on<void>(
+        'recordUiLog',
+        (c) => logs.add(c.args.values.map((v) => '$v').join(' ')),
+      );
 
-        final l10n = await pumpFresh(
-          tester,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 500,
-                height: 320,
-                child: TabSwitcherModal(
-                  controller: ctrl,
-                  isWide: true,
-                  onClose: () {},
-                ),
-              ),
-              FloatingVoicePill(controller: ctrl),
-            ],
-          ),
-        );
-        await tester.pump();
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final pid = c.providers.first.id;
+        await openSettingsOn(s, SettingsTab.providers);
+        await t.pumpAndSettle();
+        expect(find.byType(ProviderApiKeyVaultCard), findsOneWidget);
 
-        final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
-        final modalLabels = collectLabels(
-          tester.getSemantics(find.byType(TabSwitcherModal)),
-        );
-        expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
+        await c.removeProviderApiKeyAt(pid, 1);
+        await t.pumpAndSettle();
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+        ]);
+        expect(c.toast.value?.key, L10nKey.toastKeyRemoved);
+        expect(c.toast.value?.extendable, isTrue);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
 
-        final voiceLabels = collectLabels(
-          tester.getSemantics(find.byType(FloatingVoicePill)),
-        );
-        expect(
-          voiceLabels
-              .where((l) => l.contains(l10n.t(L10nKey.voicePillListening)))
-              .length,
-          1,
-        );
-      } finally {
-        sem.dispose();
-      }
+        await tapSettled(t, find.text(s.t(L10nKey.toastUndo)));
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+          'sk-secret-beta-2222',
+        ]);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
+
+        await c.removeProviderApiKeyAt(pid, 1);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+        expect(vaultKeys, <String>['sk-secret-alpha-1111']);
+        expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+        await c.clearProviderApiKey(pid);
+        expect(await c.loadProviderApiKeys(pid), isEmpty);
+        expect(gw.callsTo('clearProviderApiKey'), isEmpty);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
+        expect(logs.join(' '), isNot(contains('sk-secret-')));
+      });
     },
   );
+
+  test('removeMcpServer, deleteMemoryEntry, and deleteCronJob restore in place on undo and commit on expiry', () async {
+    final gw = RecordingStubGateway();
+    final m1 = _makeMemory('mem_1', 'Remember Dart');
+    final m2 = _makeMemory('mem_2', 'Remember Rust');
+    final j1 = _makeCron('job_1', 'Daily digest');
+    final j2 = _makeCron('job_2', 'Weekly audit');
+    final memories = <EngineMemoryEntry>[m1, m2];
+    final jobs = <EngineCronJob>[j1, j2];
+    gw.on<List<EngineMemoryEntry>>(
+      'listMemoryEntries',
+      (_) => List<EngineMemoryEntry>.of(memories),
+    );
+    gw.on<void>(
+      'deleteMemoryEntry',
+      (c) => memories.removeWhere((e) => e.id == c.arg(0)),
+    );
+    gw.on<List<EngineCronJob>>(
+      'listCronJobs',
+      (_) => List<EngineCronJob>.of(jobs),
+    );
+    gw.on<void>(
+      'deleteCronJob',
+      (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
+    );
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final s1 = _makeMcp('mcp_1', 'Git');
+    final s2 = _makeMcp('mcp_2', 'Docs');
+    c.catalog.mcpServers = <EngineMcpServerConfig>[s1, s2];
+    c.catalog.memoryEntries = List<EngineMemoryEntry>.of(memories);
+    c.catalog.cronJobs = List<EngineCronJob>.of(jobs);
+
+    await c.removeMcpServer(s1.id);
+    expect(c.mcpServers.map((s) => s.id), <String>[s2.id]);
+    expect(c.toast.value?.extendable, isTrue);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.mcpServers.map((s) => s.id), <String>[s1.id, s2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m2.id]);
+    expect(gw.callsTo('deleteMemoryEntry'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m1.id, m2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob(j1.id);
+    expect(c.cronJobs.map((j) => j.id), <String>[j2.id]);
+    expect(gw.callsTo('deleteCronJob'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.cronJobs.map((j) => j.id), <String>[j1.id, j2.id]);
+
+    await c.deleteCronJob(j1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+  });
+
+  test('flushPendingDeletes commits all five catalog delete queues on app shutdown', () async {
+    final gw = RecordingStubGateway();
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Temp');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<List<String>>(
+      'getProviderApiKeys',
+      (_) => const <String>['sk-one-1111', 'sk-two-2222'],
+    );
+    gw.on<void>('deleteAssistant', (_) {});
+    gw.on<void>('setProviderApiKey', (_) {});
+    gw.on<void>('deleteMemoryEntry', (_) {});
+    gw.on<void>('deleteCronJob', (_) {});
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final pid = c.providers.first.id;
+    c.catalog.mcpServers = <EngineMcpServerConfig>[_makeMcp('mcp_1', 'Git')];
+    c.catalog.memoryEntries = <EngineMemoryEntry>[_makeMemory('m1', 'Fact')];
+    c.catalog.cronJobs = <EngineCronJob>[_makeCron('c1', 'Job')];
+
+    await c.deleteAssistant(a2.id);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteAssistant'), hasLength(1));
+
+    await c.removeProviderApiKeyAt(pid, 1);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+    expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+    await c.removeMcpServer('mcp_1');
+    await c.flushPendingDeletes();
+    expect(
+      gw.callsTo('setKvMeta').any((call) => call.arg(0) == 'agent.mcp_servers'),
+      isTrue,
+    );
+
+    await c.deleteMemoryEntry('m1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob('c1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+    expect(c.toast.value, isNull);
+  });
+}
+
+EngineAssistant _makeAssistant(String id, String name) => EngineAssistant(
+  id: id,
+  name: name,
+  roleSubtitle: 'Helper',
+  systemPrompt: 'Be helpful.',
+  defaultMode: 'chat',
+  badgeCode: 'H',
+  isBuiltin: false,
+  createdAtMs: 0,
+);
+
+EngineMcpServerConfig _makeMcp(String id, String name) => EngineMcpServerConfig(
+  id: id,
+  name: name,
+  transport: 'stdio',
+  command: 'mcp-srv',
+);
+
+EngineMemoryEntry _makeMemory(String id, String content) => EngineMemoryEntry(
+  id: id,
+  scope: 'global',
+  scopeId: '',
+  key: 'note_$id',
+  content: content,
+);
+
+EngineCronJob _makeCron(String id, String name) => EngineCronJob(
+  id: id,
+  name: name,
+  scheduleExpr: '0 9 * * *',
+  prompt: 'Morning check',
+);
+
+Future<FolioController> _bootController(RecordingStubGateway gw) async {
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  await c.bootstrap('/tmp/bistre-test');
+  return c;
 }

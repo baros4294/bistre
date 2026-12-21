@@ -3,16 +3,23 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/recording_stub_gateway.dart';
+import '../support/test_helpers.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -555,5 +562,81 @@ void main() {
         isNull,
       );
     });
+  });
+
+  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
+    tester,
+  ) async {
+    final sem = tester.ensureSemantics();
+    try {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(t2.id);
+      await ctrl.selectThread(t1.id);
+
+      final l10n = await pumpFresh(
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
+              ChatHeaderActions(
+                controller: ctrl,
+                isWide: false,
+                canDockInspector: false,
+                sidebarOpen: false,
+                stacked: false,
+                onToggleSearch: () {},
+              ),
+            ],
+          ),
+        ),
+        settle: true,
+      );
+
+      final tabBtn = find.descendant(
+        of: find.byKey(ValueKey<String>(t2.id)),
+        matching: find.byType(BistreInteractive),
+      );
+      final badge = find.byType(CompactTabBadge);
+      final badgeBtn = find.descendant(
+        of: badge,
+        matching: find.byType(BistreInteractive),
+      );
+      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
+      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+      expect(
+        tester.getSemantics(tabBtn.first).getSemanticsData().label,
+        'Beta Draft',
+      );
+      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
+
+      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+      await tester.pump();
+      await tester.pump();
+
+      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
+      expect(tabSem, contains('Beta Draft'));
+      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
+
+      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
+      expect(badgeSem, contains(countText));
+      expect(badgeSem, contains(replyingBg));
+      final hint = tester.widget<HoverHint>(
+        find.descendant(of: badge, matching: find.byType(HoverHint)),
+      );
+      expect(hint.message, contains(replyingBg));
+    } finally {
+      sem.dispose();
+    }
   });
 }

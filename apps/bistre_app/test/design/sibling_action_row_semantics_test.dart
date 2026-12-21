@@ -4,12 +4,14 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
@@ -559,6 +561,134 @@ void main() {
         expect((beta.border! as Border).top.color, theme.accentBrass);
         expect((beta.border! as Border).top.width, 2.0);
         expect(beta.color, theme.hoverTint);
+      },
+    );
+
+    List<String> collectLabels(SemanticsNode root) {
+      final out = <String>[];
+      void visit(SemanticsNode n) {
+        if (n.label.isNotEmpty) out.add(n.label);
+        n.visitChildren((c) {
+          visit(c);
+          return true;
+        });
+      }
+
+      visit(root);
+      return out;
+    }
+
+    testWidgets(
+      'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          await pumpFresh(
+            tester,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  container: true,
+                  child: const StreamingPulseDot(
+                    key: ValueKey<String>('labeled-dot'),
+                    reduceMotionOverride: true,
+                    semanticsLabel: 'Replying',
+                  ),
+                ),
+                Semantics(
+                  container: true,
+                  child: const StreamingPulseDot(
+                    key: ValueKey<String>('decorative-dot'),
+                    reduceMotionOverride: true,
+                  ),
+                ),
+              ],
+            ),
+          );
+          final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
+          final decorative = find.byKey(
+            const ValueKey<String>('decorative-dot'),
+          );
+          expect(
+            find.descendant(of: labeled, matching: find.byType(Semantics)),
+            findsOneWidget,
+          );
+          expect(
+            tester.getSemantics(labeled).getSemanticsData().label,
+            'Replying',
+          );
+          expect(
+            find.descendant(
+              of: decorative,
+              matching: find.byType(ExcludeSemantics),
+            ),
+            findsOneWidget,
+          );
+          expect(collectLabels(tester.getSemantics(decorative)), isEmpty);
+        } finally {
+          sem.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'TabSwitcherModal and FloatingVoicePill keep StreamingPulseDot decorative',
+      (tester) async {
+        final sem = tester.ensureSemantics();
+        try {
+          final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+          final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+          final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+          final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+          addTearDown(() async {
+            ctrl.dispose();
+            await gw.shutdown();
+          });
+          await ctrl.bootstrap('memory');
+          await ctrl.selectThread(t2.id);
+          await ctrl.selectThread(t1.id);
+          gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+          ctrl.media.dictatingActive = true;
+
+          final l10n = await pumpFresh(
+            tester,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 500,
+                  height: 320,
+                  child: TabSwitcherModal(
+                    controller: ctrl,
+                    isWide: true,
+                    onClose: () {},
+                  ),
+                ),
+                FloatingVoicePill(controller: ctrl),
+              ],
+            ),
+          );
+          await tester.pump();
+
+          final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+          final modalLabels = collectLabels(
+            tester.getSemantics(find.byType(TabSwitcherModal)),
+          );
+          expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
+
+          final voiceLabels = collectLabels(
+            tester.getSemantics(find.byType(FloatingVoicePill)),
+          );
+          expect(
+            voiceLabels
+                .where((l) => l.contains(l10n.t(L10nKey.voicePillListening)))
+                .length,
+            1,
+          );
+        } finally {
+          sem.dispose();
+        }
       },
     );
   });
