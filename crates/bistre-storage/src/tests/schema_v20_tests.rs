@@ -162,3 +162,42 @@ fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult 
     reopened.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn check_schema_version_handles_below_exact_and_above_current_boundaries() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("boundary.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let conn = open_writer_connection(&db_path, false)?;
+    assert_eq!(crate::schema::check_schema_version(&conn)?, None);
+
+    let prev = CURRENT_SCHEMA_VERSION - 1;
+    conn.pragma_update(None, "user_version", prev)?;
+    assert_eq!(crate::schema::check_schema_version(&conn)?, Some(prev));
+
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)?;
+    let err = crate::schema::check_schema_version(&conn)
+        .err()
+        .ok_or("expected downgrade error above current version")?;
+    assert_eq!(
+        crate::durability::classify_storage_error(&err),
+        crate::durability::StorageErrorKind::StorageDowngradeUnsupported
+    );
+
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
+    drop(conn);
+
+    // Reopening at exact CURRENT_SCHEMA_VERSION must not trigger a pre-migration backup.
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(reopened.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let has_bak = std::fs::read_dir(dir.path())?
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".bak"));
+    assert!(!has_bak);
+    reopened.shutdown()?;
+    Ok(())
+}

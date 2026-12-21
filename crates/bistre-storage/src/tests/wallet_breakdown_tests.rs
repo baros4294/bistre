@@ -5,25 +5,26 @@ use crate::StorageHandle;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn record_settled(
-    s: &StorageHandle,
-    tid: Option<&str>,
-    prov: &str,
-    model: &str,
+struct SettledRow<'a> {
+    tid: Option<&'a str>,
+    prov: &'a str,
+    model: &'a str,
     micros: i64,
     in_tok: u64,
     out_tok: u64,
     purpose: SpendPurpose,
-) -> TestResult {
+}
+
+fn record_settled(s: &StorageHandle, row: &SettledRow<'_>) -> TestResult {
     s.record_wallet_entry_with_usage(
-        tid.map(str::to_owned),
-        prov.to_owned(),
-        model.to_owned(),
-        MoneyMicros::from_micros(micros),
-        in_tok,
-        out_tok,
+        row.tid.map(str::to_owned),
+        row.prov.to_owned(),
+        row.model.to_owned(),
+        MoneyMicros::from_micros(row.micros),
+        row.in_tok,
+        row.out_tok,
         "settled".to_owned(),
-        purpose,
+        row.purpose,
     )?;
     Ok(())
 }
@@ -45,33 +46,39 @@ fn reserve_open(s: &StorageHandle, tid: Option<&str>, prov: &str, p: SpendPurpos
 fn seed_breakdown_ledger(s: &StorageHandle) -> TestResult {
     record_settled(
         s,
-        None,
-        "prov-alpha",
-        "test-chat-model",
-        1_200,
-        100,
-        50,
-        SpendPurpose::Chat,
+        &SettledRow {
+            tid: None,
+            prov: "prov-alpha",
+            model: "test-chat-model",
+            micros: 1_200,
+            in_tok: 100,
+            out_tok: 50,
+            purpose: SpendPurpose::Chat,
+        },
     )?;
     record_settled(
         s,
-        None,
-        "prov-beta",
-        "test-reasoning-model",
-        4_500,
-        300,
-        200,
-        SpendPurpose::Helper,
+        &SettledRow {
+            tid: None,
+            prov: "prov-beta",
+            model: "test-reasoning-model",
+            micros: 4_500,
+            in_tok: 300,
+            out_tok: 200,
+            purpose: SpendPurpose::Helper,
+        },
     )?;
     record_settled(
         s,
-        None,
-        "prov-alpha",
-        "test-chat-model",
-        800,
-        60,
-        40,
-        SpendPurpose::Title,
+        &SettledRow {
+            tid: None,
+            prov: "prov-alpha",
+            model: "test-chat-model",
+            micros: 800,
+            in_tok: 60,
+            out_tok: 40,
+            purpose: SpendPurpose::Title,
+        },
     )?;
     reserve_open(s, None, "prov-gamma", SpendPurpose::Summary)
 }
@@ -152,7 +159,18 @@ fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order()
         (SpendPurpose::Title, 500),
         (SpendPurpose::Chat, 1_000),
     ] {
-        record_settled(&storage, None, "prov-alpha", "test-chat-model", m, 10, 5, p)?;
+        record_settled(
+            &storage,
+            &SettledRow {
+                tid: None,
+                prov: "prov-alpha",
+                model: "test-chat-model",
+                micros: m,
+                in_tok: 10,
+                out_tok: 5,
+                purpose: p,
+            },
+        )?;
     }
 
     let b = storage.wallet_spend_breakdown(0)?;
@@ -231,13 +249,15 @@ fn export_wallet_ledger_supports_csv_and_json_and_excludes_reserved() -> TestRes
     let storage = StorageHandle::open(dir.path().join("export.db"))?;
     record_settled(
         &storage,
-        Some("thread-1"),
-        "prov, \"quoted\"",
-        "test-chat-model",
-        2_500,
-        120,
-        80,
-        SpendPurpose::Chat,
+        &SettledRow {
+            tid: Some("thread-1"),
+            prov: "prov, \"quoted\"",
+            model: "test-chat-model",
+            micros: 2_500,
+            in_tok: 120,
+            out_tok: 80,
+            purpose: SpendPurpose::Chat,
+        },
     )?;
     reserve_open(
         &storage,

@@ -28,7 +28,7 @@ fn apply_batch_tx(
     })
 }
 
-fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32>> {
+pub(crate) fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32>> {
     let v: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(map_sqlite_err)?;
