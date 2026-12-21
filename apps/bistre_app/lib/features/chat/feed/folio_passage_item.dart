@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
@@ -171,7 +172,7 @@ class _PassageItemState extends State<PassageItem>
 
   void _copyMessage() {
     widget.onCopy();
-    markCopied();
+    flashCopied();
   }
 
   /// An open inline edit keeps its card alive, so scrolling it out of view (with the
@@ -889,12 +890,12 @@ class _PassageItemState extends State<PassageItem>
             ),
           ?_actionBtn(
             l10n,
-            isCopied ? BistreUiIcon.check : BistreUiIcon.copy,
-            isCopied ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
+            copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
+            copiedFeedback ? L10nKey.chatActionCopied : L10nKey.chatActionCopy,
             _copyMessage,
             size: 14,
-            active: isCopied,
-            color: isCopied ? theme.accentBrass : null,
+            active: copiedFeedback,
+            color: copiedFeedback ? theme.accentBrass : null,
           ),
           ?_actionBtn(
             l10n,
@@ -941,7 +942,7 @@ class _PassageItemState extends State<PassageItem>
     );
     return BistreLiveStatus(
       excludeSemantics: false,
-      announcement: isCopied
+      announcement: copiedFeedback
           ? l10n.t(L10nKey.chatActionCopied)
           : _regenerateArmed
           ? l10n.t(L10nKey.chatActionRegenerateConfirm)

@@ -253,7 +253,7 @@ void main() {
       _txt(t),
       allOf(contains('Checking root cause'), isNot(contains('**Checking'))),
     );
-    expect(find.text('Signed reasoning'), findsOneWidget);
+    expect(find.text(k(L10nKey.chatPeekSignatureVerified)), findsOneWidget);
     await _tap(t, _fc('Explored'));
     expect(find.text('Read 2'), findsOneWidget);
     expect(_fc('Thought #1'), findsNothing);
@@ -333,7 +333,7 @@ void main() {
             await _tap(t, _fc('Explored'));
             for (final f in [
               find.text('Read'),
-              find.text('Grep'),
+              find.text(k(L10nKey.toolNameGrep)),
               find.text('hello'),
               _fc('note.txt'),
             ]) {

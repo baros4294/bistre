@@ -169,11 +169,7 @@ class ComposerQuoteBanner extends StatelessWidget {
             ),
             child: Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.reply,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.reply, size: 13),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
                   child: InkText(
@@ -214,7 +210,7 @@ class _SideAnswerCard extends StatelessWidget {
     String? answer,
   ) => Row(
     children: [
-      BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
+      const BistreIcon.accent(BistreUiIcon.chat, size: 13),
       const SizedBox(width: BistreSpacing.s8),
       Expanded(
         child: InkText(

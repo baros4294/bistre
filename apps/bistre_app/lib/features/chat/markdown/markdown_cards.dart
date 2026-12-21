@@ -16,6 +16,8 @@ import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
+import 'markdown_code_card.dart'
+    show CopiedFeedbackMixin, buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
@@ -60,7 +62,7 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
 
   void _copy(String mode, String text) {
     widget.onCopy(text);
-    markCopied(mode);
+    flashCopied(mode);
   }
 
   @override
@@ -107,112 +109,103 @@ class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
       ),
     );
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SelectionContainer.disabled(
-              child: ColoredBox(
-                color: theme.bgSurface,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.tableGrid,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
-                      const Spacer(),
-                      BistreIconButton(
-                        icon: copiedTag == 'csv'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.exportIcon,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: copiedTag == 'csv'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyCsv),
-                        onPressed: () => _copy('csv', _buildCsv()),
-                      ),
-                      BistreIconButton(
-                        icon: copiedTag == 'md'
-                            ? BistreUiIcon.check
-                            : BistreUiIcon.copy,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: copiedTag == 'md'
-                            ? l10n.t(L10nKey.chatActionCopied)
-                            : l10n.t(L10nKey.chatTableCopyMd),
-                        onPressed: () => _copy('md', widget.rawMarkdown),
-                      ),
-                    ],
+    Widget copyBtn(
+      String mode,
+      BistreUiIcon icon,
+      L10nKey label,
+      String Function() text,
+    ) => BistreIconButton(
+      icon: copiedTag == mode ? BistreUiIcon.check : icon,
+      size: 13,
+      dimension: 28,
+      semanticsLabel: l10n.t(
+        copiedTag == mode ? L10nKey.chatActionCopied : label,
+      ),
+      onPressed: () => _copy(mode, text()),
+    );
+
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        SelectionContainer.disabled(
+          child: ColoredBox(
+            color: theme.bgSurface,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+              child: Row(
+                children: [
+                  const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+                  const Spacer(),
+                  copyBtn(
+                    'csv',
+                    BistreUiIcon.exportIcon,
+                    L10nKey.chatTableCopyCsv,
+                    _buildCsv,
                   ),
-                ),
+                  copyBtn(
+                    'md',
+                    BistreUiIcon.copy,
+                    L10nKey.chatTableCopyMd,
+                    () => widget.rawMarkdown,
+                  ),
+                ],
               ),
             ),
-            const FolioDivider(),
-            LayoutBuilder(
-              builder: (_, c) => FocusableHorizontalScroller(
-                fadeColor: cardBg,
-                borderRadius: BistreRadius.card,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+          ),
+        ),
+        const FolioDivider(),
+        LayoutBuilder(
+          builder: (_, c) => FocusableHorizontalScroller(
+            fadeColor: cardBg,
+            borderRadius: BistreRadius.card,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+              ),
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+                border: TableBorder.symmetric(
+                  inside: BorderSide(
+                    color: theme.borderHairline.withValues(alpha: 0.65),
                   ),
-                  child: Table(
-                    defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-                    border: TableBorder.symmetric(
-                      inside: BorderSide(
-                        color: theme.borderHairline.withValues(alpha: 0.65),
-                      ),
+                ),
+                children: [
+                  TableRow(
+                    decoration: BoxDecoration(
+                      color: theme.bgSurface.withValues(alpha: 0.60),
                     ),
                     children: [
-                      TableRow(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface.withValues(alpha: 0.60),
-                        ),
-                        children: [
-                          for (var c = 0; c < colCount; c++)
-                            Semantics(
-                              header: true,
-                              child: cell(widget.headers[c], headerStyle, c),
-                            ),
-                        ],
-                      ),
-                      for (var r = 0; r < widget.rows.length; r++)
-                        TableRow(
-                          decoration: r.isOdd ? altRowDec : null,
-                          children: [
-                            for (var c = 0; c < colCount; c++)
-                              Semantics(
-                                container: true,
-                                label: headerLabels[c],
-                                child: cell(
-                                  c < widget.rows[r].length
-                                      ? widget.rows[r][c]
-                                      : '',
-                                  cellStyle,
-                                  c,
-                                ),
-                              ),
-                          ],
+                      for (var c = 0; c < colCount; c++)
+                        Semantics(
+                          header: true,
+                          child: cell(widget.headers[c], headerStyle, c),
                         ),
                     ],
                   ),
-                ),
+                  for (var r = 0; r < widget.rows.length; r++)
+                    TableRow(
+                      decoration: r.isOdd ? altRowDec : null,
+                      children: [
+                        for (var c = 0; c < colCount; c++)
+                          Semantics(
+                            container: true,
+                            label: headerLabels[c],
+                            child: cell(
+                              c < widget.rows[r].length
+                                  ? widget.rows[r][c]
+                                  : '',
+                              cellStyle,
+                              c,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

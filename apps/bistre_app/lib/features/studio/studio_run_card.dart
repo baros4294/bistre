@@ -10,7 +10,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 
-/// Localized label key for an agent run mode (`act` or `plan`).
+/// Maps an agent run's mode string to its localized label key, or null for unknown modes.
 L10nKey? runModeKey(String mode) => switch (mode) {
   'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
   'plan' => L10nKey.modePlan,

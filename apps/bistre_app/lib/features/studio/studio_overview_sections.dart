@@ -93,6 +93,21 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     final (statusKey, badgeStatus) = goalStatusPresentation(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
+    Widget smallBtn(BistreUiIcon icon, L10nKey label, VoidCallback? onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l10n.t(label),
+          onPressed: onTap,
+        );
+    final objectiveText = InkText(
+      g.objective,
+      role: InkTextRole.bodyCompact,
+      color: theme.inkPrimary,
+      maxLines: hasDetails && _expanded ? 6 : 2,
+      overflow: TextOverflow.ellipsis,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,14 +146,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           color: theme.inkSecondary,
                         ),
                         const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronStart,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalDecreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks > 1
+                        smallBtn(
+                          BistreUiIcon.chevronStart,
+                          L10nKey.studioGoalDecreaseMaxChecks,
+                          _editMaxChecks > 1
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
@@ -148,14 +159,10 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                           role: InkTextRole.labelStrong,
                         ),
                         const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronEnd,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalIncreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks < 10
+                        smallBtn(
+                          BistreUiIcon.chevronEnd,
+                          L10nKey.studioGoalIncreaseMaxChecks,
+                          _editMaxChecks < 10
                               ? () => setState(() => _editMaxChecks++)
                               : null,
                         ),
@@ -199,40 +206,24 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                                 pressScale: 1.0,
                                 onTap: () =>
                                     setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => InkText(
-                                  g.objective,
-                                  role: InkTextRole.bodyCompact,
-                                  color: theme.inkPrimary,
-                                  maxLines: _expanded ? 6 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                builder: (_, _, _) => objectiveText,
                               ),
                             )
-                          : InkText(
-                              g.objective,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : objectiveText,
                     ),
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
-                      BistreIconButton(
-                        icon: BistreUiIcon.edit,
-                        size: 12,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.studioGoalEditObjective),
-                        onPressed: _startEdit,
+                      smallBtn(
+                        BistreUiIcon.edit,
+                        L10nKey.studioGoalEditObjective,
+                        _startEdit,
                       ),
                     ],
                     const SizedBox(width: 2),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-                      onPressed: widget.onClear,
+                    smallBtn(
+                      BistreUiIcon.close,
+                      L10nKey.composerGoalClear,
+                      widget.onClear,
                     ),
                   ],
                 ),

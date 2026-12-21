@@ -513,3 +513,39 @@ fn workspace_cargo_lints_guard_rejects_weakening_and_allows_dep_bumps() -> Resul
     cleanup_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn i18n_glossary_rejects_expanded_jargon_and_ignores_icu_placeholders() {
+    use crate::guard::gates::i18n_catalog::EntryRef;
+    use crate::guard::gates::i18n_icu::validate_plain_words;
+
+    let en_ctx = EntryRef {
+        rel: "l10n/catalog/en.bistre-l10n.json",
+        locale: "en",
+        key: "sample.key",
+    };
+    for (sample, term) in [
+        ("Protocol & auth", "protocol"),
+        ("Choose wire dialect", "wire dialect"),
+        ("Signed reasoning", "reasoning"),
+        ("Offline SQLite storage", "sqlite"),
+        ("Schema v{schema}", "schema"),
+        ("Background daemon", "daemon"),
+        ("Stdio transport", "stdio"),
+        ("Streamable HTTP", "streamable http"),
+        ("Needs RUN_COMMAND", "run_command"),
+        ("Glob", "glob"),
+        ("Grep", "grep"),
+        ("Reply prefill omitted", "prefill"),
+    ] {
+        let mut hits = Vec::new();
+        validate_plain_words(&en_ctx, sample, &mut hits);
+        assert!(
+            hits.iter().any(|f| f.message.contains(term)),
+            "expected glossary violation for '{term}' in '{sample}', got {hits:?}"
+        );
+    }
+    let mut placeholder_ok = Vec::new();
+    validate_plain_words(&en_ctx, "Storage format v{schema}", &mut placeholder_ok);
+    assert!(placeholder_ok.is_empty(), "{placeholder_ok:?}");
+}

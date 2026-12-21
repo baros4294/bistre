@@ -8,6 +8,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 
@@ -57,7 +58,7 @@ class _MathFolioViewState extends State<MathFolioView>
     with CopiedFeedbackMixin {
   void _copy() {
     widget.onCopyLatex(widget.latex);
-    markCopied();
+    flashCopied();
   }
 
   @override
@@ -130,10 +131,10 @@ class _MathFolioViewState extends State<MathFolioView>
             ),
             const SizedBox(width: 8),
             BistreIconButton(
-              icon: isCopied ? BistreUiIcon.check : BistreUiIcon.copy,
+              icon: copiedFeedback ? BistreUiIcon.check : BistreUiIcon.copy,
               size: 13,
               dimension: 28,
-              color: isCopied ? theme.statusOk : theme.inkMuted,
+              color: copiedFeedback ? theme.statusOk : theme.inkMuted,
               semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
               onPressed: _copy,
             ),
@@ -171,6 +172,17 @@ class _MathExprWidget extends StatelessWidget {
     final rawFontSize = style.fontSize ?? 16.0;
     final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
     double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
+    Widget child(List<MathNode> list, double factor) => _MathExprWidget(
+      nodes: list,
+      style: style.copyWith(fontSize: scaled(factor)),
+      hairlineColor: hairlineColor,
+    );
+    Widget glyph(String text, double factor) => Text.rich(
+      TextSpan(
+        text: text,
+        style: style.copyWith(fontSize: scaled(factor)),
+      ),
+    );
     return switch (node) {
       MathTextNode(:final text) => Text.rich(
         TextSpan(text: text, style: style),
@@ -179,38 +191,21 @@ class _MathExprWidget extends StatelessWidget {
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
         child: MathFractionBox(
           barColor: hairlineColor,
-          numerator: _MathExprWidget(
-            nodes: num,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
-          ),
-          denominator: _MathExprWidget(
-            nodes: den,
-            style: style.copyWith(fontSize: scaled(0.84)),
-            hairlineColor: hairlineColor,
-          ),
+          numerator: child(num, 0.84),
+          denominator: child(den, 0.84),
         ),
       ),
       MathSqrtNode(:final body) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text.rich(
-            TextSpan(
-              text: _radicalGlyph,
-              style: style.copyWith(fontSize: scaled(1.08)),
-            ),
-          ),
+          glyph(_radicalGlyph, 1.08),
           DecoratedBox(
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
-              child: _MathExprWidget(
-                nodes: body,
-                style: style.copyWith(fontSize: scaled(0.94)),
-                hairlineColor: hairlineColor,
-              ),
+              child: child(body, 0.94),
             ),
           ),
         ],
@@ -226,20 +221,12 @@ class _MathExprWidget extends StatelessWidget {
               if (sup != null)
                 Transform.translate(
                   offset: Offset(0, -fontSize * 0.18),
-                  child: _MathExprWidget(
-                    nodes: sup,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
-                  ),
+                  child: child(sup, 0.68),
                 ),
               if (sub != null)
                 Transform.translate(
                   offset: Offset(0, fontSize * 0.14),
-                  child: _MathExprWidget(
-                    nodes: sub,
-                    style: style.copyWith(fontSize: scaled(0.68)),
-                    hairlineColor: hairlineColor,
-                  ),
+                  child: child(sub, 0.68),
                 ),
             ],
           ),
@@ -248,12 +235,7 @@ class _MathExprWidget extends StatelessWidget {
       MathMatrixNode(:final rows) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text.rich(
-            TextSpan(
-              text: _openBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
+          glyph(_openBracketGlyph, 1.45),
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
             child: Column(
@@ -267,11 +249,7 @@ class _MathExprWidget extends StatelessWidget {
                       children: [
                         for (var c = 0; c < row.length; c++) ...[
                           if (c > 0) const SizedBox(width: 12),
-                          _MathExprWidget(
-                            nodes: row[c],
-                            style: style.copyWith(fontSize: scaled(0.92)),
-                            hairlineColor: hairlineColor,
-                          ),
+                          child(row[c], 0.92),
                         ],
                       ],
                     ),
@@ -279,12 +257,7 @@ class _MathExprWidget extends StatelessWidget {
               ],
             ),
           ),
-          Text.rich(
-            TextSpan(
-              text: _closeBracketGlyph,
-              style: style.copyWith(fontSize: scaled(1.45)),
-            ),
-          ),
+          glyph(_closeBracketGlyph, 1.45),
         ],
       ),
     };

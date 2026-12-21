@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 export 'bistre_decorations.dart'
@@ -307,27 +305,4 @@ class BistreSpacing {
   static const double readingWidthMin = 600;
   static const double readingWidthDefault = 760;
   static const double readingWidthMax = 1120;
-}
-
-/// Shared ephemeral copied-state timer for copy action buttons.
-mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
-  String _copiedTag = '';
-  Timer? _copiedTimer;
-
-  bool get isCopied => _copiedTag.isNotEmpty;
-  String get copiedTag => _copiedTag;
-
-  void markCopied([String tag = '1']) {
-    setState(() => _copiedTag = tag);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedTag = '');
-    });
-  }
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
 }
