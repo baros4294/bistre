@@ -174,11 +174,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final backButton = EngravedButton(
       label: l10n.t(L10nKey.settingsTitle),
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.chevronStart,
-        size: 13,
-        color: theme.inkSecondary,
-      ),
+      leading: BistreUiIcon.chevronStart.glyph(13, theme.inkSecondary),
       onPressed: _closeMobilePage,
     );
     final chatButton = EngravedButton(
@@ -208,10 +204,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 10,
-          ),
+          padding: BistreSpacing.sym(BistreSpacing.s12, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

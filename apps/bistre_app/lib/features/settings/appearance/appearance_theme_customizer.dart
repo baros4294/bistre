@@ -154,11 +154,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         label: l10n.t(L10nKey.settingsAppearancePickColor),
         compact: true,
         expanded: _open,
-        trailing: BistreIcon(
-          _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkSecondary,
-        ),
+        trailing: (_open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkSecondary),
         onPressed: () => setState(() => _open = !_open),
       ),
       bottomSpacing: 0,
@@ -173,9 +170,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.settingsAppearanceAutoContrast),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -211,14 +207,13 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               const SizedBox(height: BistreSpacing.s12),
               for (final (titleKey, tokens) in _kSurfaceGroups) ...[
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: BistreSpacing.s8,
-                    bottom: BistreSpacing.s4,
+                  padding: BistreSpacing.steb(
+                    0,
+                    BistreSpacing.s8,
+                    0,
+                    BistreSpacing.s4,
                   ),
-                  child: InkText(
-                    l10n.t(titleKey),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  child: InkText.caption(l10n.t(titleKey)),
                 ),
                 for (final token in tokens)
                   _buildTokenRow(
@@ -270,7 +265,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               ),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+              padding: BistreSpacing.steb(10, 8, 6, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -293,30 +288,25 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: InkText(
+                            child: InkText.compact(
                               l10n.t(labelKey),
-                              role: InkTextRole.bodyCompact,
                               color: theme.inkPrimary,
                             ),
                           ),
                           Directionality(
                             textDirection: TextDirection.ltr,
-                            child: InkText(
+                            child: InkText.caption(
                               hexLabel,
-                              role: InkTextRole.captionMeta,
                               color: isOverridden
                                   ? theme.accentWax
                                   : theme.inkMuted,
                             ),
                           ),
                           const SizedBox(width: 6),
-                          BistreIcon(
-                            isOpen
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
-                            size: 12,
-                            color: theme.inkMuted,
-                          ),
+                          (isOpen
+                                  ? BistreUiIcon.chevronUp
+                                  : BistreUiIcon.chevronDown)
+                              .glyph(12, theme.inkMuted),
                         ],
                       ),
                     ),

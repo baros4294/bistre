@@ -540,210 +540,70 @@ pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointS
     durability::checkpoint_truncate_checked(conn, 8)
 }
 
-pub(crate) const SCHEMA_V1_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS workspaces (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    root_path TEXT,
-    created_at_ms INTEGER NOT NULL
-);
+pub(crate) const SCHEMA_V1_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, root_path TEXT, created_at_ms INTEGER NOT NULL);\n\
+CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, title TEXT NOT NULL, mode TEXT NOT NULL, active_head_node_id TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL);\n\
+CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads (workspace_id, updated_at_ms DESC);\n\
+CREATE TABLE IF NOT EXISTS nodes (rowid INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, parent_id TEXT REFERENCES nodes(id), role TEXT NOT NULL, content TEXT NOT NULL, provider_meta_json TEXT, created_at_ms INTEGER NOT NULL);\n\
+CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes (thread_id, parent_id);\n\
+CREATE TABLE IF NOT EXISTS drafts (thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, text TEXT NOT NULL, updated_at_ms INTEGER NOT NULL);\n\
+CREATE TABLE IF NOT EXISTS wallet_ledger (id TEXT PRIMARY KEY, thread_id TEXT, job_id TEXT, provider_id TEXT NOT NULL, model_id TEXT NOT NULL, cost_micros INTEGER NOT NULL, status TEXT NOT NULL, created_at_ms INTEGER NOT NULL);\n\
+CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created ON wallet_ledger (created_at_ms DESC);\n\
+CREATE TABLE IF NOT EXISTS ota_state (slot TEXT PRIMARY KEY, active_version TEXT NOT NULL, last_healthy_version TEXT, boot_attempts INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL);\n\
+CREATE TABLE IF NOT EXISTS kv_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n\
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61');\n\
+CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;";
 
-CREATE TABLE IF NOT EXISTS threads (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    title TEXT NOT NULL,
-    mode TEXT NOT NULL,
-    active_head_node_id TEXT,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
-);
+pub(crate) const SCHEMA_V2_EXPAND_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS assistants (id TEXT PRIMARY KEY, name TEXT NOT NULL, role_subtitle TEXT NOT NULL, system_prompt TEXT NOT NULL, default_mode TEXT NOT NULL, badge_code TEXT NOT NULL, is_builtin INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL);\n\
+CREATE INDEX IF NOT EXISTS idx_threads_pinned_updated ON threads (is_pinned DESC, updated_at_ms DESC);";
 
-CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated
-    ON threads (workspace_id, updated_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS nodes (
-    rowid INTEGER PRIMARY KEY,
-    id TEXT UNIQUE NOT NULL,
-    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-    parent_id TEXT REFERENCES nodes(id),
-    role TEXT NOT NULL,
-    content TEXT NOT NULL,
-    provider_meta_json TEXT,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent
-    ON nodes (thread_id, parent_id);
-
-CREATE TABLE IF NOT EXISTS drafts (
-    thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
-    text TEXT NOT NULL,
-    updated_at_ms INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS wallet_ledger (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT,
-    job_id TEXT,
-    provider_id TEXT NOT NULL,
-    model_id TEXT NOT NULL,
-    cost_micros INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created
-    ON wallet_ledger (created_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS ota_state (
-    slot TEXT PRIMARY KEY,
-    active_version TEXT NOT NULL,
-    last_healthy_version TEXT,
-    boot_attempts INTEGER NOT NULL DEFAULT 0,
-    updated_at_ms INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS kv_meta (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
-    content,
-    content='nodes',
-    content_rowid='rowid',
-    tokenize='unicode61'
-);
-
-CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN
-    INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
-END;
-
-CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
-END;
-
-CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
-END;
-";
-
-pub(crate) const SCHEMA_V2_EXPAND_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS assistants (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    role_subtitle TEXT NOT NULL,
-    system_prompt TEXT NOT NULL,
-    default_mode TEXT NOT NULL,
-    badge_code TEXT NOT NULL,
-    is_builtin INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_threads_pinned_updated
-    ON threads (is_pinned DESC, updated_at_ms DESC);
-";
-
-pub(crate) const SCHEMA_V3_EXPAND_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS providers (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    dialect TEXT NOT NULL,
-    base_url TEXT NOT NULL,
-    default_model TEXT NOT NULL DEFAULT '',
-    key_hint TEXT NOT NULL DEFAULT '',
-    is_enabled INTEGER NOT NULL DEFAULT 1,
-    is_builtin INTEGER NOT NULL DEFAULT 0,
-    use_server_state_cache INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
-);
-";
+pub(crate) const SCHEMA_V3_EXPAND_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, dialect TEXT NOT NULL, base_url TEXT NOT NULL, default_model TEXT NOT NULL DEFAULT '', key_hint TEXT NOT NULL DEFAULT '', is_enabled INTEGER NOT NULL DEFAULT 1, is_builtin INTEGER NOT NULL DEFAULT 0, use_server_state_cache INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL);";
 
 /// Additive performance indexes (v8 -> v9, N-1 readable): eliminates temp B-tree sorts on
 /// `list_nodes` / `list_threads` and full table scans on `wallet_ledger` job dedupe and startup cleanup.
-pub(crate) const SCHEMA_V9_PERF_INDEXES_SQL: &str = r"
-CREATE INDEX IF NOT EXISTS idx_nodes_thread_rowid
-    ON nodes (thread_id, rowid);
-
-CREATE INDEX IF NOT EXISTS idx_threads_ws_pinned_updated
-    ON threads (workspace_id, is_pinned DESC, updated_at_ms DESC);
-
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_job
-    ON wallet_ledger (job_id) WHERE job_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_wallet_ledger_reserved
-    ON wallet_ledger (status) WHERE status = 'reserved';
-";
+pub(crate) const SCHEMA_V9_PERF_INDEXES_SQL: &str = "\
+CREATE INDEX IF NOT EXISTS idx_nodes_thread_rowid ON nodes (thread_id, rowid);\n\
+CREATE INDEX IF NOT EXISTS idx_threads_ws_pinned_updated ON threads (workspace_id, is_pinned DESC, updated_at_ms DESC);\n\
+CREATE INDEX IF NOT EXISTS idx_wallet_ledger_job ON wallet_ledger (job_id) WHERE job_id IS NOT NULL;\n\
+CREATE INDEX IF NOT EXISTS idx_wallet_ledger_reserved ON wallet_ledger (status) WHERE status = 'reserved';";
 
 /// v9 -> v10 (N-1 readable: only derived data is removed, one index is added).
 /// - The event log is a replay buffer and v0.1.2 rows held message bodies; it is cleared
 ///   once (new rows keep ids only), with the run journals of chats deleted before v10.
 /// - `nodes(parent_id)` serves the foreign-key child lookup every node delete runs, so a
 ///   long chat deletes in linear time; `agent_runs(thread_id)` serves the chat delete cascade.
-pub(crate) const SCHEMA_V10_PRIVACY_AND_PARENT_SQL: &str = r"
-DELETE FROM engine_events_log;
-DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads));
-DELETE FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads);
-CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);
-";
+pub(crate) const SCHEMA_V10_PRIVACY_AND_PARENT_SQL: &str = "\
+DELETE FROM engine_events_log;\n\
+DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads));\n\
+DELETE FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads);\n\
+CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id);\n\
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);";
 
 /// Every FTS trigger (word and trigram index). Dropped together when an index is corrupt and
 /// recreated together by `rebuild_search_index`.
-pub(crate) const SEARCH_TRIGGERS_SQL: &str = r"
-CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN
-    INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN
-    INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN
-    INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN
-    INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN
-    INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
-END;
-";
+pub(crate) const SEARCH_TRIGGERS_SQL: &str = "\
+CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;";
 
 /// Drops every FTS trigger (corruption recovery).
-pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = r"
-DROP TRIGGER IF EXISTS nodes_ai;
-DROP TRIGGER IF EXISTS nodes_ad;
-DROP TRIGGER IF EXISTS nodes_au;
-DROP TRIGGER IF EXISTS nodes_tri_ai;
-DROP TRIGGER IF EXISTS nodes_tri_ad;
-DROP TRIGGER IF EXISTS nodes_tri_au;
-";
+pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = "\
+DROP TRIGGER IF EXISTS nodes_ai; DROP TRIGGER IF EXISTS nodes_ad; DROP TRIGGER IF EXISTS nodes_au;\n\
+DROP TRIGGER IF EXISTS nodes_tri_ai; DROP TRIGGER IF EXISTS nodes_tri_ad; DROP TRIGGER IF EXISTS nodes_tri_au;";
 
 /// v10 -> v11 (additive): a trigram index beside the word index, so CJK text (no spaces
 /// between words) and mid-word substrings are searchable. Built once from `nodes`; a stale
 /// word index leaves its triggers dropped until `rebuild_search_index`.
-pub(crate) const SCHEMA_V11_TRIGRAM_SQL: &str = r"
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_tri USING fts5(
-    content,
-    content='nodes',
-    content_rowid='rowid',
-    tokenize='trigram'
-);
-CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN
-    INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN
-    INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
-END;
-CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes BEGIN
-    INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content);
-    INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content);
-END;
-INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');
-";
+pub(crate) const SCHEMA_V11_TRIGRAM_SQL: &str = "\
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts_tri USING fts5(content, content='nodes', content_rowid='rowid', tokenize='trigram');\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END;\n\
+CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END;\n\
+INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');";

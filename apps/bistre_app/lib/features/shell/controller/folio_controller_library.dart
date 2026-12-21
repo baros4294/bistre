@@ -49,7 +49,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    try {
+    return runControllerNonFatal(this, 'chat_files', () async {
       final files = await gateway.listChatFiles(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       catalog.library
@@ -57,23 +57,18 @@ mixin FolioLibraryMixin on FolioControllerBase {
         ..chatFiles = files;
       if (notifyOnComplete) notify(StoreMask.catalog);
       return StoreMask.catalog;
-    } catch (e) {
-      noteNonFatal('chat_files', e);
-      return 0;
-    }
+    }, 0);
   }
 
   Future<void> refreshCheckpoints() async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return;
-    try {
+    await runControllerNonFatal<void>(this, 'checkpoints_refresh', () async {
       final cps = await gateway.listCheckpoints(threadId);
       if (session.disposed || threadStore.activeThread?.id != threadId) return;
       threadStore.checkpoints = cps;
       notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('checkpoints_refresh', e);
-    }
+    }, null);
   }
 
   @override
@@ -84,23 +79,20 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshLibrary() async {
-    try {
-      final raw = prefs.settings.promptPresetsJson;
-      final prompts = await gateway.listPromptTemplates(includeHidden: true);
-      catalog.library
-        ..loaded = true
-        ..promptsLoaded = true
-        ..appSkills = await gateway.listAppSkills()
-        ..wipePending = await gateway.dataWipePending()
-        ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
-        ..presetsSourceJson = raw
-        ..presets = _parsePresets(raw);
-      notify(StoreMask.catalog);
-    } catch (e) {
-      noteNonFatal('library_refresh', e);
-    }
-  }
+  Future<void> refreshLibrary() =>
+      runControllerNonFatal<void>(this, 'library_refresh', () async {
+        final raw = prefs.settings.promptPresetsJson;
+        final prompts = await gateway.listPromptTemplates(includeHidden: true);
+        catalog.library
+          ..loaded = true
+          ..promptsLoaded = true
+          ..appSkills = await gateway.listAppSkills()
+          ..wipePending = await gateway.dataWipePending()
+          ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
+          ..presetsSourceJson = raw
+          ..presets = _parsePresets(raw);
+        notify(StoreMask.catalog);
+      }, null);
 
   List<PromptPreset> _parsePresets(String? raw) {
     if (raw == null || raw.isEmpty) return const <PromptPreset>[];
@@ -176,17 +168,14 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    try {
+    return guardControllerOrNull(this, () async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
       );
       notify(StoreMask.thread);
       return text;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+    });
   }
 
   /// `/guide`: regenerates the chat's last reply following [direction].
@@ -229,36 +218,29 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<void> cancelDataWipe() => _setDataWipe(gateway.cancelDataWipe);
 
   /// Whether the MCP server [serverId] has a token saved (false when the vault cannot say).
-  Future<bool> hasMcpToken(String serverId) async {
-    try {
-      return await gateway.hasMcpToken(serverId);
-    } catch (e) {
-      noteNonFatal('mcp_token_load', e);
-      return false;
-    }
-  }
+  Future<bool> hasMcpToken(String serverId) => runControllerNonFatal(
+    this,
+    'mcp_token_load',
+    () => gateway.hasMcpToken(serverId),
+    false,
+  );
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
-  Future<bool> setMcpToken(String serverId, String token) async {
-    try {
-      await gateway.setMcpToken(serverId: serverId, token: token.trim());
-      showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
+  Future<bool> setMcpToken(String serverId, String token) async =>
+      await guardControllerOrNull(this, () async {
+        await gateway.setMcpToken(serverId: serverId, token: token.trim());
+        showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
+        return true;
+      }) ??
+      false;
 
   /// The opening message of [assistantId]'s new chats ('' for none).
-  Future<String> assistantGreeting(String assistantId) async {
-    try {
-      return await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '';
-    } catch (e) {
-      noteNonFatal('assistant_greeting_load', e);
-      return '';
-    }
-  }
+  Future<String> assistantGreeting(String assistantId) => runControllerNonFatal(
+    this,
+    'assistant_greeting_load',
+    () async => await gateway.getKvMeta('$kGreetingKvPrefix$assistantId') ?? '',
+    '',
+  );
 
   /// Saves [text] as [assistantId]'s opening message; blank (which core skips) removes it.
   Future<void> setAssistantGreeting(String assistantId, String text) =>
@@ -276,8 +258,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
     final existing = catalog.library.promptTemplates
         .where((p) => p.isSystemScope && p.title == name && !p.isBuiltin)
         .firstOrNull;
-    await savePromptTemplateOp(
-      this,
+    await savePromptTemplate(
       EnginePromptTemplate(
         id: existing?.id ?? '',
         title: name,
@@ -289,15 +270,14 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   Future<void> deletePromptPreset(PromptPreset preset) async {
-    if (preset.id.isNotEmpty) {
-      await deletePromptTemplateOp(this, preset.id, showDeletedToast: false);
-      return;
-    }
-    final match = catalog.library.promptTemplates
-        .where((p) => p.isSystemScope && p.title == preset.name)
-        .firstOrNull;
-    if (match != null) {
-      await deletePromptTemplateOp(this, match.id, showDeletedToast: false);
+    final targetId = preset.id.isNotEmpty
+        ? preset.id
+        : catalog.library.promptTemplates
+              .where((p) => p.isSystemScope && p.title == preset.name)
+              .firstOrNull
+              ?.id;
+    if (targetId != null) {
+      await deletePromptTemplate(targetId, showDeletedToast: false);
     }
   }
 
@@ -351,28 +331,21 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<EngineMcpRegistryPage?> searchMcpRegistry(
     String query, {
     String? cursor,
-  }) async {
-    try {
-      return await gateway.searchMcpRegistry(query, cursor: cursor);
-    } catch (e) {
-      noteNonFatal('mcp_registry', e);
-      return null;
-    }
-  }
+  }) => runControllerNonFatal(
+    this,
+    'mcp_registry',
+    () => gateway.searchMcpRegistry(query, cursor: cursor),
+    null,
+  );
 
   Future<EngineMcpDiscoveryReport?> discoverMcpServer(
     EngineMcpServerConfig server,
-  ) async {
-    try {
-      final report = await gateway.discoverMcpServer(server);
-      session.lastDiagnosticKey = null;
-      notify(StoreMask.sessionComposer);
-      return report;
-    } catch (e) {
-      fail(e);
-      return null;
-    }
-  }
+  ) => guardControllerOrNull(this, () async {
+    final report = await gateway.discoverMcpServer(server);
+    session.lastDiagnosticKey = null;
+    notify(StoreMask.sessionComposer);
+    return report;
+  });
 
   /// Permanently deletes all chats and opens a fresh empty chat with 1 clean tab.
   Future<void> clearAllThreads() async {
@@ -403,21 +376,20 @@ mixin FolioLibraryMixin on FolioControllerBase {
           );
     }
     if (ids.isNotEmpty) {
-      try {
-        await gateway.deleteThreadsBatch(ids.toList());
-      } catch (e) {
-        noteNonFatal('clear_all_delete', e);
-      }
+      await runControllerNonFatal<void>(
+        this,
+        'clear_all_delete',
+        () => gateway.deleteThreadsBatch(ids.toList()),
+        null,
+      );
     }
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    try {
+    await runControllerNonFatal<void>(this, 'clear_all_stats', () async {
       session.health = await gateway.getHealth();
       catalog.storageStats = await gateway.getStorageStats();
-    } catch (e) {
-      noteNonFatal('clear_all_stats', e);
-    }
+    }, null);
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);

@@ -6,17 +6,14 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'composer_trigger_menu.dart';
 
-/// Token prefix used by prompt templates in [ComposerTriggerMenu] so selections
-/// never collide with built-in slash commands or skill names.
+/// Token prefix used by prompt templates in [ComposerTriggerMenu].
 const String kPromptTriggerTokenPrefix = '/prompt:';
-
 const int _kMaxPromptSlashResults = 20;
-
 final RegExp _kPlaceholderRe = RegExp(
   r'\{\{\s*([^{}|]+?)(?:\|([^{}]*))?\s*\}\}',
 );
 
-/// One unique `{{name}}` or `{{name|default}}` placeholder discovered in a prompt template.
+/// One unique `{{name}}` or `{{name|default}}` placeholder in a prompt template.
 @immutable
 class PromptVariableSpec {
   const PromptVariableSpec({required this.name, this.defaultValue = ''});
@@ -36,61 +33,50 @@ class PromptVariableSpec {
 
 /// Extracts unique `{{name}}` / `{{name|default}}` placeholders in order of first appearance.
 List<PromptVariableSpec> extractPromptVariables(String body) {
-  final order = <String>[];
   final defaults = <String, String>{};
-  for (final match in _kPlaceholderRe.allMatches(body)) {
-    final name = (match.group(1) ?? '').trim();
+  for (final m in _kPlaceholderRe.allMatches(body)) {
+    final name = (m.group(1) ?? '').trim();
     if (name.isEmpty) continue;
-    final defVal = (match.group(2) ?? '').trim();
-    if (!defaults.containsKey(name)) {
-      order.add(name);
-      defaults[name] = defVal;
-    } else if (defaults[name]!.isEmpty && defVal.isNotEmpty) {
+    final defVal = (m.group(2) ?? '').trim();
+    if (!defaults.containsKey(name) ||
+        (defaults[name]!.isEmpty && defVal.isNotEmpty)) {
       defaults[name] = defVal;
     }
   }
-  return List<PromptVariableSpec>.unmodifiable(<PromptVariableSpec>[
-    for (final name in order)
-      PromptVariableSpec(name: name, defaultValue: defaults[name] ?? ''),
+  return List<PromptVariableSpec>.unmodifiable([
+    for (final e in defaults.entries)
+      PromptVariableSpec(name: e.key, defaultValue: e.value),
   ]);
 }
 
 /// Substitutes every `{{name}}` and `{{name|default}}` placeholder in [body] using [values].
 String renderPromptTemplate(String body, Map<String, String> values) =>
-    body.replaceAllMapped(_kPlaceholderRe, (match) {
-      final name = (match.group(1) ?? '').trim();
-      if (name.isEmpty) return match.group(0) ?? '';
-      final defVal = (match.group(2) ?? '').trim();
+    body.replaceAllMapped(_kPlaceholderRe, (m) {
+      final name = (m.group(1) ?? '').trim();
+      if (name.isEmpty) return m.group(0) ?? '';
       final supplied = values[name];
-      if (supplied != null && supplied.isNotEmpty) return supplied;
-      return defVal;
+      return supplied != null && supplied.isNotEmpty
+          ? supplied
+          : (m.group(2) ?? '').trim();
     });
 
 /// Whether [prompt] matches a case-insensitive keyword [query] across title, tags, or body.
 bool promptMatchesQuery(EnginePromptTemplate prompt, String query) {
   final q = query.trim().toLowerCase();
-  if (q.isEmpty) return true;
-  if (prompt.title.toLowerCase().contains(q)) return true;
-  if (prompt.tags.any((t) => t.toLowerCase().contains(q))) return true;
-  return prompt.body.toLowerCase().contains(q);
+  return q.isEmpty ||
+      prompt.title.toLowerCase().contains(q) ||
+      prompt.tags.any((t) => t.toLowerCase().contains(q)) ||
+      prompt.body.toLowerCase().contains(q);
 }
 
-int _promptMatchScore(EnginePromptTemplate prompt, String q) {
+int _promptMatchScore(EnginePromptTemplate p, String q) {
   if (q.isEmpty) return 0;
-  final title = prompt.title.toLowerCase();
+  final title = p.title.toLowerCase();
   if (title == q) return 0;
   if (title.startsWith(q)) return 1;
-  if (prompt.tags.any((t) => t.toLowerCase() == q)) return 2;
+  if (p.tags.any((t) => t.toLowerCase() == q)) return 2;
   if (title.contains(q)) return 3;
-  if (prompt.tags.any((t) => t.toLowerCase().contains(q))) return 4;
-  return 5;
-}
-
-String _promptPreviewLine(EnginePromptTemplate prompt) {
-  final line = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (prompt.tags.isEmpty) return line;
-  final tagPrefix = prompt.tags.map((t) => '#$t').join(' ');
-  return line.isEmpty ? tagPrefix : '$tagPrefix · $line';
+  return p.tags.any((t) => t.toLowerCase().contains(q)) ? 4 : 5;
 }
 
 /// Builds ranked [ComposerTriggerItem] entries for visible user prompt templates matching [query].
@@ -100,26 +86,32 @@ List<ComposerTriggerItem> buildPromptTriggerItems({
   required List<EnginePromptTemplate> prompts,
 }) {
   final q = query.trim().toLowerCase();
-  final matched = <EnginePromptTemplate>[
-    for (final p in prompts)
-      if (p.isUserScope && !p.isHidden && promptMatchesQuery(p, q)) p,
-  ];
-  matched.sort((a, b) {
-    final scoreCmp = _promptMatchScore(a, q).compareTo(_promptMatchScore(b, q));
-    if (scoreCmp != 0) return scoreCmp;
-    final usageCmp = b.usageCount.compareTo(a.usageCount);
-    if (usageCmp != 0) return usageCmp;
-    return b.updatedAtMs.compareTo(a.updatedAtMs);
-  });
+  final matched =
+      [
+        for (final p in prompts)
+          if (p.isUserScope && !p.isHidden && promptMatchesQuery(p, q)) p,
+      ]..sort((a, b) {
+        final s = _promptMatchScore(a, q).compareTo(_promptMatchScore(b, q));
+        if (s != 0) return s;
+        final u = b.usageCount.compareTo(a.usageCount);
+        return u != 0 ? u : b.updatedAtMs.compareTo(a.updatedAtMs);
+      });
   final defaultBadge = l10n.t(L10nKey.composerPromptsBadge);
-  return <ComposerTriggerItem>[
+  return [
     for (final p in matched.take(_kMaxPromptSlashResults))
       ComposerTriggerItem(
         token: '$kPromptTriggerTokenPrefix${p.id}',
         label: p.title,
-        description: _promptPreviewLine(p),
+        description: _previewLine(p),
         icon: BistreUiIcon.bookOpen,
         badge: p.tags.isNotEmpty ? p.tags.first : defaultBadge,
       ),
   ];
+}
+
+String _previewLine(EnginePromptTemplate p) {
+  final line = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (p.tags.isEmpty) return line;
+  final tags = p.tags.map((t) => '#$t').join(' ');
+  return line.isEmpty ? tags : '$tags · $line';
 }

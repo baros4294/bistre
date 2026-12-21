@@ -413,15 +413,11 @@ class _HoverHintState extends State<HoverHint> {
                 child: FolioSurface(
                   key: _surfaceKey,
                   tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
+                  padding: BistreSpacing.sym(8, 4),
                   borderRadius: 6,
                   boxShadow: theme.cardShadow,
-                  child: InkText(
+                  child: InkText.caption(
                     widget.message,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkPrimary,
                   ),
                 ),

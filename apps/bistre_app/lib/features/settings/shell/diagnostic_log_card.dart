@@ -73,10 +73,7 @@ class MobileSettingsCard extends StatelessWidget {
                 onPressed: onTap,
                 child: ExcludeSemantics(
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 14,
-                      vertical: 13,
-                    ),
+                    padding: BistreSpacing.sym(14, 13),
                     child: Row(
                       children: [
                         SizedBox.square(
@@ -92,11 +89,7 @@ class MobileSettingsCard extends StatelessWidget {
                               ),
                             ),
                             child: Center(
-                              child: BistreIcon(
-                                icon,
-                                size: 18,
-                                color: theme.accentBrass,
-                              ),
+                              child: icon.glyph(18, theme.accentBrass),
                             ),
                           ),
                         ),
@@ -105,11 +98,10 @@ class MobileSettingsCard extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              InkText(label, role: InkTextRole.labelStrong),
+                              InkText.label(label),
                               const SizedBox(height: 2),
-                              InkText(
+                              InkText.caption(
                                 summary,
-                                role: InkTextRole.captionMeta,
                                 color: theme.inkSecondary,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -118,11 +110,7 @@ class MobileSettingsCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        BistreIcon(
-                          BistreUiIcon.chevronEnd,
-                          size: 16,
-                          color: theme.inkMuted,
-                        ),
+                        BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
                       ],
                     ),
                   ),
@@ -135,7 +123,7 @@ class MobileSettingsCard extends StatelessWidget {
               announcement: matches.map((m) => m.label).join(', '),
               debounce: BistreLiveStatus.defaultDebounce,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+                padding: BistreSpacing.steb(14, 0, 14, 12),
                 child: Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -202,16 +190,11 @@ class _MobileMatchChip extends StatelessWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 5,
-            ),
-            child: InkText(
+            padding: BistreSpacing.sym(9, 5),
+            child: InkText.caption(
               label,
-              role: InkTextRole.captionMeta,
               color: muted ? theme.inkSecondary : theme.accentBrass,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -328,11 +311,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
               EngravedButton(
                 label: l10n.t(L10nKey.settingsStorageAppLogCopy),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.copy,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.copy.glyph(13, theme.inkSecondary),
                 onPressed: () => unawaited(_copy()),
               ),
               EngravedButton(
@@ -351,7 +330,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
         DisclosureReveal(
           open: _expanded,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
+            padding: BistreSpacing.steb(
               BistreSpacing.s16,
               0,
               BistreSpacing.s16,

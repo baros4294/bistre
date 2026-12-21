@@ -55,13 +55,10 @@ class PinnedRepliesModal extends StatelessWidget {
           const SizedBox(height: BistreSpacing.s12),
           if (pinned.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s24,
-              ),
+              padding: BistreSpacing.symV(BistreSpacing.s24),
               child: Center(
-                child: InkText(
+                child: InkText.compact(
                   l10n.t(L10nKey.chatPinnedEmpty),
-                  role: InkTextRole.bodyCompact,
                   color: theme.inkMuted,
                 ),
               ),
@@ -116,11 +113,7 @@ class PinnedRepliesModal extends StatelessWidget {
             spacing: BistreSpacing.s4,
             runSpacing: BistreSpacing.s4,
             children: [
-              InkText(
-                roleLabel,
-                role: InkTextRole.labelStrong,
-                color: theme.accentBrass,
-              ),
+              InkText.label(roleLabel, color: theme.accentBrass),
               Wrap(
                 spacing: BistreSpacing.s4,
                 runSpacing: BistreSpacing.s4,
@@ -150,9 +143,8 @@ class PinnedRepliesModal extends StatelessWidget {
             ],
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
+          InkText.compact(
             node.content.trim(),
-            role: InkTextRole.bodyCompact,
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
           ),
@@ -220,12 +212,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         children: [
           BistreIcon(BistreUiIcon.info, size: 16, color: theme.accentBrass),
           const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: InkText(
-              l10n.t(L10nKey.chatTurnDetails),
-              role: InkTextRole.titleMedium,
-            ),
-          ),
+          Expanded(child: InkText.title(l10n.t(L10nKey.chatTurnDetails))),
           EngravedButton(
             label: l10n.t(L10nKey.chatActionCopy),
             compact: true,
@@ -247,25 +234,23 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
           children: [
             // The plain summary first: model, tokens, time, cost.
             if (widget.node.usageMeta case final usage?) ...[
-              InkText(
+              InkText.label(
                 usage.providerName.isEmpty
                     ? l10n.isolate(usage.modelId)
                     : l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
                         'model': l10n.isolate(usage.modelId),
                         'provider': l10n.isolate(usage.providerName),
                       }),
-                role: InkTextRole.labelStrong,
               ),
               const SizedBox(height: BistreSpacing.s8),
               UsageBreakdownRows(usage: usage),
               const SizedBox(height: BistreSpacing.s16),
             ],
             if (sources.isNotEmpty) ...[
-              InkText(
+              InkText.label(
                 l10n.t(L10nKey.chatTurnSources, <String, Object?>{
                   'count': sources.length,
                 }),
-                role: InkTextRole.labelStrong,
                 color: theme.accentBrass,
               ),
               const SizedBox(height: BistreSpacing.s8),
@@ -283,10 +268,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
             Row(
               children: [
                 Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatTurnRawMetadata),
-                    role: InkTextRole.labelStrong,
-                  ),
+                  child: InkText.label(l10n.t(L10nKey.chatTurnRawMetadata)),
                 ),
                 BistreIconButton(
                   icon: _showRaw
@@ -302,9 +284,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
             DisclosureReveal(
               open: _showRaw,
               child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  top: BistreSpacing.s8,
-                ),
+                padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, 0),
                 child: FolioSurface(
                   borderRadius: 8,
                   child: InkText(pretty, role: InkTextRole.codeBlock),
@@ -359,9 +339,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
     children: [
       Row(
         children: [
-          Expanded(
-            child: InkText(l10n.t(title), role: InkTextRole.labelStrong),
-          ),
+          Expanded(child: InkText.label(l10n.t(title))),
           BistreIconButton(
             icon: BistreUiIcon.copy,
             size: 13,
@@ -398,10 +376,7 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
       child: widget.loading
           ? const SizedBox.shrink()
           : exchange == null
-          ? InkText(
-              l10n.t(L10nKey.chatTurnRawGone),
-              role: InkTextRole.captionMeta,
-            )
+          ? InkText.caption(l10n.t(L10nKey.chatTurnRawGone))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -422,12 +397,9 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
                 ),
                 if (exchange.truncated)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      top: BistreSpacing.s4,
-                    ),
-                    child: InkText(
+                    padding: BistreSpacing.steb(0, BistreSpacing.s4, 0, 0),
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatTurnRawTruncated),
-                      role: InkTextRole.captionMeta,
                     ),
                   ),
               ],
@@ -580,28 +552,18 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       maxHeight: media.height * 0.82,
       header: Row(
         children: [
-          BistreIcon(
-            BistreUiIcon.paperclip,
-            size: 16,
-            color: theme.accentBrass,
-          ),
+          BistreUiIcon.paperclip.glyph(16, theme.accentBrass),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InkText(
-                  att.name,
-                  role: InkTextRole.titleMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                InkText(
+                InkText.title(att.name, singleLine: true),
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     att.mimeType,
                     l10n.fileSize(att.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),
@@ -625,11 +587,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                   EngravedButton(
                     label: l10n.t(a.label),
                     compact: true,
-                    leading: BistreIcon(
-                      a.icon,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
+                    leading: a.icon.glyph(13, theme.inkSecondary),
                     onPressed: a.onPressed,
                   ),
               ],
@@ -686,12 +644,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   }
 
   Widget _note(BistreThemeData theme, String message) => Padding(
-    padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s16),
-    child: InkText(
-      message,
-      role: InkTextRole.bodyCompact,
-      color: theme.inkMuted,
-    ),
+    padding: BistreSpacing.symV(BistreSpacing.s16),
+    child: InkText.compact(message, color: theme.inkMuted),
   );
 
   Widget _textPanel(
@@ -736,11 +690,10 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       if (cut)
         Padding(
           padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: InkText(
+          child: InkText.caption(
             l10n.t(L10nKey.viewerTextCut, <String, Object?>{
               'size': l10n.fileSize(kMaxViewerTextBytes),
             }),
-            role: InkTextRole.captionMeta,
           ),
         ),
     ],

@@ -147,13 +147,11 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     key: ValueKey<String>(keyName),
     label: label,
     compact: true,
-    trailing: BistreIcon(
-      _openFilterMenu == menuId
-          ? BistreUiIcon.chevronUp
-          : BistreUiIcon.chevronDown,
-      size: 11,
-      color: theme.inkMuted,
-    ),
+    trailing:
+        (_openFilterMenu == menuId
+                ? BistreUiIcon.chevronUp
+                : BistreUiIcon.chevronDown)
+            .glyph(11, theme.inkMuted),
     onPressed: () => setState(() {
       _openFilterMenu = _openFilterMenu == menuId ? '' : menuId;
     }),
@@ -358,16 +356,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           // Bounded scrollable model list.
           if (filtered.isEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                vertical: BistreSpacing.s12,
-              ),
-              child: InkText(
+              padding: BistreSpacing.symV(BistreSpacing.s12),
+              child: InkText.compact(
                 _queryCtrl.text.trim().isEmpty
                     ? l10n.t(L10nKey.providerStatusNotConnected)
                     : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
                         'query': _queryCtrl.text.trim(),
                       }),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
               ),
             )
@@ -465,10 +460,7 @@ class _ModelOptionRow extends StatelessWidget {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
+          padding: BistreSpacing.sym(10, 7),
           child: Row(
             crossAxisAlignment: hasBadges
                 ? CrossAxisAlignment.start
@@ -491,9 +483,8 @@ class _ModelOptionRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    InkText(
+                    InkText.compact(
                       option.modelId,
-                      role: InkTextRole.bodyCompact,
                       color: selected ? theme.accentBrass : theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -530,11 +521,7 @@ class _ModelOptionRow extends StatelessWidget {
                 const SizedBox(width: 6),
                 Padding(
                   padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  child: BistreUiIcon.check.glyph(13, theme.accentBrass),
                 ),
               ],
             ],
@@ -560,17 +547,12 @@ class _ModelBadge extends StatelessWidget {
         border: Border.all(color: color),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 5,
-          vertical: 1,
-        ),
-        child: InkText(
+        padding: BistreSpacing.sym(5, 1),
+        child: InkText.caption(
           label,
-          role: InkTextRole.captionMeta,
           color: color,
-          maxLines: 1,
+          singleLine: true,
           softWrap: false,
-          overflow: TextOverflow.ellipsis,
         ),
       ),
     );

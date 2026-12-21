@@ -1,7 +1,16 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
-import 'ink_primitives.dart' show InkTextRole;
+
+enum InkTextRole {
+  titleLarge,
+  titleMedium,
+  bodyProse,
+  bodyCompact,
+  labelStrong,
+  captionMeta,
+  codeBlock,
+}
 
 /// Resolves the effective [TextStyle] for [InkTextRole], applying accessible bold text scaling.
 TextStyle resolveInkTextStyle(

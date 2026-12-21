@@ -300,11 +300,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
         scrollCacheExtent: const ScrollCacheExtent.pixels(960),
         slivers: [
           SliverPadding(
-            padding: EdgeInsetsDirectional.only(
-              start: pad.start,
-              end: pad.end,
-              top: pad.top,
-            ),
+            padding: BistreSpacing.steb(pad.start, pad.top, pad.end, 0),
             sliver: SliverList.list(
               children: [
                 // Live Typography & Theme Preview Card (above the fold on 200% phones).
@@ -716,24 +712,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                   onPressed: () =>
                       setState(() => _moreDisplayOpen = !_moreDisplayOpen),
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 4,
-                      vertical: 10,
-                    ),
+                    padding: BistreSpacing.sym(4, 10),
                     child: Row(
                       children: [
-                        BistreIcon(
-                          _moreDisplayOpen
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd,
-                          size: 13,
-                          color: theme.inkMuted,
-                        ),
+                        (_moreDisplayOpen
+                                ? BistreUiIcon.chevronDown
+                                : BistreUiIcon.chevronEnd)
+                            .glyph(13, theme.inkMuted),
                         const SizedBox(width: BistreSpacing.s8),
                         Expanded(
-                          child: InkText(
+                          child: InkText.label(
                             l10n.t(L10nKey.settingsAppearanceMoreOptions),
-                            role: InkTextRole.labelStrong,
                             color: theme.inkSecondary,
                           ),
                         ),
@@ -753,7 +742,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
             ),
           ),
           SliverPadding(
-            padding: EdgeInsetsDirectional.fromSTEB(
+            padding: BistreSpacing.steb(
               pad.start,
               BistreSpacing.s24,
               pad.end,

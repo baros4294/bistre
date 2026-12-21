@@ -174,7 +174,7 @@ class _ChatTab extends StatelessWidget {
                           : null),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
+                padding: BistreSpacing.steb(10, 2, 2, 2),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -198,15 +198,13 @@ class _ChatTab extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 200),
                             child: OwnDirection(
                               text: thread.title,
-                              child: InkText(
+                              child: InkText.caption(
                                 thread.title,
-                                role: InkTextRole.captionMeta,
                                 color: selected
                                     ? theme.inkPrimary
                                     : theme.inkSecondary,
-                                maxLines: 1,
+                                singleLine: true,
                                 softWrap: false,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),

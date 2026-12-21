@@ -535,9 +535,7 @@ class _FolioComposerState extends State<FolioComposer> {
                     ComposerNotice(controller: ctrl),
                 ])
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      bottom: BistreSpacing.s8,
-                    ),
+                    padding: BistreSpacing.steb(0, 0, 0, BistreSpacing.s8),
                     child: banner,
                   ),
                 DecoratedBox(
@@ -565,7 +563,7 @@ class _FolioComposerState extends State<FolioComposer> {
                             ),
                           ),
                           child: Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(
+                            padding: BistreSpacing.steb(
                               BistreSpacing.s12,
                               8,
                               8,
@@ -589,18 +587,14 @@ class _FolioComposerState extends State<FolioComposer> {
                                 const SizedBox(height: 6),
                                 for (final item in ctrl.pendingSteering)
                                   Padding(
-                                    padding: const EdgeInsetsDirectional.only(
-                                      top: 3,
-                                    ),
+                                    padding: BistreSpacing.steb(0, 3, 0, 0),
                                     child: Row(
                                       children: [
                                         Expanded(
-                                          child: InkText(
+                                          child: InkText.caption(
                                             item.content,
-                                            role: InkTextRole.captionMeta,
                                             color: theme.inkPrimary,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                            singleLine: true,
                                           ),
                                         ),
                                         const SizedBox(width: 6),
@@ -675,7 +669,7 @@ class _FolioComposerState extends State<FolioComposer> {
                       ],
                       if (ctrl.attachments.isNotEmpty) ...[
                         Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
+                          padding: BistreSpacing.steb(
                             BistreSpacing.s12,
                             8,
                             BistreSpacing.s12,
@@ -705,7 +699,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         const FolioDivider(),
                       ],
                       Padding(
-                        padding: EdgeInsetsDirectional.fromSTEB(
+                        padding: BistreSpacing.steb(
                           compact ? 10 : BistreSpacing.s16,
                           compact ? 8 : 12,
                           compact ? 10 : BistreSpacing.s16,
@@ -839,11 +833,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                   ),
                                 ),
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsetsDirectional.symmetric(
-                                        horizontal: 10,
-                                        vertical: 7,
-                                      ),
+                                  padding: BistreSpacing.sym(10, 7),
                                   child: ComposerTrayPillScope(
                                     child: Row(
                                       children: [
@@ -863,10 +853,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                                   .canCaptureMic)
                                                 liveButton(true),
                                               Padding(
-                                                padding:
-                                                    const EdgeInsetsDirectional.symmetric(
-                                                      horizontal: 2,
-                                                    ),
+                                                padding: BistreSpacing.sym(2),
                                                 child: SizedBox(
                                                   width: 1,
                                                   height: 16,
@@ -899,12 +886,7 @@ class _FolioComposerState extends State<FolioComposer> {
                         )
                       else
                         Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            10,
-                            0,
-                            10,
-                            10,
-                          ),
+                          padding: BistreSpacing.steb(10, 0, 10, 10),
                           child: ComposerToolbar(
                             // The model decides which chips show (Thinking, Format). Streaming
                             // stays out of the key so starting a reply never bounces the toolbar

@@ -12,22 +12,10 @@ use uuid::Uuid;
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS pending_remote_deletions (
-    id TEXT PRIMARY KEY NOT NULL,
-    provider_id TEXT NOT NULL,
-    file_id TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    next_retry_at_ms INTEGER NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due
-    ON pending_remote_deletions (next_retry_at_ms, attempts);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file
-    ON pending_remote_deletions (provider_id, file_id);
-";
+const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS pending_remote_deletions (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, file_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_retry_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL);\n\
+CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due ON pending_remote_deletions (next_retry_at_ms, attempts);\n\
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file ON pending_remote_deletions (provider_id, file_id);";
 
 /// Durable row representing a provider-side ephemeral upload awaiting remote `DELETE`.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -553,9 +553,8 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final msg = InkText(
+    final msg = InkText.compact(
       message,
-      role: InkTextRole.bodyCompact,
       color: theme.inkPrimary,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -574,7 +573,7 @@ class FolioTopBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6),
+                padding: BistreSpacing.steb(16, 6, 12, 6),
                 child: Row(
                   children: [
                     BistreIcon(icon, size: 15, color: accent),

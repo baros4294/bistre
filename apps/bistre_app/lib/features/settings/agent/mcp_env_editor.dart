@@ -139,11 +139,10 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       if (keys.isNotEmpty)
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.settingsAgentMcpEnvCount, <String, Object?>{
             'count': keys.length,
           }),
-          role: InkTextRole.captionMeta,
           color: theme.inkMuted,
         ),
       EngravedButton(
@@ -163,12 +162,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     child: Row(
       children: [
         Expanded(
-          child: InkText(
-            key,
-            role: InkTextRole.codeBlock,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
         ),
         const SizedBox(width: 8),
         BistreIconButton(
@@ -211,14 +205,10 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-          role: InkTextRole.labelStrong,
-        ),
+        InkText.label(l10n.t(L10nKey.settingsAgentMcpEnvEdit)),
         const SizedBox(height: 2),
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.settingsAgentMcpEnvHint),
-          role: InkTextRole.captionMeta,
           color: theme.inkMuted,
         ),
         if (keys.isNotEmpty) ...[

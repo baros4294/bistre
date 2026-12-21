@@ -203,14 +203,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               ],
               if (filtered.isEmpty)
                 Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 10,
-                  ),
-                  child: InkText(
-                    l10n.t(L10nKey.commonNoMatches),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  padding: BistreSpacing.sym(8, 10),
+                  child: InkText.caption(l10n.t(L10nKey.commonNoMatches)),
                 )
               else
                 ConstrainedBox(
@@ -273,10 +267,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
               : null,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 7,
-          ),
+          padding: BistreSpacing.sym(10, 7),
           child: Row(
             children: [
               if (leading != null) ...[leading, const SizedBox(width: 8)],
@@ -291,26 +282,16 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: selected ? theme.accentWax : theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                     if (subtitle.isNotEmpty)
-                      InkText(
-                        subtitle,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      InkText.caption(subtitle, singleLine: true),
                   ],
                 ),
               ),
               if (selected) ...[
                 const SizedBox(width: 6),
-                BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentWax,
-                ),
+                BistreUiIcon.check.glyph(13, theme.accentWax),
               ],
             ],
           ),

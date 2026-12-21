@@ -283,20 +283,15 @@ class _PassageItemState extends State<PassageItem>
                   padding: const EdgeInsetsDirectional.only(top: 8),
                   child: Row(
                     children: [
-                      BistreIcon(
-                        BistreUiIcon.info,
-                        size: 13,
-                        color: theme.statusWarn,
-                      ),
+                      BistreUiIcon.info.glyph(13, theme.statusWarn),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           l10n.t(
                             widget.node.truncated
                                 ? L10nKey.chatTruncatedReply
                                 : L10nKey.chatIncompleteReply,
                           ),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
                       ),
@@ -342,11 +337,10 @@ class _PassageItemState extends State<PassageItem>
                             ]),
                             semanticsLabel: a.name,
                             compact: true,
-                            leading: BistreIcon(
-                              attachmentIconFor(a.mimeType, a.name),
-                              size: 12,
-                              color: theme.inkSecondary,
-                            ),
+                            leading: attachmentIconFor(
+                              a.mimeType,
+                              a.name,
+                            ).glyph(12, theme.inkSecondary),
                             onPressed: () => widget.onOpenAttachment(a),
                           ),
                     ],
@@ -373,10 +367,7 @@ class _PassageItemState extends State<PassageItem>
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InkText(
-                l10n.t(L10nKey.chatExcludedNote),
-                role: InkTextRole.captionMeta,
-              ),
+              InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
               const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -404,12 +395,12 @@ class _PassageItemState extends State<PassageItem>
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
         inner = Padding(
-          padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+          padding: BistreSpacing.symV(6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                padding: BistreSpacing.sym(4),
                 child: _buildSpeakerHeader(
                   theme,
                   speaker,
@@ -422,8 +413,8 @@ class _PassageItemState extends State<PassageItem>
               FolioSurface(
                 tone: FolioTone.elevated,
                 padding: phone
-                    ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
-                    : const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
+                    ? BistreSpacing.steb(12, 10, 12, 12)
+                    : BistreSpacing.steb(16, 12, 16, 14),
                 borderRadius: 14,
                 boxShadow: theme.cardShadow,
                 child: contentBody,
@@ -431,11 +422,7 @@ class _PassageItemState extends State<PassageItem>
               if (phone)
                 _phoneBar(
                   actionBar,
-                  pad: const EdgeInsetsDirectional.only(
-                    top: 4,
-                    start: 4,
-                    end: 4,
-                  ),
+                  pad: BistreSpacing.steb(4, 4, 4, 0),
                   alignStart: true,
                 ),
             ],
@@ -460,9 +447,7 @@ class _PassageItemState extends State<PassageItem>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 4,
-                          ),
+                          padding: BistreSpacing.sym(4),
                           child: _buildSpeakerHeader(
                             theme,
                             speaker,
@@ -473,9 +458,9 @@ class _PassageItemState extends State<PassageItem>
                         ),
                         const SizedBox(height: 4),
                         FolioSurface(
-                          padding: EdgeInsetsDirectional.symmetric(
-                            horizontal: phone ? 12 : 15,
-                            vertical: phone ? 9 : 10,
+                          padding: BistreSpacing.sym(
+                            phone ? 12 : 15,
+                            phone ? 9 : 10,
                           ),
                           customBorderRadius:
                               const BorderRadiusDirectional.only(
@@ -502,10 +487,7 @@ class _PassageItemState extends State<PassageItem>
       }
     } else if (!isAssistant) {
       inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s12,
-        ),
+        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s12),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.bgSurface.withValues(
@@ -515,8 +497,8 @@ class _PassageItemState extends State<PassageItem>
           ),
           child: Padding(
             padding: phone
-                ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
-                : const EdgeInsetsDirectional.fromSTEB(16, 12, 14, 14),
+                ? BistreSpacing.steb(12, 10, 12, 12)
+                : BistreSpacing.steb(16, 12, 14, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -531,10 +513,7 @@ class _PassageItemState extends State<PassageItem>
       );
     } else {
       inner = Padding(
-        padding: const EdgeInsetsDirectional.only(
-          top: BistreSpacing.s8,
-          bottom: BistreSpacing.s16,
-        ),
+        padding: BistreSpacing.steb(0, BistreSpacing.s8, 0, BistreSpacing.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

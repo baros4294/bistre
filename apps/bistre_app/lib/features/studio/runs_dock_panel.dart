@@ -140,13 +140,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
-    Widget padded(Widget child) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 14,
-        vertical: 12,
-      ),
-      child: child,
-    );
+    Widget padded(Widget child) =>
+        Padding(padding: BistreSpacing.sym(14, 12), child: child);
     final sections = <Widget>[
       if (goal != null)
         padded(
@@ -183,9 +178,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 Row(
                   children: [
                     Expanded(
-                      child: InkText(
+                      child: InkText.compact(
                         steering[i].content,
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -218,9 +212,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: sourcesOpen,
         onToggle: () => _toggle('sources', current: sourcesOpen),
         child: sources.isEmpty
-            ? InkText(
+            ? InkText.compact(
                 l10n.t(L10nKey.studioSourcesEmpty),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
               )
             : Column(
@@ -246,9 +239,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         open: runsOpen,
         onToggle: () => _toggle('runs', current: runsOpen),
         child: runs.isEmpty
-            ? InkText(
+            ? InkText.compact(
                 l10n.t(L10nKey.studioRunsEmpty),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
               )
             : Column(
@@ -279,19 +271,14 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
+              padding: BistreSpacing.steb(14, 10, 8, 10),
               child: Row(
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.server,
-                    size: 15,
-                    color: theme.accentBrass,
-                  ),
+                  BistreUiIcon.server.glyph(15, theme.accentBrass),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: InkText(
+                    child: InkText.label(
                       l10n.t(L10nKey.studioTitle),
-                      role: InkTextRole.labelStrong,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -365,22 +352,17 @@ class _CollapsibleStudioSection extends StatelessWidget {
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
+            padding: BistreSpacing.steb(14, 10, 12, 10),
             child: Row(
               children: [
-                BistreIcon(
-                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
+                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                    .glyph(13, theme.inkMuted),
                 const SizedBox(width: 8),
                 Flexible(
-                  child: InkText(
+                  child: InkText.label(
                     title,
-                    role: InkTextRole.labelStrong,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 if (count != null && count! > 0) ...[
@@ -391,13 +373,9 @@ class _CollapsibleStudioSection extends StatelessWidget {
                       borderRadius: BistreRadius.full,
                     ),
                     child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 7,
-                        vertical: 1,
-                      ),
-                      child: InkText(
+                      padding: BistreSpacing.sym(7, 1),
+                      child: InkText.caption(
                         '$count',
-                        role: InkTextRole.captionMeta,
                         color: theme.inkSecondary,
                       ),
                     ),
@@ -410,7 +388,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
         DisclosureReveal(
           open: open,
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 14, 12),
+            padding: BistreSpacing.steb(14, 0, 14, 12),
             child: child,
           ),
         ),
@@ -449,12 +427,10 @@ class _NextRequestSectionBody extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: InkText(
+              child: InkText.caption(
                 '${req.method} ${req.model}',
-                role: InkTextRole.captionMeta,
                 color: theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
             BistreIconButton(
@@ -474,12 +450,7 @@ class _NextRequestSectionBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        InkText(
-          req.url,
-          role: InkTextRole.captionMeta,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 240),
@@ -517,24 +488,21 @@ class _KeepAwakeFooter extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 8),
+      padding: BistreSpacing.steb(14, 8, 12, 8),
       child: Row(
         children: [
-          BistreIcon(
-            BistreUiIcon.awake,
-            size: 13,
-            color: isAwake ? theme.accentBrass : theme.inkMuted,
+          BistreUiIcon.awake.glyph(
+            13,
+            isAwake ? theme.accentBrass : theme.inkMuted,
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: InkText(
+            child: InkText.caption(
               isAwake
                   ? l10n.t(L10nKey.studioPowerActive)
                   : l10n.t(L10nKey.studioPowerGuardTitle),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           if (needsBatteryAction) ...[
@@ -577,23 +545,15 @@ class GroundingSourceRow extends StatelessWidget {
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 4, 8),
+      padding: BistreSpacing.steb(10, 8, 4, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: citationIndex != null
-                ? InkText(
-                    '[$citationIndex]',
-                    role: InkTextRole.captionMeta,
-                    color: theme.accentBrass,
-                  )
-                : BistreIcon(
-                    BistreUiIcon.globe,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
+                : BistreUiIcon.globe.glyph(13, theme.accentBrass),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -601,38 +561,30 @@ class GroundingSourceRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                InkText(
+                InkText.label(
                   source.title.isEmpty ? source.url : source.title,
-                  role: InkTextRole.labelStrong,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 Row(
                   children: [
                     Flexible(
-                      child: InkText(
-                        source.host,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: InkText.caption(source.host, singleLine: true),
                     ),
                     if (turnNumber != null) ...[
                       const SizedBox(width: 6),
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
                           'turn': turnNumber,
                         }),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   ],
                 ),
                 if (cited != null && cited.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  InkText(
+                  InkText.compact(
                     cited,
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,

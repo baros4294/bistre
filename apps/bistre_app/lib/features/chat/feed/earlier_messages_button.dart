@@ -35,10 +35,7 @@ class PassageBranchPager extends StatelessWidget {
         border: Border.all(color: theme.borderHairline),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 3,
-          vertical: 1,
-        ),
+        padding: BistreSpacing.sym(3, 1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -50,13 +47,12 @@ class PassageBranchPager extends StatelessWidget {
               onPressed: index > 0 ? () => onDelta(-1) : null,
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
-              child: InkText(
+              padding: BistreSpacing.sym(3),
+              child: InkText.caption(
                 l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
                   'current': index + 1,
                   'total': total,
                 }),
-                role: InkTextRole.captionMeta,
                 color: theme.accentBrass,
               ),
             ),
@@ -190,9 +186,7 @@ class EarlierMessagesButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
+      padding: BistreSpacing.symV(BistreSpacing.s12),
       child: Center(
         child: EngravedButton(
           label: l10n.t(L10nKey.chatShowEarlierMessages),

@@ -226,12 +226,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               return _cachedBody!;
             }
             _cachedBodyKey = bodyKey;
-            final label = InkText(
-              message,
-              role: InkTextRole.captionMeta,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            );
+            final label = InkText.caption(message, singleLine: true);
             final inner = widget.compactMetaOnly
                 ? label
                 : Row(

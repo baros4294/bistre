@@ -238,10 +238,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
-                ),
+                padding: BistreSpacing.sym(10, 7),
                 child: Row(
                   mainAxisSize: widget.expand
                       ? MainAxisSize.max
@@ -253,32 +250,25 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     ],
                     if (widget.expand)
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           currentLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkPrimary,
-                          maxLines: 1,
+                          singleLine: true,
                           softWrap: false,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       )
                     else
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           currentLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkPrimary,
-                          maxLines: 1,
+                          singleLine: true,
                           softWrap: false,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     const SizedBox(width: 6),
-                    BistreIcon(
-                      _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                      size: 11,
-                      color: theme.inkSecondary,
-                    ),
+                    (_open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+                        .glyph(11, theme.inkSecondary),
                   ],
                 ),
               ),
@@ -375,10 +365,7 @@ class _DropdownOptionRow<T> extends StatelessWidget {
             border: menuFocusBorder(theme, focused: showFocusBorder || focused),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
+            padding: BistreSpacing.sym(10, 8),
             child: Row(
               children: [
                 if (option.leading != null) ...[
@@ -392,18 +379,13 @@ class _DropdownOptionRow<T> extends StatelessWidget {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
+                    singleLine: true,
                     softWrap: false,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (selected) ...[
                   const SizedBox(width: 8),
-                  BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  BistreUiIcon.check.glyph(13, theme.accentBrass),
                 ],
               ],
             ),

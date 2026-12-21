@@ -95,10 +95,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             onSubmit: () => unawaited(_load(more: false)),
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
-            l10n.t(L10nKey.settingsAgentMcpRegistryHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
           const SizedBox(height: BistreSpacing.s8),
           for (final e in _entries) ...[
             _RegistryRow(
@@ -109,13 +106,12 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             const SizedBox(height: BistreSpacing.s8),
           ],
           if (_failed || (!_loading && _entries.isEmpty))
-            InkText(
+            InkText.caption(
               l10n.t(
                 _failed
                     ? L10nKey.settingsAgentMcpRegistryFailed
                     : L10nKey.settingsAgentMcpRegistryEmpty,
               ),
-              role: InkTextRole.captionMeta,
               color: _failed ? theme.statusWarn : theme.inkSecondary,
             ),
           if (_cursor != null && !_failed && _entries.isNotEmpty)
@@ -160,24 +156,18 @@ class _RegistryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InkText(s.name, role: InkTextRole.labelStrong),
+                InkText.label(s.name),
                 if (entry.description.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  InkText(
+                  InkText.caption(
                     entry.description,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
                 const SizedBox(height: 2),
-                InkText(
-                  l10n.isolate(target),
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(l10n.isolate(target), singleLine: true),
               ],
             ),
           ),

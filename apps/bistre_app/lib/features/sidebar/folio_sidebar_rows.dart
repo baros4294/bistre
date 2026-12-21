@@ -127,7 +127,7 @@ class AssistantListTile extends StatelessWidget {
         theme,
         isSelected: isSelected,
         forceShowActions: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         semanticsLabel: assistant.name,
         onTap: onTap,
         leading: Row(
@@ -162,16 +162,10 @@ class AssistantListTile extends StatelessWidget {
                         ? InkTextRole.labelStrong
                         : InkTextRole.bodyCompact,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                   if (preview.isNotEmpty)
-                    InkText(
-                      preview,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    InkText.caption(preview, singleLine: true),
                 ],
               ),
             ),
@@ -264,7 +258,7 @@ class ThreadListTile extends StatelessWidget {
           isSelected: selectionMode ? isChecked : isSelected,
           forceShowActions: isConfirmingDelete,
           hideActions: selectionMode,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+          padding: BistreSpacing.steb(10, 8, 6, 8),
           semanticsLabel: thread.title,
           onTap: onTap,
           leading: Row(
@@ -299,17 +293,11 @@ class ThreadListTile extends StatelessWidget {
                             ? InkTextRole.labelStrong
                             : InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     if (subtitle != null && subtitle!.isNotEmpty)
-                      InkText(
-                        subtitle!,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      InkText.caption(subtitle!, singleLine: true),
                   ],
                 ),
               ),
@@ -356,10 +344,9 @@ class ThreadListTile extends StatelessWidget {
           restBadge: thread.isPinned
               ? Padding(
                   padding: const EdgeInsetsDirectional.only(end: 4),
-                  child: BistreIcon(
-                    BistreUiIcon.pinFilled,
-                    size: 12,
-                    color: theme.accentBrass.withValues(alpha: 0.78),
+                  child: BistreUiIcon.pinFilled.glyph(
+                    12,
+                    theme.accentBrass.withValues(alpha: 0.78),
                   ),
                 )
               : null,
@@ -399,25 +386,16 @@ class QuietSidebarAction extends StatelessWidget {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.sym(10, 8),
           child: Row(
             children: [
-              BistreIcon(
-                icon,
-                size: 15,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
-              ),
+              icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
               const SizedBox(width: 9),
               Expanded(
-                child: InkText(
+                child: InkText.compact(
                   label,
-                  role: InkTextRole.bodyCompact,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],
@@ -463,7 +441,7 @@ class _RunStateMark extends StatelessWidget {
       ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, ''),
     };
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+      padding: BistreSpacing.sym(6),
       child: BistreStatusMark(
         shape: shape,
         color: color,

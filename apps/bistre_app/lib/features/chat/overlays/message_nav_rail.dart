@@ -137,10 +137,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                 link: _mapLink,
                 child: FolioSurface(
                   tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 3,
-                    vertical: 4,
-                  ),
+                  padding: BistreSpacing.sym(3, 4),
                   borderRadius: 12,
                   boxShadow: theme.cardShadow,
                   child: Column(
@@ -309,11 +306,9 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           Row(
                             children: [
                               Expanded(
-                                child: InkText(
+                                child: InkText.label(
                                   mapTitle,
-                                  role: InkTextRole.labelStrong,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                               InkChip(
@@ -428,30 +423,26 @@ class _MessageNavRailState extends State<MessageNavRail> {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+          padding: BistreSpacing.sym(8),
           child: Row(
             children: [
-              InkText(
+              InkText.caption(
                 turnNum,
-                role: InkTextRole.captionMeta,
                 color: isUser ? theme.accentBrass : theme.inkMuted,
               ),
               const SizedBox(width: 6),
-              InkText(
+              InkText.label(
                 l10n.t(
                   isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
                 ),
-                role: InkTextRole.labelStrong,
                 color: isUser ? theme.accentBrass : theme.inkSecondary,
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: InkText(
+                child: InkText.caption(
                   preview,
-                  role: InkTextRole.captionMeta,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],

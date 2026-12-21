@@ -124,13 +124,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           FolioSurface(
             tone: FolioTone.elevated,
             padding: const EdgeInsetsDirectional.all(14),
-            child: InkText(
+            child: InkText.compact(
               l10n.t(
                 _filter == ChatFileFilter.all
                     ? L10nKey.studioFilesEmpty
                     : L10nKey.studioFilesNoneOfKind,
               ),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
           ),
@@ -155,23 +154,18 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               children: [
                 Row(
                   children: [
-                    BistreIcon(
-                      cp.preHashBlake3 == kAbsentFileDigest
-                          ? BistreUiIcon.document
-                          : BistreUiIcon.edit,
-                      size: 13,
-                      color: cp.preHashBlake3 == kAbsentFileDigest
-                          ? theme.statusOk
-                          : theme.accentBrass,
-                    ),
+                    (cp.preHashBlake3 == kAbsentFileDigest
+                            ? BistreUiIcon.document
+                            : BistreUiIcon.edit)
+                        .glyph(
+                          13,
+                          cp.preHashBlake3 == kAbsentFileDigest
+                              ? theme.statusOk
+                              : theme.accentBrass,
+                        ),
                     const SizedBox(width: 7),
                     Expanded(
-                      child: InkText(
-                        cp.filePath,
-                        role: InkTextRole.labelStrong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: InkText.label(cp.filePath, singleLine: true),
                     ),
                   ],
                 ),
@@ -179,22 +173,20 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 if (cp.preHashBlake3 == kAbsentFileDigest)
                   Row(
                     children: [
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.studioFilesMade),
-                        role: InkTextRole.captionMeta,
                         color: theme.statusOk,
                       ),
                       const SizedBox(width: 8),
-                      InkText(
+                      InkText.caption(
                         cp.postHashBlake3.length <= 8
                             ? cp.postHashBlake3
                             : cp.postHashBlake3.substring(0, 8),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   )
                 else
-                  InkText(_hashPair(cp), role: InkTextRole.captionMeta),
+                  InkText.caption(_hashPair(cp)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -257,27 +249,24 @@ class _ChatFileRow extends StatelessWidget {
     return FolioSurface(
       tone: FolioTone.elevated,
       borderRadius: 8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+      padding: BistreSpacing.steb(10, 6, 4, 6),
       child: Row(
         children: [
-          BistreIcon(
-            attachmentIconFor(file.mimeType, file.name),
-            size: 14,
-            color: theme.accentBrass,
-          ),
+          attachmentIconFor(
+            file.mimeType,
+            file.name,
+          ).glyph(14, theme.accentBrass),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                InkText(
+                InkText.label(
                   middleEllipsis(file.name, max: 40),
-                  role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
-                InkText(
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     l10n.t(
                       file.fromUser
@@ -286,7 +275,6 @@ class _ChatFileRow extends StatelessWidget {
                     ),
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),

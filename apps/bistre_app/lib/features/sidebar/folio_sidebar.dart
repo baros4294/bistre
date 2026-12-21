@@ -234,7 +234,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
               children: [
                 _buildBrandHeader(theme, l10n, ctrl),
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 12),
+                  padding: BistreSpacing.steb(12, 0, 12, 12),
                   child: textScaleOf(context) >= 1.45
                       ? ScrollEdgeFade(
                           axis: Axis.horizontal,
@@ -248,7 +248,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 ),
                 if (ctrl.sidebarTab != SidebarTab.assistant)
                   Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+                    padding: BistreSpacing.steb(12, 0, 12, 8),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: theme.bgCanvas.withValues(
@@ -264,19 +264,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               ),
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          10,
-                          6,
-                          10,
-                          6,
-                        ),
+                        padding: BistreSpacing.steb(10, 6, 10, 6),
                         child: Row(
                           children: [
-                            BistreIcon(
-                              BistreUiIcon.search,
-                              size: 13,
-                              color: theme.inkMuted,
-                            ),
+                            BistreUiIcon.search.glyph(13, theme.inkMuted),
                             const SizedBox(width: 8),
                             Expanded(
                               child: QuillInput(
@@ -421,7 +412,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     FolioController ctrl,
   ) {
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 8, 10),
+      padding: BistreSpacing.steb(14, 12, 8, 10),
       child: Row(
         children: [
           EngravedIcon(
@@ -430,12 +421,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 22,
           ),
           const SizedBox(width: 9),
-          Expanded(
-            child: InkText(
-              l10n.t(L10nKey.appTitle),
-              role: InkTextRole.titleMedium,
-            ),
-          ),
+          Expanded(child: InkText.title(l10n.t(L10nKey.appTitle))),
           BistreIconButton(
             icon: BistreUiIcon.newChat,
             size: 16,
@@ -491,11 +477,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
         EngravedButton(
           label: l10n.t(L10nKey.sidebarAssistantNew),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 13,
-            color: theme.accentBrass,
-          ),
+          leading: BistreUiIcon.plus.glyph(13, theme.accentBrass),
           onPressed: () => _closeThen(ctrl.openAssistantEditor),
         ),
       ],
@@ -534,26 +516,16 @@ class _FolioSidebarState extends State<FolioSidebar> {
         final entry = entries[index];
         return switch (entry) {
           ChatListHeader(:final labelKey, :final isFirst) => Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              isFirst ? 4 : 12,
-              10,
-              4,
-            ),
-            child: InkText(
-              l10n.t(labelKey),
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            ),
+            padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
+            child: InkText.caption(l10n.t(labelKey), color: theme.inkMuted),
           ),
           ChatListProjectsHeader() => Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2),
+            padding: BistreSpacing.steb(10, 4, 0, 2),
             child: Row(
               children: [
                 Expanded(
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.settingsTabProjects),
-                    role: InkTextRole.captionMeta,
                     color: theme.inkMuted,
                   ),
                 ),

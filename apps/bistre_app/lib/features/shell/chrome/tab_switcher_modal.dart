@@ -114,11 +114,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       label: l10n.t(L10nKey.shellTabsNewTab),
       primary: true,
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.plus,
-        size: 13,
-        color: theme.onAccentWax,
-      ),
+      leading: BistreUiIcon.plus.glyph(13, theme.onAccentWax),
       onPressed: () {
         widget.onClose();
         unawaited(ctrl.createNewFolio());
@@ -161,18 +157,13 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 // Keep the close button pinned to the top-end corner at every width.
                 Row(
                   children: [
-                    BistreIcon(
-                      BistreUiIcon.chat,
-                      size: 17,
-                      color: theme.accentBrass,
-                    ),
+                    BistreUiIcon.chat.glyph(17, theme.accentBrass),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
                       child: Semantics(
                         header: true,
-                        child: InkText(
+                        child: InkText.title(
                           l10n.joinMeta(headingParts),
-                          role: InkTextRole.titleMedium,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -233,9 +224,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                     textAlign: TextAlign.center,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      vertical: BistreSpacing.s24,
-                    ),
+                    padding: BistreSpacing.symV(BistreSpacing.s24),
                     debounce: BistreLiveStatus.defaultDebounce,
                   )
                 else
@@ -386,9 +375,8 @@ class _TabCard extends StatelessWidget {
                     children: [
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 30),
-                        child: InkText(
+                        child: InkText.label(
                           thread.title,
-                          role: InkTextRole.labelStrong,
                           color: selected
                               ? theme.accentBrass
                               : theme.inkPrimary,
@@ -397,21 +385,17 @@ class _TabCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: BistreSpacing.s4),
-                      InkText(
+                      InkText.caption(
                         assistantName,
-                        role: InkTextRole.captionMeta,
                         color: theme.accentBrass,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                       if (modelLabel.isNotEmpty) ...[
                         const SizedBox(height: 2),
-                        InkText(
+                        InkText.caption(
                           modelLabel,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkMuted,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ],
                       if (streaming) ...[
@@ -425,12 +409,10 @@ class _TabCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 6),
                             Flexible(
-                              child: InkText(
+                              child: InkText.caption(
                                 l10n.t(L10nKey.shellTabsReplyingBackground),
-                                role: InkTextRole.captionMeta,
                                 color: theme.accentBrass,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                singleLine: true,
                               ),
                             ),
                           ],

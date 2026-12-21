@@ -256,37 +256,23 @@ class ProjectHeaderRow extends StatelessWidget {
                         borderRadius: BistreRadius.card,
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          8,
-                          6,
-                          6,
-                          6,
-                        ),
+                        padding: BistreSpacing.steb(8, 6, 6, 6),
                         child: Row(
                           children: [
-                            BistreIcon(
-                              isCollapsed
-                                  ? BistreUiIcon.chevronEnd
-                                  : BistreUiIcon.chevronDown,
-                              size: 11,
-                              color: theme.inkMuted,
-                            ),
+                            (isCollapsed
+                                    ? BistreUiIcon.chevronEnd
+                                    : BistreUiIcon.chevronDown)
+                                .glyph(11, theme.inkMuted),
                             const SizedBox(width: 6),
-                            BistreIcon(
-                              BistreUiIcon.folder,
-                              size: 14,
-                              color: theme.accentBrass,
-                            ),
+                            BistreUiIcon.folder.glyph(14, theme.accentBrass),
                             const SizedBox(width: 8),
                             Expanded(
                               child: OwnDirection(
                                 text: name,
-                                child: InkText(
+                                child: InkText.label(
                                   name,
-                                  role: InkTextRole.labelStrong,
                                   color: theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                             ),

@@ -137,9 +137,8 @@ class AssistantToolsSection extends StatelessWidget {
             ),
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 12),
-            child: InkText(
+            child: InkText.caption(
               l10n.t(L10nKey.settingsAssistantToolsCustomHint),
-              role: InkTextRole.captionMeta,
             ),
           ),
         ],

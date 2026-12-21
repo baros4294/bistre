@@ -216,7 +216,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       reduceMotionOverride: ctrl.reduceMotionOverride,
       alignment: AlignmentDirectional.topCenter,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
+        padding: BistreSpacing.steb(
           BistreSpacing.s16,
           68,
           BistreSpacing.s16,
@@ -266,19 +266,10 @@ class _CommandPaletteState extends State<CommandPalette> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          16,
-                          13,
-                          12,
-                          13,
-                        ),
+                        padding: BistreSpacing.steb(16, 13, 12, 13),
                         child: Row(
                           children: [
-                            BistreIcon(
-                              BistreUiIcon.search,
-                              size: 16,
-                              color: theme.accentBrass,
-                            ),
+                            BistreUiIcon.search.glyph(16, theme.accentBrass),
                             const SizedBox(width: BistreSpacing.s12),
                             Expanded(
                               child: QuillInput(
@@ -318,12 +309,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                             : ScrollEdgeFade.singleChild(
                                 fadeColor: theme.bgElevated,
                                 controller: _scrollCtrl,
-                                padding: const EdgeInsetsDirectional.fromSTEB(
-                                  8,
-                                  6,
-                                  8,
-                                  10,
-                                ),
+                                padding: BistreSpacing.steb(8, 6, 8, 10),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment:
@@ -349,10 +335,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                         ColoredBox(
                           color: theme.bgSurface,
                           child: Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 14,
-                              vertical: 7,
-                            ),
+                            padding: BistreSpacing.sym(14, 7),
                             child: Row(
                               children: [
                                 _paletteKeycaps(theme, _kArrowsKey),
@@ -396,13 +379,8 @@ class _CommandPaletteState extends State<CommandPalette> {
       children: [
         if (showHeader)
           Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              index == 0 ? 4 : 10,
-              10,
-              4,
-            ),
-            child: InkText(entry.section, role: InkTextRole.captionMeta),
+            padding: BistreSpacing.steb(10, index == 0 ? 4 : 10, 10, 4),
+            child: InkText.caption(entry.section),
           ),
         BistreInteractive(
           semanticsLabel: entry.label,
@@ -422,16 +400,12 @@ class _CommandPaletteState extends State<CommandPalette> {
                   : null,
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 7,
-              ),
+              padding: BistreSpacing.sym(10, 7),
               child: Row(
                 children: [
-                  BistreIcon(
-                    entry.icon,
-                    size: 14,
-                    color: isSelected ? theme.accentBrass : theme.inkSecondary,
+                  entry.icon.glyph(
+                    14,
+                    isSelected ? theme.accentBrass : theme.inkSecondary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -441,8 +415,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                   if (entry.shortcut.isNotEmpty) ...[
@@ -452,7 +425,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                     else if (entry.isKeyCombo)
                       _paletteKeycaps(theme, entry.shortcut)
                     else
-                      InkText(entry.shortcut, role: InkTextRole.captionMeta),
+                      InkText.caption(entry.shortcut),
                   ],
                 ],
               ),
@@ -480,10 +453,7 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
               border: Border.all(color: theme.borderHairline),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 6,
-                vertical: 2,
-              ),
+              padding: BistreSpacing.sym(6, 2),
               child: Text(
                 keys[i],
                 style: BistreTypography.codeBlock(

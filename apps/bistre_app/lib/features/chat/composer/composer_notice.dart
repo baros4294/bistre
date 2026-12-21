@@ -132,11 +132,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         label: l10n.t(L10nKey.chatFixSwitchModel),
         semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
         compact: true,
-        trailing: BistreIcon(
-          BistreUiIcon.chevronDown,
-          size: 11,
-          color: theme.inkMuted,
-        ),
+        trailing: BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
         onPressed: _modelPickerCtrl.toggle,
       ),
     ),
@@ -161,11 +157,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           label: l10n.t(L10nKey.chatFixCopyDetails),
           semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          leading: BistreUiIcon.copy.glyph(13, theme.inkSecondary),
           onPressed: () => unawaited(_copyFailureDiagnostic(ctrl)),
         ),
     ];
@@ -213,12 +205,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           boxShadow: theme.cardShadow,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            8,
-            8,
-          ),
+          padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
           child: Row(
             children: [
               SizedBox.square(
@@ -243,12 +230,11 @@ class _ComposerNoticeState extends State<ComposerNotice> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(displayText, role: InkTextRole.bodyCompact),
+                        InkText.compact(displayText),
                         // The provider's own reason, localized when structured and isolated per UAX #9.
                         if (providerReason != null)
-                          InkText(
+                          InkText.caption(
                             _formatReason(providerReason, l10n),
-                            role: InkTextRole.captionMeta,
                             color: theme.inkSecondary,
                           ),
                       ],

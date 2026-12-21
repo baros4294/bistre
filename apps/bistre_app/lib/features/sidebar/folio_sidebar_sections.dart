@@ -32,22 +32,14 @@ class SidebarEmptyListState extends StatelessWidget {
     return SingleChildScrollView(
       padding: kSidebarListPadding,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 14,
-          vertical: 36,
-        ),
+        padding: BistreSpacing.sym(14, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIcon(
-              icon,
-              size: 20,
-              color: theme.inkMuted.withValues(alpha: 0.6),
-            ),
+            icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
             const SizedBox(height: 8),
-            InkText(
+            InkText.caption(
               emptyText,
-              role: InkTextRole.captionMeta,
               color: theme.inkMuted,
               textAlign: TextAlign.center,
             ),
@@ -101,21 +93,19 @@ class SidebarPinnedList extends StatelessWidget {
       itemCount: items.length,
       itemBuilder: (context, index) => switch (items[index]) {
         PinnedSidebarHeader(isReplies: false) => Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-          child: InkText(
+          padding: BistreSpacing.steb(10, 4, 10, 4),
+          child: InkText.caption(
             l10n.t(L10nKey.sidebarTabChat),
-            role: InkTextRole.captionMeta,
             color: theme.inkMuted,
           ),
         ),
         PinnedSidebarHeader(isReplies: true, :final isFirst) => Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(10, isFirst ? 4 : 12, 10, 4),
+          padding: BistreSpacing.steb(10, isFirst ? 4 : 12, 10, 4),
           child: Row(
             children: [
               Expanded(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkMuted,
                 ),
               ),
@@ -152,19 +142,14 @@ class SidebarPinnedList extends StatelessWidget {
               ),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
+              padding: BistreSpacing.steb(10, 7, 10, 7),
               child: Row(
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.pinFilled,
-                    size: 11,
-                    color: theme.accentBrass,
-                  ),
+                  BistreUiIcon.pinFilled.glyph(11, theme.accentBrass),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       node.content.replaceAll('\n', ' ').trim(),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -195,7 +180,7 @@ class SidebarQuietFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
+      padding: BistreSpacing.steb(10, 8, 10, 10),
       child: Row(
         children: [
           if (ctrl.profileAvatarPath.isNotEmpty) ...[

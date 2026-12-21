@@ -176,9 +176,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                       ring,
                       if (widget.showLabel && shortLabel != null) ...[
                         const SizedBox(width: 6),
-                        InkText(
+                        InkText.caption(
                           shortLabel,
-                          role: InkTextRole.captionMeta,
                           color: hovered ? theme.inkSecondary : theme.inkMuted,
                         ),
                       ],

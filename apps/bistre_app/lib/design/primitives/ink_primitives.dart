@@ -18,6 +18,7 @@ export 'ink_primitive_painters.dart'
         FolioOverlayController,
         ImeSubmitGuard,
         WaxSealStatus;
+export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input_helpers.dart'
     show
         QuillInlineError,
@@ -115,16 +116,6 @@ class FolioSurface extends StatelessWidget {
   }
 }
 
-enum InkTextRole {
-  titleLarge,
-  titleMedium,
-  bodyProse,
-  bodyCompact,
-  labelStrong,
-  captionMeta,
-  codeBlock,
-}
-
 /// 3. `InkText`: Semantic text primitive bound to Sepia Book typography & contrast tokens.
 class InkText extends StatelessWidget {
   const InkText(
@@ -136,7 +127,52 @@ class InkText extends StatelessWidget {
     this.overflow,
     this.softWrap,
     this.textAlign,
+    this.singleLine = false,
   });
+
+  const InkText.caption(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textAlign,
+    this.singleLine = false,
+  }) : role = InkTextRole.captionMeta;
+
+  const InkText.label(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textAlign,
+    this.singleLine = false,
+  }) : role = InkTextRole.labelStrong;
+
+  const InkText.compact(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textAlign,
+    this.singleLine = false,
+  }) : role = InkTextRole.bodyCompact;
+
+  const InkText.title(
+    this.data, {
+    super.key,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textAlign,
+    this.singleLine = false,
+  }) : role = InkTextRole.titleMedium;
 
   final String data;
   final InkTextRole role;
@@ -145,24 +181,22 @@ class InkText extends StatelessWidget {
   final TextOverflow? overflow;
   final bool? softWrap;
   final TextAlign? textAlign;
+  final bool singleLine;
 
   @override
-  Widget build(BuildContext context) {
-    final effectiveStyle = resolveInkTextStyle(
+  Widget build(BuildContext context) => Text(
+    data,
+    style: resolveInkTextStyle(
       role,
       BistreTheme.of(context),
       color: color,
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-    );
-    return Text(
-      data,
-      style: effectiveStyle,
-      maxLines: maxLines,
-      overflow: overflow,
-      softWrap: softWrap,
-      textAlign: textAlign,
-    );
-  }
+    ),
+    maxLines: singleLine ? 1 : maxLines,
+    overflow: singleLine ? TextOverflow.ellipsis : overflow,
+    softWrap: softWrap,
+    textAlign: textAlign,
+  );
 }
 
 /// 4. `EngravedButton`: Keyboard-focusable, zero-latency primary/secondary action button.
@@ -287,9 +321,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                         : theme.cardShadow,
                   ),
                   child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                      horizontal: widget.compact ? 12 : 14,
-                      vertical: widget.compact ? 6 : 8,
+                    padding: BistreSpacing.sym(
+                      widget.compact ? 12 : 14,
+                      widget.compact ? 6 : 8,
                     ),
                     child: Center(
                       widthFactor: 1,
@@ -304,13 +338,11 @@ class _EngravedButtonState extends State<EngravedButton> {
                           ],
                           if (widget.label.isNotEmpty)
                             Flexible(
-                              child: InkText(
+                              child: InkText.label(
                                 widget.label,
-                                role: InkTextRole.labelStrong,
                                 color: fg,
-                                maxLines: 1,
+                                singleLine: true,
                                 softWrap: false,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           if (widget.trailing != null) ...[
@@ -361,10 +393,7 @@ class WaxSealBadge extends StatelessWidget {
           border: Border.all(color: accent),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 6,
-          ),
+          padding: BistreSpacing.sym(BistreSpacing.s12, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -374,13 +403,7 @@ class WaxSealBadge extends StatelessWidget {
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
-                child: InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: accent,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: InkText.caption(label, color: accent, singleLine: true),
               ),
             ],
           ),
@@ -569,9 +592,8 @@ class _QuillInputState extends State<QuillInput>
           IgnorePointer(
             // The field carries the name; the drawn placeholder is not read twice.
             child: ExcludeSemantics(
-              child: InkText(
+              child: InkText.compact(
                 widget.placeholder,
-                role: InkTextRole.bodyCompact,
                 color: theme.inkMuted,
                 maxLines: wrapsPlaceholder ? widget.maxLines : 1,
                 overflow: TextOverflow.ellipsis,
@@ -767,10 +789,7 @@ class InkChip extends StatelessWidget {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: BistreSpacing.s12,
-                  vertical: 6,
-                ),
+                padding: BistreSpacing.sym(BistreSpacing.s12, 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
@@ -782,9 +801,8 @@ class InkChip extends StatelessWidget {
                         const SizedBox(width: 6),
                       ],
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           label,
-                          role: InkTextRole.captionMeta,
                           color: selected
                               ? theme.inkPrimary
                               : theme.inkSecondary,

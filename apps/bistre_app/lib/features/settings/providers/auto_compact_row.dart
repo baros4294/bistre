@@ -107,9 +107,8 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
             ),
           ),
           const SizedBox(width: BistreSpacing.s4),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
         ],

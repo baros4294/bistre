@@ -479,12 +479,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          BistreSpacing.s12,
-          8,
-          BistreSpacing.s12,
-          8,
-        ),
+        padding: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -494,13 +489,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
                 children: [
                   BistreIcon(calloutIcon, size: 14, color: accent),
                   const SizedBox(width: 6),
-                  Flexible(
-                    child: InkText(
-                      calloutLabel,
-                      role: InkTextRole.labelStrong,
-                      color: accent,
-                    ),
-                  ),
+                  Flexible(child: InkText.label(calloutLabel, color: accent)),
                 ],
               ),
               if (quote.blocks.isNotEmpty) const SizedBox(height: 6),

@@ -41,10 +41,9 @@ Widget buildProviderSidebarList({
     label: l10n.t(L10nKey.providerAddButton),
     primary: !creating && ctrl.providers.isEmpty,
     compact: phone,
-    leading: BistreIcon(
-      BistreUiIcon.plus,
-      size: 14,
-      color: (!creating && ctrl.providers.isEmpty)
+    leading: BistreUiIcon.plus.glyph(
+      14,
+      (!creating && ctrl.providers.isEmpty)
           ? theme.onAccentWax
           : theme.accentBrass,
     ),
@@ -53,11 +52,7 @@ Widget buildProviderSidebarList({
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),
     compact: true,
-    leading: BistreIcon(
-      BistreUiIcon.download,
-      size: 13,
-      color: theme.inkSecondary,
-    ),
+    leading: BistreUiIcon.download.glyph(13, theme.inkSecondary),
     onPressed: onOpenImport,
   );
   final shown = fuzzyFilter<EngineProvider>(
@@ -88,14 +83,8 @@ Widget buildProviderSidebarList({
       const SizedBox(height: BistreSpacing.s12),
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
         Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 8,
-            vertical: 10,
-          ),
-          child: InkText(
-            l10n.t(L10nKey.commonNoMatches),
-            role: InkTextRole.captionMeta,
-          ),
+          padding: BistreSpacing.sym(8, 10),
+          child: InkText.caption(l10n.t(L10nKey.commonNoMatches)),
         )
       else if (shown.isNotEmpty)
         ...buildSettingsEntityList<EngineProvider>(
@@ -355,10 +344,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                   message: l10n.t(L10nKey.providerImportKeyWarning),
                 )
               else
-                InkText(
-                  l10n.t(L10nKey.providerImportSecurityNote),
-                  role: InkTextRole.captionMeta,
-                ),
+                InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
             ],
           ),
         ),

@@ -91,11 +91,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
               EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFolder),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.folder,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.folder.glyph(12, theme.inkSecondary),
                 onPressed: busy
                     ? null
                     : () => unawaited(
@@ -105,11 +101,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
               EngravedButton(
                 label: l10n.t(L10nKey.skillsInstallFile),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.paperclip,
-                  size: 12,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.paperclip.glyph(12, theme.inkSecondary),
                 onPressed: busy
                     ? null
                     : () => unawaited(
@@ -122,32 +114,25 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
         if (ctrl.appSkills.isEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            child: InkText(
+            child: InkText.compact(
               l10n.t(L10nKey.skillsAppEmpty),
-              role: InkTextRole.bodyCompact,
               color: theme.inkMuted,
             ),
           )
         else
           for (final sk in ctrl.appSkills)
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
-                BistreSpacing.s16,
-                12,
-                10,
-                12,
-              ),
+              padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        InkText(sk.name, role: InkTextRole.labelStrong),
+                        InkText.label(sk.name),
                         if (sk.description.isNotEmpty)
-                          InkText(
+                          InkText.caption(
                             sk.description,
-                            role: InkTextRole.captionMeta,
                             color: theme.inkSecondary,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

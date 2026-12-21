@@ -159,11 +159,8 @@ class _DisclosureActivityRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final chevron = BistreIcon(
-      open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-      size: 11,
-      color: theme.inkMuted,
-    );
+    final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+        .glyph(11, theme.inkMuted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -173,7 +170,7 @@ class _DisclosureActivityRow extends StatelessWidget {
           expanded: open,
           onPressed: onToggle,
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            padding: BistreSpacing.symV(2),
             child: Row(
               children: [
                 if (leadingIcon case final icon?)
@@ -182,13 +179,7 @@ class _DisclosureActivityRow extends StatelessWidget {
                   chevron,
                 const SizedBox(width: 6),
                 Expanded(
-                  child: InkText(
-                    label,
-                    role: InkTextRole.captionMeta,
-                    color: color,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: InkText.caption(label, color: color, singleLine: true),
                 ),
                 if (leadingIcon != null) chevron,
               ],

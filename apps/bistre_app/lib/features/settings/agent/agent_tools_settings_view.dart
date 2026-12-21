@@ -40,7 +40,8 @@ class AgentToolsSettingsView extends StatefulWidget {
   State<AgentToolsSettingsView> createState() => _AgentToolsSettingsViewState();
 }
 
-class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
+class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
+    with ListenableSubscriptionMixin<AgentToolsSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final _mcpCtrls = List.generate(2, (_) => TextEditingController());
   final _mcpFocus = List.generate(2, (_) => FocusNode());
@@ -59,9 +60,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
       <String, EngineMcpDiscoveryReport>{};
 
   @override
+  Listenable listenableOf(AgentToolsSettingsView w) => w.controller;
+
+  @override
+  void onListenableChanged() {
+    if (mounted) _maybeExpandDisclosure();
+  }
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _maybeExpandDisclosure(fromInit: true);
     // After the first frame: a refresh can notify the controller, which must never happen
     // while this view is still being built.
@@ -77,15 +85,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   @override
   void didUpdateWidget(covariant AgentToolsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
     _maybeExpandDisclosure();
-  }
-
-  void _onControllerChanged() {
-    if (mounted) _maybeExpandDisclosure();
   }
 
   void _maybeExpandDisclosure({bool fromInit = false}) {
@@ -103,7 +103,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
     disposeNotifiers(<ChangeNotifier>[_scrollCtrl, ..._mcpCtrls, ..._mcpFocus]);
     super.dispose();
   }
@@ -269,20 +268,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       const SizedBox(height: 8),
                     ],
                     if (ctrl.workspaceFolders.isEmpty)
-                      InkText(
+                      InkText.compact(
                         l10n.t(L10nKey.settingsAgentNoFolders),
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkMuted,
                       )
                     else
                       for (final folder in ctrl.workspaceFolders) ...[
                         Row(
                           children: [
-                            BistreIcon(
-                              BistreUiIcon.folder,
-                              size: 13,
-                              color: theme.accentBrass,
-                            ),
+                            BistreUiIcon.folder.glyph(13, theme.accentBrass),
                             const SizedBox(width: 8),
                             Expanded(
                               child: OwnDirection(
@@ -290,8 +284,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                                 child: InkText(
                                   folder,
                                   role: InkTextRole.codeBlock,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  singleLine: true,
                                 ),
                               ),
                             ),
@@ -319,10 +312,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                               ? l10n.t(L10nKey.settingsAgentChooseFolder)
                               : l10n.t(L10nKey.settingsAgentAddFolder),
                           compact: true,
-                          leading: BistreIcon(
-                            BistreUiIcon.folder,
-                            size: 13,
-                            color: theme.inkSecondary,
+                          leading: BistreUiIcon.folder.glyph(
+                            13,
+                            theme.inkSecondary,
                           ),
                           onPressed: () async {
                             final picked =
@@ -468,15 +460,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                       label: l10n.t(L10nKey.settingsAgentMcpRegistryOpen),
                       compact: true,
                       expanded: _registryOpen,
-                      trailing: BistreIcon(
-                        _registryOpen
-                            ? BistreUiIcon.chevronUp
-                            : BistreUiIcon.chevronDown,
-                        size: 11,
-                        color: _registryOpen
-                            ? theme.accentBrass
-                            : theme.inkSecondary,
-                      ),
+                      trailing:
+                          (_registryOpen
+                                  ? BistreUiIcon.chevronUp
+                                  : BistreUiIcon.chevronDown)
+                              .glyph(
+                                11,
+                                _registryOpen
+                                    ? theme.accentBrass
+                                    : theme.inkSecondary,
+                              ),
                       onPressed: () =>
                           setState(() => _registryOpen = !_registryOpen),
                     ),
@@ -493,16 +486,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                     children: [
                       Row(
                         children: [
-                          BistreIcon(
-                            BistreUiIcon.server,
-                            size: 16,
-                            color: theme.accentBrass,
-                          ),
+                          BistreUiIcon.server.glyph(16, theme.accentBrass),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: InkText(
+                            child: InkText.title(
                               l10n.t(L10nKey.settingsAgentMcpTitle),
-                              role: InkTextRole.titleMedium,
                             ),
                           ),
                           if (!narrowMcp) ...[
@@ -616,8 +604,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                         open: _registryOpen,
                         child: _registryOpen
                             ? Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  top: BistreSpacing.s12,
+                                padding: BistreSpacing.steb(
+                                  0,
+                                  BistreSpacing.s12,
+                                  0,
+                                  0,
                                 ),
                                 child: BistreSettingAnchor(
                                   anchorKey: 'agent.mcp.registry',

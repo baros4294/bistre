@@ -76,13 +76,12 @@ class _GoalStrip extends StatelessWidget {
     };
     return FolioSurface(
       borderRadius: 11,
-      padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
+      padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
       child: Row(
         children: [
-          BistreIcon(
-            completed ? BistreUiIcon.check : BistreUiIcon.think,
-            size: 13,
-            color: completed ? theme.statusOk : theme.accentBrass,
+          (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
+            13,
+            completed ? theme.statusOk : theme.accentBrass,
           ),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
@@ -95,14 +94,13 @@ class _GoalStrip extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           l10n.t(
                             completed
                                 ? L10nKey.composerGoalDone
                                 : L10nKey.composerGoalOpen,
                             <String, Object?>{'goal': goal.objective},
                           ),
-                          role: InkTextRole.bodyCompact,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -115,9 +113,8 @@ class _GoalStrip extends StatelessWidget {
                     ],
                   ),
                   if (completed && goal.summary.isNotEmpty)
-                    InkText(
+                    InkText.caption(
                       goal.summary,
-                      role: InkTextRole.captionMeta,
                       color: theme.inkSecondary,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -162,29 +159,18 @@ class ComposerQuoteBanner extends StatelessWidget {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              BistreSpacing.s12,
-              8,
-              8,
-              8,
-            ),
+            padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
             child: Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.reply,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                BistreUiIcon.reply.glyph(13, theme.accentBrass),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.chatReplyingTo, <String, Object?>{
                       'excerpt': quote,
                     }),
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 BistreIconButton(
@@ -217,12 +203,7 @@ class _SideAnswerCard extends StatelessWidget {
     children: [
       BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
       const SizedBox(width: BistreSpacing.s8),
-      Expanded(
-        child: InkText(
-          l10n.t(L10nKey.composerSideTitle),
-          role: InkTextRole.labelStrong,
-        ),
-      ),
+      Expanded(child: InkText.label(l10n.t(L10nKey.composerSideTitle))),
       if (answer != null)
         BistreIconButton(
           icon: BistreUiIcon.copy,
@@ -297,17 +278,15 @@ class _SideAnswerCard extends StatelessWidget {
       viewportCap,
     );
     final headerRow = _buildHeader(theme, l10n, answer);
-    final questionText = InkText(
+    final questionText = InkText.caption(
       ctrl.sideQuestion,
-      role: InkTextRole.captionMeta,
       color: theme.inkSecondary,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
     final answerView = answer == null
-        ? InkText(
+        ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
-            role: InkTextRole.bodyCompact,
             color: theme.inkMuted,
           )
         : MarkdownFolioView(
@@ -323,7 +302,7 @@ class _SideAnswerCard extends StatelessWidget {
         tone: FolioTone.elevated,
         borderRadius: 11,
         boxShadow: theme.cardShadow,
-        padding: EdgeInsetsDirectional.fromSTEB(
+        padding: BistreSpacing.steb(
           BistreSpacing.s12,
           compactViewport ? 4 : 8,
           6,
@@ -356,7 +335,7 @@ Widget buildComposerAttachmentChip(
     border: Border.all(color: theme.borderHairline),
   ),
   child: Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(0, 0, 4, 0),
+    padding: BistreSpacing.steb(0, 0, 4, 0),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -369,23 +348,17 @@ Widget buildComposerAttachmentChip(
                 label: att.name,
                 onPressed: () => ctrl.openAttachmentPreview(att),
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 0, 3),
+                  padding: BistreSpacing.steb(8, 3, 0, 3),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      BistreIcon(
-                        BistreUiIcon.paperclip,
-                        size: 11,
-                        color: theme.accentBrass,
-                      ),
+                      BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
                       const SizedBox(width: 5),
                       Flexible(
-                        child: InkText(
+                        child: InkText.caption(
                           att.name,
-                          role: InkTextRole.captionMeta,
                           color: theme.inkPrimary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ),
                     ],

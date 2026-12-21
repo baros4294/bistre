@@ -110,9 +110,8 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.chatTreeEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                   )
@@ -190,7 +189,7 @@ class _TreeNodeRow extends StatelessWidget {
     final indent = (depth.clamp(0, 4) * 14).toDouble();
 
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(indent, 3, 0, 3),
+      padding: BistreSpacing.steb(indent, 3, 0, 3),
       child: BistreInteractive(
         semanticsLabel: '$roleLabel: $summary',
         selected: onActivePath,
@@ -214,10 +213,7 @@ class _TreeNodeRow extends StatelessWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
+            padding: BistreSpacing.sym(10, 8),
             child: Row(
               children: [
                 SizedBox(
@@ -237,17 +233,15 @@ class _TreeNodeRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      InkText(
+                      InkText.caption(
                         roleLabel,
-                        role: InkTextRole.captionMeta,
                         color: onActivePath
                             ? theme.accentBrass
                             : theme.inkMuted,
                       ),
                       const SizedBox(height: 2),
-                      InkText(
+                      InkText.compact(
                         summary,
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

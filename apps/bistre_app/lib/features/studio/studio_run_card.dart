@@ -76,12 +76,10 @@ class StudioRunCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: InkText(
+                child: InkText.label(
                   runTitle,
-                  role: InkTextRole.labelStrong,
                   color: theme.inkPrimary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
               WaxSealBadge(
@@ -91,7 +89,7 @@ class StudioRunCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
+          InkText.caption(meta, color: theme.inkMuted),
           if (run.status == 'indeterminate_halt')
             _buildIndeterminateActions(theme, l10n),
         ],
@@ -106,9 +104,8 @@ class StudioRunCard extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 8),
-      InkText(
+      InkText.caption(
         l10n.t(L10nKey.diagRunIndeterminateHalt),
-        role: InkTextRole.captionMeta,
         color: theme.statusErr,
       ),
       const SizedBox(height: 8),

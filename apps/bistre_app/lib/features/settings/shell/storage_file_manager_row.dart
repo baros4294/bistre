@@ -27,23 +27,18 @@ class StorageFileManagerRow extends StatelessWidget {
     padding: const EdgeInsetsDirectional.only(bottom: 4),
     child: FolioSurface(
       borderRadius: BistreRadius.r8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 5, 6, 5),
+      padding: BistreSpacing.steb(10, 5, 6, 5),
       child: Row(
         children: [
           Expanded(
             child: InkText(
               f.relPath,
               role: InkTextRole.codeBlock,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           const SizedBox(width: 8),
-          InkText(
-            l10n.fileSize(f.sizeBytes),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
+          InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
           if (f.deletable) ...[
             const SizedBox(width: 6),
             BistreTwoPressConfirmButton.icon(
@@ -75,9 +70,8 @@ class StorageFileManagerRow extends StatelessWidget {
         onPressed: () => unawaited(controller.refreshStorageFiles()),
       ),
       bottom: files.isEmpty
-          ? InkText(
+          ? InkText.caption(
               l10n.t(L10nKey.settingsStorageFilesEmpty),
-              role: InkTextRole.captionMeta,
               color: theme.inkMuted,
             )
           : SizedBox(

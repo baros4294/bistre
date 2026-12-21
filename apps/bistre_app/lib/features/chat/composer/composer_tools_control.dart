@@ -90,10 +90,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         leading: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIcon(
-              BistreUiIcon.terminal,
-              size: 14,
-              color: hasActiveTool ? theme.accentBrass : theme.inkSecondary,
+            BistreUiIcon.terminal.glyph(
+              14,
+              hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
             if (hasActiveTool) ...[
               const SizedBox(width: 4),
@@ -147,12 +146,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText(
-                  l10n.t(L10nKey.chatToolsTitle),
-                  role: InkTextRole.labelStrong,
-                ),
-              ),
+              Expanded(child: InkText.label(l10n.t(L10nKey.chatToolsTitle))),
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 13,
@@ -170,9 +164,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           const SizedBox(height: BistreSpacing.s8),
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            InkText(
+            InkText.caption(
               l10n.t(L10nKey.chatModeHeading),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 6),
@@ -199,16 +192,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatPersistentMode),
-                        role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
                       ),
                       const SizedBox(height: 2),
-                      InkText(
-                        l10n.t(L10nKey.chatPersistentModeHint),
-                        role: InkTextRole.captionMeta,
-                      ),
+                      InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                     ],
                   ),
                 ),
@@ -228,9 +217,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           Row(
             children: [
               Expanded(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.settingsTrustPresetHeading),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkSecondary,
                 ),
               ),
@@ -249,12 +237,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             Row(
               children: [
                 Expanded(
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(
                       L10nKey.chatToolsAssistantOverrideBadge,
                       <String, Object?>{'assistant': asst.name},
                     ),
-                    role: InkTextRole.captionMeta,
                     color: theme.accentBrass,
                   ),
                 ),
@@ -270,10 +257,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ],
           const SizedBox(height: 5),
-          InkText(
-            l10n.t(trustPresetDescriptionKey(effectivePreset)),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
           const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
           const SizedBox(height: BistreSpacing.s8),
@@ -342,9 +326,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           const SizedBox(height: BistreSpacing.s8),
           const FolioDivider(),
           const SizedBox(height: BistreSpacing.s8),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.chatToolsPrefillLabel),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
           const SizedBox(height: BistreSpacing.s4),
@@ -385,33 +368,25 @@ class _StatusRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Row(
       children: [
-        BistreIcon(
-          icon,
-          size: 13,
-          color: active ? theme.statusOk : theme.inkMuted,
-        ),
+        icon.glyph(13, active ? theme.statusOk : theme.inkMuted),
         const SizedBox(width: BistreSpacing.s8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              InkText(
+              InkText.caption(
                 label,
-                role: InkTextRole.captionMeta,
                 color: muted ? theme.inkMuted : theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
               // A folder path keeps its own order in RTL.
               if (detail case final text?)
                 OwnDirection(
                   text: text,
-                  child: InkText(
+                  child: InkText.caption(
                     text,
-                    role: InkTextRole.captionMeta,
                     color: active ? theme.statusOk : theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
             ],

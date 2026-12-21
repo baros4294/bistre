@@ -185,21 +185,17 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatThinkingFaster),
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: InkText(
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatThinkingThorough),
-                      role: InkTextRole.captionMeta,
                       textAlign: TextAlign.end,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
                 ],
@@ -208,10 +204,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
           ),
         ],
         const SizedBox(height: BistreSpacing.s12),
-        InkText(
-          l10n.t(L10nKey.chatThinkingCustomLabel),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
         const SizedBox(height: BistreSpacing.s4),
         Row(
           children: [
@@ -288,10 +281,9 @@ class _ThinkingControlState extends State<ThinkingControl> {
             : l10n.t(L10nKey.chatThinkingHint),
         active: active,
         expanded: isOpen,
-        leading: BistreIcon(
-          BistreUiIcon.think,
-          size: 14,
-          color: active ? theme.accentBrass : theme.inkSecondary,
+        leading: BistreUiIcon.think.glyph(
+          14,
+          active ? theme.accentBrass : theme.inkSecondary,
         ),
         onPressed: _popover.toggle,
       ),
@@ -319,23 +311,19 @@ class _ThinkingControlState extends State<ThinkingControl> {
           Row(
             children: [
               Expanded(
-                child: InkText(
+                child: InkText.label(
                   l10n.t(L10nKey.chatReasoningEffort),
-                  role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
               if (explicit) ...[
                 const SizedBox(width: 8),
                 Flexible(
-                  child: InkText(
+                  child: InkText.caption(
                     label,
-                    role: InkTextRole.captionMeta,
                     color: theme.accentBrass,
                     textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ],
@@ -349,10 +337,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
             disabledLevels: widget.disabledLevels,
           ),
           const SizedBox(height: BistreSpacing.s8),
-          InkText(
-            l10n.t(L10nKey.chatThinkingHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
         ],
       ),
     );

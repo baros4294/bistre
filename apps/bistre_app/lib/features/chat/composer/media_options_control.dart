@@ -57,10 +57,9 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
         semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatMediaHint),
         active: active,
         expanded: isOpen,
-        leading: BistreIcon(
-          BistreUiIcon.sliders,
-          size: 13,
-          color: active ? theme.accentBrass : theme.inkSecondary,
+        leading: BistreUiIcon.sliders.glyph(
+          13,
+          active ? theme.accentBrass : theme.inkSecondary,
         ),
         onPressed: _popover.toggle,
       ),

@@ -192,20 +192,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
         BistreDropdownOption<String>(
           value: p.id,
           label: p.name,
-          leading: BistreIcon(
-            BistreUiIcon.folder,
-            size: 13,
-            color: selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+          leading: BistreUiIcon.folder.glyph(
+            13,
+            selectedId == p.id ? theme.accentBrass : theme.inkMuted,
           ),
         ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.chatInspectorProject),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatInspectorProject)),
         const SizedBox(height: 6),
         BistreDropdown<String>(
           options: options,
@@ -320,15 +316,14 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 10, 10),
+    padding: BistreSpacing.steb(16, 10, 10, 10),
     child: Row(
       children: [
         BistreIcon(BistreUiIcon.sliders, size: 15, color: theme.accentBrass),
         const SizedBox(width: 8),
         Expanded(
-          child: InkText(
+          child: InkText.label(
             l10n.t(L10nKey.chatInspectorTitle),
-            role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
           ),
         ),
@@ -389,10 +384,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                                 <String, Object?>{'count': pinnedCount},
                               ),
                               compact: true,
-                              leading: BistreIcon(
-                                BistreUiIcon.pin,
-                                size: 12,
-                                color: theme.accentBrass,
+                              leading: BistreUiIcon.pin.glyph(
+                                12,
+                                theme.accentBrass,
                               ),
                               onPressed: ctrl.togglePinnedPanel,
                             ),
@@ -406,9 +400,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         _buildProjectDropdown(theme, l10n, ctrl, thread),
                         const SizedBox(height: 16),
                       ],
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
                       ),
                       const SizedBox(height: 6),
                       QuillInput(

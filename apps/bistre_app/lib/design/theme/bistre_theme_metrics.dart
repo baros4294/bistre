@@ -303,4 +303,11 @@ class BistreSpacing {
   static const double readingWidthMin = 600;
   static const double readingWidthDefault = 760;
   static const double readingWidthMax = 1120;
+
+  static EdgeInsetsDirectional sym(double h, [double v = 0]) =>
+      EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
+  static EdgeInsetsDirectional symV(double v) =>
+      EdgeInsetsDirectional.symmetric(vertical: v);
+  static EdgeInsetsDirectional steb(double s, double t, double e, double b) =>
+      EdgeInsetsDirectional.fromSTEB(s, t, e, b);
 }

@@ -80,13 +80,7 @@ class SidebarSelectionCheckbox extends StatelessWidget {
             ),
           ),
           child: checked
-              ? Center(
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 11,
-                    color: theme.bgElevated,
-                  ),
-                )
+              ? Center(child: BistreUiIcon.check.glyph(11, theme.bgElevated))
               : null,
         ),
       ),
@@ -126,11 +120,11 @@ class SidebarBulkActionBar extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+      padding: BistreSpacing.steb(12, 0, 12, 8),
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -150,14 +144,12 @@ class SidebarBulkActionBar extends StatelessWidget {
   ) => Row(
     children: [
       Expanded(
-        child: InkText(
+        child: InkText.label(
           l10n.t(L10nKey.sidebarBulkSelectedCount, <String, Object?>{
             'count': selectedCount,
           }),
-          role: InkTextRole.labelStrong,
           color: theme.inkPrimary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          singleLine: true,
         ),
       ),
       if (hasVisibleThreads)
@@ -261,7 +253,7 @@ class _BulkChipButton extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5),
+          padding: BistreSpacing.steb(8, 5, 8, 5),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -269,7 +261,7 @@ class _BulkChipButton extends StatelessWidget {
                 BistreIcon(icon!, size: 12, color: fg),
                 const SizedBox(width: 5),
               ],
-              InkText(label, role: InkTextRole.captionMeta, color: fg),
+              InkText.caption(label, color: fg),
             ],
           ),
         ),
@@ -331,10 +323,9 @@ class SidebarProjectPickerDialog extends StatelessWidget {
                   ),
                 if (projects.isEmpty)
                   Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                    child: InkText(
+                    padding: BistreSpacing.steb(10, 8, 10, 4),
+                    child: InkText.caption(
                       l10n.t(L10nKey.chatInspectorNoProject),
-                      role: InkTextRole.captionMeta,
                       color: theme.inkMuted,
                     ),
                   ),
@@ -391,13 +382,12 @@ class _ProjectPickerRow extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minTapTarget),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+              padding: BistreSpacing.steb(10, 6, 10, 6),
               child: Row(
                 children: [
-                  BistreIcon(
-                    icon,
-                    size: 14,
-                    color: selected ? theme.accentBrass : theme.inkSecondary,
+                  icon.glyph(
+                    14,
+                    selected ? theme.accentBrass : theme.inkSecondary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -407,16 +397,10 @@ class _ProjectPickerRow extends StatelessWidget {
                           ? InkTextRole.labelStrong
                           : InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      singleLine: true,
                     ),
                   ),
-                  if (selected)
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
+                  if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
                 ],
               ),
             ),

@@ -39,8 +39,8 @@ class UpdatesStorageSettingsView extends StatefulWidget {
       _UpdatesStorageSettingsViewState();
 }
 
-class _UpdatesStorageSettingsViewState
-    extends State<UpdatesStorageSettingsView> {
+class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
+    with ListenableSubscriptionMixin<UpdatesStorageSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final TextEditingController _feedUrlCtrl = TextEditingController();
   final FocusNode _feedUrlFocus = FocusNode();
@@ -48,9 +48,14 @@ class _UpdatesStorageSettingsViewState
   bool _feedUrlInvalid = false;
 
   @override
+  Listenable listenableOf(UpdatesStorageSettingsView w) => w.controller;
+
+  @override
+  void onListenableChanged() => _syncFeedUrl();
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_syncFeedUrl);
     _syncFeedUrl();
     unawaited(widget.controller.ensureLibraryLoaded());
     unawaited(widget.controller.refreshStorageFiles());
@@ -59,10 +64,6 @@ class _UpdatesStorageSettingsViewState
   @override
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_syncFeedUrl);
-      widget.controller.addListener(_syncFeedUrl);
-    }
     _syncFeedUrl();
   }
 
@@ -76,7 +77,6 @@ class _UpdatesStorageSettingsViewState
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncFeedUrl);
     disposeNotifiers(<ChangeNotifier>[
       _scrollCtrl,
       _feedUrlCtrl,
@@ -163,11 +163,7 @@ class _UpdatesStorageSettingsViewState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          label,
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-        ),
+        InkText.caption(label, color: theme.inkSecondary),
         const SizedBox(height: 6),
         FolioProgressBar(
           progress: sample.isVerifying ? -1 : (sample.fraction ?? -1),
@@ -241,10 +237,9 @@ class _UpdatesStorageSettingsViewState
           : l10n.t(L10nKey.settingsOtaCheckButton),
       primary: checkIsPrimary,
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.download,
-        size: 13,
-        color: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
+      leading: BistreUiIcon.download.glyph(
+        13,
+        checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
       ),
       onPressed: ctrl.checkingUpdates
           ? null
@@ -355,22 +350,20 @@ class _UpdatesStorageSettingsViewState
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkText(
+                            InkText.label(
                               l10n.t(
                                 L10nKey.settingsOtaUpdateAvailable,
                                 <String, Object?>{
                                   'version': check.latestVersion,
                                 },
                               ),
-                              role: InkTextRole.labelStrong,
                               color: theme.inkPrimary,
                             ),
                             if (check.downloadSizeBytes > 0)
-                              InkText(
+                              InkText.caption(
                                 UpdateDownloadProgress.formatBytes(
                                   check.downloadSizeBytes,
                                 ),
-                                role: InkTextRole.captionMeta,
                               ),
                             if (check.signatureVerified)
                               BistreStatusNote(
@@ -382,18 +375,16 @@ class _UpdatesStorageSettingsViewState
                         ),
                         if (check.releaseNotes.isNotEmpty) ...[
                           const SizedBox(height: 6),
-                          InkText(
+                          InkText.compact(
                             check.releaseNotes,
-                            role: InkTextRole.bodyCompact,
                             color: theme.inkSecondary,
                           ),
                         ],
                         if (ctrl.hasAnyActiveRun ||
                             check.activeRunsBlocking) ...[
                           const SizedBox(height: 8),
-                          InkText(
+                          InkText.caption(
                             l10n.t(L10nKey.settingsOtaActiveRunsNotice),
-                            role: InkTextRole.captionMeta,
                             color: theme.statusWarn,
                           ),
                         ],
@@ -425,7 +416,7 @@ class _UpdatesStorageSettingsViewState
                 ),
               if (ctrl.lastOtaDiagnostic case final otaDiag?)
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
+                  padding: BistreSpacing.steb(
                     BistreSpacing.s16,
                     0,
                     BistreSpacing.s16,
@@ -436,28 +427,24 @@ class _UpdatesStorageSettingsViewState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        InkText(
+                        InkText.label(
                           l10n.t(L10nKey.settingsOtaCheckErrorTitle),
-                          role: InkTextRole.labelStrong,
                           color: theme.statusErr,
                         ),
                         const SizedBox(height: 4),
-                        InkText(
+                        InkText.compact(
                           l10n.tRawKey(otaDiag),
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkSecondary,
                         ),
                         const SizedBox(height: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsOtaTechnicalDetails),
                           compact: true,
-                          leading: BistreIcon(
-                            _showOtaDetails
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
-                            size: 12,
-                            color: theme.inkSecondary,
-                          ),
+                          leading:
+                              (_showOtaDetails
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown)
+                                  .glyph(12, theme.inkSecondary),
                           onPressed: () => setState(
                             () => _showOtaDetails = !_showOtaDetails,
                           ),
@@ -634,11 +621,7 @@ class _UpdatesStorageSettingsViewState
                 trailing: EngravedButton(
                   label: l10n.t(L10nKey.settingsStorageOpenFolder),
                   compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.folder,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  leading: BistreUiIcon.folder.glyph(13, theme.accentBrass),
                   onPressed: () => unawaited(ctrl.openDataFolder()),
                 ),
                 bottom: ctrl.isDevEnvironment
@@ -664,9 +647,8 @@ class _UpdatesStorageSettingsViewState
                       })
                     : null,
                 trailing: stats != null
-                    ? InkText(
+                    ? InkText.label(
                         l10n.fileSize(stats.dbSizeBytes),
-                        role: InkTextRole.labelStrong,
                         color: theme.inkSecondary,
                       )
                     : null,

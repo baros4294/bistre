@@ -111,15 +111,12 @@ class _MathFolioViewState extends State<MathFolioView> {
         border: Border.all(color: theme.borderHairline),
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 12),
+        padding: BistreSpacing.steb(14, 12, 10, 12),
         child: Row(
           children: [
             Expanded(
               child: FocusableHorizontalScroller(
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                  child: rendered,
-                ),
+                child: Padding(padding: BistreSpacing.symV(4), child: rendered),
               ),
             ),
             const SizedBox(width: 8),
@@ -170,7 +167,7 @@ class _MathExprWidget extends StatelessWidget {
         TextSpan(text: text, style: style),
       ),
       MathFracNode(:final num, :final den) => Padding(
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+        padding: BistreSpacing.sym(4),
         child: MathFractionBox(
           barColor: hairlineColor,
           numerator: _MathExprWidget(
@@ -199,7 +196,7 @@ class _MathExprWidget extends StatelessWidget {
               border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(2, 1, 3, 0),
+              padding: BistreSpacing.steb(2, 1, 3, 0),
               child: _MathExprWidget(
                 nodes: body,
                 style: style.copyWith(fontSize: scaled(0.94)),
@@ -249,13 +246,13 @@ class _MathExprWidget extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+            padding: BistreSpacing.sym(4),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final row in rows)
                   Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+                    padding: BistreSpacing.symV(2),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

@@ -361,13 +361,12 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         Row(
                           children: [
                             Expanded(
-                              child: InkText(
+                              child: InkText.caption(
                                 loading
                                     ? l10n.t(
                                         L10nKey.providerActionLoadingModels,
                                       )
                                     : l10n.t(L10nKey.providerFieldModel),
-                                role: InkTextRole.captionMeta,
                                 color: theme.inkMuted,
                               ),
                             ),
@@ -397,10 +396,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                 ? l10n.t(L10nKey.providerActionLoadingModels)
                                 : l10n.t(L10nKey.settingsModelNoLoaded),
                             color: theme.inkMuted,
-                            padding: const EdgeInsetsDirectional.symmetric(
-                              vertical: 6,
-                              horizontal: 8,
-                            ),
+                            padding: BistreSpacing.sym(8, 6),
                             debounce: BistreLiveStatus.defaultDebounce,
                           )
                         else

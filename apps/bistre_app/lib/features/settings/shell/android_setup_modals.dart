@@ -118,17 +118,15 @@ class _AndroidPhoneUseSetupModal extends StatelessWidget {
           maxWidthCap: 460,
           maxHeightFactor: 0.82,
           body: [
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             if (showRestrictedNote) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkSecondary,
                 ),
               ),
@@ -224,26 +222,23 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               ),
             ),
             const SizedBox(height: BistreSpacing.s12),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             if (needsPlayWarning) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.settingsAgentTermuxModalPlayNote),
-                  role: InkTextRole.captionMeta,
                   color: theme.statusWarn,
                 ),
               ),
             ] else if (needsGrant || _reinstallHint) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.settingsAgentTermuxModalReinstallNote),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkSecondary,
                 ),
               ),

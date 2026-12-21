@@ -135,22 +135,18 @@ class ThinkingLevelsChecklist extends StatelessWidget {
     final label = l10n.t(stop.$2);
     return Padding(
       key: ValueKey<String>('thinking_level_row_${stop.$1}'),
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
+      padding: BistreSpacing.symV(8),
       child: LabelControlLayout(
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkText(
+            InkText.compact(
               label,
-              role: InkTextRole.bodyCompact,
               color: enabled ? theme.inkPrimary : theme.inkMuted,
             ),
             const SizedBox(height: 2),
-            InkText(
-              l10n.t(_descriptionKey(stop.$1)),
-              role: InkTextRole.captionMeta,
-            ),
+            InkText.caption(l10n.t(_descriptionKey(stop.$1))),
           ],
         ),
         control: BistreSwitch(

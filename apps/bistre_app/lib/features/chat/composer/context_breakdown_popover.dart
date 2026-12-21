@@ -207,10 +207,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           tap: hasDrill ? () => _setPage(true) : null,
         ),
     ];
-    final title = InkText(
-      l10n.t(L10nKey.chatContextTitle),
-      role: InkTextRole.labelStrong,
-    );
+    final title = InkText.label(l10n.t(L10nKey.chatContextTitle));
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -222,11 +219,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             stackGap: 2,
             minLabelWidth: 140,
             label: title,
-            control: InkText(
+            control: InkText.label(
               l10n.t(L10nKey.chatContextPercentUsed, {
                 'percent': contextPercent(used, limit),
               }),
-              role: InkTextRole.labelStrong,
               color: theme.accentBrass,
             ),
           )
@@ -258,14 +254,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ),
         ),
         const SizedBox(height: 4),
-        InkText(
+        InkText.caption(
           limit == null
               ? _tokensLabel(l10n, used)
               : l10n.t(L10nKey.chatContextGaugeOfLimit, {
                   'used': l10n.compactCount(used),
                   'limit': l10n.compactCount(limit),
                 }),
-          role: InkTextRole.captionMeta,
         ),
         const SizedBox(height: BistreSpacing.s8),
         LayoutBuilder(
@@ -287,10 +282,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                   const SizedBox(height: 6),
                   const FolioDivider(),
                   const SizedBox(height: 6),
-                  InkText(
-                    l10n.t(L10nKey.chatContextNotSent),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  InkText.caption(l10n.t(L10nKey.chatContextNotSent)),
                   for (final r in deferred)
                     _buildRow(theme, l10n, r, lo, hasDrill),
                 ],
@@ -300,12 +292,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ),
         if (widget.uploadedFilesCount > 0)
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
-            child: InkText(
+            padding: BistreSpacing.symV(3),
+            child: InkText.caption(
               l10n.t(L10nKey.chatContextFiles, {
                 'count': widget.uploadedFilesCount,
               }),
-              role: InkTextRole.captionMeta,
             ),
           ),
         const SizedBox(height: BistreSpacing.s8),
@@ -362,17 +353,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ? null
           : Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: BistreIcon(
-                BistreUiIcon.chevronEnd,
-                size: 11,
-                color: theme.inkMuted,
-              ),
+              child: BistreUiIcon.chevronEnd.glyph(11, theme.inkMuted),
             ),
     );
     Widget meta(String text, Color color, double minW) {
-      final t = InkText(
+      final t = InkText.caption(
         text,
-        role: InkTextRole.captionMeta,
         color: color,
         textAlign: lo.stack ? TextAlign.start : TextAlign.end,
         maxLines: lo.stack ? null : 1,
@@ -389,7 +375,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final tokW = meta(r.t, theme.inkMuted, lo.tokW);
     final pctW = meta(r.p, theme.inkSecondary, lo.pctW);
     final content = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+      padding: BistreSpacing.symV(4),
       child: LabelControlLayout(
         gap: 6,
         stackGap: 2,
@@ -406,7 +392,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
               ),
             ),
             const SizedBox(width: 8),
-            Expanded(child: InkText(r.l, role: InkTextRole.bodyCompact)),
+            Expanded(child: InkText.compact(r.l)),
             if (lo.stack && hasDrill && r.tap != null) chevron,
           ],
         ),
@@ -462,7 +448,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
     final showShorten =
         widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
-    final estimate = InkText(
+    final estimate = InkText.caption(
       l10n.joinMeta([
         if (widget.sessionSpendMicros > 0)
           l10n.t(L10nKey.chatContextSessionCost, {
@@ -474,7 +460,6 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           }),
         l10n.t(L10nKey.chatContextEstimateHint),
       ]),
-      role: InkTextRole.captionMeta,
     );
     final actions = [
       if (showShorten) button(L10nKey.chatCompactAction, widget.onShorten!),

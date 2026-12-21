@@ -6,10 +6,9 @@ import '../../../bridge/bistre_engine.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'composer_prompts_control.dart';
 import 'composer_slash_commands.dart';
-import 'prompt_editor_dialog.dart';
+import 'prompt_dialogs.dart';
 import 'prompt_library_ops.dart';
 import 'prompt_template_variables.dart';
-import 'prompt_variable_fill_dialog.dart';
 
 /// Handles `/prompt:<id>` trigger selection via [hostKey], returning true if handled.
 bool tryApplyPromptTriggerToken(
@@ -18,10 +17,8 @@ bool tryApplyPromptTriggerToken(
   GlobalKey<ComposerPromptHostState> hostKey,
 ) {
   if (!token.startsWith(kPromptTriggerTokenPrefix)) return false;
-  final promptId = token.substring(kPromptTriggerTokenPrefix.length);
-  final prompt = ctrl.userPromptTemplates
-      .where((p) => p.id == promptId)
-      .firstOrNull;
+  final id = token.substring(kPromptTriggerTokenPrefix.length);
+  final prompt = ctrl.userPromptTemplates.where((p) => p.id == id).firstOrNull;
   if (prompt != null) {
     hostKey.currentState?.selectPrompt(prompt, replaceSlashTrigger: true);
   }
@@ -36,13 +33,12 @@ Widget buildComposerPromptsButton(
 ) => ComposerPromptsControl(
   controller: ctrl,
   currentDraftText: () => textController.text,
-  onSelectPrompt: (prompt) => hostKey.currentState?.selectPrompt(prompt),
+  onSelectPrompt: (p) => hostKey.currentState?.selectPrompt(p),
   onOpenEditor: ({editing, initialBody = ''}) => hostKey.currentState
       ?.openEditor(editing: editing, initialBody: initialBody),
 );
 
-/// Coordinates prompt template insertion (direct or via [PromptVariableFillDialog]) and
-/// [PromptEditorDialog] over an [OverlayPortal] while honoring IME and draft-epoch guards.
+/// Coordinates prompt template insertion and editor modals over an [OverlayPortal].
 class ComposerPromptHost extends StatefulWidget {
   const ComposerPromptHost({
     super.key,
@@ -70,12 +66,10 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
   bool _replaceSlashTrigger = false;
   String? _targetThreadId;
   int _targetDraftEpoch = 0;
-
   bool _editorOpen = false;
   EnginePromptTemplate? _editingPrompt;
   String _editorInitialBody = '';
 
-  /// Handles selecting [template] from `/` menu or quick picker.
   void selectPrompt(
     EnginePromptTemplate template, {
     bool replaceSlashTrigger = false,
@@ -100,7 +94,6 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
     _portal.show();
   }
 
-  /// Opens [PromptEditorDialog] to create a new prompt, save a draft, or edit a custom one.
   void openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
     setState(() {
       _fillPrompt = null;
@@ -131,14 +124,12 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
     int? expectedDraftEpoch,
   }) {
     final tc = widget.textController;
-    final threadId = expectedThreadId ?? widget.controller.activeThread?.id;
-    final draftEpoch = expectedDraftEpoch ?? widget.controller.draftEpoch;
     if (!canApplyAsyncComposerInsert(
       widget.controller,
       tc,
       () => mounted,
-      threadId,
-      draftEpoch,
+      expectedThreadId ?? widget.controller.activeThread?.id,
+      expectedDraftEpoch ?? widget.controller.draftEpoch,
       requireEmpty: false,
     )) {
       return;
@@ -149,11 +140,11 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
         selection: TextSelection.collapsed(offset: resolved.length),
       );
     } else {
-      final value = tc.value;
-      final at = value.selection.isValid
-          ? value.selection
-          : TextSelection.collapsed(offset: value.text.length);
-      tc.value = value.replaced(at, resolved);
+      final v = tc.value;
+      final at = v.selection.isValid
+          ? v.selection
+          : TextSelection.collapsed(offset: v.text.length);
+      tc.value = v.replaced(at, resolved);
     }
     widget.onTextInserted(tc.text);
     widget.focusNode.requestFocus();
@@ -178,17 +169,19 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onCancel: _dismissModal,
         onInsert: (resolved) {
-          final id = fill.id;
-          final replaceSlash = _replaceSlashTrigger;
-          final threadId = _targetThreadId;
-          final draftEpoch = _targetDraftEpoch;
+          final (id, replace, tid, epoch) = (
+            fill.id,
+            _replaceSlashTrigger,
+            _targetThreadId,
+            _targetDraftEpoch,
+          );
           _dismissModal();
           _applyPromptText(
             resolved,
             promptId: id,
-            replaceSlashTrigger: replaceSlash,
-            expectedThreadId: threadId,
-            expectedDraftEpoch: draftEpoch,
+            replaceSlashTrigger: replace,
+            expectedThreadId: tid,
+            expectedDraftEpoch: epoch,
           );
         },
       );

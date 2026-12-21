@@ -90,10 +90,7 @@ class SelectableModelRow extends StatelessWidget {
               : null,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 6,
-          ),
+          padding: BistreSpacing.sym(10, 6),
           child: Row(
             children: [
               Expanded(
@@ -104,22 +101,16 @@ class SelectableModelRow extends StatelessWidget {
                   builder: (_, _, _) => Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.caption(
                           model.id,
-                          role: InkTextRole.captionMeta,
                           color: selected
                               ? theme.inkPrimary
                               : theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          singleLine: true,
                         ),
                       ),
                       if (selected) ...[
-                        BistreIcon(
-                          BistreUiIcon.check,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        BistreUiIcon.check.glyph(13, theme.accentBrass),
                         const SizedBox(width: 4),
                       ],
                     ],
@@ -205,11 +196,8 @@ class ProviderIconRow extends StatelessWidget {
           providerName: providerName,
           size: 15,
         ),
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkMuted,
-        ),
+        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkMuted),
         onPressed: onToggle,
       ),
       bottom: !open
@@ -258,14 +246,10 @@ Widget buildProviderEmptyState(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      InkText(
-        l10n.t(L10nKey.providerEmptyTitle),
-        role: InkTextRole.titleMedium,
-      ),
+      InkText.title(l10n.t(L10nKey.providerEmptyTitle)),
       const SizedBox(height: 6),
-      InkText(
+      InkText.compact(
         l10n.t(L10nKey.providerEmptyBody),
-        role: InkTextRole.bodyCompact,
         color: theme.inkSecondary,
       ),
       const SizedBox(height: BistreSpacing.s16),
@@ -276,20 +260,12 @@ Widget buildProviderEmptyState(
           EngravedButton(
             label: l10n.t(L10nKey.providerAddButton),
             primary: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 14,
-              color: theme.onAccentWax,
-            ),
+            leading: BistreUiIcon.plus.glyph(14, theme.onAccentWax),
             onPressed: () => onOpenCreate(null),
           ),
           EngravedButton(
             label: l10n.t(L10nKey.providerImportShareCode),
-            leading: BistreIcon(
-              BistreUiIcon.download,
-              size: 13,
-              color: theme.inkSecondary,
-            ),
+            leading: BistreUiIcon.download.glyph(13, theme.inkSecondary),
             onPressed: onOpenImport,
           ),
         ],
@@ -384,9 +360,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
       children: [
         SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
         const SizedBox(height: 4),
-        InkText(
+        InkText.compact(
           l10n.t(L10nKey.providerAddSubtitle),
-          role: InkTextRole.bodyCompact,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -505,10 +480,7 @@ List<Widget> buildProviderFooterActions({
       onChanged: onShareWithKeyChanged,
       bottom: shareWithKey
           ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
-          : InkText(
-              l10n.t(L10nKey.providerShareStripNote),
-              role: InkTextRole.captionMeta,
-            ),
+          : InkText.caption(l10n.t(L10nKey.providerShareStripNote)),
     ),
   Padding(
     padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
@@ -521,11 +493,7 @@ List<Widget> buildProviderFooterActions({
       secondary: [
         EngravedButton(
           label: l10n.t(L10nKey.providerShareConfig),
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          leading: BistreUiIcon.copy.glyph(13, theme.inkSecondary),
           onPressed: () => unawaited(
             ctrl.copyProviderShareCode(
               provider,

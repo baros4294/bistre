@@ -1,33 +1,29 @@
 //! Local prompt library repository (`impl StorageHandle`) backed by `prompt_templates`.
 
 use bistre_protocol::{PromptScope, PromptTemplateRecord};
-use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, params};
 
+use super::durability::immediate_tx;
 use super::{
     BistreError, BistreResult, DiagnosticKey, StorageHandle, Uuid, map_sqlite_err, now_unix_ms,
 };
 
-fn parse_tags_json(raw: &str) -> Vec<String> {
-    match serde_json::from_str::<Vec<String>>(raw) {
-        Ok(tags) => tags,
-        Err(err) => {
-            tracing::warn!(error = %err, "prompt_templates.tags_json malformed; defaulting to empty");
-            Vec::new()
-        }
-    }
-}
+const PROMPT_SELECT_BY_ID: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE id = ?1";
 
 fn read_prompt_template(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptTemplateRecord> {
     let tags_raw: String = row.get(3)?;
     let scope_raw: String = row.get(4)?;
-    let scope = PromptScope::parse(&scope_raw).unwrap_or(PromptScope::User);
     let usage_raw: i64 = row.get(7)?;
+    let tags = serde_json::from_str::<Vec<String>>(&tags_raw).unwrap_or_else(|err| {
+        tracing::warn!(error = %err, "prompt_templates.tags_json malformed; defaulting to empty");
+        Vec::new()
+    });
     Ok(PromptTemplateRecord {
         id: row.get(0)?,
         title: row.get(1)?,
         body: row.get(2)?,
-        tags: parse_tags_json(&tags_raw),
-        scope,
+        tags,
+        scope: PromptScope::parse(&scope_raw).unwrap_or(PromptScope::User),
         is_builtin: row.get::<_, i64>(5)? != 0,
         is_hidden: row.get::<_, i64>(6)? != 0,
         usage_count: u64::try_from(usage_raw.max(0)).unwrap_or(0),
@@ -42,6 +38,16 @@ fn encode_tags(tags: &[String]) -> BistreResult<String> {
     })
 }
 
+fn query_is_builtin(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Option<i64>> {
+    tx.query_row(
+        "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
+        params![id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(map_sqlite_err)
+}
+
 impl StorageHandle {
     /// Lists prompt templates, optionally filtered by `scope` and visibility (`include_hidden`).
     pub fn list_prompt_templates(
@@ -50,115 +56,44 @@ impl StorageHandle {
         include_hidden: bool,
     ) -> BistreResult<Vec<PromptTemplateRecord>> {
         let conn = self.open_reader()?;
-        match (scope, include_hidden) {
-            (Some(s), true) => crate::query_all(
-                &conn,
-                "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                 FROM prompt_templates
-                 WHERE scope = ?1
-                 ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
-                params![s.as_str()],
-                read_prompt_template,
-            ),
-            (Some(s), false) => crate::query_all(
-                &conn,
-                "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                 FROM prompt_templates
-                 WHERE scope = ?1 AND is_hidden = 0
-                 ORDER BY usage_count DESC, updated_at_ms DESC, title ASC",
-                params![s.as_str()],
-                read_prompt_template,
-            ),
-            (None, true) => crate::query_all(
-                &conn,
-                "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                 FROM prompt_templates
-                 ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
-                [],
-                read_prompt_template,
-            ),
-            (None, false) => crate::query_all(
-                &conn,
-                "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                 FROM prompt_templates
-                 WHERE is_hidden = 0
-                 ORDER BY usage_count DESC, updated_at_ms DESC, title ASC",
-                [],
-                read_prompt_template,
-            ),
-        }
+        crate::query_all(
+            &conn,
+            "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
+             FROM prompt_templates
+             WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0)
+             ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
+            params![scope.map(PromptScope::as_str), i64::from(include_hidden)],
+            read_prompt_template,
+        )
     }
 
-    /// Creates (empty `id`) or updates a custom prompt template. Built-in templates cannot be
-    /// overwritten directly; callers should duplicate them into a custom template.
+    /// Creates (empty `id`) or updates a custom prompt template. Built-in templates are read-only.
     pub fn save_prompt_template(
         &self,
         mut record: PromptTemplateRecord,
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
-        let is_new = record.id.trim().is_empty();
-        if is_new {
+        if record.id.trim().is_empty() {
             record.id = Uuid::now_v7().to_string();
             record.is_builtin = false;
         }
         record.updated_at_ms = now;
         let tags_json = encode_tags(&record.tags)?;
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let existing_builtin: Option<i64> = tx
-                .query_row(
-                    "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
-                    params![record.id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?;
-            if existing_builtin == Some(1) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "builtin_prompt_read_only",
-                ));
+            let tx = immediate_tx(conn)?;
+            if query_is_builtin(&tx, &record.id)? == Some(1) {
+                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "builtin_prompt_read_only"));
             }
-            let created_ms = if record.created_at_ms > 0 {
-                record.created_at_ms
-            } else {
-                now
-            };
+            let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
             tx.execute(
-                "INSERT INTO prompt_templates
-                    (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
+                "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9)
-                 ON CONFLICT(id) DO UPDATE SET
-                    title = excluded.title,
-                    body = excluded.body,
-                    tags_json = excluded.tags_json,
-                    scope = excluded.scope,
-                    is_hidden = excluded.is_hidden,
-                    updated_at_ms = excluded.updated_at_ms",
-                params![
-                    record.id,
-                    record.title,
-                    record.body,
-                    tags_json,
-                    record.scope.as_str(),
-                    i64::from(record.is_hidden),
-                    usage_i64,
-                    created_ms,
-                    record.updated_at_ms,
-                ],
+                 ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, is_hidden = excluded.is_hidden, updated_at_ms = excluded.updated_at_ms",
+                params![record.id, record.title, record.body, tags_json, record.scope.as_str(), i64::from(record.is_hidden), usage_i64, created_ms, record.updated_at_ms],
             )
             .map_err(map_sqlite_err)?;
-            let saved = tx
-                .query_row(
-                    "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                     FROM prompt_templates WHERE id = ?1",
-                    params![record.id],
-                    read_prompt_template,
-                )
-                .map_err(map_sqlite_err)?;
+            let saved = tx.query_row(PROMPT_SELECT_BY_ID, params![record.id], read_prompt_template).map_err(map_sqlite_err)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(saved)
         })
@@ -167,18 +102,8 @@ impl StorageHandle {
     /// Deletes a custom prompt template. Built-in templates cannot be deleted (use hide instead).
     pub fn delete_prompt_template(&self, id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let existing: Option<i64> = tx
-                .query_row(
-                    "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
-                    params![id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?;
-            match existing {
+            let tx = immediate_tx(conn)?;
+            match query_is_builtin(&tx, &id)? {
                 None => return Err(BistreError::new(DiagnosticKey::StorageNotFound)),
                 Some(1) => {
                     return Err(BistreError::with_detail(
@@ -202,9 +127,7 @@ impl StorageHandle {
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
+            let tx = immediate_tx(conn)?;
             let updated = tx
                 .execute(
                     "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
@@ -215,12 +138,7 @@ impl StorageHandle {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             let saved = tx
-                .query_row(
-                    "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-                     FROM prompt_templates WHERE id = ?1",
-                    params![id],
-                    read_prompt_template,
-                )
+                .query_row(PROMPT_SELECT_BY_ID, params![id], read_prompt_template)
                 .map_err(map_sqlite_err)?;
             tx.commit().map_err(map_sqlite_err)?;
             Ok(saved)
@@ -232,9 +150,7 @@ impl StorageHandle {
         let now = now_unix_ms();
         self.write(move |conn| {
             conn.execute(
-                "UPDATE prompt_templates
-                 SET usage_count = usage_count + 1, updated_at_ms = ?2
-                 WHERE id = ?1",
+                "UPDATE prompt_templates SET usage_count = usage_count + 1, updated_at_ms = ?2 WHERE id = ?1",
                 params![id, now],
             )
             .map_err(map_sqlite_err)?;
@@ -250,60 +166,22 @@ impl StorageHandle {
         let now = now_unix_ms();
         let encoded: Vec<(PromptTemplateRecord, String)> = items
             .into_iter()
-            .map(|rec| {
-                let tags_json = encode_tags(&rec.tags)?;
-                Ok((rec, tags_json))
-            })
+            .map(|rec| Ok((rec.clone(), encode_tags(&rec.tags)?)))
             .collect::<BistreResult<_>>()?;
         self.write(move |conn| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(map_sqlite_err)?;
-            let mut imported: u32 = 0;
+            let tx = immediate_tx(conn)?;
+            let mut imported = 0_u32;
             for (mut rec, tags_json) in encoded {
-                if rec.id.trim().is_empty() {
+                if rec.id.trim().is_empty() || query_is_builtin(&tx, &rec.id)? == Some(1) {
                     rec.id = Uuid::now_v7().to_string();
                 }
-                let existing_builtin: Option<i64> = tx
-                    .query_row(
-                        "SELECT is_builtin FROM prompt_templates WHERE id = ?1",
-                        params![rec.id],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(map_sqlite_err)?;
-                if existing_builtin == Some(1) {
-                    rec.id = Uuid::now_v7().to_string();
-                }
-                let created_ms = if rec.created_at_ms > 0 {
-                    rec.created_at_ms
-                } else {
-                    now
-                };
-                let updated_ms = if rec.updated_at_ms > 0 {
-                    rec.updated_at_ms
-                } else {
-                    now
-                };
+                let created_ms = if rec.created_at_ms > 0 { rec.created_at_ms } else { now };
+                let updated_ms = if rec.updated_at_ms > 0 { rec.updated_at_ms } else { now };
                 tx.execute(
-                    "INSERT INTO prompt_templates
-                        (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
+                    "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
                      VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, ?6, ?7)
-                     ON CONFLICT(id) DO UPDATE SET
-                        title = excluded.title,
-                        body = excluded.body,
-                        tags_json = excluded.tags_json,
-                        scope = excluded.scope,
-                        updated_at_ms = excluded.updated_at_ms",
-                    params![
-                        rec.id,
-                        rec.title,
-                        rec.body,
-                        tags_json,
-                        rec.scope.as_str(),
-                        created_ms,
-                        updated_ms,
-                    ],
+                     ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, updated_at_ms = excluded.updated_at_ms",
+                    params![rec.id, rec.title, rec.body, tags_json, rec.scope.as_str(), created_ms, updated_ms],
                 )
                 .map_err(map_sqlite_err)?;
                 imported = imported.saturating_add(1);

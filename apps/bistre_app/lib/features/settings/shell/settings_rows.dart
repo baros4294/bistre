@@ -35,11 +35,7 @@ class SettingsSubpageHeader extends StatelessWidget {
         EngravedButton(
           label: l10n.t(L10nKey.settingsBack),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.arrowBack,
-            size: 13,
-            color: theme.inkPrimary,
-          ),
+          leading: BistreUiIcon.arrowBack.glyph(13, theme.inkPrimary),
           onPressed: onBack,
         ),
         if (title case final heading?) ...[
@@ -185,7 +181,7 @@ class SettingsLabeledInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
           controller: controller,
@@ -340,9 +336,7 @@ class SettingsNoticeBox extends StatelessWidget {
         ),
         child: Padding(
           padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child:
-              child ??
-              InkText(message!, role: InkTextRole.captionMeta, color: accent),
+          child: child ?? InkText.caption(message!, color: accent),
         ),
       ),
     );

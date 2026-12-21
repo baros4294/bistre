@@ -19,83 +19,66 @@ const KV_PROMPTS_SEEDED_KEY: &str = "prompts_builtin_seeded_v1";
 const LEGACY_PROMPT_PRESETS_KV_KEY: &str = "settings.prompt_presets";
 const MAX_MIGRATED_PRESETS: usize = 200;
 
-const SCHEMA_V21_SQL: &str = r"
+const SCHEMA_V21_SQL: &str = "
 CREATE TABLE IF NOT EXISTS prompt_templates (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    body TEXT NOT NULL,
-    tags_json TEXT NOT NULL DEFAULT '[]',
-    scope TEXT NOT NULL CHECK(scope IN ('user', 'system')),
-    is_builtin INTEGER NOT NULL DEFAULT 0,
-    is_hidden INTEGER NOT NULL DEFAULT 0,
-    usage_count INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL CHECK(scope IN ('user', 'system')),
+    is_builtin INTEGER NOT NULL DEFAULT 0, is_hidden INTEGER NOT NULL DEFAULT 0,
+    usage_count INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
 );
-
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated
-    ON prompt_templates(scope, is_hidden, updated_at_ms DESC);
-
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage
-    ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates(scope, is_hidden, updated_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);
 ";
 
-struct BuiltinStarterPrompt {
-    id: &'static str,
-    title: &'static str,
-    body: &'static str,
-    tags_json: &'static str,
-}
-
-const BUILTIN_STARTER_PROMPTS: [BuiltinStarterPrompt; 8] = [
-    BuiltinStarterPrompt {
-        id: "builtin_code_review",
-        title: "Code review",
-        body: "Review this {{language}} code with a focus on {{focus|correctness, edge cases, and maintainability}}. List concrete findings with brief fixes.",
-        tags_json: r#"["coding","review"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_explain_concept",
-        title: "Explain simply",
-        body: "Explain {{topic}} for {{audience|a practical newcomer}}. Use plain language, one concrete example, and end with 3 key takeaways.",
-        tags_json: r#"["learning","writing"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_summarize_notes",
-        title: "Summarize notes",
-        body: "Summarize the following notes as {{format|concise bullet points}}, highlighting decisions and open action items:\n\n{{notes}}",
-        tags_json: r#"["summary","writing"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_rewrite_polish",
-        title: "Rewrite and polish",
-        body: "Rewrite the text below in a {{tone|clear and concise}} tone while preserving the original meaning:\n\n{{text}}",
-        tags_json: r#"["writing","editing"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_debug_root_cause",
-        title: "Debug root cause",
-        body: "Help diagnose this issue.\nSymptom: {{symptom}}\nContext: {{context}}\nList the top hypotheses ranked by likelihood and the fastest check to isolate each.",
-        tags_json: r#"["coding","debugging"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_spec_outline",
-        title: "Technical outline",
-        body: "Draft a concise technical outline for {{topic}} aimed at {{audience|engineers}}. Include goals, constraints, trade-offs, and verification steps.",
-        tags_json: r#"["planning","writing"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_step_by_step",
-        title: "Step-by-step plan",
-        body: "Break the goal into clear, ordered steps with prerequisites, risks, and how to verify each step.",
-        tags_json: r#"["planning"]"#,
-    },
-    BuiltinStarterPrompt {
-        id: "builtin_concise_tldr",
-        title: "Concise summary",
-        body: "Summarize the key points in at most 5 short bullets, leading with the main conclusion.",
-        tags_json: r#"["summary"]"#,
-    },
+const BUILTIN_STARTER_PROMPTS: [(&str, &str, &str, &str); 8] = [
+    (
+        "builtin_code_review",
+        "Code review",
+        "Review this {{language}} code with a focus on {{focus|correctness, edge cases, and maintainability}}. List concrete findings with brief fixes.",
+        r#"["coding","review"]"#,
+    ),
+    (
+        "builtin_explain_concept",
+        "Explain simply",
+        "Explain {{topic}} for {{audience|a practical newcomer}}. Use plain language, one concrete example, and end with 3 key takeaways.",
+        r#"["learning","writing"]"#,
+    ),
+    (
+        "builtin_summarize_notes",
+        "Summarize notes",
+        "Summarize the following notes as {{format|concise bullet points}}, highlighting decisions and open action items:\n\n{{notes}}",
+        r#"["summary","writing"]"#,
+    ),
+    (
+        "builtin_rewrite_polish",
+        "Rewrite and polish",
+        "Rewrite the text below in a {{tone|clear and concise}} tone while preserving the original meaning:\n\n{{text}}",
+        r#"["writing","editing"]"#,
+    ),
+    (
+        "builtin_debug_root_cause",
+        "Debug root cause",
+        "Help diagnose this issue.\nSymptom: {{symptom}}\nContext: {{context}}\nList the top hypotheses ranked by likelihood and the fastest check to isolate each.",
+        r#"["coding","debugging"]"#,
+    ),
+    (
+        "builtin_spec_outline",
+        "Technical outline",
+        "Draft a concise technical outline for {{topic}} aimed at {{audience|engineers}}. Include goals, constraints, trade-offs, and verification steps.",
+        r#"["planning","writing"]"#,
+    ),
+    (
+        "builtin_step_by_step",
+        "Step-by-step plan",
+        "Break the goal into clear, ordered steps with prerequisites, risks, and how to verify each step.",
+        r#"["planning"]"#,
+    ),
+    (
+        "builtin_concise_tldr",
+        "Concise summary",
+        "Summarize the key points in at most 5 short bullets, leading with the main conclusion.",
+        r#"["summary"]"#,
+    ),
 ];
 
 /// Runs the idempotent `v20 -> v21` migration step when `PRAGMA user_version < 21`.
@@ -111,71 +94,54 @@ pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     })?;
     let now = now_unix_ms();
     migrate_legacy_prompt_presets_tx(tx, now)?;
-    seed_builtin_prompts_once_tx(tx, now)?;
-    Ok(())
-}
-
-fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
-    let mut existing_pairs = load_existing_system_pairs_tx(tx)?;
-    let mut candidates: Vec<(String, String)> = Vec::new();
-
-    if let Some(settings_json) = read_kv_opt_tx(tx, KV_APP_SETTINGS_KEY)?
-        && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&settings_json)
-        && let Some(Value::String(raw_presets)) = map.get("prompt_presets_json")
-    {
-        collect_preset_pairs(raw_presets, &mut candidates);
-    }
-
-    if let Some(legacy_kv) = read_kv_opt_tx(tx, LEGACY_PROMPT_PRESETS_KV_KEY)? {
-        collect_preset_pairs(&legacy_kv, &mut candidates);
-    }
-
-    for (idx, (title, body)) in candidates
-        .into_iter()
-        .take(MAX_MIGRATED_PRESETS)
-        .enumerate()
-    {
-        let key = (title.clone(), body.clone());
-        if !existing_pairs.insert(key) {
-            continue;
-        }
-        let id = Uuid::now_v7().to_string();
-        let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
-        tx.execute(
-            "INSERT INTO prompt_templates
-                (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
-            params![id, title, body, ts],
-        )
-        .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn load_existing_system_pairs_tx(tx: &Transaction<'_>) -> BistreResult<HashSet<(String, String)>> {
-    let mut stmt = tx
-        .prepare("SELECT title, body FROM prompt_templates WHERE scope = 'system'")
-        .map_err(map_sqlite_err)?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(map_sqlite_err)?;
-    let mut pairs = HashSet::new();
-    for row in rows {
-        pairs.insert(row.map_err(map_sqlite_err)?);
-    }
-    Ok(pairs)
+    seed_builtin_prompts_once_tx(tx, now)
 }
 
 fn read_kv_opt_tx(tx: &Transaction<'_>, key: &str) -> BistreResult<Option<String>> {
     tx.query_row(
         "SELECT value FROM kv_meta WHERE key = ?1",
         params![key],
-        |row| row.get(0),
+        |r| r.get(0),
     )
     .optional()
     .map_err(map_sqlite_err)
+}
+
+fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
+    let mut stmt = tx
+        .prepare("SELECT title, body FROM prompt_templates WHERE scope = 'system'")
+        .map_err(map_sqlite_err)?;
+    let mut existing: HashSet<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(map_sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(map_sqlite_err)?;
+    let mut candidates = Vec::new();
+    if let Some(settings) = read_kv_opt_tx(tx, KV_APP_SETTINGS_KEY)?
+        && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&settings)
+        && let Some(Value::String(raw)) = map.get("prompt_presets_json")
+    {
+        collect_preset_pairs(raw, &mut candidates);
+    }
+    if let Some(legacy_kv) = read_kv_opt_tx(tx, LEGACY_PROMPT_PRESETS_KV_KEY)? {
+        collect_preset_pairs(&legacy_kv, &mut candidates);
+    }
+    for (idx, (title, body)) in candidates
+        .into_iter()
+        .take(MAX_MIGRATED_PRESETS)
+        .enumerate()
+    {
+        if !existing.insert((title.clone(), body.clone())) {
+            continue;
+        }
+        let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
+        tx.execute(
+            "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
+            params![Uuid::now_v7().to_string(), title, body, ts],
+        )
+        .map_err(map_sqlite_err)?;
+    }
+    Ok(())
 }
 
 fn collect_preset_pairs(raw: &str, out: &mut Vec<(String, String)>) {
@@ -188,34 +154,26 @@ fn collect_preset_pairs(raw: &str, out: &mut Vec<(String, String)>) {
         return;
     };
     for item in items.into_iter().take(MAX_MIGRATED_PRESETS) {
-        let Some(obj) = item.as_object() else {
-            continue;
-        };
-        let Some(name) = obj.get("name").and_then(Value::as_str).map(str::trim) else {
-            continue;
-        };
-        let Some(text) = obj.get("text").and_then(Value::as_str).map(str::trim) else {
-            continue;
-        };
-        if name.is_empty() || text.is_empty() {
-            continue;
+        if let Some(obj) = item.as_object()
+            && let Some(name) = obj.get("name").and_then(Value::as_str).map(str::trim)
+            && let Some(text) = obj.get("text").and_then(Value::as_str).map(str::trim)
+            && !name.is_empty()
+            && !text.is_empty()
+        {
+            out.push((name.to_owned(), text.to_owned()));
         }
-        out.push((name.to_owned(), text.to_owned()));
     }
 }
 
 fn seed_builtin_prompts_once_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
-    let already_seeded = read_kv_opt_tx(tx, KV_PROMPTS_SEEDED_KEY)?.is_some();
-    if already_seeded {
+    if read_kv_opt_tx(tx, KV_PROMPTS_SEEDED_KEY)?.is_some() {
         return Ok(());
     }
-    for (idx, item) in BUILTIN_STARTER_PROMPTS.iter().enumerate() {
+    for (idx, (id, title, body, tags_json)) in BUILTIN_STARTER_PROMPTS.iter().enumerate() {
         let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
         tx.execute(
-            "INSERT OR IGNORE INTO prompt_templates
-                (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",
-            params![item.id, item.title, item.body, item.tags_json, ts],
+            "INSERT OR IGNORE INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",
+            params![id, title, body, tags_json, ts],
         )
         .map_err(map_sqlite_err)?;
     }

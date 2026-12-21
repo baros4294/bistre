@@ -22,7 +22,7 @@ Widget _mcpTokenRow(
 }) => Padding(
   padding: header
       ? const EdgeInsetsDirectional.only(top: 6)
-      : const EdgeInsetsDirectional.fromSTEB(12, 3, 0, 3),
+      : BistreSpacing.steb(12, 3, 0, 3),
   child: LabelControlLayout(
     gap: 8,
     stackGap: 2,
@@ -31,9 +31,8 @@ Widget _mcpTokenRow(
       role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
       color: muted ? theme.inkMuted : null,
     ),
-    control: InkText(
+    control: InkText.caption(
       l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
-      role: InkTextRole.captionMeta,
     ),
   ),
 );
@@ -59,17 +58,10 @@ Widget buildContextMcpPage(
           EngravedButton(
             label: l10n.t(L10nKey.chatContextBack),
             compact: true,
-            leading: BistreIcon(
-              BistreUiIcon.chevronStart,
-              size: 11,
-              color: theme.inkSecondary,
-            ),
+            leading: BistreUiIcon.chevronStart.glyph(11, theme.inkSecondary),
             onPressed: onBack,
           ),
-          InkText(
-            l10n.t(L10nKey.chatContextMcpPageTitle),
-            role: InkTextRole.labelStrong,
-          ),
+          InkText.label(l10n.t(L10nKey.chatContextMcpPageTitle)),
         ],
       ),
       const SizedBox(height: BistreSpacing.s8),
@@ -100,9 +92,8 @@ Widget buildContextMcpPage(
               if (breakdown.mcpTruncated)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(top: 6),
-                  child: InkText(
+                  child: InkText.caption(
                     l10n.t(L10nKey.chatContextMcpTruncated),
-                    role: InkTextRole.captionMeta,
                   ),
                 ),
             ],

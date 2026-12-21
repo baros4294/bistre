@@ -78,7 +78,7 @@ class CompactTabBadge extends StatelessWidget {
                 ),
               ),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+                padding: BistreSpacing.sym(6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -91,9 +91,8 @@ class CompactTabBadge extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                     ],
-                    InkText(
+                    InkText.label(
                       count.toString(),
-                      role: InkTextRole.labelStrong,
                       color: active ? theme.accentBrass : theme.inkPrimary,
                     ),
                   ],
@@ -136,18 +135,13 @@ class BootFailedPage extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    InkText(
+                    InkText.title(
                       l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
                       textAlign: TextAlign.center,
                     ),
                     if (detail != null) ...[
                       const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        detail,
-                        role: InkTextRole.captionMeta,
-                        textAlign: TextAlign.center,
-                      ),
+                      InkText.caption(detail, textAlign: TextAlign.center),
                     ],
                   ],
                 ),
@@ -367,12 +361,10 @@ class HeaderTitleRow extends StatelessWidget {
                 onPressed: thread != null ? startEditing : null,
                 child: OwnDirection(
                   text: thread?.title ?? '',
-                  child: InkText(
+                  child: InkText.title(
                     thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                    role: InkTextRole.titleMedium,
-                    maxLines: 1,
+                    singleLine: true,
                     softWrap: false,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),

@@ -327,19 +327,15 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
           Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: BistreSpacing.s16,
-              vertical: 14,
-            ),
+            padding: BistreSpacing.sym(BistreSpacing.s16, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: InkText(
+                    child: InkText.caption(
                       thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
-                      role: InkTextRole.captionMeta,
                       color: theme.accentBrass,
                     ),
                   ),

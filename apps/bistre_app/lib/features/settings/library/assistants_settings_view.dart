@@ -414,12 +414,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         EngravedButton(
           label: l10n.t(L10nKey.sidebarAddAssistant),
           primary: _creating && !phone,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: (_creating && !phone)
-                ? theme.onAccentWax
-                : theme.accentBrass,
+          leading: BistreUiIcon.plus.glyph(
+            14,
+            (_creating && !phone) ? theme.onAccentWax : theme.accentBrass,
           ),
           onPressed: () => setState(() {
             _startNew();
@@ -601,9 +598,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                           ],
                         ),
                         const SizedBox(height: BistreSpacing.s12),
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.settingsAssistantCustomEmoji),
-                          role: InkTextRole.captionMeta,
                         ),
                         const SizedBox(height: 6),
                         ConstrainedBox(
@@ -749,9 +745,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         ),
         const SizedBox(height: BistreSpacing.s8),
         Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            vertical: BistreSpacing.s8,
-          ),
+          padding: BistreSpacing.symV(BistreSpacing.s8),
           child: BistreActionBar(
             primary: EngravedButton(
               label: _creating
@@ -764,11 +758,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               if (!_creating && _selectedId != null)
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-                  leading: BistreIcon(
-                    BistreUiIcon.copy,
-                    size: 13,
-                    color: theme.inkSecondary,
-                  ),
+                  leading: BistreUiIcon.copy.glyph(13, theme.inkSecondary),
                   onPressed: () async {
                     final source = _selectedAssistant(ctrl);
                     if (source == null) return;
@@ -790,11 +780,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                   ctrl.assistants.length > 1)
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-                  leading: BistreIcon(
-                    BistreUiIcon.trash,
-                    size: 13,
-                    color: theme.statusErr,
-                  ),
+                  leading: BistreUiIcon.trash.glyph(13, theme.statusErr),
                   onPressed: () async {
                     final ok = await ctrl.deleteAssistant(_selectedId!);
                     if (ok && mounted && ctrl.assistants.isNotEmpty) {

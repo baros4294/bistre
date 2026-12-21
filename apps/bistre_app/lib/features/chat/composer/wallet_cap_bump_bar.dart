@@ -163,9 +163,8 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
         if (_invalid)
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 4),
-            child: InkText(
+            child: InkText.caption(
               l10n.t(L10nKey.settingsBudgetInvalidAmount),
-              role: InkTextRole.captionMeta,
               color: theme.statusErr,
             ),
           ),

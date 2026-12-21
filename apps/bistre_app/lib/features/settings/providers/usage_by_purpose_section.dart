@@ -52,7 +52,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
               for (final u in rows)
                 BistreSettingRow(
                   label: l10n.t(_label(u.purpose)),
-                  trailing: InkText(
+                  trailing: InkText.caption(
                     l10n.t(
                       L10nKey.settingsDefaultModelsUsageValue,
                       <String, Object?>{
@@ -64,7 +64,6 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                         ),
                       },
                     ),
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                   ),
                 ),

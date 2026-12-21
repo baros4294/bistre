@@ -104,10 +104,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
     );
 
     Widget cell(String text, TextStyle style, int col) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 14,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.sym(14, 8),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxCellWidth),
         child: InlineRichText(
@@ -135,14 +132,10 @@ class _GfmTableCardState extends State<GfmTableCard> {
               child: ColoredBox(
                 color: theme.bgSurface,
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+                  padding: BistreSpacing.steb(12, 5, 8, 5),
                   child: Row(
                     children: [
-                      BistreIcon(
-                        BistreUiIcon.tableGrid,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
+                      BistreUiIcon.tableGrid.glyph(13, theme.accentBrass),
                       const Spacer(),
                       BistreIconButton(
                         icon: _copiedMode == 'csv'
@@ -259,10 +252,9 @@ class TaskCheckbox extends StatelessWidget {
               ),
               child: checked
                   ? Center(
-                      child: BistreIcon(
-                        BistreUiIcon.check,
-                        size: side * 0.72,
-                        color: theme.onAccentWax,
+                      child: BistreUiIcon.check.glyph(
+                        side * 0.72,
+                        theme.onAccentWax,
                       ),
                     )
                   : null,
@@ -314,16 +306,13 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
                   color: hovered ? theme.hoverTint : null,
                 ),
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+                  padding: BistreSpacing.steb(12, 8, 12, 8),
                   child: Row(
                     children: [
-                      BistreIcon(
-                        _open
-                            ? BistreUiIcon.chevronDown
-                            : BistreUiIcon.chevronEnd,
-                        size: 13,
-                        color: theme.inkSecondary,
-                      ),
+                      (_open
+                              ? BistreUiIcon.chevronDown
+                              : BistreUiIcon.chevronEnd)
+                          .glyph(13, theme.inkSecondary),
                       const SizedBox(width: 8),
                       Expanded(
                         child: InlineRichText(

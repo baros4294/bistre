@@ -134,16 +134,11 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
               label: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.globe,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
+                  BistreUiIcon.globe.glyph(16, theme.accentBrass),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: InkText(
+                    child: InkText.title(
                       l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
                     ),
                   ),
                 ],

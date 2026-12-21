@@ -37,6 +37,7 @@ impl PromptScope {
 /// Structured reusable prompt template stored in local SQLite (`prompt_templates`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptTemplateRecord {
+    #[serde(default)]
     pub id: String,
     pub title: String,
     pub body: String,

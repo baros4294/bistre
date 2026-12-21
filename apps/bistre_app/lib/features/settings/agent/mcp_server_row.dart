@@ -65,14 +65,9 @@ class McpServerRow extends StatelessWidget {
             label: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InkText(server.name, role: InkTextRole.labelStrong),
+                InkText.label(server.name),
                 const SizedBox(height: 2),
-                InkText(
-                  _meta(l10n, server, report),
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(_meta(l10n, server, report), singleLine: true),
               ],
             ),
             control: Wrap(

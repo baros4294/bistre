@@ -97,9 +97,8 @@ class _McpImportDialogState extends State<_McpImportDialog> {
       maxWidthCap: 520,
       maxHeightFactor: 0.82,
       body: [
-        InkText(
+        InkText.compact(
           l10n.t(L10nKey.settingsAgentMcpImportHint),
-          role: InkTextRole.bodyCompact,
           color: theme.inkMuted,
         ),
         const SizedBox(height: BistreSpacing.s12),

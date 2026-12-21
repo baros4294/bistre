@@ -16,7 +16,7 @@ EdgeInsetsDirectional settingsPagePadding(
   double bottom = 36,
 }) {
   final horizontal = isPhoneWidth(context) ? 16.0 : 28.0;
-  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
+  return BistreSpacing.steb(horizontal, top, horizontal, bottom);
 }
 
 /// Shared Settings page and subpage title exposing `Semantics(header: true)` and optional
@@ -67,7 +67,7 @@ Widget _buildSectionHeading(
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
     if (subtitle != null && subtitle.isNotEmpty) ...[
       const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+      InkText.caption(subtitle, color: theme.inkMuted),
     ],
   ],
 );
@@ -155,9 +155,7 @@ class SliverSettingsSection extends StatelessWidget {
         if (title.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                bottom: BistreSpacing.s12,
-              ),
+              padding: BistreSpacing.steb(0, 0, 0, BistreSpacing.s12),
               child: _buildSectionHeading(theme, title, subtitle),
             ),
           ),
@@ -209,10 +207,7 @@ class BistreSettingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
+      padding: BistreSpacing.sym(BistreSpacing.s16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -225,18 +220,10 @@ class BistreSettingRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkText(
-                    label,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                  ),
+                  InkText.compact(label, color: theme.inkPrimary),
                   if (description != null && description!.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
+                    InkText.caption(description!, color: theme.inkMuted),
                   ],
                 ],
               );
@@ -284,12 +271,10 @@ class BistreStatusNote extends StatelessWidget {
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
         Flexible(
-          child: InkText(
+          child: InkText.caption(
             label,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
       ],

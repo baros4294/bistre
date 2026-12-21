@@ -80,7 +80,7 @@ class FloatingVoicePill extends StatelessWidget {
       child: FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: 22,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 6, 5),
+        padding: BistreSpacing.steb(12, 5, 6, 5),
         boxShadow: theme.floatingShadow,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -246,19 +246,14 @@ class _PillTextAction extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 32),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
+                padding: BistreSpacing.sym(10, 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: InkText(
+                  child: InkText.caption(
                     label,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ),

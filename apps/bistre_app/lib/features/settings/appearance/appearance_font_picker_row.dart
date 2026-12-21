@@ -57,11 +57,8 @@ class AppearanceFontPickerRow extends StatelessWidget {
         label: selectedFamily.isNotEmpty ? selectedFamily : defaultFamily,
         semanticsLabel: label,
         compact: true,
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkSecondary,
-        ),
+        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkSecondary),
         onPressed: onToggleOpen,
       ),
       bottom: open

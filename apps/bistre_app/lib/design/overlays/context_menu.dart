@@ -330,18 +330,14 @@ class ContextMenuRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 10,
-              vertical: 4,
-            ),
+            padding: BistreSpacing.sym(10, 4),
             child: Row(
               children: [
                 BistreIcon(icon, size: 14, color: color),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: InkText(
+                  child: InkText.compact(
                     label,
-                    role: InkTextRole.bodyCompact,
                     color: color,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
@@ -349,9 +345,8 @@ class ContextMenuRow extends StatelessWidget {
                 ),
                 if (shortcut.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  InkText(
+                  InkText.caption(
                     shortcut,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkMuted,
                     maxLines: 1,
                     softWrap: false,

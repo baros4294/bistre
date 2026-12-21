@@ -628,12 +628,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       ? AlignmentDirectional.bottomCenter
                       : AlignmentDirectional.bottomEnd,
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      16,
-                      0,
-                      16,
-                      BistreSpacing.s12,
-                    ),
+                    padding: BistreSpacing.steb(16, 0, 16, BistreSpacing.s12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: voiceActive

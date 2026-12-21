@@ -106,15 +106,9 @@ class _McpTokenRowState extends State<McpTokenRow> {
             ),
           ],
           if (_saved)
-            InkText(
-              l10n.t(L10nKey.settingsAgentMcpTokenSaved),
-              role: InkTextRole.captionMeta,
-            )
+            InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenSaved))
           else if (isOauth)
-            InkText(
-              l10n.t(L10nKey.settingsAgentMcpOauthUnset),
-              role: InkTextRole.captionMeta,
-            ),
+            InkText.caption(l10n.t(L10nKey.settingsAgentMcpOauthUnset)),
           EngravedButton(
             label: l10n.t(
               _saved
@@ -135,15 +129,9 @@ class _McpTokenRowState extends State<McpTokenRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpToken),
-          role: InkTextRole.labelStrong,
-        ),
+        InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
         const SizedBox(height: 2),
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpTokenHint),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
         const SizedBox(height: 6),
         QuillInput(
           controller: _field,

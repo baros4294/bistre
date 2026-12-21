@@ -164,9 +164,9 @@ class ComposerGhostChip extends StatelessWidget {
                     : null,
               ),
               child: Padding(
-                padding: EdgeInsetsDirectional.symmetric(
-                  horizontal: hasText ? (tonal ? 8 : 9) : 8,
-                  vertical: tonal ? 4 : 5,
+                padding: BistreSpacing.sym(
+                  hasText ? (tonal ? 8 : 9) : 8,
+                  tonal ? 4 : 5,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -175,12 +175,10 @@ class ComposerGhostChip extends StatelessWidget {
                     if (hasText) ...[
                       const SizedBox(width: 6),
                       Flexible(
-                        child: InkText(
+                        child: InkText.label(
                           label,
-                          role: InkTextRole.labelStrong,
-                          maxLines: 1,
+                          singleLine: true,
                           softWrap: false,
-                          overflow: TextOverflow.ellipsis,
                           color: active ? theme.inkPrimary : theme.inkSecondary,
                         ),
                       ),

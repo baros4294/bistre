@@ -30,25 +30,16 @@ class ManageProvidersRow extends StatelessWidget {
           borderRadius: BistreRadius.control,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          padding: BistreSpacing.sym(10, 8),
           child: Row(
             children: [
-              BistreIcon(
-                BistreUiIcon.settings,
-                size: 14,
-                color: theme.accentBrass,
-              ),
+              BistreUiIcon.settings.glyph(14, theme.accentBrass),
               const SizedBox(width: 8),
               Expanded(
-                child: InkText(
+                child: InkText.label(
                   label,
-                  role: InkTextRole.labelStrong,
                   color: theme.accentBrass,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],

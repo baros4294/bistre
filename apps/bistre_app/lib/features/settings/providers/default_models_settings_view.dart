@@ -370,11 +370,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 focusNode: _node(_DmSlot.transLang),
                 placeholder: l10n.t(L10nKey.settingsDefaultModelsTargetLang),
                 actionLabel: l10n.t(L10nKey.threadSave),
-                actionLeading: BistreIcon(
-                  BistreUiIcon.check,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                actionLeading: BistreUiIcon.check.glyph(13, theme.accentBrass),
                 onSubmit: () => _patch(
                   dm.copyWith(
                     translationTargetLanguage: _ctrl(_DmSlot.transLang).text

@@ -189,7 +189,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
           key: Key(keyName),
@@ -215,7 +215,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     final isS3 = _backend == 's3';
     final savedHint = l10n.t(L10nKey.settingsSyncSecretSavedHint);
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 6),
+      padding: BistreSpacing.steb(16, 16, 16, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -305,12 +305,11 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsSyncConflictBanner, <String, Object?>{
               'rev': conflict.revision,
               'device': conflict.deviceId,
             }),
-            role: InkTextRole.captionMeta,
             color: theme.statusWarn,
           ),
           const SizedBox(height: 10),
@@ -367,11 +366,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           key: const Key('sync.push'),
           label: l10n.t(L10nKey.settingsSyncPush),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.exportIcon,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          leading: BistreUiIcon.exportIcon.glyph(13, theme.inkSecondary),
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
         EngravedButton(
@@ -380,10 +375,9 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               ? l10n.t(L10nKey.settingsSyncPullConfirm)
               : l10n.t(L10nKey.settingsSyncPull),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.download,
-            size: 13,
-            color: _confirmingPull ? theme.statusErr : theme.inkSecondary,
+          leading: BistreUiIcon.download.glyph(
+            13,
+            _confirmingPull ? theme.statusErr : theme.inkSecondary,
           ),
           onPressed: _sync.busy || ctrl.hasAnyActiveRun
               ? null

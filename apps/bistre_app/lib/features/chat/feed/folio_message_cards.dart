@@ -35,15 +35,10 @@ class PinnedContextBanner extends StatelessWidget {
         children: [
           const Expanded(child: FolioDivider()),
           const SizedBox(width: 10),
-          BistreIcon(
-            BistreUiIcon.pinFilled,
-            size: 12,
-            color: theme.accentBrass,
-          ),
+          BistreUiIcon.pinFilled.glyph(12, theme.accentBrass),
           const SizedBox(width: 5),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
-            role: InkTextRole.captionMeta,
             color: theme.accentBrass,
           ),
           const SizedBox(width: 6),
@@ -164,24 +159,19 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               ),
           ];
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
+      padding: BistreSpacing.symV(10),
       child: FolioSurface(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
+        padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.document,
-                  size: 14,
-                  color: theme.accentBrass,
-                ),
+                BistreUiIcon.document.glyph(14, theme.accentBrass),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: InkText(
+                  child: InkText.label(
                     l10n.t(L10nKey.chatCompactedTitle),
-                    role: InkTextRole.labelStrong,
                     color: theme.accentBrass,
                   ),
                 ),
@@ -199,11 +189,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 onSubmitted: canSave ? () => unawaited(_save()) : () {},
               )
             else
-              InkText(
-                widget.node.content,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkSecondary,
-              ),
+              InkText.compact(widget.node.content, color: theme.inkSecondary),
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -288,12 +274,10 @@ class StreamingPassageCard extends StatelessWidget {
         ),
         const SizedBox(width: BistreSpacing.s8),
         Flexible(
-          child: InkText(
+          child: InkText.label(
             assistantName,
-            role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
         const SizedBox(width: BistreSpacing.s8),
@@ -394,8 +378,8 @@ class StreamingPassageCard extends StatelessWidget {
                 children: contentChildren,
               );
         return Padding(
-          padding: EdgeInsetsDirectional.symmetric(
-            vertical: isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+          padding: BistreSpacing.symV(
+            isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -428,10 +412,7 @@ class ReadingColumn extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
-        child: Padding(
-          padding: EdgeInsetsDirectional.symmetric(horizontal: horizontalPad),
-          child: child,
-        ),
+        child: Padding(padding: BistreSpacing.sym(horizontalPad), child: child),
       ),
     );
   }
@@ -501,16 +482,12 @@ class _FeedSystemNote extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s8,
-      ),
+      padding: BistreSpacing.symV(BistreSpacing.s8),
       child: Row(
         children: [
           BistreIcon(icon, size: 12, color: theme.inkMuted),
           const SizedBox(width: BistreSpacing.s8),
-          Expanded(
-            child: InkText(l10n.t(labelKey), role: InkTextRole.captionMeta),
-          ),
+          Expanded(child: InkText.caption(l10n.t(labelKey))),
         ],
       ),
     );

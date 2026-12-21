@@ -104,9 +104,17 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'listAssistants' => g(
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
-    'listPromptTemplates' => g(() => _listPromptTemplates(gw, c)),
+    'listPromptTemplates' => g(() {
+      final sc = c.named['scope'] as String?;
+      final inc = c.named['includeHidden'] as bool? ?? false;
+      return List<EnginePromptTemplate>.unmodifiable(
+        gw.promptTemplates.where(
+          (p) => (sc == null || p.scope == sc) && (inc || !p.isHidden),
+        ),
+      );
+    }),
     'savePromptTemplate' => g(
-      () => _savePromptTemplate(gw, c.arg(0)! as EnginePromptTemplate),
+      () => _savePrompt(gw, c.arg(0)! as EnginePromptTemplate),
     ),
     'deletePromptTemplate' => g<void>(
       () => gw.promptTemplates.removeWhere((p) => p.id == s(0)),
@@ -126,7 +134,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         ],
       }),
     ),
-    'importPromptTemplatesJson' => g(() => _importPromptsJson(gw, s(0))),
+    'importPromptTemplatesJson' => g(() => _importPrompts(gw, s(0))),
     'listThreads' => g(() => _sortedThreads(gw)),
     'createThread' => g(() => _createThread(gw, c)),
     'updateThread' => g(() => _updateThread(gw, c)),
@@ -221,6 +229,8 @@ EngineThread _createThread(RecordingStubGateway gw, StubCall c) {
 EngineThread _updateThread(RecordingStubGateway gw, StubCall c) {
   final i = gw.threads.indexWhere((t) => t.id == c.named['threadId']);
   final o = gw.threads[i];
+  T? clr<T>(String k, String ck, T? cur) =>
+      c.named[ck] == true ? null : (c.named[k] as T? ?? cur);
   return gw.threads[i] = EngineThread(
     id: o.id,
     workspaceId: o.workspaceId,
@@ -230,25 +240,32 @@ EngineThread _updateThread(RecordingStubGateway gw, StubCall c) {
     assistantId: c.named['assistantId'] as String? ?? o.assistantId,
     isPinned: c.named['isPinned'] as bool? ?? o.isPinned,
     activeHeadNodeId: o.activeHeadNodeId,
-    providerIdOverride: c.named['clearProviderOverride'] == true
-        ? null
-        : (c.named['providerIdOverride'] as String? ?? o.providerIdOverride),
-    modelIdOverride: c.named['clearModelOverride'] == true
-        ? null
-        : (c.named['modelIdOverride'] as String? ?? o.modelIdOverride),
-    systemPromptOverride: c.named['clearSystemPromptOverride'] == true
-        ? null
-        : (c.named['systemPromptOverride'] as String? ??
-              o.systemPromptOverride),
-    temperatureMilli: c.named['clearTemperature'] == true
-        ? null
-        : (c.named['temperatureMilli'] as int? ?? o.temperatureMilli),
-    maxOutputTokens: c.named['clearMaxOutputTokens'] == true
-        ? null
-        : (c.named['maxOutputTokens'] as int? ?? o.maxOutputTokens),
-    topPMilli: c.named['clearTopP'] == true
-        ? null
-        : (c.named['topPMilli'] as int? ?? o.topPMilli),
+    providerIdOverride: clr(
+      'providerIdOverride',
+      'clearProviderOverride',
+      o.providerIdOverride,
+    ),
+    modelIdOverride: clr(
+      'modelIdOverride',
+      'clearModelOverride',
+      o.modelIdOverride,
+    ),
+    systemPromptOverride: clr(
+      'systemPromptOverride',
+      'clearSystemPromptOverride',
+      o.systemPromptOverride,
+    ),
+    temperatureMilli: clr(
+      'temperatureMilli',
+      'clearTemperature',
+      o.temperatureMilli,
+    ),
+    maxOutputTokens: clr(
+      'maxOutputTokens',
+      'clearMaxOutputTokens',
+      o.maxOutputTokens,
+    ),
+    topPMilli: clr('topPMilli', 'clearTopP', o.topPMilli),
     createdAtMs: o.createdAtMs,
     updatedAtMs: ++gw.clock,
   );
@@ -261,11 +278,12 @@ void _deleteThread(RecordingStubGateway gw, String id) {
 }
 
 int _moveBatch(RecordingStubGateway gw, StubCall c) {
-  final raw = c.arg(1) as String?;
-  final target = (raw == null || raw.trim().isEmpty)
-      ? 'ws-default'
-      : raw.trim();
-  return _mapThreads(gw, c, (t) => t.withWorkspace(target));
+  final raw = (c.arg(1) as String? ?? '').trim();
+  return _mapThreads(
+    gw,
+    c,
+    (t) => t.withWorkspace(raw.isEmpty ? 'ws-default' : raw),
+  );
 }
 
 int _pinBatch(RecordingStubGateway gw, StubCall c) => _mapThreads(
@@ -285,25 +303,27 @@ int _mapThreads(
   StubCall c,
   EngineThread Function(EngineThread) fn,
 ) {
-  final unique = (c.arg(0)! as List<Object?>).cast<String>().toSet();
+  final ids = (c.arg(0)! as List<Object?>).cast<String>().toSet();
   var count = 0;
   for (var i = 0; i < gw.threads.length; i++) {
-    if (!unique.contains(gw.threads[i].id)) continue;
-    gw.threads[i] = fn(gw.threads[i]);
-    count++;
+    if (ids.contains(gw.threads[i].id)) {
+      gw.threads[i] = fn(gw.threads[i]);
+      count++;
+    }
   }
   return count;
 }
 
 int _deleteBatch(RecordingStubGateway gw, StubCall c) {
-  var deleted = 0;
-  for (final id in (c.arg(0)! as List<Object?>).cast<String>().toSet()) {
-    if (gw.threads.any((t) => t.id == id)) {
-      _deleteThread(gw, id);
-      deleted++;
-    }
+  final ids = (c.arg(0)! as List<Object?>).cast<String>().toSet();
+  final hits = gw.threads
+      .where((t) => ids.contains(t.id))
+      .map((t) => t.id)
+      .toList();
+  for (final id in hits) {
+    _deleteThread(gw, id);
   }
-  return deleted;
+  return hits.length;
 }
 
 EngineNode _appendNode(RecordingStubGateway gw, StubCall c) {
@@ -317,14 +337,18 @@ EngineNode _appendNode(RecordingStubGateway gw, StubCall c) {
   return n;
 }
 
+void _requireReady(RecordingStubGateway gw) {
+  if (!gw.providers.any((p) => p.isReady)) {
+    throw StateError('diag.provider.not_configured');
+  }
+}
+
 EngineNode _send(
   RecordingStubGateway gw,
   StubCall c, {
   String key = 'userContent',
 }) {
-  if (!gw.providers.any((p) => p.isReady)) {
-    throw StateError('diag.provider.not_configured');
-  }
+  _requireReady(gw);
   final tid = c.named['threadId']! as String;
   final user = gw.seedNode(
     threadId: tid,
@@ -338,9 +362,7 @@ EngineNode _send(
 }
 
 String _regen(RecordingStubGateway gw, StubCall c) {
-  if (!gw.providers.any((p) => p.isReady)) {
-    throw StateError('diag.provider.not_configured');
-  }
+  _requireReady(gw);
   return gw.emitSimulatedReply(
     c.named['threadId']! as String,
     c.named['userNodeId']! as String,
@@ -348,9 +370,7 @@ String _regen(RecordingStubGateway gw, StubCall c) {
 }
 
 String _continue(RecordingStubGateway gw, StubCall c) {
-  if (!gw.providers.any((p) => p.isReady)) {
-    throw StateError('diag.provider.not_configured');
-  }
+  _requireReady(gw);
   final id = c.named['assistantNodeId']! as String;
   final n = gw.nodes.firstWhere((x) => x.id == id, orElse: () => gw.nodes.last);
   gw.emitSimulatedReply(c.named['threadId']! as String, n.parentId ?? n.id);
@@ -414,38 +434,22 @@ EngineProvider _setApiKey(
   );
 }
 
-List<EnginePromptTemplate> _listPromptTemplates(
+EnginePromptTemplate _savePrompt(
   RecordingStubGateway gw,
-  StubCall c,
-) {
-  final scope = c.named['scope'] as String?;
-  final inc = c.named['includeHidden'] as bool? ?? false;
-  return List.unmodifiable([
-    for (final p in gw.promptTemplates)
-      if ((scope == null || p.scope == scope) && (inc || !p.isHidden)) p,
-  ]);
-}
-
-EnginePromptTemplate _savePromptTemplate(
-  RecordingStubGateway gw,
-  EnginePromptTemplate input,
+  EnginePromptTemplate p,
 ) {
   final now = ++gw.clock;
-  final id = input.id.trim().isEmpty
+  final id = p.id.trim().isEmpty
       ? 'prompt-${gw.promptTemplates.length + 1}-$now'
-      : input.id.trim();
-  final saved = input.copyWith(
+      : p.id.trim();
+  final saved = p.copyWith(
     id: id,
     isBuiltin: false,
-    createdAtMs: input.createdAtMs > 0 ? input.createdAtMs : now,
+    createdAtMs: p.createdAtMs > 0 ? p.createdAtMs : now,
     updatedAtMs: now,
   );
-  final idx = gw.promptTemplates.indexWhere((p) => p.id == id);
-  if (idx >= 0) {
-    gw.promptTemplates[idx] = saved;
-  } else {
-    gw.promptTemplates.insert(0, saved);
-  }
+  final i = gw.promptTemplates.indexWhere((x) => x.id == id);
+  i >= 0 ? gw.promptTemplates[i] = saved : gw.promptTemplates.insert(0, saved);
   return saved;
 }
 
@@ -465,15 +469,13 @@ EnginePromptTemplate _patchPrompt(
   );
 }
 
-int _importPromptsJson(RecordingStubGateway gw, String raw) {
+int _importPrompts(RecordingStubGateway gw, String raw) {
   final d = jsonDecode(raw);
   final items = d is Map<String, Object?> ? (d['prompts'] as List? ?? []) : d;
-  var n = 0;
-  if (items is List) {
-    for (final e in items.whereType<Map<String, Object?>>()) {
-      _savePromptTemplate(gw, EnginePromptTemplate.fromJson(e));
-      n++;
-    }
+  if (items is! List) return 0;
+  final maps = items.whereType<Map<String, Object?>>().toList();
+  for (final e in maps) {
+    _savePrompt(gw, EnginePromptTemplate.fromJson(e));
   }
-  return n;
+  return maps.length;
 }

@@ -145,7 +145,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
 
   static Widget _emptyNote(BistreThemeData theme, String text) => Padding(
     padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: InkText(text, role: InkTextRole.bodyCompact, color: theme.inkMuted),
+    child: InkText.compact(text, color: theme.inkMuted),
   );
 
   @override
@@ -185,18 +185,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final mem in memories)
                 Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    BistreSpacing.s16,
-                    12,
-                    10,
-                    12,
-                  ),
+                  padding: BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12),
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkText(
+                        child: InkText.compact(
                           mem.content,
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkPrimary,
                         ),
                       ),
@@ -348,9 +342,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    InkText(
+                    InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
                     ),
                     const SizedBox(height: 10),
@@ -373,10 +366,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
             else
               for (final sk in skills)
                 Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: BistreSpacing.s16,
-                    vertical: 14,
-                  ),
+                  padding: BistreSpacing.sym(BistreSpacing.s16, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -393,28 +383,21 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    InkText(
-                                      sk.name,
-                                      role: InkTextRole.labelStrong,
-                                    ),
+                                    InkText.label(sk.name),
                                     if (sk.description.isNotEmpty) ...[
                                       const SizedBox(height: 2),
-                                      InkText(
+                                      InkText.caption(
                                         sk.description,
-                                        role: InkTextRole.captionMeta,
                                         color: theme.inkSecondary,
                                       ),
                                     ],
                                   ],
                                 ),
                               ),
-                              BistreIcon(
-                                _expandedSkillPath == sk.path
-                                    ? BistreUiIcon.chevronUp
-                                    : BistreUiIcon.chevronDown,
-                                size: 13,
-                                color: theme.inkMuted,
-                              ),
+                              (_expandedSkillPath == sk.path
+                                      ? BistreUiIcon.chevronUp
+                                      : BistreUiIcon.chevronDown)
+                                  .glyph(13, theme.inkMuted),
                             ],
                           ),
                         ),

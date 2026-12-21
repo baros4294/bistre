@@ -656,10 +656,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final searchHint = l10n.t(L10nKey.shellSearchPlaceholder);
 
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.sym(BistreSpacing.s16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -727,19 +724,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Flexible(
-                                    child: InkText(
+                                    child: InkText.caption(
                                       modelSubtitle,
-                                      role: InkTextRole.captionMeta,
                                       color: theme.inkSecondary,
                                       maxLines: stackActions || !isWide ? 2 : 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                   const SizedBox(width: 4),
-                                  BistreIcon(
-                                    BistreUiIcon.chevronDown,
-                                    size: 11,
-                                    color: theme.inkMuted,
+                                  BistreUiIcon.chevronDown.glyph(
+                                    11,
+                                    theme.inkMuted,
                                   ),
                                 ],
                               ),

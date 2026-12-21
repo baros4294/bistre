@@ -49,18 +49,8 @@ class InspectorSliderRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: InkText(
-                label,
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-              ),
-            ),
-            InkText(
-              displayValue,
-              role: InkTextRole.captionMeta,
-              color: theme.accentBrass,
-            ),
+            Expanded(child: InkText.caption(label, color: theme.inkSecondary)),
+            InkText.caption(displayValue, color: theme.accentBrass),
           ],
         ),
         BistreSlider(
@@ -115,16 +105,12 @@ class InspectorDisclosureSection extends StatelessWidget {
               borderRadius: BistreRadius.control,
             ),
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 4,
-                vertical: 8,
-              ),
+              padding: BistreSpacing.sym(4, 8),
               child: Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.label(
                       label,
-                      role: InkTextRole.labelStrong,
                       color: theme.inkPrimary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -132,19 +118,15 @@ class InspectorDisclosureSection extends StatelessWidget {
                   ),
                   if (badge != null) ...[
                     const SizedBox(width: 8),
-                    InkText(
+                    InkText.caption(
                       badge!,
-                      role: InkTextRole.captionMeta,
                       color: theme.accentBrass,
                       maxLines: 1,
                     ),
                   ],
                   const SizedBox(width: 6),
-                  BistreIcon(
-                    open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                    size: 12,
-                    color: theme.inkMuted,
-                  ),
+                  (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                      .glyph(12, theme.inkMuted),
                 ],
               ),
             ),
@@ -199,18 +181,14 @@ class InspectorUsageSpendSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.chatInspectorUsageSpendLimit),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatInspectorUsageSpendLimit)),
         if (hasUsage) ...[
           const SizedBox(height: 8),
           _buildUsageReadout(theme, l10n),
         ],
         const SizedBox(height: 10),
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.settingsBudgetChatLimit),
-          role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: 6),
@@ -229,23 +207,21 @@ class InspectorUsageSpendSection extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.chatTokensMeta, <String, Object?>{
             'input': totalInputTokens,
             'output': totalOutputTokens,
           }),
-          role: InkTextRole.captionMeta,
           color: theme.inkSecondary,
         ),
         if (totalCostMicros > 0) ...[
           const SizedBox(height: 2),
-          InkText(
+          InkText.label(
             formatMicrosUsd(
               totalCostMicros,
               showSubCent: true,
               isolateLtr: l10n.textDirection == TextDirection.rtl,
             ),
-            role: InkTextRole.labelStrong,
             color: theme.accentBrass,
           ),
         ],
@@ -319,11 +295,7 @@ class InspectorActionsSection extends StatelessWidget {
         EngravedButton(
           label: l10n.t(L10nKey.chatCompactAction),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.document,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          leading: BistreUiIcon.document.glyph(13, theme.inkSecondary),
           onPressed:
               !controller.isStreaming &&
                   controller.visibleBranchNodes.length > 4
@@ -334,20 +306,13 @@ class InspectorActionsSection extends StatelessWidget {
         EngravedButton(
           label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.newChat,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          leading: BistreUiIcon.newChat.glyph(13, theme.inkSecondary),
           onPressed: canMutate
               ? () => unawaited(controller.summarizeIntoNewChat())
               : null,
         ),
         const SizedBox(height: 12),
-        InkText(
-          l10n.t(L10nKey.chatInspectorExportSection),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
         const SizedBox(height: 8),
         _exportBtn(
           l10n,

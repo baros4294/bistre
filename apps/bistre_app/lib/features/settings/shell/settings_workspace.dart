@@ -226,20 +226,13 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     child: BistreSafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s16,
-          vertical: 10,
-        ),
+        padding: BistreSpacing.sym(BistreSpacing.s16, 10),
         child: Row(
           children: [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
               compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.arrowBack,
-                size: 14,
-                color: theme.inkPrimary,
-              ),
+              leading: BistreUiIcon.arrowBack.glyph(14, theme.inkPrimary),
               onPressed: ctrl.closeSettings,
             ),
             const SizedBox(width: 14),
@@ -315,18 +308,14 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
             borderRadius: BistreRadius.control,
           ),
           child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: 8,
-              vertical: accent ? 4 : 5,
-            ),
+            padding: BistreSpacing.sym(8, accent ? 4 : 5),
             child: InkText(
               label,
               role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
               color: accent
                   ? theme.accentBrass
                   : (active ? theme.inkPrimary : theme.inkSecondary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
         ),
@@ -346,7 +335,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       fadeColor: theme.bgSurface,
       child: ListView(
         primary: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+        padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
           SettingsSearchField(
             controller: _query,
@@ -441,10 +430,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         boxShadow: selected ? theme.cardShadow : null,
       ),
       child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 11,
-          vertical: 9,
-        ),
+        padding: BistreSpacing.sym(11, 9),
         child: Row(
           children: [
             if (selected)
@@ -461,11 +447,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                   ),
                 ),
               ),
-            BistreIcon(
-              icon,
-              size: 15,
-              color: selected ? theme.accentBrass : theme.inkSecondary,
-            ),
+            icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
             const SizedBox(width: 10),
             Expanded(
               child: InkText(
@@ -474,8 +456,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                     ? InkTextRole.labelStrong
                     : InkTextRole.bodyCompact,
                 color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
           ],

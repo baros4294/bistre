@@ -164,7 +164,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         Semantics(
           container: true,
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+            padding: BistreSpacing.symV(2),
             child: Row(
               children: [
                 Expanded(
@@ -174,36 +174,30 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     onPressed: rowTap,
                     child: Row(
                       children: [
-                        BistreIcon(
-                          failed
-                              ? BistreUiIcon.info
-                              : awaiting
-                              ? BistreUiIcon.shield
-                              : toolIconFor(e.toolName),
-                          size: 12,
-                          color: iconColor,
-                        ),
+                        (failed
+                                ? BistreUiIcon.info
+                                : awaiting
+                                ? BistreUiIcon.shield
+                                : toolIconFor(e.toolName))
+                            .glyph(12, iconColor),
                         const SizedBox(width: 6),
                         if (mcpNs != null) ...[
                           _compactPill(theme, mcpNs),
                           const SizedBox(width: 5),
                         ],
-                        InkText(
+                        InkText.caption(
                           label,
-                          role: InkTextRole.captionMeta,
                           color: failed ? theme.statusErr : theme.inkPrimary,
                         ),
                         if (target.isNotEmpty) ...[
                           const SizedBox(width: 6),
                           Expanded(
-                            child: InkText(
+                            child: InkText.caption(
                               target,
-                              role: InkTextRole.captionMeta,
                               color: isWebFetch && !failed
                                   ? theme.accentBrass
                                   : theme.inkMuted,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              singleLine: true,
                             ),
                           ),
                         ] else
@@ -237,25 +231,21 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         ],
                         if (e.durationMs > 0) ...[
                           const SizedBox(width: 6),
-                          InkText(
+                          InkText.caption(
                             l10n.formatDuration(
                               e.durationMs,
                               subSecondDecimals: true,
                             ),
-                            role: InkTextRole.captionMeta,
                             color: theme.inkMuted,
                           ),
                         ],
                         if (canExpand &&
                             (!running || fullShellCmd.isNotEmpty)) ...[
                           const SizedBox(width: 4),
-                          BistreIcon(
-                            _expanded
-                                ? BistreUiIcon.chevronDown
-                                : BistreUiIcon.chevronEnd,
-                            size: 11,
-                            color: theme.inkMuted,
-                          ),
+                          (_expanded
+                                  ? BistreUiIcon.chevronDown
+                                  : BistreUiIcon.chevronEnd)
+                              .glyph(11, theme.inkMuted),
                         ],
                       ],
                     ),
@@ -367,34 +357,20 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               label: shown[i].title,
               onPressed: () => widget.onOpenLink?.call(shown[i].url),
               child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 6,
-                  vertical: 3,
-                ),
+                padding: BistreSpacing.sym(6, 3),
                 child: Row(
                   children: [
-                    BistreIcon(
-                      BistreUiIcon.globe,
-                      size: 11,
-                      color: theme.inkMuted,
-                    ),
+                    BistreUiIcon.globe.glyph(11, theme.inkMuted),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: InkText(
+                      child: InkText.caption(
                         shown[i].title,
-                        role: InkTextRole.captionMeta,
                         color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        singleLine: true,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    InkText(
-                      shown[i].host,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    InkText.caption(shown[i].host, singleLine: true),
                   ],
                 ),
               ),
@@ -420,12 +396,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   }
 
   Widget _compactPill(BistreThemeData theme, String text) => Container(
-    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 1),
+    padding: BistreSpacing.sym(6, 1),
     decoration: BoxDecoration(
       color: theme.bgSurface,
       borderRadius: BistreRadius.full,
     ),
-    child: InkText(text, role: InkTextRole.captionMeta, color: theme.inkMuted),
+    child: InkText.caption(text, color: theme.inkMuted),
   );
 
   Widget _diffCountBadges(
@@ -436,16 +412,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (counts.added > 0)
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
-          role: InkTextRole.captionMeta,
           color: theme.statusOk,
         ),
       if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
-        InkText(
+        InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
-          role: InkTextRole.captionMeta,
           color: theme.statusErr,
         ),
     ],
@@ -460,7 +434,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     command,
     maxHeight: 110,
     color: theme.inkPrimary,
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+    padding: BistreSpacing.steb(10, 6, 4, 6),
     trailing: BistreIconButton(
       icon: BistreUiIcon.copy,
       size: 12,

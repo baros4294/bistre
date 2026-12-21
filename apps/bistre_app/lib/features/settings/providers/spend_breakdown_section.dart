@@ -176,7 +176,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     BistreLocalizationController l10n,
     String totalCostLabel,
   ) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+    padding: BistreSpacing.steb(16, 12, 16, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -248,10 +248,9 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
         _buildFilters(l10n, totalCostLabel),
         if (rows.isEmpty)
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 14),
-            child: InkText(
+            padding: BistreSpacing.steb(16, 4, 16, 14),
+            child: InkText.caption(
               l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
             ),
           )
@@ -266,13 +265,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                   'tokens': l10n.compactCount(row.tokens),
                 },
               ),
-              trailing: InkText(
+              trailing: InkText.compact(
                 formatMicrosUsd(
                   row.costMicros,
                   showSubCent: true,
                   isolateLtr: rtl,
                 ),
-                role: InkTextRole.bodyCompact,
                 color: theme.inkPrimary,
               ),
             ),
@@ -317,16 +315,11 @@ class BudgetTodaySpendCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.shield,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
+                  BistreUiIcon.shield.glyph(16, theme.accentBrass),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: InkText(
+                    child: InkText.title(
                       l10n.t(L10nKey.settingsBudgetTodaySpend),
-                      role: InkTextRole.titleMedium,
                     ),
                   ),
                 ],

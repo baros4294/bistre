@@ -218,14 +218,10 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                         : BorderRadius.vertical(top: BistreRadius.card.topLeft),
                   ),
                   child: Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+                    padding: BistreSpacing.steb(12, 5, 8, 5),
                     child: Row(
                       children: [
-                        BistreIcon(
-                          BistreUiIcon.code,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        BistreUiIcon.code.glyph(13, theme.accentBrass),
                         const SizedBox(width: 7),
                         const Expanded(
                           child: RepaintBoundary(child: CodeLangLabel()),

@@ -844,10 +844,7 @@ class _SegmentTile<T> extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 32),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 6,
-            ),
+            padding: BistreSpacing.sym(9, 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -857,12 +854,10 @@ class _SegmentTile<T> extends StatelessWidget {
                   const SizedBox(width: 5),
                 ],
                 Flexible(
-                  child: InkText(
+                  child: InkText.caption(
                     option.label,
-                    role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ],

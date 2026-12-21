@@ -87,16 +87,11 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.code,
-                  size: 16,
-                  color: theme.accentBrass,
-                ),
+                BistreUiIcon.code.glyph(16, theme.accentBrass),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: InkText(
+                  child: InkText.title(
                     l10n.t(L10nKey.settingsAgentTermuxTitle),
-                    role: InkTextRole.titleMedium,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -109,9 +104,8 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             const SizedBox(height: 10),

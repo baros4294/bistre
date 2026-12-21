@@ -39,11 +39,7 @@ class PromptPresetsRow extends StatelessWidget {
           builder: (context, _) => EngravedButton(
             label: l10n.t(L10nKey.settingsPresetsSave),
             compact: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 12,
-              color: theme.inkSecondary,
-            ),
+            leading: BistreUiIcon.plus.glyph(12, theme.inkSecondary),
             onPressed: prompt.text.trim().isEmpty
                 ? null
                 : () => unawaited(controller.savePromptPreset(prompt.text)),

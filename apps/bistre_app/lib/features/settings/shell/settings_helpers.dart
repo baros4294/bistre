@@ -24,6 +24,35 @@ void disposeNotifiers(Iterable<ChangeNotifier> items) {
   }
 }
 
+/// Manages `addListener` / `didUpdateWidget` / `removeListener` for a [Listenable].
+mixin ListenableSubscriptionMixin<T extends StatefulWidget> on State<T> {
+  Listenable listenableOf(T widget);
+  void onListenableChanged();
+
+  @override
+  void initState() {
+    super.initState();
+    listenableOf(widget).addListener(onListenableChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final prev = listenableOf(oldWidget);
+    final next = listenableOf(widget);
+    if (!identical(prev, next)) {
+      prev.removeListener(onListenableChanged);
+      next.addListener(onListenableChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    listenableOf(widget).removeListener(onListenableChanged);
+    super.dispose();
+  }
+}
+
 /// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
 Widget settingsScrollPage(
   BuildContext context, {
@@ -218,10 +247,7 @@ class SettingsDirtyBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
       child: FolioSurface(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s12,
-          vertical: BistreSpacing.s8,
-        ),
+        padding: BistreSpacing.sym(BistreSpacing.s12, BistreSpacing.s8),
         child: Wrap(
           spacing: BistreSpacing.s8,
           runSpacing: BistreSpacing.s8,
@@ -245,11 +271,7 @@ class SettingsDirtyBar extends StatelessWidget {
                   label: l10n.t(L10nKey.threadSave),
                   primary: true,
                   compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.onAccentWax,
-                  ),
+                  leading: BistreUiIcon.check.glyph(13, theme.onAccentWax),
                   onPressed: onSave,
                 ),
               ],

@@ -405,18 +405,14 @@ Widget _diffLine(String line, BistreThemeData theme) {
   return ColoredBox(
     color: bg ?? theme.bgCanvas.withValues(alpha: 0),
     child: Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 6,
-        vertical: 1,
-      ),
+      padding: BistreSpacing.sym(6, 1),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: InkText(
           line,
           role: InkTextRole.codeBlock,
           color: fg,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          singleLine: true,
         ),
       ),
     ),

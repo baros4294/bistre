@@ -320,10 +320,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     label: p.name,
     selected: selected,
     cardRow: cardRow,
-    leading: BistreIcon(
-      BistreUiIcon.folder,
-      size: 15,
-      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
+    leading: BistreUiIcon.folder.glyph(
+      15,
+      selected || cardRow ? theme.accentBrass : theme.inkSecondary,
     ),
     onTap: onTap,
   );
@@ -340,11 +339,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         // Secondary button: Create/Save in the editor carries the single primary CTA weight.
         EngravedButton(
           label: l10n.t(L10nKey.settingsProjectsNew),
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: theme.accentBrass,
-          ),
+          leading: BistreUiIcon.plus.glyph(14, theme.accentBrass),
           onPressed: () {
             _flushDirtyExisting();
             setState(() {
@@ -443,10 +438,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                       EngravedButton(
                         label: l10n.t(L10nKey.settingsProjectsChooseFolder),
                         compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.folder,
-                          size: 13,
-                          color: theme.accentBrass,
+                        leading: BistreUiIcon.folder.glyph(
+                          13,
+                          theme.accentBrass,
                         ),
                         onPressed: () => unawaited(_pickFolder(l10n)),
                       ),
@@ -503,11 +497,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
             if (!creating) ...[
               EngravedButton(
                 label: l10n.t(L10nKey.sidebarProjectNewChat),
-                leading: BistreIcon(
-                  BistreUiIcon.newChat,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
+                leading: BistreUiIcon.newChat.glyph(13, theme.inkSecondary),
                 onPressed: () {
                   ctrl.closeSettings();
                   unawaited(ctrl.createChatInProject(_selectedId));
