@@ -302,11 +302,26 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
         "rg --pre sh foo",
         "fd -x sh foo",
         "fd --exec-batch sh foo",
+        "fd -xecho .",
+        "fd -Xecho .",
+        "fd -Hx echo .",
         "go test -exec sh ./...",
         "cargo test --config net.offline=true",
         "git diff --output=pwn.txt",
+        "git diff -opwn.txt",
         "git -c core.sshCommand=evil status",
+        "git grep --open-files-in-pager=echo README",
+        "git grep -Oecho README",
+        "git grep -nO echo README",
         "make SHELL=/bin/sh all",
+        "make all -fevil.mk",
+        "pytest tests -cevil.ini",
+        "pytest tests -oarg=1",
+        "pytest tests -pevil",
+        "gradle test -Iinit.gradle",
+        "rustc -Clinker=evil main.rs",
+        "dart pub run tool/evil.dart",
+        "flutter pub global run evil",
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(dangerous, true),
@@ -315,6 +330,38 @@ fn cwd_shell_grant_blocks_workspace_hijack_scripts_and_dangerous_flags() -> Test
         );
     }
     Ok(())
+}
+
+#[test]
+fn direct_shell_allowlist_blocks_abbreviated_flags_and_permits_benign_invocations() {
+    for blocked in [
+        "git grep --open=echo README",
+        "git diff --out=pwn.txt",
+        "make all --fi=evil.mk",
+        "pytest tests --override-i=addopts=-s",
+        "dart pub",
+        "flutter pub add evil",
+        "dart pub publish",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "git grep -i pattern",
+        "git grep --text pattern",
+        "fd -H pattern",
+        "cargo test -- --nocapture",
+        "dart pub get",
+        "flutter pub outdated",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
 }
 
 #[test]
