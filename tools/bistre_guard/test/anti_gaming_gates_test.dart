@@ -65,6 +65,116 @@ void main() {
     expect(overCap.errors.join('\n'), contains('> baseline 0'));
   });
 
+  test('computeGitChangedRanges fails closed on explicit SHA diff errors', () {
+    final root = _tmpRepo(<String, String>{
+      'crates/bistre-core/src/lib.rs': 'pub fn init() {}\n',
+    });
+    void runGit(List<String> args) {
+      final res = Process.runSync('git', args, workingDirectory: root.path);
+      expect(res.exitCode, 0, reason: 'git ${args.join(' ')}: ${res.stderr}');
+    }
+
+    runGit(<String>['init']);
+    runGit(<String>['add', '.']);
+    runGit(<String>[
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'init',
+    ]);
+
+    final missing = computeGitChangedRanges(
+      root,
+      baseSha: '0000000000000000000000000000000000000001',
+      headSha: '0000000000000000000000000000000000000002',
+    );
+    expect(missing.error, isNotNull);
+    expect(missing.error, contains('[clippy-complexity]'));
+    expect(missing.error, contains('fetch-depth: 0'));
+    expect(missing.ranges, isEmpty);
+
+    final halfSpecified = computeGitChangedRanges(root, baseSha: 'HEAD');
+    expect(halfSpecified.error, isNotNull);
+    expect(halfSpecified.error, contains('--base-sha'));
+    expect(halfSpecified.ranges, isEmpty);
+  });
+
+  test('computeGitChangedRanges parses valid explicit SHA diffs and local HEAD fallback', () {
+    final root = _tmpRepo(<String, String>{
+      'crates/bistre-core/src/android.rs': 'pub fn a() {\n    let x = 1;\n}\n',
+    });
+    String runGit(List<String> args) {
+      final res = Process.runSync('git', args, workingDirectory: root.path);
+      expect(res.exitCode, 0, reason: 'git ${args.join(' ')}: ${res.stderr}');
+      return (res.stdout as String).trim();
+    }
+
+    runGit(<String>['init']);
+    runGit(<String>['add', '.']);
+    runGit(<String>[
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'base',
+    ]);
+    final baseSha = runGit(<String>['rev-parse', 'HEAD']);
+
+    File('${root.path}/crates/bistre-core/src/android.rs').writeAsStringSync(
+      'pub fn a() {\n    let x = 1;\n    let y = x + 1;\n}\n',
+    );
+    runGit(<String>['add', '.']);
+    runGit(<String>[
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-m',
+      'head',
+    ]);
+    final headSha = runGit(<String>['rev-parse', 'HEAD']);
+
+    final explicit = computeGitChangedRanges(
+      root,
+      baseSha: baseSha,
+      headSha: headSha,
+    );
+    expect(explicit.error, isNull);
+    expect(explicit.ranges['crates/bistre-core/src/android.rs'], <(int, int)>[
+      (3, 3),
+    ]);
+
+    // Local fallback without SHA flags detects uncommitted working-tree edits.
+    File('${root.path}/crates/bistre-core/src/android.rs').writeAsStringSync(
+      'pub fn a() {\n    let x = 1;\n    let y = x + 1;\n    let z = y + 1;\n}\n',
+    );
+    final local = computeGitChangedRanges(root);
+    expect(local.error, isNull);
+    expect(local.ranges['crates/bistre-core/src/android.rs'], <(int, int)>[
+      (4, 4),
+    ]);
+
+    // Local fallback outside a git repository stays non-fatal.
+    final nonGit = _tmpRepo(<String, String>{
+      'crates/bistre-core/src/a.rs': '',
+    });
+    final nonGitResult = computeGitChangedRanges(nonGit);
+    expect(nonGitResult.error, isNull);
+    expect(nonGitResult.ranges, isEmpty);
+  });
+
   test('verifyPlanDocuments catches nonexistent repo paths and missing just recipes while ignoring MCP methods', () {
     final root = _tmpRepo(<String, String>{
       'justfile': 'guard:\n  echo ok\nlint-rust:\n  echo ok\n',

@@ -307,7 +307,7 @@ Future<int> runClippyComplexityGate(
 
     final lockDoc = loadPolicyLock(repoRoot);
     final baseline = readClippyComplexityBaseline(lockDoc);
-    final changedRanges = _computeGitChangedRanges(
+    final changedResult = computeGitChangedRanges(
       repoRoot,
       baseSha: baseSha,
       headSha: headSha,
@@ -315,10 +315,14 @@ Future<int> runClippyComplexityGate(
     final eval = evaluateClippyDiagnostics(
       diagnostics,
       crateBaseline: baseline,
-      changedLineRanges: changedRanges,
+      changedLineRanges: changedResult.ranges,
       hasCompileFailure: res.exitCode != 0,
       infoScope: packages.isEmpty ? null : packages.toSet(),
     );
+    final allErrors = <String>[
+      if (changedResult.error != null) changedResult.error!,
+      ...eval.errors,
+    ];
 
     final stepLabel = packages.isEmpty
         ? 'cargo-clippy'
@@ -339,7 +343,7 @@ Future<int> runClippyComplexityGate(
       stepLabel: stepLabel,
       processExitCode: res.exitCode,
       rawStderr: rawStderr,
-      errors: eval.errors,
+      errors: allErrors,
       infos: eval.infos,
       countDesc: countDesc,
       elapsedMs: sw.elapsedMilliseconds,
@@ -402,16 +406,26 @@ Future<int> runFfiIsolationGate(Directory repoRoot) async {
   );
 }
 
-Map<String, List<(int, int)>> _computeGitChangedRanges(
+/// Computes touched 1-based line ranges under `crates/` and `tools/` from `git diff`.
+///
+/// Fails closed with a non-null `error` when explicit [baseSha]/[headSha] flags are
+/// incomplete or cause `git diff` to exit non-zero. Preserves the `git diff -U0 HEAD`
+/// fallback when both SHA flags are omitted.
+({Map<String, List<(int, int)>> ranges, String? error}) computeGitChangedRanges(
   Directory repoRoot, {
   String? baseSha,
   String? headSha,
 }) {
-  final gitArgs =
-      (baseSha != null &&
-          baseSha.isNotEmpty &&
-          headSha != null &&
-          headSha.isNotEmpty)
+  final hasBase = baseSha != null && baseSha.isNotEmpty;
+  final hasHead = headSha != null && headSha.isNotEmpty;
+  if (hasBase != hasHead) {
+    return (
+      ranges: const <String, List<(int, int)>>{},
+      error: '[clippy-complexity] Both --base-sha and --head-sha must be provided together.',
+    );
+  }
+  final explicitRange = hasBase && hasHead;
+  final gitArgs = explicitRange
       ? <String>[
           'diff',
           '-U0',
@@ -426,8 +440,22 @@ Map<String, List<(int, int)>> _computeGitChangedRanges(
     gitArgs,
     workingDirectory: repoRoot.path,
   );
-  if (diffRes.exitCode != 0) return const <String, List<(int, int)>>{};
-  return parseGitDiffChangedRanges(diffRes.stdout as String);
+  if (diffRes.exitCode != 0) {
+    if (explicitRange) {
+      final detail = (diffRes.stderr as String).trim();
+      final suffix = detail.isEmpty ? '' : ': $detail';
+      return (
+        ranges: const <String, List<(int, int)>>{},
+        error:
+            '[clippy-complexity] git diff $baseSha...$headSha failed (exit ${diffRes.exitCode}); ensure full git history (`fetch-depth: 0`)$suffix',
+      );
+    }
+    return (ranges: const <String, List<(int, int)>>{}, error: null);
+  }
+  return (
+    ranges: parseGitDiffChangedRanges(diffRes.stdout as String),
+    error: null,
+  );
 }
 
 /// CLI entrypoint for `bistre_guard clippy-check [--target <triple>] [-p <pkg>...] [--features <list>] [--base-sha <sha>] [--head-sha <sha>] [--no-lock] [--no-prune]`.
