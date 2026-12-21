@@ -46,8 +46,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
   final _mcpFocus = List.generate(2, (_) => FocusNode());
 
   String _mcpTransport = 'http';
-  bool _registryOpen = false;
-  bool _discoveringIdBusy = false;
+  bool _registryOpen = false, _discoveringIdBusy = false;
   final List<L10nKey?> _mcpErrors = <L10nKey?>[null, null];
 
   void _setMcpErrors([L10nKey? name, L10nKey? target]) => setState(() {
@@ -55,8 +54,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     _mcpErrors[1] = target;
   });
 
-  final Map<String, EngineMcpDiscoveryReport> _mcpReports =
-      <String, EngineMcpDiscoveryReport>{};
+  final _mcpReports = <String, EngineMcpDiscoveryReport>{};
 
   @override
   void initState() {

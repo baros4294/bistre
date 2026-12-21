@@ -355,37 +355,26 @@ class _StatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final accent = active ? theme.statusOk : theme.inkMuted;
+    Widget line(String s, Color c) => InkText(
+      s,
+      role: InkTextRole.captionMeta,
+      color: c,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return Row(
       children: [
-        BistreIcon(
-          icon,
-          size: 13,
-          color: active ? theme.statusOk : theme.inkMuted,
-        ),
+        BistreIcon(icon, size: 13, color: accent),
         const SizedBox(width: BistreSpacing.s8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              InkText(
-                label,
-                role: InkTextRole.captionMeta,
-                color: muted ? theme.inkMuted : theme.inkPrimary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              line(label, muted ? theme.inkMuted : theme.inkPrimary),
               // A folder path keeps its own order in RTL.
               if (detail case final text?)
-                OwnDirection(
-                  text: text,
-                  child: InkText(
-                    text,
-                    role: InkTextRole.captionMeta,
-                    color: active ? theme.statusOk : theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                OwnDirection(text: text, child: line(text, accent)),
             ],
           ),
         ),

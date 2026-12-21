@@ -76,88 +76,80 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     unawaited(_loadRange(next));
   }
 
-  static (L10nKey, String) _rangeMeta(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => (
+  static const _kRangeMeta = {
+    SpendBreakdownRange.today: (
       L10nKey.settingsBudgetBreakdownRangeToday,
       'spend_range_today',
     ),
-    SpendBreakdownRange.week => (
+    SpendBreakdownRange.week: (
       L10nKey.settingsBudgetBreakdownRange7d,
       'spend_range_7d',
     ),
-    SpendBreakdownRange.month => (
+    SpendBreakdownRange.month: (
       L10nKey.settingsBudgetBreakdownRange30d,
       'spend_range_30d',
     ),
-    SpendBreakdownRange.allTime => (
+    SpendBreakdownRange.allTime: (
       L10nKey.settingsBudgetBreakdownRangeAll,
       'spend_range_all',
     ),
   };
 
-  static (L10nKey, String) _groupMeta(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => (
+  static const _kGroupMeta = {
+    SpendBreakdownGrouping.model: (
       L10nKey.settingsBudgetBreakdownGroupModel,
       'spend_group_model',
     ),
-    SpendBreakdownGrouping.provider => (
+    SpendBreakdownGrouping.provider: (
       L10nKey.settingsBudgetBreakdownGroupProvider,
       'spend_group_provider',
     ),
-    SpendBreakdownGrouping.purpose => (
+    SpendBreakdownGrouping.purpose: (
       L10nKey.settingsBudgetBreakdownGroupPurpose,
       'spend_group_purpose',
     ),
   };
 
-  String _providerName(String providerId) {
-    for (final p in widget.controller.providers) {
-      if (p.id == providerId && p.name.isNotEmpty) return p.name;
-    }
-    return providerId;
-  }
+  String _providerName(String id) =>
+      widget.controller.providers
+          .where((p) => p.id == id && p.name.isNotEmpty)
+          .firstOrNull
+          ?.name ??
+      id;
 
   List<({String label, int requests, int tokens, int costMicros})> _activeRows(
     EngineWalletSpendBreakdown data,
     BistreLocalizationController l10n,
     bool rtl,
-  ) {
-    ({String label, int requests, int tokens, int costMicros}) row(
-      String label,
-      int requests,
-      int tokens,
-      int costMicros,
-    ) => (
-      label: label,
-      requests: requests,
-      tokens: tokens,
-      costMicros: costMicros,
-    );
-    return switch (_group) {
-      SpendBreakdownGrouping.model => [
-        for (final r in data.byModel)
-          row(
-            rtl ? l10n.isolateLtr(r.key) : r.key,
-            r.requests,
-            r.totalTokens,
-            r.costMicros,
-          ),
-      ],
-      SpendBreakdownGrouping.provider => [
-        for (final r in data.byProvider)
-          row(_providerName(r.key), r.requests, r.totalTokens, r.costMicros),
-      ],
-      SpendBreakdownGrouping.purpose => [
-        for (final u in data.byPurpose)
-          row(
-            l10n.t(spendPurposeLabelKey(u.purpose)),
-            u.requests,
-            u.totalTokens,
-            u.costMicros,
-          ),
-      ],
-    };
-  }
+  ) => switch (_group) {
+    SpendBreakdownGrouping.model => [
+      for (final r in data.byModel)
+        (
+          label: rtl ? l10n.isolateLtr(r.key) : r.key,
+          requests: r.requests,
+          tokens: r.totalTokens,
+          costMicros: r.costMicros,
+        ),
+    ],
+    SpendBreakdownGrouping.provider => [
+      for (final r in data.byProvider)
+        (
+          label: _providerName(r.key),
+          requests: r.requests,
+          tokens: r.totalTokens,
+          costMicros: r.costMicros,
+        ),
+    ],
+    SpendBreakdownGrouping.purpose => [
+      for (final u in data.byPurpose)
+        (
+          label: l10n.t(spendPurposeLabelKey(u.purpose)),
+          requests: u.requests,
+          tokens: u.totalTokens,
+          costMicros: u.costMicros,
+        ),
+    ],
+  };
 
   Widget _filterChip(
     BistreLocalizationController l10n,
@@ -198,7 +190,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 for (final r in SpendBreakdownRange.values)
                   _filterChip(
                     l10n,
-                    _rangeMeta(r),
+                    _kRangeMeta[r]!,
                     L10nKey.settingsBudgetBreakdownRangeHint,
                     'range',
                     _range == r,
@@ -216,7 +208,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             for (final g in SpendBreakdownGrouping.values)
               _filterChip(
                 l10n,
-                _groupMeta(g),
+                _kGroupMeta[g]!,
                 L10nKey.settingsBudgetBreakdownGroupHint,
                 'group',
                 _group == g,

@@ -118,10 +118,11 @@ Future<void> persistToolPermission(
   );
 }
 
+Object? _decodeJson(String? raw) =>
+    raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
+
 /// Loads agent workspace KV config (root, search endpoint, permissions, shell allowlist, MCP servers).
 Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
-  Object? decode(String? raw) =>
-      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
   try {
     final (rawRoot, rawSearch, rawPerms, rawAllowlist, rawMcp) = await (
       ctrl.gateway.getKvMeta('agent.workspace_root'),
@@ -134,16 +135,16 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
     ctrl.threadStore.workspaceRootPath = rawRoot ?? '';
     ctrl.catalog.webSearchEndpoint = rawSearch ?? '';
     ctrl.prefs.profileAvatarPath = ctrl.prefs.settings.userAvatarPath;
-    if (decode(rawPerms) case final Map<String, Object?> perms) {
-      ctrl.threadStore.toolPermissions = <String, String>{
+    if (_decodeJson(rawPerms) case final Map<String, Object?> perms) {
+      ctrl.threadStore.toolPermissions = {
         for (final e in perms.entries)
           if (e.value is String) e.key: e.value! as String,
       };
     }
     ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
-      decode(rawAllowlist),
+      _decodeJson(rawAllowlist),
     );
-    if (decode(rawMcp) case final List<Object?> servers) {
+    if (_decodeJson(rawMcp) case final List<Object?> servers) {
       ctrl.catalog.mcpServers = servers
           .whereType<Map<String, Object?>>()
           .map(EngineMcpServerConfig.fromJson)
@@ -155,19 +156,19 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
 }
 
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
-Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) {
-  if (decoded is! Map<String, Object?>) return <String, List<String>>{};
-  return <String, List<String>>{
-    for (final e in decoded.entries)
-      if (e.key.trim().isNotEmpty && e.value is List<Object?>)
-        if (<String>[
-              for (final p in e.value! as List<Object?>)
-                if (p is String && p.trim().isNotEmpty) p.trim(),
-            ]..sort()
-            case final list when list.isNotEmpty)
-          e.key.trim(): list,
-  };
-}
+Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) =>
+    decoded is! Map<String, Object?>
+    ? <String, List<String>>{}
+    : {
+        for (final e in decoded.entries)
+          if (e.key.trim().isNotEmpty && e.value is List<Object?>)
+            if (<String>[
+                  for (final p in e.value! as List<Object?>)
+                    if (p is String && p.trim().isNotEmpty) p.trim(),
+                ]..sort()
+                case final list when list.isNotEmpty)
+              e.key.trim(): list,
+      };
 
 /// Reloads `agent.shell_prefix_allowlist` from KV storage into [ctrl.threadStore].
 Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
@@ -175,7 +176,7 @@ Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
     final raw = await ctrl.gateway.getKvMeta('agent.shell_prefix_allowlist');
     if (ctrl.session.disposed) return;
     ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
-      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null,
+      _decodeJson(raw),
     );
     ctrl.notify(StoreMask.thread);
   } catch (e) {
@@ -188,7 +189,7 @@ Future<void> persistShellPrefixAllowlistUpdate(
   FolioControllerBase ctrl, {
   String? workspaceRoot,
   String? prefix,
-}) async {
+}) {
   final next = workspaceRoot == null
       ? const <String, List<String>>{}
       : <String, List<String>>{
@@ -199,7 +200,7 @@ Future<void> persistShellPrefixAllowlistUpdate(
                 when kept.isNotEmpty)
               e.key: kept,
         };
-  await persistOptimistic<Map<String, List<String>>>(
+  return persistOptimistic<Map<String, List<String>>>(
     ctrl,
     next,
     () => ctrl.threadStore.shellPrefixAllowlist,

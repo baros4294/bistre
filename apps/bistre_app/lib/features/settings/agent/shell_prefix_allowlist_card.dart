@@ -37,16 +37,15 @@ Widget buildAgentRemovableListRow(
         BistreIcon(icon, size: 13, color: t.accentBrass),
         const SizedBox(width: 8),
         Expanded(
-          child: subtitle == null
-              ? line(title, InkTextRole.codeBlock)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    line(title, InkTextRole.codeBlock),
-                    line(subtitle, InkTextRole.captionMeta, t.inkMuted),
-                  ],
-                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              line(title, InkTextRole.codeBlock),
+              if (subtitle != null)
+                line(subtitle, InkTextRole.captionMeta, t.inkMuted),
+            ],
+          ),
         ),
         BistreIconButton(
           icon: BistreUiIcon.close,

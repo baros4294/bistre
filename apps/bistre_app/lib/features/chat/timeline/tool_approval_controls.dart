@@ -178,28 +178,34 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   @override
   Widget build(BuildContext context) {
-    final t = BistreTheme.of(context);
-    final l = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final prefix = widget.entry.allowlistPrefix?.trim() ?? '';
-    final h = widget.isActiveApproval;
     void go(String d, {bool save = false}) =>
         unawaited(_send(d, saveAllowlist: save));
-    Widget chip(String hint) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      decoration: BoxDecoration(
-        color: t.bgSurface,
-        borderRadius: BistreRadius.chip,
-        border: Border.all(color: t.borderHairline, width: 0.75),
-      ),
-      child: InkText(hint, role: InkTextRole.captionMeta, color: t.inkMuted),
-    );
     Widget b(String label, VoidCallback tap, [String? hint, int style = 0]) =>
         EngravedButton(
           label: label,
           primary: style == 1,
           destructive: style == 2,
           compact: true,
-          trailing: h && hint != null ? chip(hint) : null,
+          trailing: widget.isActiveApproval && hint != null
+              ? Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.bgSurface,
+                    borderRadius: BistreRadius.chip,
+                    border: Border.all(color: t.borderHairline, width: 0.75),
+                  ),
+                  child: InkText(
+                    hint,
+                    role: InkTextRole.captionMeta,
+                    color: t.inkMuted,
+                  ),
+                )
+              : null,
           onPressed: _submitting ? null : tap,
         );
     Widget k(L10nKey key, VoidCallback tap, [String? hint, int style = 0]) =>

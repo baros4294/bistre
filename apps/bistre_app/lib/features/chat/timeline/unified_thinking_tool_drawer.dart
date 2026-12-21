@@ -95,15 +95,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   late bool _expanded = widget.isStreaming
       ? false
       : !widget.autoCollapse && (widget.steps.isNotEmpty || _hasLiveThinking);
-  bool _userToggled = false;
-  bool _showAllSteps = false;
-  List<TurnTimelineStep>? _headerSteps;
-  Object? _headerKey;
+  bool _userToggled = false, _showAllSteps = false;
+  List<TurnTimelineStep>? _headerSteps, _peekSteps;
+  Object? _headerKey, _peekKey, _peekViewKey;
   String? _cachedHeader;
-  List<TurnTimelineStep>? _peekSteps;
-  Object? _peekKey;
   LiveAgentPeekInfo? _cachedPeek;
-  Object? _peekViewKey;
   Widget? _cachedPeekView;
 
   bool get _hasLiveThinking =>
