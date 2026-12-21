@@ -105,10 +105,9 @@ Future<void> persistToolPermission(
   FolioControllerBase ctrl,
   String toolId,
   String mode,
-) async {
-  final next = Map<String, String>.from(ctrl.threadStore.toolPermissions)
-    ..[toolId] = mode;
-  await persistOptimistic<Map<String, String>>(
+) {
+  final next = {...ctrl.threadStore.toolPermissions, toolId: mode};
+  return persistOptimistic(
     ctrl,
     next,
     () => ctrl.threadStore.toolPermissions,
@@ -118,7 +117,7 @@ Future<void> persistToolPermission(
   );
 }
 
-const String _kShellAllowlistKey = 'agent.shell_prefix_allowlist';
+const _kShellAllowlistKey = 'agent.shell_prefix_allowlist';
 
 Object? _decodeJson(String? raw) =>
     raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
@@ -161,11 +160,11 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) async {
 /// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
 Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) =>
     decoded is! Map<String, Object?>
-    ? <String, List<String>>{}
+    ? {}
     : {
         for (final e in decoded.entries)
           if (e.key.trim().isNotEmpty && e.value is List<Object?>)
-            if (<String>[
+            if ([
                   for (final p in e.value! as List<Object?>)
                     if (p is String && p.trim().isNotEmpty) p.trim(),
                 ]..sort()
@@ -196,15 +195,15 @@ Future<void> persistShellPrefixAllowlistUpdate(
   final ts = ctrl.threadStore;
   final next = workspaceRoot == null
       ? const <String, List<String>>{}
-      : <String, List<String>>{
+      : {
           for (final e in ts.shellPrefixAllowlist.entries)
             if (e.key != workspaceRoot)
-              e.key: List<String>.from(e.value)
+              e.key: [...e.value]
             else if (e.value.where((p) => p != prefix).toList() case final kept
                 when kept.isNotEmpty)
               e.key: kept,
         };
-  return persistOptimistic<Map<String, List<String>>>(
+  return persistOptimistic(
     ctrl,
     next,
     () => ts.shellPrefixAllowlist,

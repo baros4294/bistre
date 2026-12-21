@@ -176,7 +176,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           compact: true,
           trailing: widget.isActiveApproval && hint != null
               ? Container(
-                  padding: const EdgeInsetsDirectional.fromSTEB(4, 1, 4, 1),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
                   decoration: BoxDecoration(
                     color: t.bgSurface,
                     borderRadius: BistreRadius.chip,

@@ -59,14 +59,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final w = widget;
-    final e = w.entry;
-    final lower = e.toolName.toLowerCase();
-    final awaiting = e.status == 'awaiting_approval';
-    final failed = e.status == 'failed';
-    final running = e.status == 'running';
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final e = widget.entry, lower = e.toolName.toLowerCase();
+    final awaiting = e.status == 'awaiting_approval',
+        failed = e.status == 'failed',
+        running = e.status == 'running';
     final args = memoizedDecodeToolArgs(
       e.id,
       e.argumentsJson.trim().isNotEmpty
@@ -75,9 +73,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
     final label = humanToolName(e.toolName, l10n, args: args);
     final mcpNs = mcpServerNamespace(e.toolName);
-    final target = extractToolTarget(e, args);
-    final cleanOutput = e.outputText.trim();
-
+    final target = extractToolTarget(e, args),
+        cleanOutput = e.outputText.trim();
     final rawDiff = e.diffText?.trim() ?? '';
     final effectiveDiff = rawDiff.isNotEmpty
         ? rawDiff
@@ -86,22 +83,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)
         : null;
-
     final fullShellCmd = isShellTool(lower)
         ? (args['command'] as String? ?? '').trim()
         : '';
-
-    final isSearchList = isSearchOrListTool(lower);
+    final isSearchList = isSearchOrListTool(lower),
+        isWebSearch = lower == 'web_search',
+        isWebFetch = lower == 'web_fetch';
     final matchCount = isSearchList && !failed && !running
         ? countMatchLines(e.toolName, cleanOutput)
         : null;
-
-    final isWebSearch = lower == 'web_search';
     final searchHits = isWebSearch
         ? memoizedToolOutput(e.id, cleanOutput, parseWebSearchResults)
         : const <ParsedWebSearchHit>[];
-
-    final isWebFetch = lower == 'web_fetch';
     final fetchUrl = isWebFetch ? (args['url'] as String? ?? '').trim() : '';
 
     // Glob/Grep/List stay clean non-expandable rows with match pills (unless failed).
@@ -164,83 +157,73 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           child: Row(
                             children: [
                               Flexible(
-                                child: InkText(
+                                child: _metaText(
                                   label,
-                                  role: InkTextRole.captionMeta,
                                   color: failed
                                       ? theme.statusErr
                                       : theme.inkPrimary,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               if (target.isNotEmpty) ...[
                                 const SizedBox(width: 6),
                                 Expanded(
                                   flex: 3,
-                                  child: InkText(
+                                  child: _metaText(
                                     target,
-                                    role: InkTextRole.captionMeta,
                                     color: isWebFetch && !failed
                                         ? theme.accentBrass
                                         : theme.inkMuted,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ],
                           ),
                         ),
-                        if (matchCount != null) ...[
-                          const SizedBox(width: 6),
-                          _compactPill(
-                            theme,
-                            l10n.t(
-                              lower == 'grep'
-                                  ? L10nKey.chatActivityMatchesCount
-                                  : L10nKey.chatActivityFilesCount,
-                              {'count': matchCount},
+                        if (matchCount != null)
+                          _startPad(
+                            _compactPill(
+                              theme,
+                              l10n.t(
+                                lower == 'grep'
+                                    ? L10nKey.chatActivityMatchesCount
+                                    : L10nKey.chatActivityFilesCount,
+                                {'count': matchCount},
+                              ),
                             ),
                           ),
-                        ],
-                        if (isWebSearch && searchHits.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          _compactPill(
-                            theme,
-                            l10n.t(L10nKey.chatActivityResultsCount, {
-                              'count': searchHits.length,
-                            }),
+                        if (isWebSearch && searchHits.isNotEmpty)
+                          _startPad(
+                            _compactPill(
+                              theme,
+                              l10n.t(L10nKey.chatActivityResultsCount, {
+                                'count': searchHits.length,
+                              }),
+                            ),
                           ),
-                        ],
                         if (diffCounts != null &&
-                            (diffCounts.added > 0 ||
-                                diffCounts.removed > 0)) ...[
-                          const SizedBox(width: 6),
-                          _diffCountBadges(theme, l10n, diffCounts),
-                        ],
-                        if (e.durationMs > 0) ...[
-                          const SizedBox(width: 6),
-                          InkText(
-                            l10n.formatDuration(
-                              e.durationMs,
-                              subSecondDecimals: true,
+                            (diffCounts.added > 0 || diffCounts.removed > 0))
+                          _startPad(_diffCountBadges(theme, l10n, diffCounts)),
+                        if (e.durationMs > 0)
+                          _startPad(
+                            _metaText(
+                              l10n.formatDuration(
+                                e.durationMs,
+                                subSecondDecimals: true,
+                              ),
+                              color: theme.inkMuted,
                             ),
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkMuted,
                           ),
-                        ],
-                        if (canExpand &&
-                            (!running || fullShellCmd.isNotEmpty)) ...[
-                          const SizedBox(width: 4),
-                          BistreIcon(
-                            _expanded
-                                ? BistreUiIcon.chevronDown
-                                : BistreUiIcon.chevronEnd,
-                            size: 11,
-                            color: theme.inkMuted,
+                        if (canExpand && (!running || fullShellCmd.isNotEmpty))
+                          _startPad(
+                            BistreIcon(
+                              _expanded
+                                  ? BistreUiIcon.chevronDown
+                                  : BistreUiIcon.chevronEnd,
+                              size: 11,
+                              color: theme.inkMuted,
+                            ),
+                            4,
                           ),
-                        ],
                       ],
                     ),
                   ),
@@ -304,6 +287,19 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
   }
 
+  Widget _startPad(Widget child, [double s = 6]) => Padding(
+    padding: EdgeInsetsDirectional.only(start: s),
+    child: child,
+  );
+
+  Widget _metaText(String text, {Color? color}) => InkText(
+    text,
+    role: InkTextRole.captionMeta,
+    color: color,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
+
   Widget _buildWebSearchDropdown(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -314,7 +310,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
     return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 16, top: 2, bottom: 2),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 2, 0, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -337,21 +333,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: InkText(
-                        shown[i].title,
-                        role: InkTextRole.captionMeta,
-                        color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: _metaText(shown[i].title, color: theme.inkPrimary),
                     ),
                     const SizedBox(width: 8),
-                    InkText(
-                      shown[i].host,
-                      role: InkTextRole.captionMeta,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    _metaText(shown[i].host),
                   ],
                 ),
               ),
@@ -393,16 +378,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (counts.added > 0)
-        InkText(
+        _metaText(
           l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
-          role: InkTextRole.captionMeta,
           color: theme.statusOk,
         ),
       if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
-        InkText(
+        _metaText(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
-          role: InkTextRole.captionMeta,
           color: theme.statusErr,
         ),
     ],

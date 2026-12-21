@@ -110,17 +110,14 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     (s) => s is ToolTimelineStep && s.entry.status == 'awaiting_approval',
   );
 
-  void _handleCopyCode(String code) => widget.onCopyCode(code);
-  void _handleOpenLink(String url) => widget.onOpenLink?.call(url);
-
   Widget _resolvePeekMarkdownView(String bodyMarkdown) {
     final key = (bodyMarkdown, widget.renderMath, widget.onOpenLink != null);
     if (_cachedPeekView != null && _peekViewKey == key) return _cachedPeekView!;
     _peekViewKey = key;
     return _cachedPeekView = MarkdownFolioView(
       markdown: bodyMarkdown,
-      onCopyCode: _handleCopyCode,
-      onOpenLink: widget.onOpenLink == null ? null : _handleOpenLink,
+      onCopyCode: widget.onCopyCode,
+      onOpenLink: widget.onOpenLink,
       renderMath: widget.renderMath,
       foldCodeBlocks: true,
       compact: true,
@@ -222,45 +219,29 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       return const SizedBox.shrink();
     }
 
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final effectiveOpen = _expanded || _hasPendingApproval;
     final toolCount = widget.steps.whereType<ToolTimelineStep>().length;
-    final hasTools = toolCount > 0;
-    final images = _toolImages(widget.steps);
-
+    final hasTools = toolCount > 0, images = _toolImages(widget.steps);
     final durMs = _effectiveDurationMs;
     final headerLabel = _resolveHeaderLabel(l10n, toolCount, durMs);
-    final trailingParts = <String>[
+    final durLabel = l10n.joinMeta([
       if (!effectiveOpen && toolCount >= 2)
-        l10n.t(L10nKey.chatActivityActionsCount, <String, Object?>{
-          'count': toolCount,
-        }),
+        l10n.t(L10nKey.chatActivityActionsCount, {'count': toolCount}),
       if (hasTools && durMs >= 100)
         l10n.formatDuration(durMs, subSecondDecimals: true),
-    ];
-    final durLabel = l10n.joinMeta(trailingParts);
-
+    ]);
     final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
 
     final bodyCol = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildTrigger(
-          theme: theme,
-          l10n: l10n,
-          label: headerLabel,
-          durationLabel: durLabel,
-          open: effectiveOpen,
-        ),
+        _buildTrigger(theme, l10n, headerLabel, durLabel, effectiveOpen),
         if (images.isNotEmpty)
           Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: 18,
-              top: 6,
-              bottom: 4,
-            ),
+            padding: const EdgeInsetsDirectional.fromSTEB(18, 6, 0, 4),
             child: ToolResultImages(
               images: images,
               pathResolver: widget.attachmentPathResolver,
@@ -274,11 +255,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           open: effectiveOpen,
           reduceMotionOverride: widget.reduceMotionOverride,
           childBuilder: (_) => Padding(
-            padding: const EdgeInsetsDirectional.only(
-              start: 6,
-              top: 4,
-              bottom: 4,
-            ),
+            padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 0, 4),
             child: hasTools
                 ? _buildExpandedToolRail(theme, l10n, _allSteps())
                 : _buildDirectThoughtBody(theme, l10n),
@@ -294,13 +271,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
-  Widget _buildTrigger({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required String label,
-    required String durationLabel,
-    required bool open,
-  }) {
+  Widget _buildTrigger(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String label,
+    String durationLabel,
+    bool open,
+  ) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
       flex: flex,
@@ -342,18 +319,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               ),
               const SizedBox(width: 6),
               if (widget.isStreaming)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: SizedBox.square(
-                    dimension: 6,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _hasPendingApproval
-                            ? theme.accentWax
-                            : theme.accentBrass,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+                Container(
+                  width: 6,
+                  height: 6,
+                  margin: const EdgeInsetsDirectional.only(end: 6),
+                  decoration: BoxDecoration(
+                    color: _hasPendingApproval
+                        ? theme.accentWax
+                        : theme.accentBrass,
+                    shape: BoxShape.circle,
                   ),
                 ),
               metaText(label, color: theme.inkSecondary, flex: 2),
@@ -532,16 +506,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   if (showBottomCollapse) _collapseBtn(l10n),
-                  if (widget.onQuoteThinking != null) ...[
+                  if (widget.onQuoteThinking case final onQuote?) ...[
                     if (showBottomCollapse) const SizedBox(width: 6),
                     BistreIconButton(
                       icon: BistreUiIcon.reply,
                       size: 12,
                       dimension: 26,
                       semanticsLabel: l10n.t(L10nKey.chatActionReply),
-                      onPressed: () => widget.onQuoteThinking!(
-                        useRopeStream ? rope.text.trim() : merged,
-                      ),
+                      onPressed: () =>
+                          onQuote(useRopeStream ? rope.text.trim() : merged),
                     ),
                   ],
                 ],
@@ -562,9 +535,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final hidden = !_showAllSteps && all.length > cap ? all.length - cap : 0;
     final visible = hidden > 0 ? all.sublist(hidden) : all;
 
-    final rows = <Widget>[];
-    if (hidden > 0) {
-      rows.add(
+    final rows = <Widget>[
+      if (hidden > 0)
         Row(
           children: [
             Expanded(
@@ -580,8 +552,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             ),
           ],
         ),
-      );
-    }
+    ];
 
     bool isSkill(String n) => n.toLowerCase() == 'skill_load';
     var i = 0;
