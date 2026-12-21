@@ -102,11 +102,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     if (!_registryOpen &&
         widget.controller.prefs.pendingSettingsDisclosureId ==
             SettingsDisclosureIds.mcpRegistry) {
-      if (fromInit) {
-        _registryOpen = true;
-      } else {
-        setState(() => _registryOpen = true);
-      }
+      fromInit ? _registryOpen = true : setState(() => _registryOpen = true);
     }
   }
 
@@ -253,7 +249,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
     onSubmitted: () => unawaited(_addMcpServer()),
   );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -780,13 +775,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         const SizedBox(height: 16),
         AndroidTermuxBridgeCard(
           controller: ctrl,
-          statusLabel: tr(
-            !ctrl.androidTermuxStatus.installed
-                ? L10nKey.settingsAgentTermuxMissing
-                : !ctrl.androidTermuxStatus.permissionGranted
-                ? L10nKey.settingsAgentTermuxPermission
-                : L10nKey.settingsAgentTermuxReady,
-          ),
           onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
           onRequestGrant: () => unawaited(_requestTermuxGrant()),
         ),

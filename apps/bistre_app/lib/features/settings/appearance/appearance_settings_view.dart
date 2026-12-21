@@ -385,7 +385,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               onChanged: (v) => _commitFontSizePx(v.round()),
             ),
           ),
-          _sliderSettingRow(
+          appearanceSliderSettingRow(
             theme: theme,
             l10n: l10n,
             anchorKey: 'appearance.line_spacing',
@@ -401,7 +401,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             onChanged: (v) =>
                 _patchSettings(s.copyWith(lineHeightBps: (v * 10000).round())),
           ),
-          _sliderSettingRow(
+          appearanceSliderSettingRow(
             theme: theme,
             l10n: l10n,
             anchorKey: 'appearance.reading_width',
@@ -471,7 +471,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                   children: [
                     for (final opt in BistreAccentOption.presets)
                       AccentSwatchPill(
-                        label: _accentLabel(l10n, opt.id),
+                        label: appearanceAccentLabel(l10n, opt.id),
                         swatch: theme.isDark
                             ? opt.nightPrimary
                             : opt.dayPrimary,
@@ -703,50 +703,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     ];
   }
 
-  /// A slider setting row showing its formatted value and optional Reset button.
-  Widget _sliderSettingRow({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required String label,
-    required String valueText,
-    required double value,
-    required double min,
-    required double max,
-    required double step,
-    required VoidCallback? onReset,
-    required ValueChanged<double> onChanged,
-    String? anchorKey,
-  }) => BistreSettingRow(
-    anchorKey: anchorKey,
-    label: label,
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkText(
-          valueText,
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-        ),
-        if (onReset != null) ...[
-          const SizedBox(width: 8),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAppearanceFontReset),
-            compact: true,
-            onPressed: onReset,
-          ),
-        ],
-      ],
-    ),
-    bottom: BistreSlider(
-      value: value,
-      min: min,
-      max: max,
-      step: step,
-      semanticsLabel: label,
-      onChanged: onChanged,
-    ),
-  );
-
   static List<BistreDropdownOption<String>> _iconOptions(
     BistreLocalizationController l10n,
     List<(String, L10nKey, BistreUiIcon)> items,
@@ -772,23 +728,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               ? _monoPickerOpen = !_monoPickerOpen
               : _prosePickerOpen = !_prosePickerOpen,
         ),
-        onFilterChanged: (q) => setState(() {
-          final clean = q.trim().toLowerCase();
-          if (isMono) {
-            _monoFilter = clean;
-          } else {
-            _proseFilter = clean;
-          }
-        }),
+        onFilterChanged: (q) => setState(
+          () => isMono
+              ? _monoFilter = q.trim().toLowerCase()
+              : _proseFilter = q.trim().toLowerCase(),
+        ),
         onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
       );
-
-  static String _accentLabel(BistreLocalizationController l10n, String id) =>
-      l10n.t(switch (id) {
-        'brass' => L10nKey.settingsAppearanceAccentBrass,
-        'pine' => L10nKey.settingsAppearanceAccentPine,
-        'cobalt' => L10nKey.settingsAppearanceAccentCobalt,
-        'plum' => L10nKey.settingsAppearanceAccentPlum,
-        _ => L10nKey.settingsAppearanceAccentWax,
-      });
 }

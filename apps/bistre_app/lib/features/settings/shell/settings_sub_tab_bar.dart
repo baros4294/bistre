@@ -44,21 +44,20 @@ T? _resolve<T>(
   T fallback,
   List<(T, String, String)> rules,
 ) {
-  final a = anc ?? '';
-  if (a.isNotEmpty) {
+  if (anc != null && anc.isNotEmpty) {
     for (final (tab, anchors, _) in rules) {
-      if (anchors.contains(' $a ') ||
-          anchors
-              .split(' ')
-              .any(
-                (p) =>
-                    p.endsWith('*') &&
-                    a.startsWith(p.substring(0, p.length - 1)),
-              )) {
+      if (anchors
+          .split(' ')
+          .any(
+            (p) =>
+                p == anc ||
+                (p.endsWith('*') &&
+                    anc.startsWith(p.substring(0, p.length - 1))),
+          )) {
         return tab;
       }
     }
-    if (a.startsWith(pfx)) return fallback;
+    if (anc.startsWith(pfx)) return fallback;
   }
   if (sec != null && sec.isNotEmpty) {
     for (final (tab, _, secs) in rules) {
