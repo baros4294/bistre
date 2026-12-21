@@ -100,11 +100,27 @@ fn seeded_malformed_db_bitflip_fuzz_never_panics_and_fails_closed() -> TestResul
         atomic_write_bytes(&case_db, &mutated)?;
 
         match StorageHandle::open(&case_db) {
-            Ok(handle) => {
-                assert!(handle.bootstrap_integrity_verified());
-                opened_clean += 1;
-                let _stats = handle.shutdown()?;
-            }
+            Ok(handle) => match handle.verify_integrity_now() {
+                Ok(()) => {
+                    assert!(handle.bootstrap_integrity_verified());
+                    opened_clean += 1;
+                    let _stats = handle.shutdown()?;
+                }
+                Err(err) => {
+                    let kind = classify_storage_error(&err);
+                    assert!(
+                        matches!(
+                            kind,
+                            StorageErrorKind::StorageCorrupt
+                                | StorageErrorKind::StorageIoError
+                                | StorageErrorKind::StorageSearchIndexCorrupt
+                        ),
+                        "unexpected deep-check error kind for corrupted DB: {kind:?} ({err:?})"
+                    );
+                    assert!(handle.background_integrity_fault().is_some());
+                    rejected += 1;
+                }
+            },
             Err(err) => {
                 let kind = classify_storage_error(&err);
                 assert!(

@@ -10,6 +10,7 @@ use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
 use crate::durability::{finalize_forensic_delete, fts_table_exists, map_sqlite_err};
+use crate::maintenance::post_boot::{clear_clean_shutdown_on, mark_clean_shutdown_on};
 use crate::read_pool::ReadPool;
 use crate::schema::run_reclaim_storage;
 use crate::{StorageHandle, WriterMessage};
@@ -95,15 +96,24 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     Ok(true)
 }
 
+/// Startup flags passed into [`run_writer_loop`].
+#[derive(Clone, Copy)]
+pub(crate) struct WriterLoopFlags {
+    pub(crate) fts_secure_delete: bool,
+    pub(crate) clean_shutdown_active: bool,
+}
+
 /// Dedicated single-writer actor loop with coalesced idle forensic-scrub dispatch.
 pub(crate) fn run_writer_loop(
     mut writer_conn: Connection,
     writer_rx: &mpsc::Receiver<WriterMessage>,
     db_path: &Path,
     read_pool: &ReadPool,
-    fts_secure_delete: bool,
     scrub_deadline: &Mutex<Option<Instant>>,
+    flags: WriterLoopFlags,
 ) {
+    let fts_secure_delete = flags.fts_secure_delete;
+    let mut clean_shutdown_active = flags.clean_shutdown_active;
     loop {
         let wait = next_scrub_wait(scrub_deadline);
         let msg = match wait {
@@ -129,8 +139,19 @@ pub(crate) fn run_writer_loop(
             },
         };
         match msg {
-            WriterMessage::Execute(task) => task(&mut writer_conn),
-            WriterMessage::Shutdown(reply) => {
+            WriterMessage::Execute(task) => {
+                if clean_shutdown_active {
+                    match clear_clean_shutdown_on(&writer_conn) {
+                        Ok(()) => clean_shutdown_active = false,
+                        Err(err) => tracing::warn!(
+                            key = err.key.as_key(),
+                            "could not clear storage.clean_shutdown on first write"
+                        ),
+                    }
+                }
+                task(&mut writer_conn);
+            }
+            WriterMessage::Shutdown { reply, mark_clean } => {
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
                 if let Err(err) = run_pending_forensic_scrub_with_quiesce(
                     &writer_conn,
@@ -141,6 +162,12 @@ pub(crate) fn run_writer_loop(
                     tracing::warn!(
                         key = err.key.as_key(),
                         "pending forensic scrub during shutdown failed"
+                    );
+                }
+                if mark_clean && let Err(err) = mark_clean_shutdown_on(&writer_conn) {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        "could not persist storage.clean_shutdown marker"
                     );
                 }
                 let res = run_reclaim_storage(&writer_conn);

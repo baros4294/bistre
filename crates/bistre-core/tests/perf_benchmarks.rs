@@ -637,3 +637,41 @@ fn bench_targeted_node_lookup_and_projections() -> TestResult {
     assert!(opt_meta_b * 100 < base_node_b);
     Ok(())
 }
+
+#[test]
+fn bench_cold_start_clean_shutdown_10k_nodes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("cold_start_10k.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        let mut batch = Vec::with_capacity(20);
+        for t in 0..20_usize {
+            batch.push(build_imported_thread(
+                &format!("ColdStart {t}"),
+                500,
+                &format!("cs{t}"),
+            ));
+        }
+        storage.import_threads_atomic(batch)?;
+        let _stats = storage.shutdown()?;
+    }
+
+    let task_logs = dir.path().join("task_logs");
+    let n_open = iters(15, 3);
+    let mut open_us = Vec::with_capacity(n_open);
+    for run in 0..n_open {
+        std::fs::create_dir_all(&task_logs)?;
+        for i in 0..1_000_usize {
+            let log_path = task_logs.join(format!("orphan_{run}_{i:04}.log"));
+            std::fs::File::create(&log_path)?.write_all(b"orphaned task output")?;
+        }
+        let t0 = Instant::now();
+        let storage = StorageHandle::open(&db_path)?;
+        open_us.push(t0.elapsed().as_micros());
+        assert_eq!(storage.health()?.node_count, 10_000);
+        let _stats = storage.shutdown()?;
+    }
+    report_ms("cold_start_clean_shutdown_10k_nodes_1k_logs", &open_us);
+    assert_eq!(open_us.len(), n_open);
+    Ok(())
+}
