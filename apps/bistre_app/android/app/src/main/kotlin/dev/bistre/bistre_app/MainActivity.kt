@@ -20,11 +20,12 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.view.DragEvent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -42,7 +43,7 @@ class TlsVerifierInitException(
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
@@ -74,6 +75,134 @@ class MainActivity : FlutterActivity() {
     }
     private lateinit var audioPlayer: AndroidAudioPlayer
     private var prewarmedVaultKey: Future<Result<ByteArray>>? = null
+
+    private val playVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) mediaPlaybackFailed()
+    }
+
+    private val pickFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val cb = pendingFolderResult
+        pendingFolderResult = null
+        pendingPickerKind = null
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri == null) {
+            cb?.success(null)
+            return@registerForActivityResult
+        }
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+            .onFailure { Log.w("Bistre", "takePersistableUriPermission failed: ${it.message}") }
+        val appContext = applicationContext
+        ioExecutor.execute {
+            val mirroredPath = runCatching {
+                SafWorkspaceMirror.importTree(appContext, uri).mirrorPath
+            }.onFailure { err ->
+                Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
+            }.getOrNull()
+            mainHandler.post {
+                deliverPickerResult(cb, "folder", mirroredPath)
+            }
+        }
+    }
+
+    private val pickFileLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val cb = pendingPickFileResult
+        pendingPickFileResult = null
+        pendingPickerKind = null
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri == null) {
+            cb?.success(null)
+            return@registerForActivityResult
+        }
+        val appContext = applicationContext
+        ioExecutor.execute {
+            val path = SharedFiles.copyUriToNamedCacheFile(
+                appContext,
+                uri,
+                SharedFiles.SAF_PICKED_DIR,
+            )
+            mainHandler.post { deliverPickerResult(cb, "file", path) }
+        }
+    }
+
+    private val saveFileLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val cb = pendingSaveFileResult
+        val defaultName = pendingSaveDefaultName
+        pendingSaveFileResult = null
+        pendingPickerKind = null
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri == null) {
+            cb?.success(null)
+            return@registerForActivityResult
+        }
+        val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
+        if (staged == null) {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+            deliverPickerResult(cb, "save", null)
+        } else {
+            pendingExportUris[staged.absolutePath] = uri
+            deliverPickerResult(cb, "save", staged.absolutePath)
+        }
+    }
+
+    private val speechPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        speechDictation?.onPermissionResult(granted)
+    }
+
+    private val micCapturePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        micCapture?.onPermissionResult(granted)
+    }
+
+    private val termuxPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val cb = pendingTermuxPermResult
+        pendingTermuxPermResult = null
+        val elapsed = SystemClock.elapsedRealtime() - termuxPermRequestedAtMs
+        val rationale = ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            TermuxBridge.PERMISSION,
+        )
+        val status = when {
+            granted -> "granted"
+            elapsed < 250L && !rationale -> "settings_or_reinstall"
+            else -> "denied"
+        }
+        val map = TermuxBridge.statusMap(this).toMutableMap()
+        map["granted"] = granted
+        map["status"] = status
+        cb?.success(map)
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val cb = pendingNotifPermResult
+        pendingNotifPermResult = null
+        val elapsed = SystemClock.elapsedRealtime() - notifPermRequestedAtMs
+        val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.shouldShowRequestPermissionRationale(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        if (!granted && elapsed < 250L && !rationale) {
+            openNotificationSettings()
+        }
+        cb?.success(currentPowerState())
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -200,80 +329,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_PLAY_VIDEO) {
-            if (resultCode != Activity.RESULT_OK) mediaPlaybackFailed()
-            return
-        }
-        if (requestCode == REQ_PICK_FOLDER) {
-            val cb = pendingFolderResult
-            pendingFolderResult = null
-            pendingPickerKind = null
-            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-            if (uri == null) {
-                cb?.success(null)
-                return
-            }
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-                .onFailure { Log.w("Bistre", "takePersistableUriPermission failed: ${it.message}") }
-            val appContext = applicationContext
-            ioExecutor.execute {
-                val mirroredPath = runCatching {
-                    SafWorkspaceMirror.importTree(appContext, uri).mirrorPath
-                }.onFailure { err ->
-                    Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
-                }.getOrNull()
-                mainHandler.post {
-                    deliverPickerResult(cb, "folder", mirroredPath)
-                }
-            }
-            return
-        }
-        if (requestCode == REQ_PICK_FILE) {
-            val cb = pendingPickFileResult
-            pendingPickFileResult = null
-            pendingPickerKind = null
-            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-            if (uri == null) {
-                cb?.success(null)
-                return
-            }
-            val appContext = applicationContext
-            ioExecutor.execute {
-                val path = SharedFiles.copyUriToNamedCacheFile(
-                    appContext,
-                    uri,
-                    SharedFiles.SAF_PICKED_DIR,
-                )
-                mainHandler.post { deliverPickerResult(cb, "file", path) }
-            }
-            return
-        }
-        if (requestCode == REQ_SAVE_FILE) {
-            val cb = pendingSaveFileResult
-            val defaultName = pendingSaveDefaultName
-            pendingSaveFileResult = null
-            pendingPickerKind = null
-            val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
-            if (uri == null) {
-                cb?.success(null)
-                return
-            }
-            val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
-            if (staged == null) {
-                runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-                deliverPickerResult(cb, "save", null)
-            } else {
-                pendingExportUris[staged.absolutePath] = uri
-                deliverPickerResult(cb, "save", staged.absolutePath)
-            }
-            return
-        }
-        super.onActivityResult(requestCode, resultCode, data)
-    }
-
     private fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
         if (cb != null) {
             cb.success(path)
@@ -290,59 +345,6 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-        when (requestCode) {
-            REQ_RECORD_AUDIO -> {
-                speechDictation?.onPermissionResult(granted)
-                return
-            }
-            REQ_MIC_CAPTURE_AUDIO -> {
-                micCapture?.onPermissionResult(granted)
-                return
-            }
-            REQ_TERMUX_PERMISSION -> {
-                val cb = pendingTermuxPermResult
-                pendingTermuxPermResult = null
-                val elapsed = SystemClock.elapsedRealtime() - termuxPermRequestedAtMs
-                val rationale = ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    TermuxBridge.PERMISSION,
-                )
-                val status = when {
-                    granted -> "granted"
-                    elapsed < 250L && !rationale -> "settings_or_reinstall"
-                    else -> "denied"
-                }
-                val map = TermuxBridge.statusMap(this).toMutableMap()
-                map["granted"] = granted
-                map["status"] = status
-                cb?.success(map)
-                return
-            }
-            REQ_POST_NOTIFICATIONS -> {
-                val cb = pendingNotifPermResult
-                pendingNotifPermResult = null
-                val elapsed = SystemClock.elapsedRealtime() - notifPermRequestedAtMs
-                val rationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ActivityCompat.shouldShowRequestPermissionRationale(
-                        this,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    )
-                if (!granted && elapsed < 250L && !rationale) {
-                    openNotificationSettings()
-                }
-                cb?.success(currentPowerState())
-                return
-            }
-        }
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     private fun openNotificationSettings() {
@@ -398,10 +400,8 @@ class MainActivity : FlutterActivity() {
                             pendingNotifPermResult?.success(currentPowerState())
                             pendingNotifPermResult = result
                             notifPermRequestedAtMs = SystemClock.elapsedRealtime()
-                            ActivityCompat.requestPermissions(
-                                this,
-                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                REQ_POST_NOTIFICATIONS,
+                            notificationPermissionLauncher.launch(
+                                Manifest.permission.POST_NOTIFICATIONS,
                             )
                         }
                     } else {
@@ -505,11 +505,7 @@ class MainActivity : FlutterActivity() {
                     )
                     pendingTermuxPermResult = result
                     termuxPermRequestedAtMs = SystemClock.elapsedRealtime()
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(TermuxBridge.PERMISSION),
-                        REQ_TERMUX_PERMISSION,
-                    )
+                    termuxPermissionLauncher.launch(TermuxBridge.PERMISSION)
                 }
                 "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(this))
                 "runCommand" -> {
@@ -575,7 +571,7 @@ class MainActivity : FlutterActivity() {
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
                         )
                     }
-                    runCatching { startActivityForResult(intent, REQ_PICK_FOLDER) }
+                    runCatching { pickFolderLauncher.launch(intent) }
                         .onFailure {
                             pendingFolderResult = null
                             pendingPickerKind = null
@@ -610,7 +606,7 @@ class MainActivity : FlutterActivity() {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = resolvePickMimeType(filterSpec)
                     }
-                    runCatching { startActivityForResult(intent, REQ_PICK_FILE) }
+                    runCatching { pickFileLauncher.launch(intent) }
                         .onFailure {
                             pendingPickFileResult = null
                             pendingPickerKind = null
@@ -632,7 +628,7 @@ class MainActivity : FlutterActivity() {
                         type = resolveSaveMimeType(defaultName, filterSpec)
                         putExtra(Intent.EXTRA_TITLE, defaultName)
                     }
-                    runCatching { startActivityForResult(intent, REQ_SAVE_FILE) }
+                    runCatching { saveFileLauncher.launch(intent) }
                         .onFailure {
                             pendingSaveFileResult = null
                             pendingPickerKind = null
@@ -695,7 +691,9 @@ class MainActivity : FlutterActivity() {
                 "startMicCapture" -> {
                     val capture = micCapture ?: AndroidMicCapture(
                         activity = this,
-                        permissionRequestCode = REQ_MIC_CAPTURE_AUDIO,
+                        requestAudioPermission = {
+                            micCapturePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
                         onPcmChunk = { b64 ->
                             if (!activityDestroyed.get()) {
                                 this.hostChannel?.invokeMethod("onMicPcmChunk", b64)
@@ -711,8 +709,10 @@ class MainActivity : FlutterActivity() {
                 "dictateVoiceOnce" -> {
                     val requestedLocale = call.argument<String>("locale") ?: activeAppLocaleTag
                     val engine = speechDictation ?: AndroidSpeechDictation(
-                        this,
-                        REQ_RECORD_AUDIO,
+                        activity = this,
+                        requestAudioPermission = {
+                            speechPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
                     ).also { speechDictation = it }
                     engine.start(result, requestedLocale)
                 }
@@ -1004,7 +1004,7 @@ class MainActivity : FlutterActivity() {
         val intent = Intent(this, VideoActivity::class.java)
             .putExtra(VideoActivity.EXTRA_PATH, path)
             .putExtra(VideoActivity.EXTRA_TITLE, title)
-        return runCatching { startActivityForResult(intent, REQ_PLAY_VIDEO) }
+        return runCatching { playVideoLauncher.launch(intent) }
             .onFailure { Log.w("Bistre", "video not played: ${it.message}") }
             .isSuccess
     }
@@ -1089,14 +1089,6 @@ class MainActivity : FlutterActivity() {
         private const val POWER_CHANNEL = "dev.bistre.app/power_guard"
         private const val TERMUX_CHANNEL = "dev.bistre.app/termux"
         private const val VAULT_CHANNEL = "dev.bistre.app/vault_key"
-        private const val REQ_PICK_FOLDER = 42941
-        private const val REQ_PLAY_VIDEO = 42943
-        private const val REQ_PICK_FILE = 42944
-        private const val REQ_SAVE_FILE = 42945
-        private const val REQ_RECORD_AUDIO = 42946
-        private const val REQ_TERMUX_PERMISSION = 42947
-        private const val REQ_POST_NOTIFICATIONS = 42948
-        private const val REQ_MIC_CAPTURE_AUDIO = 42949
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
 
         private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
