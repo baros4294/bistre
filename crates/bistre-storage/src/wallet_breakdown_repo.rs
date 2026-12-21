@@ -78,16 +78,15 @@ impl StorageHandle {
     /// Exports settled `wallet_ledger` rows since `since_unix_ms` as CSV or JSON, excluding
     /// open `reserved` entries.
     pub fn export_wallet_ledger(&self, since_unix_ms: i64, format: &str) -> BistreResult<String> {
-        let normalized = format.trim().to_ascii_lowercase();
-        if normalized != "csv" && normalized != "json" {
+        let norm = format.trim().to_ascii_lowercase();
+        if norm != "csv" && norm != "json" {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "wallet_ledger_export_format",
             ));
         }
-        let conn = self.open_reader()?;
-        let rows = query_settled_ledger_rows(&conn, since_unix_ms)?;
-        if normalized == "json" {
+        let rows = query_settled_ledger_rows(&*self.open_reader()?, since_unix_ms)?;
+        if norm == "json" {
             return serde_json::to_string_pretty(&rows).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
             });
@@ -100,25 +99,20 @@ fn query_daily_spend_rows(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<DailySpendRow>> {
-    let rows = query_all(
-        conn,
-        &format!(
-            "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
-             {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
-        ),
-        [since_unix_ms],
-        map_breakdown_row,
-    )?;
-    Ok(rows
-        .into_iter()
-        .map(|r| DailySpendRow {
+    let sql = format!(
+        "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
+         {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
+    );
+    query_all(conn, &sql, [since_unix_ms], |row| {
+        let r = map_breakdown_row(row)?;
+        Ok(DailySpendRow {
             day_utc: r.key,
             requests: r.requests,
             input_tokens: r.input_tokens,
             output_tokens: r.output_tokens,
             cost: r.cost,
         })
-        .collect())
+    })
 }
 
 fn query_settled_ledger_rows(
@@ -164,18 +158,20 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
     let mut out = String::from(
         "id,created_at_ms,day_utc,thread_id,provider_id,model_id,purpose,status,input_tokens,output_tokens,cost_micros\n",
     );
+    let e = escape_csv_field;
     for r in rows {
+        let tid = r.thread_id.as_deref().unwrap_or("");
         writeln!(
             &mut out,
             "{},{},{},{},{},{},{},{},{},{},{}",
-            escape_csv_field(&r.id),
+            e(&r.id),
             r.created_at_ms,
-            escape_csv_field(&r.day_utc),
-            escape_csv_field(r.thread_id.as_deref().unwrap_or("")),
-            escape_csv_field(&r.provider_id),
-            escape_csv_field(&r.model_id),
-            escape_csv_field(&r.purpose),
-            escape_csv_field(&r.status),
+            e(&r.day_utc),
+            e(tid),
+            e(&r.provider_id),
+            e(&r.model_id),
+            e(&r.purpose),
+            e(&r.status),
             r.input_tokens,
             r.output_tokens,
             r.cost_micros,
@@ -199,27 +195,23 @@ fn wallet_usage_by_purpose_on(
     conn: &rusqlite::Connection,
     since_unix_ms: i64,
 ) -> BistreResult<Vec<PurposeUsage>> {
-    let rows = query_all(
-        conn,
-        &format!(
-            "SELECT purpose, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY purpose"
-        ),
-        [since_unix_ms],
-        map_breakdown_row,
-    )?;
-    let mut usage = Vec::with_capacity(rows.len());
-    for row in rows {
-        let purpose = SpendPurpose::parse(&row.key).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
-        })?;
-        usage.push(PurposeUsage {
-            purpose,
-            requests: row.requests,
-            input_tokens: row.input_tokens,
-            output_tokens: row.output_tokens,
-            cost: row.cost,
-        });
-    }
+    let sql =
+        format!("SELECT purpose, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY purpose");
+    let mut usage: Vec<PurposeUsage> = query_all(conn, &sql, [since_unix_ms], map_breakdown_row)?
+        .into_iter()
+        .map(|row| {
+            let purpose = SpendPurpose::parse(&row.key).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose")
+            })?;
+            Ok(PurposeUsage {
+                purpose,
+                requests: row.requests,
+                input_tokens: row.input_tokens,
+                output_tokens: row.output_tokens,
+                cost: row.cost,
+            })
+        })
+        .collect::<BistreResult<_>>()?;
     usage.sort_by_key(|u| SpendPurpose::ALL.iter().position(|p| *p == u.purpose));
     Ok(usage)
 }

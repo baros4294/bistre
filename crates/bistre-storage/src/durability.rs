@@ -248,7 +248,7 @@ pub(crate) fn finalize_forensic_delete(
 
 fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
     let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
-    match conn.query_row(&sql, [], |r| r.get::<_, i64>(0)).optional() {
+    match crate::query_opt(conn, &sql, [], |r| r.get::<_, i64>(0)) {
         Ok(Some(val)) => val == expected,
         Ok(None) => false,
         Err(err) => {

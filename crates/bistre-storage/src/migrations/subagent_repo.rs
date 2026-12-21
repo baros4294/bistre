@@ -2,11 +2,11 @@
 //! durable FIFO steering mailboxes (`subagent_mailbox`).
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use uuid::Uuid;
 
-use crate::durability::map_sqlite_err;
-use crate::{StorageHandle, now_unix_ms};
+use crate::thread_repo::exec_cached;
+use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
 
 /// Isolated child subagent transcript entry (never mixed into parent `nodes` or default FTS5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +82,8 @@ impl StorageHandle {
         };
         let insert = node.clone();
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "INSERT INTO subagent_transcript_nodes
                      (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -95,8 +96,7 @@ impl StorageHandle {
                     insert.provider_meta_json,
                     insert.created_at_ms,
                 ],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(())
         })?;
         Ok(node)
@@ -108,7 +108,7 @@ impl StorageHandle {
         sub_run_id: &str,
     ) -> BistreResult<Vec<SubagentTranscriptNode>> {
         let conn = self.open_reader()?;
-        crate::query_all(
+        query_all(
             &conn,
             "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms
              FROM subagent_transcript_nodes
@@ -144,14 +144,14 @@ impl StorageHandle {
         let id = Uuid::now_v7().to_string();
         let created_at = now_unix_ms();
         self.write_tx(move |tx| {
-            let next_seq: i64 = tx
-                .query_row(
-                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM subagent_mailbox WHERE sub_run_id = ?1",
-                    [&sub_run_id],
-                    |r| r.get(0),
-                )
-                .map_err(map_sqlite_err)?;
-            tx.execute(
+            let next_seq: i64 = query_one(
+                tx,
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM subagent_mailbox WHERE sub_run_id = ?1",
+                [&sub_run_id],
+                |r| r.get(0),
+            )?;
+            exec_cached(
+                tx,
                 "INSERT INTO subagent_mailbox
                      (id, sub_run_id, seq, sender, delivery_mode, content, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -164,8 +164,7 @@ impl StorageHandle {
                     content,
                     created_at
                 ],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(SubagentMailboxMessage {
                 id,
                 sub_run_id,
@@ -188,28 +187,26 @@ impl StorageHandle {
     ) -> BistreResult<Option<SubagentMailboxMessage>> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let next = tx
-                .query_row(
-                    "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-                     FROM subagent_mailbox
-                     WHERE sub_run_id = ?1 AND consumed_at IS NULL
-                     ORDER BY seq ASC
-                     LIMIT 1",
-                    [&sub_run_id],
-                    map_mailbox_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?;
-            let Some(mut msg) = next else {
+            let Some(mut msg) = query_opt(
+                tx,
+                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
+                 FROM subagent_mailbox
+                 WHERE sub_run_id = ?1 AND consumed_at IS NULL
+                 ORDER BY seq ASC
+                 LIMIT 1",
+                [&sub_run_id],
+                map_mailbox_row,
+            )?
+            else {
                 return Ok(None);
             };
-            tx.execute(
+            exec_cached(
+                tx,
                 "UPDATE subagent_mailbox
                  SET consumed_at = ?2, consumed_by_step = ?3
                  WHERE id = ?1",
                 params![msg.id, now, step_index],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             msg.consumed_at = Some(now);
             msg.consumed_by_step = Some(step_index);
             Ok(Some(msg))

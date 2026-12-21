@@ -1,10 +1,11 @@
 //! Connection configuration, Expand-Contract migrations, seeding, and schema DDL.
 
+use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, CURRENT_SCHEMA_VERSION, CheckpointStats, Connection,
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, DiagnosticKey,
-    KV_OPENROUTER_SEEDED_KEY, KV_PROVIDERS_SEEDED_KEY, OptionalExtension, Path, ProviderDialect,
-    durability, harness, map_sqlite_err, now_unix_ms, params,
+    KV_OPENROUTER_SEEDED_KEY, KV_PROVIDERS_SEEDED_KEY, Path, ProviderDialect, durability, harness,
+    map_sqlite_err, now_unix_ms, params, query_all, query_one, query_opt,
 };
 
 fn map_migration_err(err: BistreError, code: &'static str) -> BistreError {
@@ -134,70 +135,68 @@ fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
 /// FK-safe, PK-collision-safe v3->v4 assistant consolidation (`D3-03`): ensures
 /// `default_assistant` exists first, reparents all child tables before deleting legacy builtins.
 fn apply_v4_cleanup_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    let legacy_exists: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1
-                AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'))",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sqlite_err)?;
+    let legacy_exists: bool = query_one(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1
+            AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'))",
+        [],
+        |r| r.get(0),
+    )?;
     if legacy_exists {
         let now = now_unix_ms();
-        tx.execute(
+        exec_cached(
+            tx,
             "INSERT OR IGNORE INTO assistants
                  (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
              VALUES (?1, 'Default', '', '', 'chat', 'DF', 1,
                  COALESCE((SELECT created_at_ms FROM assistants WHERE id = 'bistre_archivist' LIMIT 1), ?2))",
             params![DEFAULT_ASSISTANT_ID, now],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE threads SET assistant_id = ?1
          WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
         [DEFAULT_ASSISTANT_ID],
-    )
-    .map_err(map_sqlite_err)?;
-    let has_cron_jobs: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_jobs')",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sqlite_err)?;
+    )?;
+    let has_cron_jobs: bool = query_one(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_jobs')",
+        [],
+        |r| r.get(0),
+    )?;
     if has_cron_jobs {
-        tx.execute(
+        exec_cached(
+            tx,
             "UPDATE cron_jobs SET assistant_id = ?1
              WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
             [DEFAULT_ASSISTANT_ID],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
-    tx.execute(
+    exec_cached(
+        tx,
         "DELETE FROM assistants
          WHERE is_builtin = 1
            AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
         [],
-    )
-    .map_err(map_sqlite_err)?;
-    tx.execute(
+    )?;
+    exec_cached(
+        tx,
         "UPDATE threads SET title = 'New chat'
          WHERE title = 'First Folio'
            AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id)",
         [],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 /// Idempotent v7->v8 migration (`D3-03`): checks `pragma_table_info('run_steps')` before `ALTER TABLE`.
 fn apply_v8_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    tx.execute(
+    exec_cached(
+        tx,
         "CREATE INDEX IF NOT EXISTS idx_threads_pinned_recent ON threads (updated_at_ms DESC) WHERE is_pinned = 1",
         [],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     add_column_if_missing(tx, "run_steps", "result_overflow", "BLOB")
 }
 
@@ -208,8 +207,11 @@ pub(crate) fn add_column_if_missing(
     col_def: &str,
 ) -> BistreResult<()> {
     if !table_has_column(conn, table, column)? {
-        let sql = format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}");
-        conn.execute(&sql, []).map_err(map_sqlite_err)?;
+        exec_cached(
+            conn,
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}"),
+            [],
+        )?;
     }
     Ok(())
 }
@@ -283,46 +285,35 @@ fn apply_v13_wallet_repair_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()
 }
 
 pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> BistreResult<bool> {
-    let sql = format!("PRAGMA table_info({table})");
-    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
-    let cols = stmt
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(map_sqlite_err)?;
-    for col in cols {
-        if col.map_err(map_sqlite_err)? == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let cols = query_all(conn, &format!("PRAGMA table_info({table})"), [], |r| {
+        r.get::<_, String>(1)
+    })?;
+    Ok(cols.iter().any(|c| c == column))
 }
 
 pub(crate) fn ensure_default_workspace(conn: &Connection) -> BistreResult<()> {
-    let now = now_unix_ms();
-    conn.execute(
+    exec_cached(
+        conn,
         "INSERT OR IGNORE INTO workspaces (id, name, root_path, created_at_ms)
          VALUES (?1, ?2, NULL, ?3)",
-        params![DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, now],
+        params![DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, now_unix_ms()],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 /// Seeds a single neutral Default assistant strictly when a fresh install has zero assistants.
 pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResult<()> {
-    let existing_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM assistants", [], |r| r.get(0))
-        .map_err(map_sqlite_err)?;
+    let existing_count: i64 = query_one(conn, "SELECT COUNT(*) FROM assistants", [], |r| r.get(0))?;
     if existing_count > 0 {
         return Ok(());
     }
-    let now = now_unix_ms();
-    conn.execute(
+    exec_cached(
+        conn,
         "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
          VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
-        params![DEFAULT_ASSISTANT_ID, now],
+        params![DEFAULT_ASSISTANT_ID, now_unix_ms()],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 /// One starter provider: id, name, API format, base URL, icon.
@@ -375,14 +366,12 @@ fn seed_group_once(
     first_ts: i64,
     group: &[StarterProvider],
 ) -> BistreResult<()> {
-    let already_seeded: Option<String> = conn
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = ?1",
-            [seeded_key],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
+    let already_seeded: Option<String> = query_opt(
+        conn,
+        "SELECT value FROM kv_meta WHERE key = ?1",
+        [seeded_key],
+        |r| r.get(0),
+    )?;
     if already_seeded.is_some() {
         return Ok(());
     }
