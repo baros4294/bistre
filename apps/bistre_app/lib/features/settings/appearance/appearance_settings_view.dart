@@ -534,7 +534,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                             children: [
                               for (final opt in BistreAccentOption.presets)
                                 AccentSwatchPill(
-                                  label: _accentLabel(l10n, opt.id),
+                                  label: appearanceAccentLabel(l10n, opt.id),
                                   swatch: theme.isDark
                                       ? opt.nightPrimary
                                       : opt.dayPrimary,
@@ -847,13 +847,4 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }),
     onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
   );
-
-  static String _accentLabel(BistreLocalizationController l10n, String id) =>
-      switch (id) {
-        'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),
-        'pine' => l10n.t(L10nKey.settingsAppearanceAccentPine),
-        'cobalt' => l10n.t(L10nKey.settingsAppearanceAccentCobalt),
-        'plum' => l10n.t(L10nKey.settingsAppearanceAccentPlum),
-        _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
-      };
 }

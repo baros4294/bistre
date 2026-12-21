@@ -417,3 +417,13 @@ Widget _themePreviewCard(
     ),
   );
 }
+
+/// Localized label for a built-in accent swatch id.
+String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
+    switch (id) {
+      'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),
+      'pine' => l10n.t(L10nKey.settingsAppearanceAccentPine),
+      'cobalt' => l10n.t(L10nKey.settingsAppearanceAccentCobalt),
+      'plum' => l10n.t(L10nKey.settingsAppearanceAccentPlum),
+      _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
+    };

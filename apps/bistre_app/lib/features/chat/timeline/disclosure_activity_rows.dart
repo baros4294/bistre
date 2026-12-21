@@ -12,6 +12,7 @@ import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_rows.dart' show ToolTimelineRow;
 import 'inline_sources_drawer.dart' show ActivityRowTap;
 import 'tool_timeline_view.dart';
+import 'turn_timeline.dart';
 
 /// Collapsed `Thought <duration>` disclosure row inside a tool turn (zero `#N` numbering).
 class CollapsibleThoughtRow extends StatefulWidget {
@@ -260,4 +261,21 @@ class ToolResultImages extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Collects consecutive completed tool steps from [start] matching [match].
+List<ToolActivityEntry> takeCompletedToolGroup(
+  List<TurnTimelineStep> steps,
+  int start,
+  bool Function(String toolName) match,
+) {
+  final group = <ToolActivityEntry>[];
+  for (var j = start; j < steps.length; j++) {
+    final candidate = steps[j];
+    if (candidate is! ToolTimelineStep) break;
+    final entry = candidate.entry;
+    if (entry.status != 'completed' || !match(entry.toolName)) break;
+    group.add(entry);
+  }
+  return group;
 }

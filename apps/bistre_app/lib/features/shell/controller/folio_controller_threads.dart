@@ -543,23 +543,10 @@ mixin FolioThreadsMixin on FolioControllerBase {
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
 
-  /// The app's open folder (Settings); a chat works in [workspaceRootPath].
-  String get appWorkspaceRootPath => threadStore.workspaceRootPath;
-
-  String get webSearchEndpoint => catalog.webSearchEndpoint;
-
-  List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
-
-  String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
-
   /// The open chat's tool rows: never another chat's.
   List<ToolActivityEntry> get toolActivities =>
       session.toolActivitiesByThread[threadStore.activeThread?.id] ??
       const <ToolActivityEntry>[];
-
-  List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
-
-  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
 
   static Object? _decodeKv(String? raw) =>
       raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;

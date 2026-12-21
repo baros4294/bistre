@@ -168,8 +168,6 @@ class FolioController extends FolioControllerBase
   bool get searchAllThreads => threadStore.search.allThreads;
   String get searchQuery => threadStore.search.query;
   List<EngineSearchHit> get searchHits => threadStore.search.hits;
-  bool get searchLoading => threadStore.search.loading;
-  Object? get searchError => threadStore.search.error;
   String? get quotedExcerpt => threadStore.quotedExcerpt;
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;

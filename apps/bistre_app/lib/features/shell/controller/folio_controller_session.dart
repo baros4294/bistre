@@ -394,6 +394,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     session.activeThreadId = thread.id;
     catalog.activeAssistantId = thread.assistantId;
     commitStore();
+    catalog.library.checkpointsSlot.succeed(thread.id);
     session.setPendingSteeringFor(thread.id, steering);
     session.chatState
       ..excluded = const <String>{}
@@ -454,27 +455,23 @@ mixin FolioSessionMixin on FolioControllerBase {
       generation,
       steering: steering,
       deferExtras: deferExtras,
-      commitStore: () {
-        threadStore.commitActiveThread(
-          thread: thread,
-          nodes: page.nodes,
-          hasEarlierNodes: page.earlier,
-          partialSpendMicros: spend,
-          pinnedContextNodeId: pin,
-          checkpoints: checkpoints,
-          draft: draft,
-        );
-        catalog.library.checkpointsSlot.succeed(thread.id);
-      },
+      commitStore: () => threadStore.commitActiveThread(
+        thread: thread,
+        nodes: page.nodes,
+        hasEarlierNodes: page.earlier,
+        partialSpendMicros: spend,
+        pinnedContextNodeId: pin,
+        checkpoints: checkpoints,
+        draft: draft,
+      ),
     );
-    if (hits != null && search.query == query)
+    if (hits != null && search.query == query) {
       search.update(hits: hits, loading: false, clearError: true);
+    }
   }
 
   Future<void> selectThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     await guardVoid(() async {
       await activateThread(target);
@@ -513,9 +510,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   });
 
   Future<void> togglePinThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     await guardVoid(() async {
       final nextPinned = !target.isPinned;
