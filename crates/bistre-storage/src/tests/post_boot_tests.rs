@@ -79,8 +79,8 @@ fn unclean_recovery_deferred_check_emits_storage_corrupt_on_fk_violation() -> Te
         let conn = open_writer_connection(&db_path, false)?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         conn.execute(
-            "DELETE FROM kv_meta WHERE key = ?1",
-            [KV_CLEAN_SHUTDOWN_KEY],
+            "DELETE FROM kv_meta WHERE key IN (?1, ?2)",
+            [KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY],
         )?;
         conn.execute(
             "INSERT INTO nodes (id, thread_id, parent_id, role, content, created_at_ms)
@@ -104,6 +104,11 @@ fn unclean_recovery_deferred_check_emits_storage_corrupt_on_fk_violation() -> Te
     storage.flush_post_boot_maintenance();
 
     assert!(!storage.bootstrap_integrity_verified());
+    assert_eq!(
+        storage.get_kv_meta(KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY)?,
+        None,
+        "failed deferred integrity check must not record a verified timestamp"
+    );
     let fault = storage
         .background_integrity_fault()
         .ok_or("expected deferred StorageCorrupt fault")?;
@@ -185,6 +190,11 @@ fn deferred_post_boot_pass_prunes_orphaned_task_logs_without_blocking_open() -> 
     assert!(
         !storage.bootstrap_integrity_verified(),
         "clean restart with fresh timestamp must not run deferred verify_db_integrity"
+    );
+    assert_eq!(
+        storage.get_kv_meta(KV_CLEAN_SHUTDOWN_KEY)?,
+        Some("1".to_owned()),
+        "log-only post-boot pass must not write kv_meta or clear storage.clean_shutdown"
     );
     storage.shutdown()?;
     Ok(())
