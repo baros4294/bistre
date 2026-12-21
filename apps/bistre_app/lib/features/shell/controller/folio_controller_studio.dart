@@ -309,15 +309,18 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> refreshMemorySkillsAndCron() => tryNonFatalVoid(
     'memory_cron_skills_refresh',
     () async {
-      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-        await gateway.listMemoryEntries(),
-      );
-      catalog.cronJobs = catalog.pendingDeletes.filterCron(
-        await gateway.listCronJobs(),
-      );
-      catalog.discoveredSkills = threadStore.workspaceRootPath.isNotEmpty
-          ? await gateway.discoverWorkspaceSkills(threadStore.workspaceRootPath)
-          : const <EngineSkillIndex>[];
+      final workspaceRoot = threadStore.workspaceRootPath;
+      final (memories, jobs, skills) = await (
+        gateway.listMemoryEntries(),
+        gateway.listCronJobs(),
+        workspaceRoot.isNotEmpty
+            ? gateway.discoverWorkspaceSkills(workspaceRoot)
+            : Future<List<EngineSkillIndex>>.value(const <EngineSkillIndex>[]),
+      ).wait;
+      if (session.disposed) return;
+      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(memories);
+      catalog.cronJobs = catalog.pendingDeletes.filterCron(jobs);
+      catalog.discoveredSkills = skills;
       notify(StoreMask.catalog);
     },
   );
@@ -365,9 +368,9 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<void> deleteMemoryEntry(String entryId) async =>
       catalog.pendingDeletes.deleteMemoryEntry(this, entryId);
 
-  Future<String> loadSkillBody(String skillPath) async =>
+  Future<String> loadSkillBody(String skillPath) =>
       threadStore.workspaceRootPath.isEmpty
-      ? ''
+      ? Future<String>.value('')
       : tryNonFatal(
           'skill_body',
           () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),

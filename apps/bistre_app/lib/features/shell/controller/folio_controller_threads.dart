@@ -192,10 +192,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final bGen = threadStore.branchGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isSameBranchState(tid, gen, bGen)) return false;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
+    return _startThreadRunOr(tid, () async {
       final committed = await gateway.editUserNodeAndStream(
         threadId: tid,
         nodeId: nodeId,
@@ -214,11 +211,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
       notify(StoreMask.threadCtx);
       return true;
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-      return false;
-    }
+    }, false);
   }
 
   /// Asks core's Title model (Settings > Default models) for a short title for [threadId].
@@ -401,10 +394,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     final gen = threadStore.threadGeneration;
     await flushPendingNodeDeletes(threadId: tid);
     if (!isStillOn(tid, gen)) return;
-    session.startingRuns.add(tid);
-    session.clearDiagnosticFor(tid);
-    notify(StoreMask.run);
-    try {
+    await _startThreadRun(tid, () async {
       if (guidance.isEmpty) {
         await gateway.regenerateReply(threadId: tid, userNodeId: parentUserId);
       } else {
@@ -431,23 +421,28 @@ mixin FolioThreadsMixin on FolioControllerBase {
           }
         },
       );
-    } catch (e) {
-      session.startingRuns.remove(tid);
-      fail(e, threadId: tid);
-    }
+    });
   }
 
-  Future<void> _startThreadRun(String tid, Future<void> Function() run) async {
+  Future<T> _startThreadRunOr<T>(
+    String tid,
+    Future<T> Function() run,
+    T fallback,
+  ) async {
     session.startingRuns.add(tid);
     session.clearDiagnosticFor(tid);
     notify(StoreMask.run);
     try {
-      await run();
+      return await run();
     } catch (e) {
       session.startingRuns.remove(tid);
       fail(e, threadId: tid);
+      return fallback;
     }
   }
+
+  Future<void> _startThreadRun(String tid, Future<void> Function() run) =>
+      _startThreadRunOr<void>(tid, run, null);
 
   /// Resumes an interrupted or length-truncated assistant turn without adding a user message.
   Future<void> continueTurn(EngineNode assistantNode) async {

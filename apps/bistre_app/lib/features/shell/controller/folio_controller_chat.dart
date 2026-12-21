@@ -53,14 +53,12 @@ mixin FolioChatMixin on FolioControllerBase {
       updateSettings(prefs.settings.copyWith(persistentMode: enabled));
 
   Future<void> _syncAndroidPower(AndroidPowerState state, String tag) async {
-    try {
+    await tryNonFatalVoid(tag, () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
-    } catch (e) {
-      noteNonFatal(tag, e);
-    }
+    });
     notify(StoreMask.session);
   }
 
@@ -296,10 +294,10 @@ mixin FolioChatMixin on FolioControllerBase {
   }
 
   /// The raw request and response of [node] while core keeps them, else null.
-  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) async {
+  Future<EngineRawExchange?> rawExchangeFor(EngineNode node) {
     final requestId = node.usageMeta?.requestId ?? '';
     return requestId.isEmpty
-        ? null
+        ? Future<EngineRawExchange?>.value()
         : tryNonFatal(
             'raw_exchange',
             () => gateway.rawExchange(requestId),

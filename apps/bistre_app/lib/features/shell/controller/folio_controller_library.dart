@@ -330,6 +330,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
       for (final t in threadStore.threads) t.id,
       ...threadStore.pendingThreadDeletes.keys,
     };
+    final activeIds = activeThreadIdsIn(ids);
     threadStore.pendingThreadDeletes.drain();
     threadStore.pendingNodeDeletes.drain();
     for (final id in ids) {
@@ -344,14 +345,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
     threadStore.nodes = const <EngineNode>[];
     threadStore.branchGeneration++;
     liveTurn.clear();
-    for (final id in ids) {
-      await gateway
-          .cancelActiveRun(id)
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('clear_all_cancel', e),
-          );
-    }
+    await cancelActiveRunsBounded(this, activeIds, 'clear_all_cancel');
     if (ids.isNotEmpty) {
       await tryNonFatalVoid(
         'clear_all_delete',
@@ -361,10 +355,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    await tryNonFatalVoid('clear_all_stats', () async {
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
-    });
+    await tryNonFatalVoid(
+      'clear_all_stats',
+      () => refreshHealthAndStorageStats(this),
+    );
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);

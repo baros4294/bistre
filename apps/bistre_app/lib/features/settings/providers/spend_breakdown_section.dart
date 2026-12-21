@@ -82,14 +82,11 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
 
   Future<void> _loadRange(SpendBreakdownRange range) async {
     final seq = ++_loadSeq;
-    EngineWalletSpendBreakdown data = EngineWalletSpendBreakdown.empty;
-    try {
-      data = await widget.controller.gateway.getWalletSpendBreakdown(
-        _sinceFor(range),
-      );
-    } catch (e) {
-      widget.controller.noteNonFatal('wallet_spend_breakdown', e);
-    }
+    final data = await widget.controller.tryNonFatal(
+      'wallet_spend_breakdown',
+      () => widget.controller.gateway.getWalletSpendBreakdown(_sinceFor(range)),
+      EngineWalletSpendBreakdown.empty,
+    );
     if (!mounted || seq != _loadSeq) return;
     setState(() => _breakdown = data);
   }
@@ -112,19 +109,15 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             : L10nKey.settingsBudgetExportFilterJson,
       ),
       filterSpec: '*.$format',
-      writeToPath: (destPath) async {
-        try {
-          final payload = await widget.controller.gateway.exportWalletLedger(
-            _sinceFor(_range),
-            format,
-          );
-          await File(destPath).writeAsString(payload, flush: true);
-          return true;
-        } catch (e) {
-          widget.controller.noteNonFatal('export_wallet_ledger', e);
-          return false;
-        }
-      },
+      writeToPath: (destPath) =>
+          widget.controller.tryNonFatal('export_wallet_ledger', () async {
+            final payload = await widget.controller.gateway.exportWalletLedger(
+              _sinceFor(_range),
+              format,
+            );
+            await File(destPath).writeAsString(payload, flush: true);
+            return true;
+          }, false),
     );
     if (!mounted) return;
     if (outcome == SaveFileResult.saved) {
@@ -138,12 +131,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     }
   }
 
-  String _providerName(String providerId) {
-    for (final p in widget.controller.providers) {
-      if (p.id == providerId && p.name.isNotEmpty) return p.name;
-    }
-    return providerId;
-  }
+  String _providerName(String id) =>
+      widget.controller.providers
+          .where((p) => p.id == id && p.name.isNotEmpty)
+          .firstOrNull
+          ?.name ??
+      id;
 
   List<({String label, int requests, int tokens, int costMicros})> _activeRows(
     EngineWalletSpendBreakdown data,
@@ -176,25 +169,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     ];
   }
 
-  Widget _filterChip(
-    BistreLocalizationController l10n, {
-    required String keyName,
-    required L10nKey labelKey,
-    required L10nKey hintKey,
-    required String hintParam,
-    required bool selected,
-    required VoidCallback onSelected,
-  }) {
-    final label = l10n.t(labelKey);
-    return InkChip(
-      key: ValueKey<String>(keyName),
-      label: label,
-      tooltip: l10n.t(hintKey, {hintParam: label}),
-      selected: selected,
-      onSelected: onSelected,
-    );
-  }
-
   Widget _buildFilters(
     BistreLocalizationController l10n,
     String totalCostLabel,
@@ -208,6 +182,24 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       alignment: spread ? WrapAlignment.spaceBetween : WrapAlignment.start,
       children: children,
     );
+    Widget chip(
+      String key,
+      L10nKey labelKey,
+      L10nKey hintKey,
+      String param,
+      bool selected,
+      VoidCallback onSelected,
+    ) {
+      final label = l10n.t(labelKey);
+      return InkChip(
+        key: ValueKey<String>(key),
+        label: label,
+        tooltip: l10n.t(hintKey, {param: label}),
+        selected: selected,
+        onSelected: onSelected,
+      );
+    }
+
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
       child: Column(
@@ -216,14 +208,13 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           chipRow(spread: true, [
             chipRow([
               for (final r in SpendBreakdownRange.values)
-                _filterChip(
-                  l10n,
-                  keyName: r.keyName,
-                  labelKey: r.label,
-                  hintKey: L10nKey.settingsBudgetBreakdownRangeHint,
-                  hintParam: 'range',
-                  selected: _range == r,
-                  onSelected: () => _selectRange(r),
+                chip(
+                  r.keyName,
+                  r.label,
+                  L10nKey.settingsBudgetBreakdownRangeHint,
+                  'range',
+                  _range == r,
+                  () => _selectRange(r),
                 ),
             ]),
             WaxSealBadge(
@@ -235,14 +226,13 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           chipRow(spread: true, [
             chipRow([
               for (final g in SpendBreakdownGrouping.values)
-                _filterChip(
-                  l10n,
-                  keyName: g.keyName,
-                  labelKey: g.label,
-                  hintKey: L10nKey.settingsBudgetBreakdownGroupHint,
-                  hintParam: 'group',
-                  selected: _group == g,
-                  onSelected: () => setState(() => _group = g),
+                chip(
+                  g.keyName,
+                  g.label,
+                  L10nKey.settingsBudgetBreakdownGroupHint,
+                  'group',
+                  _group == g,
+                  () => setState(() => _group = g),
                 ),
             ]),
             chipRow([

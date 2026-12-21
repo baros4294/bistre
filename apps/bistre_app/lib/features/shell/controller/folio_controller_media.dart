@@ -93,42 +93,53 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const int _kCachedModelsFormatVersion = 1;
 
   Future<void> loadCachedModelsForProviders() async {
-    for (final p in catalog.providers) {
-      await ensureCachedModelsLoaded(p.id);
-    }
+    final seen = <String>{};
+    final missingIds = <String>[
+      for (final p in catalog.providers)
+        if (!catalog.modelsByProvider.containsKey(p.id) && seen.add(p.id)) p.id,
+    ];
+    if (missingIds.isEmpty) return;
+    var loadedAny = false;
+    await runBoundedConcurrency<String>(missingIds, (providerId) async {
+      if (session.disposed) return;
+      if (await _loadCachedModelsEntry(providerId)) loadedAny = true;
+    });
+    if (loadedAny && !session.disposed) notify(StoreMask.catalog);
   }
 
   Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (catalog.modelsByProvider.containsKey(providerId)) return;
-    await tryNonFatalVoid('cached_models_load', () async {
+    if (await _loadCachedModelsEntry(providerId) && !session.disposed) {
+      notify(StoreMask.catalog);
+    }
+  }
+
+  Future<bool> _loadCachedModelsEntry(String providerId) async {
+    if (catalog.modelsByProvider.containsKey(providerId)) return false;
+    return tryNonFatal('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
-      if (raw == null || raw.trim().isEmpty) return;
+      if (raw == null || raw.trim().isEmpty) return false;
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, Object?> ||
           decoded['v'] != _kCachedModelsFormatVersion ||
           decoded['models'] is! List<Object?>) {
-        return;
+        return false;
       }
-      final list = <EngineProviderModel>[];
-      for (final item in decoded['models']! as List<Object?>) {
-        if (item is Map<String, Object?>) {
-          final id = (item['id'] as String? ?? '').trim();
-          final name = (item['displayName'] as String? ?? '').trim();
-          if (id.isNotEmpty) {
-            list.add(
+      final list = <EngineProviderModel>[
+        for (final item in decoded['models']! as List<Object?>)
+          if (item case {'id': final String rawId})
+            if (rawId.trim() case final id when id.isNotEmpty)
               EngineProviderModel(
                 id: id,
-                displayName: name.isEmpty ? id : name,
+                displayName: switch (item['displayName']) {
+                  final String n when n.trim().isNotEmpty => n.trim(),
+                  _ => id,
+                },
               ),
-            );
-          }
-        }
-      }
-      if (list.isNotEmpty && !session.disposed) {
-        catalog.modelsByProvider[providerId] = list;
-        notify(StoreMask.catalog);
-      }
-    });
+      ];
+      if (list.isEmpty || session.disposed) return false;
+      catalog.modelsByProvider[providerId] = list;
+      return true;
+    }, false);
   }
 
   Future<void> saveCachedModels(
@@ -194,8 +205,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       );
       final count = await gateway.importThreadsJson(raw);
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
+      await refreshHealthAndStorageStats(this);
       showToast(L10nKey.toastImported);
       notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
       return count;
@@ -329,16 +339,20 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> loadAllAssistantTools() async {
-    for (final a in catalog.assistants) {
-      await tryNonFatalVoid('load_assistant_tools', () async {
-        final raw = await gateway.getKvMeta(
-          '${AssistantToolConfig.kvPrefix}${a.id}',
-        );
-        _setAssistantToolsEntry(a.id, AssistantToolConfig.fromJsonString(raw));
-      });
-    }
-  }
+  Future<void> loadAllAssistantTools() => runBoundedConcurrency<String>(
+    <String>[for (final a in catalog.assistants) a.id],
+    (assistantId) => tryNonFatalVoid('load_assistant_tools', () async {
+      if (session.disposed) return;
+      final raw = await gateway.getKvMeta(
+        '${AssistantToolConfig.kvPrefix}$assistantId',
+      );
+      if (session.disposed) return;
+      _setAssistantToolsEntry(
+        assistantId,
+        AssistantToolConfig.fromJsonString(raw),
+      );
+    }),
+  );
 
   Future<void> saveAssistantTools(
     String assistantId,
@@ -814,11 +828,10 @@ mixin FolioMediaMixin on FolioControllerBase {
     await BistreDesktopHost.stopMicCapture();
     await BistreDesktopHost.stopAudioPlayback();
     if (sid != null && sid != 'hands_free') {
-      try {
-        await gateway.stopLiveVoiceSession(sid);
-      } catch (e) {
-        noteNonFatal('stop_live_voice', e);
-      }
+      await tryNonFatalVoid(
+        'stop_live_voice',
+        () => gateway.stopLiveVoiceSession(sid),
+      );
     }
     _notifyVoice();
   }

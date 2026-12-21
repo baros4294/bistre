@@ -156,9 +156,9 @@ mixin FolioRunsMixin on FolioControllerBase {
     final entries = await tryNonFatal(
       'unread_restore',
       gateway.listUnreadDoneSummary,
-      null,
+      const <EngineUnreadDoneEntry>[],
     );
-    if (entries == null || session.disposed) return;
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -242,9 +242,9 @@ mixin FolioRunsMixin on FolioControllerBase {
     final waiting = await tryNonFatal(
       'pending_approvals',
       gateway.pendingToolApprovals,
-      null,
+      const <BistreEvent>[],
     );
-    if (waiting == null || session.disposed) return;
+    if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
           session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {

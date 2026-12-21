@@ -10,6 +10,58 @@ import '../../../platform/desktop_host.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 
+/// Maximum concurrent client-initiated IPC requests per controller batch.
+///
+/// Kept at 6 so client fan-out stays well below the 16-connection desktop
+/// `bistre-daemon` IPC cap (`docs/specs/11-performance-and-budgets.md`).
+const int kMaxClientIpcConcurrency = 6;
+
+/// Executes [task] across [items] with at most [maxConcurrency] in-flight calls.
+Future<void> runBoundedConcurrency<T>(
+  Iterable<T> items,
+  Future<void> Function(T item) task, {
+  int maxConcurrency = kMaxClientIpcConcurrency,
+}) async {
+  final list = items is List<T> ? items : items.toList(growable: false);
+  if (list.isEmpty) return;
+  final limit = maxConcurrency < 1
+      ? 1
+      : (maxConcurrency < list.length ? maxConcurrency : list.length);
+  var nextIndex = 0;
+  Future<void> worker() async {
+    while (nextIndex < list.length) {
+      await task(list[nextIndex++]);
+    }
+  }
+
+  await Future.wait<void>(
+    List<Future<void>>.generate(limit, (_) => worker(), growable: false),
+  );
+}
+
+/// Cancels active runs for [threadIds] with bounded concurrency and non-fatal logging.
+Future<void> cancelActiveRunsBounded(
+  FolioControllerBase ctrl,
+  Iterable<String> threadIds,
+  String logKey,
+) => runBoundedConcurrency<String>(
+  threadIds,
+  (id) => ctrl.gateway
+      .cancelActiveRun(id)
+      .then<void>((_) {}, onError: (Object e) => ctrl.noteNonFatal(logKey, e)),
+);
+
+/// Refreshes engine health and storage stats concurrently unless disposed.
+Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
+  final (health, stats) = await (
+    ctrl.gateway.getHealth(),
+    ctrl.gateway.getStorageStats(),
+  ).wait;
+  if (ctrl.session.disposed) return;
+  ctrl.session.health = health;
+  ctrl.catalog.storageStats = stats;
+}
+
 /// Shared KV-persistence rollback, error-toast reporting, and keyboard-image
 /// validation helpers used across `FolioController` mixins and the composer.
 Map<String, Object?>? decodeKvJsonMap(String? raw) {

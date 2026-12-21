@@ -28,20 +28,16 @@ class DraftBreakdownDebouncer {
     int seq,
     String? threadId,
     bool Function() isMounted,
-  ) async {
-    try {
-      final breakdown = await _controller.contextBreakdownWithDraft(text);
-      if (_disposed ||
-          !isMounted() ||
-          seq != _seq ||
-          _controller.activeThread?.id != threadId) {
-        return;
-      }
-      _controller.contextBreakdown.value = breakdown;
-    } catch (e) {
-      _controller.noteNonFatal('draft_context_breakdown', e);
+  ) => _controller.tryNonFatalVoid('draft_context_breakdown', () async {
+    final breakdown = await _controller.contextBreakdownWithDraft(text);
+    if (_disposed ||
+        !isMounted() ||
+        seq != _seq ||
+        _controller.activeThread?.id != threadId) {
+      return;
     }
-  }
+    _controller.contextBreakdown.value = breakdown;
+  });
 
   void dispose() {
     _disposed = true;

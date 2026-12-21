@@ -58,14 +58,11 @@ class DailySpendStrip extends StatelessWidget {
           SizedBox(
             height: 44,
             child: Row(
+              spacing: 4,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                for (var i = 0; i < days.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 4),
-                  Expanded(
-                    child: _buildBar(theme, l10n, days[i], maxCost, rtl),
-                  ),
-                ],
+                for (final row in days)
+                  Expanded(child: _buildBar(theme, l10n, row, maxCost, rtl)),
               ],
             ),
           ),

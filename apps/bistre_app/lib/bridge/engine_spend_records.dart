@@ -103,46 +103,17 @@ class EngineWalletSpendBreakdown {
   }
 }
 
-/// Wallet spend & ledger export RPC methods mixed into `FrbBistreEngineGateway`.
+/// Wallet ledger export RPC mixed into [FrbBistreEngineGateway].
 mixin FrbWalletRpcMixin {
-  Future<Object?> _w(String m, [List<Object?> p = const []]) async =>
-      jsonDecode(
-        await frb.rpcCall(
-          method: m,
-          paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-        ),
-      );
-
-  Future<int> getWalletDailySpendMicros() async =>
-      ((await _w('wallet_daily_spend_micros'))! as num).toInt();
-
-  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(
-    DateTime since,
-  ) async => [
-    for (final e
-        in (await _w('wallet_usage_by_purpose', [
-              since.toUtc().millisecondsSinceEpoch,
-            ]))!
-            as List<Object?>)
-      EnginePurposeUsage.fromJson(e! as Map<String, Object?>),
-  ];
-
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(
-    DateTime? since,
-  ) async => EngineWalletSpendBreakdown.fromJson(
-    (await _w('wallet_spend_breakdown', [
-          since?.toUtc().millisecondsSinceEpoch ?? 0,
-        ]))!
-        as Map<String, Object?>,
-  );
-
   Future<String> exportWalletLedger(DateTime? since, String format) async =>
-      (await _w('export_wallet_ledger', [
-            since?.toUtc().millisecondsSinceEpoch ?? 0,
-            format,
-          ]))!
+      jsonDecode(
+            await frb.rpcCall(
+              method: 'export_wallet_ledger',
+              paramsJson: jsonEncode([
+                since?.toUtc().millisecondsSinceEpoch ?? 0,
+                format,
+              ]),
+            ),
+          )!
           as String;
-
-  Future<int> getThreadSpendMicros(String threadId) async =>
-      ((await _w('thread_spend_micros', [threadId]))! as num).toInt();
 }
