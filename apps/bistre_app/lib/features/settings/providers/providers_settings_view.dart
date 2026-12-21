@@ -65,6 +65,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   int _advLoadEpoch = 0;
   bool _advLoaded = false;
   List<String> _storedKeys = const <String>[];
+  int _lastKeysRevision = -1;
   final Set<int> _revealedKeyIndices = <int>{};
   String _syncedName = '';
   String _syncedBaseUrl = '';
@@ -189,7 +190,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   void _onControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
-    if (_syncSelection()) setState(() {});
+    final changed = _syncSelection();
+    final rev = widget.controller.catalog.providerKeysRevision;
+    if (rev != _lastKeysRevision) {
+      _lastKeysRevision = rev;
+      if (_selectedId != null) {
+        unawaited(_reloadStoredKeys(_selectedId!));
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
@@ -792,7 +801,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeleteConfirmed: () async {
+              onDeleteConfirmed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {
@@ -801,7 +810,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                     _syncSelection();
                   });
                 }
-              },
+              }()),
             ),
           ],
         ),

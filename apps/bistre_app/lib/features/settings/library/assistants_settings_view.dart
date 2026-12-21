@@ -13,7 +13,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../providers/model_picker_field.dart';
-import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'assistant_icon_tile.dart';
@@ -792,10 +791,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               if (!_creating &&
                   _selectedId != null &&
                   ctrl.assistants.length > 1)
-                SettingsConfirmDelete.button(
-                  resetKey: _selectedId,
+                BistreTwoPressConfirmButton.labeled(
+                  key: ValueKey<String>('assistant_delete_$_selectedId'),
                   label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
                   confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+                  icon: BistreUiIcon.trash,
+                  iconSize: 13,
+                  compact: false,
                   onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
                 ),
             ],

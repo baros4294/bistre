@@ -459,13 +459,9 @@ class _ProviderModelConfigSubpageState
   List<TextEditingController> get _ctrls => _fields.ctrls;
   List<FocusNode> get _focus => _fields.focus;
   String _outputKind = '';
-  final List<L10nKey?> _fieldErrors = List<L10nKey?>.filled(_fieldCount, null);
+  final List<L10nKey?> _errors = List<L10nKey?>.filled(_fieldCount, null);
 
-  void _clearAllErrors() => _fieldErrors.fillRange(0, _fieldCount, null);
-
-  void _clearFieldError(int index) {
-    if (_fieldErrors[index] != null) setState(() => _fieldErrors[index] = null);
-  }
+  void _clearAllErrors() => _errors.fillRange(0, _errors.length, null);
 
   static const List<(String, L10nKey)> _outputKinds = <(String, L10nKey)>[
     ('', L10nKey.settingsModelOutputAuto),
@@ -569,22 +565,22 @@ class _ProviderModelConfigSubpageState
     if (!widget.configLoaded) return;
     final ctxLimit = parsePositiveSettingsInt(_ctrls[0].text);
     final outLimit = parsePositiveSettingsInt(_ctrls[1].text);
-    final nextErrors = List<L10nKey?>.filled(_fieldCount, null);
-    if (ctxLimit == null) nextErrors[0] = L10nKey.settingsModelInvalidLimit;
-    if (outLimit == null) nextErrors[1] = L10nKey.settingsModelInvalidLimit;
+    final errs = List<L10nKey?>.filled(_errors.length, null);
+    if (ctxLimit == null) errs[0] = L10nKey.settingsModelInvalidLimit;
+    if (outLimit == null) errs[1] = L10nKey.settingsModelInvalidLimit;
     for (var i = 2; i < _fieldCount; i++) {
       final raw = _ctrls[i].text.trim();
       if (raw.isNotEmpty && FolioController.parseUsdToMicros(raw) == null) {
-        nextErrors[i] = L10nKey.settingsModelInvalidPrice;
+        errs[i] = L10nKey.settingsModelInvalidPrice;
       }
     }
-    final firstBad = nextErrors.indexWhere((e) => e != null);
+    final firstBad = errs.indexWhere((e) => e != null);
     if (firstBad != -1) {
-      setState(() => _fieldErrors.setAll(0, nextErrors));
+      setState(() => _errors.setAll(0, errs));
       _focus[firstBad].requestFocus();
       return;
     }
-    if (_fieldErrors.any((e) => e != null)) setState(_clearAllErrors);
+    if (_errors.any((e) => e != null)) setState(_clearAllErrors);
     widget.onSaveOverride(
       ModelConfigOverride(
         contextLimit: ctxLimit!,
@@ -600,20 +596,19 @@ class _ProviderModelConfigSubpageState
     );
   }
 
-  Widget _fieldRow(
+  ProviderFieldRow _fieldRow(
     BistreLocalizationController l10n,
-    int index,
-    L10nKey labelKey,
-    L10nKey placeholderKey,
+    int i,
+    L10nKey label,
+    L10nKey ph,
   ) => ProviderFieldRow(
-    label: l10n.t(labelKey),
-    ctrl: _ctrls[index],
-    focus: _focus[index],
-    placeholder: l10n.t(placeholderKey),
-    errorText: _fieldErrors[index] == null
-        ? null
-        : l10n.t(_fieldErrors[index]!),
-    onChanged: (_) => _clearFieldError(index),
+    label: l10n.t(label),
+    ctrl: _ctrls[i],
+    focus: _focus[i],
+    placeholder: l10n.t(ph),
+    errorText: _errors[i] == null ? null : l10n.t(_errors[i]!),
+    onChanged: (_) =>
+        _errors[i] != null ? setState(() => _errors[i] = null) : null,
   );
 
   @override

@@ -271,11 +271,15 @@ void main() {
           ),
         );
         await t.pump();
-        expect(t.widget<QuillInput>(keyInput).hasError, isTrue);
-        expect(t.widget<QuillInput>(valInput).hasError, isTrue);
-        expect(_hasLiveRegion(find.text(reqErr)), isTrue);
+        expect(t.widget<QuillInput>(keyInput).errorText, reqErr);
+        expect(t.widget<QuillInput>(valInput).errorText, reqErr);
+        expect(_hasLiveRegion(_in(keyInput, find.text(reqErr))), isTrue);
 
         await t.enterText(_in(keyInput, find.byType(EditableText)), 'TOKEN');
+        await t.pump();
+        expect(t.widget<QuillInput>(keyInput).errorText, isNull);
+        expect(t.widget<QuillInput>(valInput).errorText, reqErr);
+        await t.enterText(_in(valInput, find.byType(EditableText)), 'secret');
         await t.pump();
         expect(find.text(reqErr), findsNothing);
 
@@ -526,7 +530,7 @@ void main() {
   );
 
   testWidgets(
-    'ProviderModelConfigSubpage marks invalid numeric fields per-field, focuses first invalid, and fits 320dp 200% RTL',
+    'ProviderShareImportCard and ProviderModelConfigSubpage bind inline errorText, focus first invalid, and fit 320dp 200% RTL',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -534,87 +538,72 @@ void main() {
         c.dispose();
         await gw.shutdown();
       });
-      await c.bootstrap('/tmp/bistre_model_cfg_test');
-      final provider = c.providers.first;
-      ModelConfigOverride? saved;
+      await c.bootstrap('/tmp/bistre_test');
+      final l = await pumpFresh(
+        t,
+        ProviderShareImportCard(controller: c, onImported: (_) {}),
+        size: const Size(720, 480),
+        settle: true,
+      );
+      final importBtn = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.providerImportAction),
+      );
+      final shareInput = find.byType(QuillInput).first;
+      await t.enterText(_in(shareInput, find.byType(EditableText)), 'bad');
+      await tapSettled(t, importBtn);
+      expect(t.widget<QuillInput>(shareInput).errorText, isNotNull);
+      expect(
+        _hasLiveRegion(find.text(t.widget<QuillInput>(shareInput).errorText!)),
+        isTrue,
+      );
+      await t.enterText(_in(shareInput, find.byType(EditableText)), 'next');
+      await t.pump();
+      expect(t.widget<QuillInput>(shareInput).errorText, isNull);
 
-      Widget wrap(
-        BistreLocalizationController l10n, {
-        double width = 720,
-        double scale = 1.0,
-      }) => MediaQuery(
-        data: MediaQueryData(
-          size: Size(width, 900),
-          textScaler: TextScaler.linear(scale),
-        ),
-        child: Directionality(
-          textDirection: l10n.textDirection,
-          child: BistreLocalizations(
-            controller: l10n,
-            child: BistreTheme(
-              data: BistreThemeData.warmSepia,
-              child: Overlay(
-                initialEntries: <OverlayEntry>[
-                  OverlayEntry(
-                    builder: (_) => FocusScope(
-                      autofocus: true,
-                      child: SingleChildScrollView(
-                        child: ProviderModelConfigSubpage(
-                          controller: c,
-                          provider: provider,
-                          modelId: kTestChatModel,
-                          config: const ModelConfigOverride(),
-                          onBack: () {},
-                          onSaveOverride: (cfg) => saved = cfg,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      ModelConfigOverride? saved;
+      final provider = c.providers.firstWhere((p) => p.id == 'openai');
+      final l2 = await pumpFresh(
+        t,
+        SingleChildScrollView(
+          child: ProviderModelConfigSubpage(
+            controller: c,
+            provider: provider,
+            modelId: kTestChatModel,
+            config: const ModelConfigOverride(),
+            onBack: () {},
+            onSaveOverride: (cfg) => saved = cfg,
           ),
         ),
+        size: const Size(720, 1400),
+        settle: true,
       );
-
-      final l10n = loadShellCatalogs();
-      await t.pumpWidget(wrap(l10n));
-      await t.pumpAndSettle();
-
-      final inputs = find.byType(QuillInput);
-      final editables = find.byType(EditableText);
+      final ctxInput = _quillWithLabel(l2.t(L10nKey.settingsModelContextLimit));
+      final replyInput = _quillWithLabel(l2.t(L10nKey.settingsModelReplyLimit));
+      final priceInput = _quillWithLabel(l2.t(L10nKey.settingsModelPriceInput));
+      await t.enterText(_in(ctxInput, find.byType(EditableText)), '0');
+      await t.enterText(_in(priceInput, find.byType(EditableText)), '-1');
       final saveBtn = find.widgetWithText(
         EngravedButton,
-        l10n.t(L10nKey.threadSave),
+        l2.t(L10nKey.threadSave),
       );
-      await t.enterText(editables.at(0), '0');
-      await t.enterText(editables.at(2), '-5');
       await tapVisible(t, saveBtn);
-
       expect(saved, isNull);
-      expect(t.widget<QuillInput>(inputs.at(0)).hasError, isTrue);
-      expect(t.widget<QuillInput>(inputs.at(1)).hasError, isFalse);
-      expect(t.widget<QuillInput>(inputs.at(2)).hasError, isTrue);
-      expect(
-        find.text(l10n.t(L10nKey.settingsModelInvalidLimit)),
-        findsOneWidget,
-      );
-      expect(
-        find.text(l10n.t(L10nKey.settingsModelInvalidPrice)),
-        findsOneWidget,
-      );
-      expect(t.widget<QuillInput>(inputs.at(0)).focusNode.hasFocus, isTrue);
+      expect(t.widget<QuillInput>(ctxInput).errorText, isNotNull);
+      expect(t.widget<QuillInput>(replyInput).errorText, isNull);
+      expect(t.widget<QuillInput>(priceInput).errorText, isNotNull);
+      expect(t.widget<QuillInput>(ctxInput).focusNode.hasFocus, isTrue);
 
-      // Editing field 0 clears only field 0; field 2 keeps its error.
-      await t.enterText(editables.at(0), '128000');
-      await t.pumpAndSettle();
-      expect(t.widget<QuillInput>(inputs.at(0)).hasError, isFalse);
-      expect(t.widget<QuillInput>(inputs.at(2)).hasError, isTrue);
+      await t.enterText(_in(ctxInput, find.byType(EditableText)), '128000');
+      await t.pump();
+      expect(t.widget<QuillInput>(ctxInput).errorText, isNull);
+      expect(t.widget<QuillInput>(priceInput).errorText, isNotNull);
 
       await tapVisible(t, saveBtn);
-      expect(t.widget<QuillInput>(inputs.at(2)).focusNode.hasFocus, isTrue);
-
-      await t.enterText(editables.at(2), '2.50');
+      expect(t.widget<QuillInput>(priceInput).focusNode.hasFocus, isTrue);
+      await t.enterText(_in(priceInput, find.byType(EditableText)), '2.50');
+      await t.pump();
+      expect(t.widget<QuillInput>(priceInput).errorText, isNull);
       await tapVisible(t, saveBtn);
       expect(saved?.contextLimit, 128000);
       expect(saved?.inputPerMillion, '2.50');

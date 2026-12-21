@@ -11,7 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_presets.dart';
@@ -520,10 +519,13 @@ List<Widget> buildProviderFooterActions({
             ),
           ),
         ),
-        SettingsConfirmDelete.button(
-          resetKey: provider.id,
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String>('provider_delete_${provider.id}'),
           label: l10n.t(L10nKey.providerDeleteButton),
           confirmLabel: l10n.t(L10nKey.providerDeleteConfirm),
+          icon: BistreUiIcon.trash,
+          iconSize: 13,
+          compact: false,
           onConfirmed: onDeleteConfirmed,
         ),
       ],

@@ -18,7 +18,6 @@ import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show UpdateTopBanner;
 import 'diagnostic_log_card.dart';
-import 'settings_confirm_delete.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
@@ -688,13 +687,14 @@ class _UpdatesStorageSettingsViewState
               if (ctrl.threads.isNotEmpty)
                 BistreSettingRow(
                   label: l10n.t(L10nKey.settingsStorageDeleteAllChats),
-                  trailing: SettingsConfirmDelete.button(
+                  trailing: BistreTwoPressConfirmButton.labeled(
                     label: l10n.t(L10nKey.sidebarClearAll),
                     confirmLabel: l10n.t(
                       L10nKey.sidebarClearAllConfirm,
                       <String, Object?>{'count': ctrl.threads.length},
                     ),
-                    compact: true,
+                    icon: BistreUiIcon.trash,
+                    iconSize: 13,
                     onConfirmed: () => unawaited(ctrl.clearAllThreads()),
                   ),
                 ),
@@ -703,13 +703,13 @@ class _UpdatesStorageSettingsViewState
                 anchorKey: 'updates.reset_settings',
                 label: l10n.t(L10nKey.settingsStorageResetSettings),
                 description: l10n.t(L10nKey.settingsStorageResetSettingsHint),
-                trailing: SettingsConfirmDelete.button(
+                trailing: BistreTwoPressConfirmButton.labeled(
                   label: l10n.t(L10nKey.settingsStorageResetSettingsAction),
                   confirmLabel: l10n.t(
                     L10nKey.settingsStorageResetSettingsConfirm,
                   ),
                   icon: BistreUiIcon.refresh,
-                  compact: true,
+                  iconSize: 13,
                   onConfirmed: () => unawaited(ctrl.resetUserSettings()),
                 ),
               ),
@@ -729,12 +729,13 @@ class _UpdatesStorageSettingsViewState
                         compact: true,
                         onPressed: () => unawaited(ctrl.cancelDataWipe()),
                       )
-                    : SettingsConfirmDelete.button(
+                    : BistreTwoPressConfirmButton.labeled(
                         label: l10n.t(L10nKey.settingsStorageEraseAction),
                         confirmLabel: l10n.t(
                           L10nKey.settingsStorageEraseConfirm,
                         ),
-                        compact: true,
+                        icon: BistreUiIcon.trash,
+                        iconSize: 13,
                         onConfirmed: () => unawaited(ctrl.requestDataWipe()),
                       ),
               ),

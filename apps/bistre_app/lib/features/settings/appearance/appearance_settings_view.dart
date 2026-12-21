@@ -529,7 +529,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                            crossAxisAlignment: _hexInvalid
+                                ? WrapCrossAlignment.start
+                                : WrapCrossAlignment.center,
                             children: [
                               BistreColorPickerButton(
                                 key: const ValueKey<String>(
@@ -574,11 +576,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                   semanticsLabel: l10n.t(
                                     L10nKey.settingsAppearanceCustomAccentHex,
                                   ),
-                                  hasError: _hexInvalid,
+                                  errorText: _hexInvalid
+                                      ? l10n.t(
+                                          L10nKey
+                                              .settingsAppearanceInvalidHexColor,
+                                        )
+                                      : null,
                                   maxLines: 1,
                                   submitOnEnter: false,
-                                  onChanged: (_) =>
-                                      setState(() => _hexInvalid = false),
+                                  onChanged: (_) => _hexInvalid
+                                      ? setState(() => _hexInvalid = false)
+                                      : null,
                                   onSubmitted: _applyCustomHex,
                                 ),
                               ),
@@ -591,12 +599,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                               ),
                             ],
                           ),
-                          if (_hexInvalid)
-                            SettingsInlineError(
-                              message: l10n.t(
-                                L10nKey.settingsAppearanceInvalidHexColor,
-                              ),
-                            ),
                         ],
                       ),
                     ),

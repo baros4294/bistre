@@ -14,7 +14,6 @@ import '../../../platform/desktop_host.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/workspace_hooks_card.dart';
-import '../shell/settings_confirm_delete.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart'
     show SettingsInputRow, buildSettingsEntityList;
@@ -507,10 +506,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                   unawaited(ctrl.createChatInProject(_selectedId));
                 },
               ),
-              SettingsConfirmDelete.button(
-                resetKey: _selectedId,
+              BistreTwoPressConfirmButton.labeled(
+                key: ValueKey<String>('project_delete_$_selectedId'),
                 label: l10n.t(L10nKey.settingsProjectsDelete),
                 confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
+                icon: BistreUiIcon.trash,
+                iconSize: 13,
+                compact: false,
                 onConfirmed: () => unawaited(_delete()),
               ),
             ],

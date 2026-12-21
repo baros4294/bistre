@@ -121,45 +121,40 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     required VoidCallback clearError,
     required VoidCallback onApply,
     Widget? extraAction,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  }) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    crossAxisAlignment: invalid
+        ? WrapCrossAlignment.start
+        : WrapCrossAlignment.center,
     children: [
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: math.min(
-              math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
-              textScaledWidth(context, 156),
-            ),
-            child: QuillInput(
-              controller: controller,
-              focusNode: focusNode,
-              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-              semanticsLabel: semanticsLabel,
-              hasError: invalid,
-              maxLines: 1,
-              compact: compact,
-              submitOnEnter: false,
-              onChanged: (_) => clearError(),
-              onSubmitted: onApply,
-            ),
-          ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-            primary: primaryApply,
-            compact: true,
-            onPressed: onApply,
-          ),
-          ?extraAction,
-        ],
-      ),
-      if (invalid)
-        SettingsInlineError(
-          message: l10n.t(L10nKey.settingsBudgetInvalidAmount),
+      SizedBox(
+        width: math.min(
+          math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
+          textScaledWidth(context, 156),
         ),
+        child: QuillInput(
+          controller: controller,
+          focusNode: focusNode,
+          placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+          semanticsLabel: semanticsLabel,
+          errorText: invalid
+              ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+              : null,
+          maxLines: 1,
+          compact: compact,
+          submitOnEnter: false,
+          onChanged: (_) => clearError(),
+          onSubmitted: onApply,
+        ),
+      ),
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+        primary: primaryApply,
+        compact: true,
+        onPressed: onApply,
+      ),
+      ?extraAction,
     ],
   );
 

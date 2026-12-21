@@ -13,6 +13,7 @@ import 'package:bistre_app/features/settings/providers/spend_breakdown_section.d
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -422,7 +423,7 @@ void main() {
   );
 
   testWidgets(
-    'MCP server add form marks Name and URL/Command per-field, focuses first invalid, and clears on edit',
+    'MCP server add form and import dialog bind per-field errors, focus first invalid, and clear on edit',
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
@@ -445,23 +446,20 @@ void main() {
               w is QuillInput &&
               w.semanticsLabel == s.t(L10nKey.settingsAgentMcpUrlLabel),
         );
-        expect(t.widget<QuillInput>(nameInput).hasError, isTrue);
-        expect(t.widget<QuillInput>(urlInput).hasError, isTrue);
         expect(
-          find.text(s.t(L10nKey.settingsAgentMcpNameRequired)),
-          findsOneWidget,
+          t.widget<QuillInput>(nameInput).errorText,
+          s.t(L10nKey.settingsAgentMcpNameRequired),
         );
-        expect(find.text(s.t(L10nKey.settingsAgentInvalidUrl)), findsOneWidget);
         expect(
-          find.text(s.t(L10nKey.diagValidationInvalidInput)),
-          findsNothing,
+          t.widget<QuillInput>(urlInput).errorText,
+          s.t(L10nKey.settingsAgentInvalidUrl),
         );
         expect(t.widget<QuillInput>(nameInput).focusNode.hasFocus, isTrue);
 
         await t.enterText(_in(nameInput, find.byType(EditableText)), 'Docs');
         await t.pumpAndSettle();
-        expect(t.widget<QuillInput>(nameInput).hasError, isFalse);
-        expect(t.widget<QuillInput>(urlInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(nameInput).errorText, isNull);
+        expect(t.widget<QuillInput>(urlInput).errorText, isNotNull);
 
         await tapSettled(t, addBtn);
         expect(t.widget<QuillInput>(urlInput).focusNode.hasFocus, isTrue);
@@ -472,10 +470,12 @@ void main() {
         await tapSettled(t, addBtn);
         expect(c.mcpServers.length, 1);
 
+        await tapSettled(t, addBtn);
         await tapSettled(
           t,
           _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
         );
+        expect(t.widget<QuillInput>(nameInput).errorText, isNull);
         final cmdInput = find.byWidgetPredicate(
           (w) =>
               w is QuillInput &&
@@ -488,10 +488,39 @@ void main() {
         );
         await tapSettled(t, addBtn);
         expect(
-          find.text(s.t(L10nKey.settingsAgentMcpInvalidCmd)),
-          findsOneWidget,
+          t.widget<QuillInput>(cmdInput).errorText,
+          s.t(L10nKey.settingsAgentMcpInvalidCmd),
         );
         expect(t.widget<QuillInput>(cmdInput).focusNode.hasFocus, isTrue);
+
+        final importBtn = _in(
+          view,
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentImportMcpJson),
+          ),
+        );
+        await scrollSettingsTo(t, importBtn);
+        await tapSettled(t, importBtn);
+        final dlgInput = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.semanticsLabel == s.t(L10nKey.settingsAgentImportMcpJson),
+        );
+        await t.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
+        await tapSettled(
+          t,
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentMcpImportAction),
+          ),
+        );
+        expect(t.widget<QuillInput>(dlgInput).errorText, isNotNull);
+        await t.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
+        await t.pump();
+        expect(t.widget<QuillInput>(dlgInput).errorText, isNull);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
       });
     },
   );
@@ -509,17 +538,16 @@ void main() {
         });
       await withShell(t, gw: gw, (s) async {
         await openSettingsTab(t, s.controller, SettingsTab.agent);
-        final view = find.byType(MemorySkillsSettingsView);
-        final addBtn = _in(
-          view,
+        final memView = find.byType(MemorySkillsSettingsView);
+        final schedAdd = _in(
+          memView,
           find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.automationsAddAction),
           ),
         );
-        await scrollSettingsTo(t, addBtn);
-
-        await tapSettled(t, addBtn);
+        await scrollSettingsTo(t, schedAdd);
+        await tapSettled(t, schedAdd);
         final schedInput = find.byWidgetPredicate(
           (w) =>
               w is QuillInput &&
@@ -530,15 +558,13 @@ void main() {
               w is QuillInput &&
               w.semanticsLabel == s.t(L10nKey.automationsPromptLabel),
         );
-        expect(t.widget<QuillInput>(schedInput).hasError, isTrue);
-        expect(t.widget<QuillInput>(promptInput).hasError, isTrue);
         expect(
-          find.text(s.t(L10nKey.automationsScheduleRequired)),
-          findsOneWidget,
+          t.widget<QuillInput>(schedInput).errorText,
+          s.t(L10nKey.automationsScheduleRequired),
         );
         expect(
-          find.text(s.t(L10nKey.automationsPromptRequired)),
-          findsOneWidget,
+          t.widget<QuillInput>(promptInput).errorText,
+          s.t(L10nKey.automationsPromptRequired),
         );
         expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
 
@@ -547,18 +573,17 @@ void main() {
           'bad expr',
         );
         await t.pumpAndSettle();
-        expect(t.widget<QuillInput>(schedInput).hasError, isFalse);
-        expect(t.widget<QuillInput>(promptInput).hasError, isTrue);
+        expect(t.widget<QuillInput>(schedInput).errorText, isNull);
+        expect(t.widget<QuillInput>(promptInput).errorText, isNotNull);
 
         await t.enterText(
           _in(promptInput, find.byType(EditableText)),
           'Summarize',
         );
-        await tapSettled(t, addBtn);
-        expect(t.widget<QuillInput>(schedInput).hasError, isTrue);
+        await tapSettled(t, schedAdd);
         expect(
-          find.text(s.t(L10nKey.automationsInvalidSchedule)),
-          findsOneWidget,
+          t.widget<QuillInput>(schedInput).errorText,
+          s.t(L10nKey.automationsInvalidSchedule),
         );
         expect(t.widget<QuillInput>(schedInput).focusNode.hasFocus, isTrue);
       });

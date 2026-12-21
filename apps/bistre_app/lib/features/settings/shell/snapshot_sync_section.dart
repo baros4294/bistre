@@ -10,7 +10,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_confirm_delete.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'snapshot_sync_controller.dart';
@@ -335,16 +334,14 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           ),
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
-        SettingsConfirmDelete.button(
+        BistreTwoPressConfirmButton.labeled(
           key: const Key('sync.pull'),
-          resetKey: _backend,
           label: l10n.t(L10nKey.settingsSyncPull),
           confirmLabel: l10n.t(L10nKey.settingsSyncPullConfirm),
           icon: BistreUiIcon.download,
-          compact: true,
-          onConfirmed: _sync.busy || ctrl.hasAnyActiveRun
-              ? null
-              : () => unawaited(_pull()),
+          iconSize: 13,
+          enabled: !(_sync.busy || ctrl.hasAnyActiveRun),
+          onConfirmed: () => unawaited(_pull()),
         ),
       ],
     ),
