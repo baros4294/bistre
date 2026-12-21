@@ -9,10 +9,13 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
+import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -610,6 +613,88 @@ void main() {
               as Border;
       expect(after.top.color, theme.accentBrass);
       expect(after.top.width, 2);
+    },
+  );
+
+  testWidgets(
+    'InlineTitleEditor and FolioSidebar restore focus after rename commit and cancel without stealing blur focus',
+    (t) async {
+      await withShell(t, (s) async {
+        Finder inWidget<W>(Finder m) =>
+            find.descendant(of: find.byType(W), matching: m);
+        final headerBtn = inWidget<InlineTitleEditor>(
+          find.byType(HeaderPressable),
+        );
+        bool? headerFocused() =>
+            t.widget<HeaderPressable>(headerBtn).focusNode?.hasFocus;
+        await tapSettled(t, headerBtn);
+        await t.enterText(
+          inWidget<InlineTitleEditor>(find.byType(EditableText)),
+          'Renamed Header',
+        );
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pumpAndSettle();
+        expect(
+          (s.controller.activeThread?.title, headerFocused()),
+          ('Renamed Header', true),
+        );
+
+        await tapSettled(t, headerBtn);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(headerFocused(), isTrue);
+
+        await tapSettled(t, headerBtn);
+        final composer = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        await tapSettled(t, composer);
+        expect(
+          (
+            t.widget<EditableText>(composer).focusNode.hasFocus,
+            headerFocused(),
+          ),
+          (true, false),
+        );
+
+        final sidebarTile = inWidget<FolioSidebar>(find.byType(ThreadListTile));
+        bool? tileFocused() =>
+            t.widget<ThreadListTile>(sidebarTile.first).focusNode?.hasFocus;
+        t.widget<ThreadListTile>(sidebarTile.first).focusNode?.requestFocus();
+        await t.pumpAndSettle();
+        Future<void> startSidebarRename() async {
+          await tapSettled(
+            t,
+            find.descendant(
+              of: sidebarTile.first,
+              matching: iconButtonByLabel(s.t(L10nKey.shellHeaderChatActions)),
+            ),
+          );
+          await tapSettled(t, find.text(s.t(L10nKey.threadRename)));
+        }
+
+        await startSidebarRename();
+        await t.enterText(
+          inWidget<FolioSidebar>(find.byType(EditableText)).last,
+          'Sidebar Renamed',
+        );
+        await tapSettled(
+          t,
+          inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadSave))),
+        );
+        expect(
+          (s.controller.activeThread?.title, tileFocused()),
+          ('Sidebar Renamed', true),
+        );
+
+        await startSidebarRename();
+        await tapSettled(
+          t,
+          inWidget<FolioSidebar>(iconButtonByLabel(s.t(L10nKey.threadCancel))),
+        );
+        expect(tileFocused(), isTrue);
+      });
     },
   );
 }

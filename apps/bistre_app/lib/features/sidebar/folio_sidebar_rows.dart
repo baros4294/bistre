@@ -22,6 +22,20 @@ const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut =
       SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
     };
 
+Widget _rowActionBtn(
+  BistreUiIcon icon,
+  String label,
+  VoidCallback? onPressed, {
+  Color? color,
+}) => BistreIconButton(
+  icon: icon,
+  size: 13,
+  dimension: 24,
+  color: color,
+  semanticsLabel: label,
+  onPressed: onPressed,
+);
+
 Widget _sidebarRowFrame(
   BistreThemeData theme, {
   required bool isSelected,
@@ -31,6 +45,7 @@ Widget _sidebarRowFrame(
   required VoidCallback onTap,
   required Widget leading,
   required List<Widget> actions,
+  FocusNode? focusNode,
   Widget? restBadge,
   bool hideActions = false,
 }) => BistreActionRow(
@@ -59,6 +74,7 @@ Widget _sidebarRowFrame(
           children: [
             Expanded(
               child: BistreInteractive(
+                focusNode: focusNode,
                 selected: isSelected,
                 showDefaultFocusRing: false,
                 semanticsLabel: semanticsLabel,
@@ -163,21 +179,17 @@ class AssistantListTile extends StatelessWidget {
           ],
         ),
         actions: [
-          BistreIconButton(
-            icon: BistreUiIcon.edit,
-            size: 13,
-            dimension: 24,
-            semanticsLabel: l10n.t(L10nKey.settingsAssistantsEditTitle),
-            onPressed: onEdit,
+          _rowActionBtn(
+            BistreUiIcon.edit,
+            l10n.t(L10nKey.settingsAssistantsEditTitle),
+            onEdit,
           ),
           if (canDelete && onDelete != null)
-            BistreIconButton(
-              icon: BistreUiIcon.trash,
-              size: 13,
-              dimension: 24,
+            _rowActionBtn(
+              BistreUiIcon.trash,
+              l10n.t(L10nKey.settingsAssistantsDeleteAction),
+              onDelete,
               color: theme.inkMuted,
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-              onPressed: onDelete,
             ),
         ],
         restBadge: isSelected
@@ -207,6 +219,7 @@ class ThreadListTile extends StatefulWidget {
     this.confirmBeforeDelete = false,
     this.onCancelDelete,
     this.reduceMotionOverride = false,
+    this.focusNode,
     this.selectionMode = false,
     this.isChecked = false,
   });
@@ -229,6 +242,7 @@ class ThreadListTile extends StatefulWidget {
   final bool confirmBeforeDelete;
   final VoidCallback? onCancelDelete;
   final bool reduceMotionOverride;
+  final FocusNode? focusNode;
   final bool selectionMode;
   final bool isChecked;
 
@@ -265,6 +279,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
           valueListenable: _menu.openListenable,
           builder: (_, menuOpen, _) => _sidebarRowFrame(
             theme,
+            focusNode: widget.focusNode,
             isSelected: widget.selectionMode
                 ? widget.isChecked
                 : widget.isSelected,
