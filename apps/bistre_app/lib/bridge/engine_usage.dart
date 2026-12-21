@@ -33,34 +33,15 @@ class NodeUsageMeta {
     this.editedFrom = '',
   });
 
-  final String providerId;
-  final String providerName;
-  final String iconSlug;
-  final String modelId;
-  final int inputTokens;
-  final int outputTokens;
-  final int cachedInputTokens;
-  final int cacheCreationInputTokens;
-  final int reasoningTokens;
-  final int firstTokenMs;
-  final int firstVisibleMs;
-  final bool usageEstimated;
-  final int costMicros;
-  final bool costKnown;
-  final bool cancelled;
-  final String thinkingText;
-  final int thinkingDurationMs;
-  final int elapsedMs;
-  final int decodeMs;
-  final int decodeTokens;
-  final bool decodeTokensNet;
-  final int generatedOutputTokens;
-  final int outputChunks;
-  final String requestId;
+  final String providerId, providerName, iconSlug, modelId, thinkingText;
+  final String requestId, editedFrom;
+  final int inputTokens, outputTokens, cachedInputTokens;
+  final int cacheCreationInputTokens, reasoningTokens, firstTokenMs;
+  final int firstVisibleMs, costMicros, thinkingDurationMs, elapsedMs;
+  final int decodeMs, decodeTokens, generatedOutputTokens, outputChunks;
   final int compactedCount;
-  final bool goalCheck;
-  final bool bgTaskWakeup;
-  final String editedFrom;
+  final bool usageEstimated, costKnown, cancelled, decodeTokensNet;
+  final bool goalCheck, bgTaskWakeup;
 
   bool get hasTokens => inputTokens > 0 || outputTokens > 0;
   bool get hasThinking => thinkingText.trim().isNotEmpty;
@@ -149,22 +130,12 @@ class TurnUsageSummary {
     required this.firstVisibleMs,
   });
 
-  final int requestCount;
-  final int totalInputTokens;
-  final int totalOutputTokens;
-  final int totalCachedInputTokens;
-  final int totalCacheCreationInputTokens;
-  final int totalReasoningTokens;
-  final int totalCostMicros;
-  final bool allCostsKnown;
-  final bool anyEstimated;
-  final int totalElapsedMs;
-  final int totalDecodeMs;
-  final int totalDecodeTokens;
-  final bool totalDecodeTokensNet;
-  final int totalOutputChunks;
-  final int firstTokenMs;
-  final int firstVisibleMs;
+  final int requestCount, totalInputTokens, totalOutputTokens;
+  final int totalCachedInputTokens, totalCacheCreationInputTokens;
+  final int totalReasoningTokens, totalCostMicros, totalElapsedMs;
+  final int totalDecodeMs, totalDecodeTokens, totalOutputChunks;
+  final int firstTokenMs, firstVisibleMs;
+  final bool allCostsKnown, anyEstimated, totalDecodeTokensNet;
 
   bool get isMultiRequest => requestCount > 1;
 

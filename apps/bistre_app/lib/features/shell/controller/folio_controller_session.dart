@@ -387,6 +387,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     session.activeThreadId = thread.id;
     catalog.activeAssistantId = thread.assistantId;
     commitStore();
+    catalog.library.checkpointsSlot.succeed(thread.id);
     session.setPendingSteeringFor(thread.id, steering);
     session.chatState
       ..excluded = const <String>{}
@@ -457,13 +458,13 @@ mixin FolioSessionMixin on FolioControllerBase {
         draft: draft,
       ),
     );
-    if (hits != null && search.query == query) search.update(hits: hits);
+    if (hits != null && search.query == query) {
+      search.update(hits: hits, loading: false, clearError: true);
+    }
   }
 
   Future<void> selectThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     if (threadStore.activeThread?.id != target.id) {
       session.chatState.dictationSeq++;
@@ -505,9 +506,7 @@ mixin FolioSessionMixin on FolioControllerBase {
   });
 
   Future<void> togglePinThread(String threadId) async {
-    final target = threadStore.threads
-        .where((t) => t.id == threadId)
-        .firstOrNull;
+    final target = threadStore.findThread(threadId);
     if (target == null) return;
     await guardVoid(() async {
       final nextPinned = !target.isPinned;
