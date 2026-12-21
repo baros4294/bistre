@@ -592,7 +592,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            InkText.title(p.name, singleLine: true),
+                            SettingsPageHeader(
+                              title: p.name,
+                              role: InkTextRole.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             WaxSealBadge(
                               label: l10n.t(
                                 BistreStatusMark.providerStatusKey(
@@ -607,8 +612,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
                           ],
                         ),
                         const SizedBox(height: 2),
-                        InkText.caption(
+                        InkText(
                           p.baseUrl,
+                          role: InkTextRole.captionMeta,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),

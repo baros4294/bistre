@@ -35,9 +35,7 @@ class BistreScaffold extends StatelessWidget {
     required this.footer,
   });
 
-  final Widget header;
-  final Widget body;
-  final Widget footer;
+  final Widget header, body, footer;
 
   @override
   Widget build(BuildContext context) {
@@ -119,6 +117,7 @@ class InkText extends StatelessWidget {
     this.softWrap,
     this.textAlign,
     this.singleLine = false,
+    this.isHeader = false,
   });
 
   const InkText.caption(
@@ -131,6 +130,7 @@ class InkText extends StatelessWidget {
     this.softWrap,
     this.textAlign,
     this.singleLine = false,
+    this.isHeader = false,
   }) : role = InkTextRole.captionMeta;
 
   const InkText.label(
@@ -141,6 +141,7 @@ class InkText extends StatelessWidget {
     this.overflow,
     this.softWrap,
     this.singleLine = false,
+    this.isHeader = false,
   }) : role = InkTextRole.labelStrong,
        fontWeight = null,
        textAlign = null;
@@ -152,6 +153,7 @@ class InkText extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.singleLine = false,
+    this.isHeader = false,
   }) : role = InkTextRole.bodyCompact,
        fontWeight = null,
        softWrap = null,
@@ -162,6 +164,7 @@ class InkText extends StatelessWidget {
     super.key,
     this.color,
     this.singleLine = false,
+    this.isHeader = false,
   }) : role = InkTextRole.titleMedium,
        fontWeight = null,
        maxLines = null,
@@ -178,22 +181,26 @@ class InkText extends StatelessWidget {
   final bool? softWrap;
   final TextAlign? textAlign;
   final bool singleLine;
+  final bool isHeader;
 
   @override
-  Widget build(BuildContext context) => Text(
-    data,
-    style: resolveInkTextStyle(
-      role,
-      BistreTheme.of(context),
-      color: color,
-      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
-      fontWeight: fontWeight,
-    ),
-    maxLines: singleLine ? 1 : maxLines,
-    overflow: singleLine ? TextOverflow.ellipsis : overflow,
-    softWrap: softWrap,
-    textAlign: textAlign,
-  );
+  Widget build(BuildContext context) {
+    final text = Text(
+      data,
+      style: resolveInkTextStyle(
+        role,
+        BistreTheme.of(context),
+        color: color,
+        boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+        fontWeight: fontWeight,
+      ),
+      maxLines: singleLine ? 1 : maxLines,
+      overflow: singleLine ? TextOverflow.ellipsis : overflow,
+      softWrap: softWrap,
+      textAlign: textAlign,
+    );
+    return isHeader ? Semantics(header: true, child: text) : text;
+  }
 }
 
 /// 4. `EngravedButton`: Keyboard-focusable, zero-latency primary/secondary action button.
@@ -215,21 +222,13 @@ class EngravedButton extends StatefulWidget {
   });
 
   final String label;
-
-  /// A small mark after the label, such as the chevron of a picker that opens a list.
-  final Widget? trailing;
-
-  /// A fuller name when [label] is shortened (e.g. `Auto` for `Thinking: Auto`): screen
-  /// readers announce it and a hover hint shows it.
   final String? semanticsLabel;
+  final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary;
-  final bool destructive;
-  final Widget? leading;
+  final bool primary, destructive, compact;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
-  final bool compact;
   final bool? expanded;
 
   @override
@@ -453,20 +452,14 @@ class QuillInput extends StatefulWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final String semanticsLabel;
+  final String placeholder, semanticsLabel;
   final VoidCallback onSubmitted;
   final ValueChanged<String>? onChanged;
-  final int maxLines;
-  final int minLines;
-  final bool submitOnEnter;
-  final bool obscureText;
-  final bool frameless;
-  final bool compact;
+  final int maxLines, minLines;
+  final bool submitOnEnter, obscureText, frameless, compact, hasError;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
-  final bool hasError;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? trailing;
 

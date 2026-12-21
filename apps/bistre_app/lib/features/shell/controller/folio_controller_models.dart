@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/async_panel_state.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -155,7 +156,8 @@ class FolioChatActionState {
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
-  String filesThreadId = '';
+  final AsyncLoadSlot chatFilesSlot = AsyncLoadSlot();
+  final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];

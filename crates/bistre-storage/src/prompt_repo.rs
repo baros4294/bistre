@@ -11,11 +11,8 @@ use super::{
 const PROMPT_SELECT_BY_ID: &str = "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE id = ?1";
 
 fn read_prompt_template(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptTemplateRecord> {
-    let tags_raw: String = row.get(3)?;
-    let scope_raw: String = row.get(4)?;
-    let usage_raw: i64 = row.get(7)?;
-    let tags = serde_json::from_str::<Vec<String>>(&tags_raw).unwrap_or_else(|err| {
-        tracing::warn!(error = %err, "prompt_templates.tags_json malformed; defaulting to empty");
+    let tags = serde_json::from_str::<Vec<String>>(&row.get::<_, String>(3)?).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "prompt_templates.tags_json malformed; defaulting to empty");
         Vec::new()
     });
     Ok(PromptTemplateRecord {
@@ -23,10 +20,10 @@ fn read_prompt_template(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptTempl
         title: row.get(1)?,
         body: row.get(2)?,
         tags,
-        scope: PromptScope::parse(&scope_raw).unwrap_or(PromptScope::User),
+        scope: PromptScope::parse(&row.get::<_, String>(4)?).unwrap_or(PromptScope::User),
         is_builtin: row.get::<_, i64>(5)? != 0,
         is_hidden: row.get::<_, i64>(6)? != 0,
-        usage_count: u64::try_from(usage_raw.max(0)).unwrap_or(0),
+        usage_count: u64::try_from(row.get::<_, i64>(7)?.max(0)).unwrap_or(0),
         created_at_ms: row.get(8)?,
         updated_at_ms: row.get(9)?,
     })
@@ -98,15 +95,14 @@ impl StorageHandle {
     pub fn delete_prompt_template(&self, id: String) -> BistreResult<()> {
         self.write(move |conn| {
             let tx = immediate_tx(conn)?;
-            match query_is_builtin(&tx, &id)? {
-                None => return Err(BistreError::new(DiagnosticKey::StorageNotFound)),
-                Some(1) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "builtin_prompt_cannot_delete",
-                    ));
-                }
-                Some(_) => {}
+            let Some(is_builtin) = query_is_builtin(&tx, &id)? else {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            };
+            if is_builtin == 1 {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "builtin_prompt_cannot_delete",
+                ));
             }
             tx.execute("DELETE FROM prompt_templates WHERE id = ?1", params![id])
                 .map_err(map_sqlite_err)?;
@@ -123,13 +119,14 @@ impl StorageHandle {
         let now = now_unix_ms();
         self.write(move |conn| {
             let tx = immediate_tx(conn)?;
-            let updated = tx
+            if tx
                 .execute(
                     "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
                     params![id, i64::from(is_hidden), now],
                 )
-                .map_err(map_sqlite_err)?;
-            if updated == 0 {
+                .map_err(map_sqlite_err)?
+                == 0
+            {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             let saved = tx
@@ -144,11 +141,7 @@ impl StorageHandle {
     pub fn increment_prompt_template_usage(&self, id: String) -> BistreResult<()> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            conn.execute(
-                "UPDATE prompt_templates SET usage_count = usage_count + 1, updated_at_ms = ?2 WHERE id = ?1",
-                params![id, now],
-            )
-            .map_err(map_sqlite_err)?;
+            conn.execute("UPDATE prompt_templates SET usage_count = usage_count + 1, updated_at_ms = ?2 WHERE id = ?1", params![id, now]).map_err(map_sqlite_err)?;
             Ok(())
         })
     }

@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show immutable;
-
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -14,21 +12,7 @@ final RegExp _kPlaceholderRe = RegExp(
 );
 
 /// One unique `{{name}}` or `{{name|default}}` placeholder in a prompt template.
-@immutable
-class PromptVariableSpec {
-  const PromptVariableSpec({required this.name, this.defaultValue = ''});
-
-  final String name, defaultValue;
-
-  @override
-  bool operator ==(Object other) =>
-      other is PromptVariableSpec &&
-      other.name == name &&
-      other.defaultValue == defaultValue;
-
-  @override
-  int get hashCode => Object.hash(name, defaultValue);
-}
+typedef PromptVariableSpec = ({String name, String defaultValue});
 
 /// Extracts unique `{{name}}` / `{{name|default}}` placeholders in order of first appearance.
 List<PromptVariableSpec> extractPromptVariables(String body) {
@@ -43,8 +27,7 @@ List<PromptVariableSpec> extractPromptVariables(String body) {
     }
   }
   return List<PromptVariableSpec>.unmodifiable([
-    for (final e in defaults.entries)
-      PromptVariableSpec(name: e.key, defaultValue: e.value),
+    for (final e in defaults.entries) (name: e.key, defaultValue: e.value),
   ]);
 }
 

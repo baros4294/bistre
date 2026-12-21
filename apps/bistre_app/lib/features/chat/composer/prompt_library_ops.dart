@@ -61,11 +61,7 @@ extension FolioPromptLibraryOps on FolioControllerBase {
     Future<void> Function() op, {
     L10nKey? toast,
   }) async =>
-      (await _runPromptOp(() async {
-        await op();
-        return true;
-      }, toast: toast)) ??
-      false;
+      (await _runPromptOp(() => op().then((_) => true), toast: toast)) ?? false;
 
   Future<bool> deletePromptTemplate(
     String id, {
@@ -81,13 +77,13 @@ extension FolioPromptLibraryOps on FolioControllerBase {
       );
 
   Future<EnginePromptTemplate?> duplicatePromptTemplate(
-    EnginePromptTemplate src,
+    EnginePromptTemplate s,
   ) => savePromptTemplate(
     EnginePromptTemplate(
-      title: src.title,
-      body: src.body,
-      tags: src.tags,
-      scope: src.scope,
+      title: s.title,
+      body: s.body,
+      tags: s.tags,
+      scope: s.scope,
     ),
   );
 
@@ -96,9 +92,9 @@ extension FolioPromptLibraryOps on FolioControllerBase {
       await gateway.incrementPromptTemplateUsage(id);
       if (session.disposed) return;
       catalog.library.promptTemplates = List<EnginePromptTemplate>.unmodifiable(
-        <EnginePromptTemplate>[
+        [
           for (final p in catalog.library.promptTemplates)
-            if (p.id == id) p.copyWith(usageCount: p.usageCount + 1) else p,
+            p.id == id ? p.copyWith(usageCount: p.usageCount + 1) : p,
         ],
       );
       notify(StoreMask.catalog);

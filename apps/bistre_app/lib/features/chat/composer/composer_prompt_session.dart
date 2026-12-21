@@ -121,13 +121,13 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
     String? expectedThreadId,
     int? expectedDraftEpoch,
   }) {
-    final tc = widget.textController;
+    final tc = widget.textController, ctrl = widget.controller;
     if (!canApplyAsyncComposerInsert(
-      widget.controller,
+      ctrl,
       tc,
       () => mounted,
-      expectedThreadId ?? widget.controller.activeThread?.id,
-      expectedDraftEpoch ?? widget.controller.draftEpoch,
+      expectedThreadId ?? ctrl.activeThread?.id,
+      expectedDraftEpoch ?? ctrl.draftEpoch,
       requireEmpty: false,
     )) {
       return;
@@ -139,16 +139,17 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
       );
     } else {
       final v = tc.value;
-      final at = v.selection.isValid
-          ? v.selection
-          : TextSelection.collapsed(offset: v.text.length);
-      tc.value = v.replaced(at, resolved);
+      tc.value = v.replaced(
+        v.selection.isValid
+            ? v.selection
+            : TextSelection.collapsed(offset: v.text.length),
+        resolved,
+      );
     }
     widget.onTextInserted(tc.text);
     widget.focusNode.requestFocus();
-    if (promptId.isNotEmpty) {
-      unawaited(widget.controller.recordPromptTemplateUsage(promptId));
-    }
+    if (promptId.isNotEmpty)
+      unawaited(ctrl.recordPromptTemplateUsage(promptId));
   }
 
   @override

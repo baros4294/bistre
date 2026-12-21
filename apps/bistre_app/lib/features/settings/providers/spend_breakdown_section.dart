@@ -7,16 +7,36 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
+import '../../../design/primitives/folio_async_panel.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 
-enum SpendBreakdownRange { today, week, month, allTime }
+enum SpendBreakdownRange {
+  today(L10nKey.settingsBudgetBreakdownRangeToday, 'spend_range_today'),
+  week(L10nKey.settingsBudgetBreakdownRange7d, 'spend_range_7d'),
+  month(L10nKey.settingsBudgetBreakdownRange30d, 'spend_range_30d'),
+  allTime(L10nKey.settingsBudgetBreakdownRangeAll, 'spend_range_all');
 
-enum SpendBreakdownGrouping { model, provider, purpose }
+  const SpendBreakdownRange(this.labelKey, this.keyName);
+  final L10nKey labelKey;
+  final String keyName;
+}
+
+enum SpendBreakdownGrouping {
+  model(L10nKey.settingsBudgetBreakdownGroupModel, 'spend_group_model'),
+  provider(
+    L10nKey.settingsBudgetBreakdownGroupProvider,
+    'spend_group_provider',
+  ),
+  purpose(L10nKey.settingsBudgetBreakdownGroupPurpose, 'spend_group_purpose');
+
+  const SpendBreakdownGrouping(this.labelKey, this.keyName);
+  final L10nKey labelKey;
+  final String keyName;
+}
 
 /// On-demand settled spend breakdown by Model, Provider, or Purpose across Today, 7 days,
 /// 30 days, and All time inside Safety & Budget settings.
@@ -32,13 +52,14 @@ class SpendBreakdownSection extends StatefulWidget {
 class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   SpendBreakdownRange _range = SpendBreakdownRange.month;
   SpendBreakdownGrouping _group = SpendBreakdownGrouping.model;
-  EngineWalletSpendBreakdown? _breakdown;
+  AsyncPanelState<EngineWalletSpendBreakdown> _state =
+      const AsyncPanelState<EngineWalletSpendBreakdown>.loading();
   int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadRange(_range));
+    unawaited(_loadRange(_range, fromInit: true));
   }
 
   DateTime? _sinceFor(SpendBreakdownRange range) {
@@ -55,18 +76,43 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     };
   }
 
-  Future<void> _loadRange(SpendBreakdownRange range) async {
+  static bool _isEmptyBreakdown(EngineWalletSpendBreakdown data) =>
+      data.byModel.isEmpty &&
+      data.byProvider.isEmpty &&
+      data.byPurpose.isEmpty &&
+      data.totalCostMicros == 0;
+
+  Future<void> _loadRange(
+    SpendBreakdownRange range, {
+    bool fromInit = false,
+  }) async {
     final seq = ++_loadSeq;
-    EngineWalletSpendBreakdown data = EngineWalletSpendBreakdown.empty;
+    final prior = _state.dataOrNull;
+    final pendingState = prior != null
+        ? AsyncPanelState<EngineWalletSpendBreakdown>.refreshing(prior)
+        : const AsyncPanelState<EngineWalletSpendBreakdown>.loading();
+    if (!fromInit && mounted) {
+      setState(() => _state = pendingState);
+    } else {
+      _state = pendingState;
+    }
     try {
-      data = await widget.controller.gateway.getWalletSpendBreakdown(
+      final data = await widget.controller.gateway.getWalletSpendBreakdown(
         _sinceFor(range),
       );
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _state = _isEmptyBreakdown(data)
+            ? const AsyncPanelState<EngineWalletSpendBreakdown>.empty()
+            : AsyncPanelState<EngineWalletSpendBreakdown>.ready(data);
+      });
     } catch (e) {
       widget.controller.noteNonFatal('wallet_spend_breakdown', e);
+      if (!mounted || seq != _loadSeq) return;
+      setState(
+        () => _state = AsyncPanelState<EngineWalletSpendBreakdown>.error(e),
+      );
     }
-    if (!mounted || seq != _loadSeq) return;
-    setState(() => _breakdown = data);
   }
 
   void _selectRange(SpendBreakdownRange next) {
@@ -74,34 +120,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     setState(() => _range = next);
     unawaited(_loadRange(next));
   }
-
-  static L10nKey _rangeLabel(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => L10nKey.settingsBudgetBreakdownRangeToday,
-    SpendBreakdownRange.week => L10nKey.settingsBudgetBreakdownRange7d,
-    SpendBreakdownRange.month => L10nKey.settingsBudgetBreakdownRange30d,
-    SpendBreakdownRange.allTime => L10nKey.settingsBudgetBreakdownRangeAll,
-  };
-
-  static String _rangeKeyName(SpendBreakdownRange r) => switch (r) {
-    SpendBreakdownRange.today => 'spend_range_today',
-    SpendBreakdownRange.week => 'spend_range_7d',
-    SpendBreakdownRange.month => 'spend_range_30d',
-    SpendBreakdownRange.allTime => 'spend_range_all',
-  };
-
-  static L10nKey _groupLabel(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => L10nKey.settingsBudgetBreakdownGroupModel,
-    SpendBreakdownGrouping.provider =>
-      L10nKey.settingsBudgetBreakdownGroupProvider,
-    SpendBreakdownGrouping.purpose =>
-      L10nKey.settingsBudgetBreakdownGroupPurpose,
-  };
-
-  static String _groupKeyName(SpendBreakdownGrouping g) => switch (g) {
-    SpendBreakdownGrouping.model => 'spend_group_model',
-    SpendBreakdownGrouping.provider => 'spend_group_provider',
-    SpendBreakdownGrouping.purpose => 'spend_group_purpose',
-  };
 
   static L10nKey _purposeLabel(EngineSpendPurpose p) => switch (p) {
     EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
@@ -176,8 +194,10 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   Widget _buildFilters(
     BistreLocalizationController l10n,
     String totalCostLabel,
-  ) => BistreSpacing.steb(16, 12, 16, 12).pad(
-    Column(
+    WaxSealStatus badgeStatus,
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
@@ -193,8 +213,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 for (final r in SpendBreakdownRange.values)
                   _filterChip(
                     l10n,
-                    keyName: _rangeKeyName(r),
-                    labelKey: _rangeLabel(r),
+                    keyName: r.keyName,
+                    labelKey: r.labelKey,
                     hintKey: L10nKey.settingsBudgetBreakdownRangeHint,
                     hintParam: 'range',
                     selected: _range == r,
@@ -205,6 +225,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             WaxSealBadge(
               key: const ValueKey<String>('spend_breakdown_total_badge'),
               label: totalCostLabel,
+              status: badgeStatus,
             ),
           ],
         ),
@@ -216,8 +237,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             for (final g in SpendBreakdownGrouping.values)
               _filterChip(
                 l10n,
-                keyName: _groupKeyName(g),
-                labelKey: _groupLabel(g),
+                keyName: g.keyName,
+                labelKey: g.labelKey,
                 hintKey: L10nKey.settingsBudgetBreakdownGroupHint,
                 hintParam: 'group',
                 selected: _group == g,
@@ -229,50 +250,94 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     ),
   );
 
+  Widget _buildEmptyNote(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
+    child: InkText(
+      l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
+      role: InkTextRole.captionMeta,
+      color: theme.inkSecondary,
+    ),
+  );
+
+  Widget _buildRows(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool rtl,
+    EngineWalletSpendBreakdown data,
+  ) {
+    final rows = _activeRows(data, l10n, rtl);
+    if (rows.isEmpty) return _buildEmptyNote(theme, l10n);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          BistreSettingRow(
+            label: rows[i].label,
+            description: l10n.t(
+              L10nKey.settingsBudgetBreakdownRowMeta,
+              <String, Object?>{
+                'requests': rows[i].requests,
+                'tokens': l10n.compactCount(rows[i].tokens),
+              },
+            ),
+            trailing: InkText(
+              formatMicrosUsd(
+                rows[i].costMicros,
+                showSubCent: true,
+                isolateLtr: rtl,
+              ),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkPrimary,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rtl = l10n.textDirection == TextDirection.rtl;
-    final data = _breakdown ?? EngineWalletSpendBreakdown.empty;
-    final rows = _activeRows(data, l10n, rtl);
-    final totalCostLabel = formatMicrosUsd(
-      data.totalCostMicros,
-      showSubCent: true,
-      isolateLtr: rtl,
-    );
+    final (totalCostLabel, badgeStatus) = switch (_state) {
+      AsyncPanelLoading<EngineWalletSpendBreakdown>() ||
+      AsyncPanelError<EngineWalletSpendBreakdown>() => (
+        '--',
+        WaxSealStatus.neutral,
+      ),
+      AsyncPanelEmpty<EngineWalletSpendBreakdown>() => (
+        formatMicrosUsd(0, showSubCent: true, isolateLtr: rtl),
+        WaxSealStatus.ok,
+      ),
+      AsyncPanelReady<EngineWalletSpendBreakdown>(:final data) ||
+      AsyncPanelRefreshing<EngineWalletSpendBreakdown>(:final data) => (
+        formatMicrosUsd(
+          data.totalCostMicros,
+          showSubCent: true,
+          isolateLtr: rtl,
+        ),
+        WaxSealStatus.ok,
+      ),
+    };
 
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsBudgetBreakdownHeading),
       children: [
-        _buildFilters(l10n, totalCostLabel),
-        if (rows.isEmpty)
-          BistreLiveStatus.text(
-            l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-            color: theme.inkSecondary,
-            padding: BistreSpacing.steb(16, 4, 16, 14),
-            debounce: BistreLiveStatus.defaultDebounce,
-          )
-        else
-          for (final row in rows)
-            BistreSettingRow(
-              label: row.label,
-              description: l10n.t(
-                L10nKey.settingsBudgetBreakdownRowMeta,
-                <String, Object?>{
-                  'requests': row.requests,
-                  'tokens': l10n.compactCount(row.tokens),
-                },
-              ),
-              trailing: InkText.compact(
-                formatMicrosUsd(
-                  row.costMicros,
-                  showSubCent: true,
-                  isolateLtr: rtl,
-                ),
-                color: theme.inkPrimary,
-              ),
-            ),
+        _buildFilters(l10n, totalCostLabel, badgeStatus),
+        FolioAsyncPanel<EngineWalletSpendBreakdown>(
+          state: _state,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          emptyAnnouncement: l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
+          onRetry: () => unawaited(_loadRange(_range)),
+          emptyBuilder: (_) => _buildEmptyNote(theme, l10n),
+          builder: (_, data) => _buildRows(theme, l10n, rtl, data),
+        ),
       ],
     );
   }
@@ -317,8 +382,9 @@ class BudgetTodaySpendCard extends StatelessWidget {
                   const BistreIcon.accent(BistreUiIcon.shield),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: InkText.title(
-                      l10n.t(L10nKey.settingsBudgetTodaySpend),
+                    child: SettingsPageHeader(
+                      title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                      role: InkTextRole.titleMedium,
                     ),
                   ),
                 ],

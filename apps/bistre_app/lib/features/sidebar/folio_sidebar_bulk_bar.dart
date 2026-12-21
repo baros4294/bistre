@@ -101,15 +101,9 @@ class SidebarBulkActionBar extends StatelessWidget {
   });
 
   final int selectedCount;
-  final bool allVisibleSelected;
-  final bool allSelectedPinned;
-  final bool isConfirmingDelete;
+  final bool allVisibleSelected, allSelectedPinned, isConfirmingDelete;
   final bool hasVisibleThreads;
-  final VoidCallback onToggleSelectAll;
-  final VoidCallback onMove;
-  final VoidCallback onTogglePin;
-  final VoidCallback onDelete;
-  final VoidCallback onCancel;
+  final VoidCallback onToggleSelectAll, onMove, onTogglePin, onDelete, onCancel;
 
   @override
   Widget build(BuildContext context) {

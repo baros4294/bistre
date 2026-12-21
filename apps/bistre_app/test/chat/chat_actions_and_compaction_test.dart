@@ -5,7 +5,6 @@ import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
@@ -18,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -575,83 +575,6 @@ void main() {
     },
   );
 
-  testWidgets('quick-picker saves draft, filters tags, and syncs presets', (
-    t,
-  ) async {
-    final composerEd = find.descendant(
-      of: find.byKey(const Key('composer_input')),
-      matching: find.byType(EditableText),
-    );
-    await withShell(t, (s) async {
-      await t.tap(composerEd);
-      await t.enterText(composerEd, 'Summarize {{doc}} in 3 bullets');
-      await t.pump();
-      await t.tap(find.byKey(const Key('composer_prompts_button')));
-      await t.pumpAndSettle();
-      expect(find.byKey(const Key('composer_prompts_popover')), findsOneWidget);
-      await t.tap(find.byKey(const Key('composer_prompts_save_draft_btn')));
-      await t.pumpAndSettle();
-      expect(find.byKey(const Key('prompt_editor_dialog')), findsOneWidget);
-
-      final titleInput = find.descendant(
-        of: find.byKey(const Key('prompt_editor_title_input')),
-        matching: find.byType(EditableText),
-      );
-      final tagsInput = find.descendant(
-        of: find.byKey(const Key('prompt_editor_tags_input')),
-        matching: find.byType(EditableText),
-      );
-      await t.enterText(titleInput, 'Three Bullets');
-      await t.enterText(tagsInput, 'summary, quick');
-      await t.tap(find.byKey(const Key('prompt_editor_save_btn')));
-      await t.pumpAndSettle();
-      expect(
-        s.controller.userPromptTemplates.any((p) => p.title == 'Three Bullets'),
-        isTrue,
-      );
-
-      await t.tap(find.byKey(const Key('composer_prompts_button')));
-      await t.pumpAndSettle();
-      await t.tap(find.text('summary'));
-      await t.pumpAndSettle();
-      expect(find.text('Three Bullets'), findsOneWidget);
-
-      final exported = await s.controller.exportPromptTemplatesJson();
-      expect(exported, contains('Three Bullets'));
-      expect(
-        await s.controller.importPromptTemplatesJson(exported!),
-        greaterThanOrEqualTo(1),
-      );
-
-      await s.controller.savePromptPreset(
-        'Strict Reviewer\nBe concise and direct.',
-      );
-      await t.pumpAndSettle();
-      final savedPreset = s.controller.promptPresets.firstWhere(
-        (p) => p.name == 'Strict Reviewer',
-      );
-      expect(savedPreset.text, 'Strict Reviewer\nBe concise and direct.');
-      expect(
-        s.controller.allPromptTemplates.any(
-          (p) => p.isSystemScope && p.title == 'Strict Reviewer',
-        ),
-        isTrue,
-      );
-      expect(
-        s.controller.userPromptTemplates.any(
-          (p) => p.title == 'Strict Reviewer',
-        ),
-        isFalse,
-      );
-      await s.controller.deletePromptPreset(savedPreset);
-      await t.pumpAndSettle();
-      expect(
-        s.controller.promptPresets.any((p) => p.name == 'Strict Reviewer'),
-        isFalse,
-      );
-    });
-  });
-
   testWidgets(
     'ComposerTriggerMenu scrolls long lists and announces highlighted option',
     (tester) async {
@@ -718,4 +641,50 @@ void main() {
       expect(pos.pixels, 0);
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
 }

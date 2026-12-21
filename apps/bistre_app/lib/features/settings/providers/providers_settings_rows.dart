@@ -246,7 +246,10 @@ Widget buildProviderEmptyState(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      InkText.title(l10n.t(L10nKey.providerEmptyTitle)),
+      SettingsPageHeader(
+        title: l10n.t(L10nKey.providerEmptyTitle),
+        role: InkTextRole.titleMedium,
+      ),
       const SizedBox(height: 6),
       InkText.compact(
         l10n.t(L10nKey.providerEmptyBody),

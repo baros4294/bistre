@@ -3,6 +3,7 @@ import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
@@ -634,4 +635,69 @@ void main() {
       expect(builds, 1);
     },
   );
+
+  testWidgets('quick-picker saves draft, filters tags, and syncs presets', (
+    t,
+  ) async {
+    Finder ed(String key) => find.descendant(
+      of: find.byKey(Key(key)),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await t.tap(ed('composer_input'));
+      await t.enterText(ed('composer_input'), 'Summarize {{doc}} in 3 bullets');
+      await t.pump();
+      await t.tap(find.byKey(const Key('composer_prompts_button')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('composer_prompts_popover')), findsOneWidget);
+      await t.tap(find.byKey(const Key('composer_prompts_save_draft_btn')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('prompt_editor_dialog')), findsOneWidget);
+      await t.enterText(ed('prompt_editor_title_input'), 'Three Bullets');
+      await t.enterText(ed('prompt_editor_tags_input'), 'summary, quick');
+      await t.tap(find.byKey(const Key('prompt_editor_save_btn')));
+      await t.pumpAndSettle();
+      expect(
+        s.controller.userPromptTemplates.any((p) => p.title == 'Three Bullets'),
+        isTrue,
+      );
+      await t.tap(find.byKey(const Key('composer_prompts_button')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('summary'));
+      await t.pumpAndSettle();
+      expect(find.text('Three Bullets'), findsOneWidget);
+      final exported = await s.controller.exportPromptTemplatesJson();
+      expect(exported, contains('Three Bullets'));
+      expect(
+        await s.controller.importPromptTemplatesJson(exported!),
+        greaterThanOrEqualTo(1),
+      );
+      await s.controller.savePromptPreset(
+        'Strict Reviewer\nBe concise and direct.',
+      );
+      await t.pumpAndSettle();
+      final saved = s.controller.promptPresets.firstWhere(
+        (p) => p.name == 'Strict Reviewer',
+      );
+      expect(saved.text, 'Strict Reviewer\nBe concise and direct.');
+      expect(
+        s.controller.allPromptTemplates.any(
+          (p) => p.isSystemScope && p.title == 'Strict Reviewer',
+        ),
+        isTrue,
+      );
+      expect(
+        s.controller.userPromptTemplates.any(
+          (p) => p.title == 'Strict Reviewer',
+        ),
+        isFalse,
+      );
+      await s.controller.deletePromptPreset(saved);
+      await t.pumpAndSettle();
+      expect(
+        s.controller.promptPresets.any((p) => p.name == 'Strict Reviewer'),
+        isFalse,
+      );
+    });
+  });
 }

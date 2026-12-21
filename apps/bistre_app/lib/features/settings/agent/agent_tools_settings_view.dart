@@ -296,8 +296,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
-          BistreSpacing.sym(16, 16).pad(
-            Column(
+          Padding(
+            padding: const EdgeInsetsDirectional.all(16),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (ctrl.activeGitBranch.isNotEmpty) ...[
@@ -305,8 +306,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                 ],
                 if (ctrl.workspaceFolders.isEmpty)
-                  InkText.compact(
+                  InkText(
                     tr(L10nKey.settingsAgentNoFolders),
+                    role: InkTextRole.bodyCompact,
                     color: theme.inkMuted,
                   )
                 else
@@ -321,7 +323,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                             child: InkText(
                               folder,
                               role: InkTextRole.codeBlock,
-                              singleLine: true,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ),
@@ -530,7 +533,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       const BistreIcon.accent(BistreUiIcon.server),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: InkText.title(tr(L10nKey.settingsAgentMcpTitle)),
+                        child: SettingsPageHeader(
+                          title: tr(L10nKey.settingsAgentMcpTitle),
+                          role: InkTextRole.titleMedium,
+                        ),
                       ),
                       if (!narrowMcp) ...[
                         const SizedBox(width: 8),
@@ -706,46 +712,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     )
                   : null,
             ),
-          if (isAndroid) ...[
-            SettingsToggleRow(
-              anchorKey: 'agent.android_keep_ready',
-              label: tr(L10nKey.settingsSleepAndroidKeepReady),
-              description: tr(L10nKey.settingsSleepAndroidKeepReadyDesc),
-              value: ctrl.androidKeepReadyInBackground,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) =>
-                  unawaited(ctrl.setAndroidKeepReadyInBackground(v)),
-            ),
-            BistreSettingRow(
-              anchorKey: 'agent.android_battery',
-              label: tr(L10nKey.settingsSleepAndroidBattery),
-              trailing: ctrl.powerStatus.androidBatteryUnrestricted
-                  ? BistreStatusNote(
-                      label: tr(L10nKey.settingsSleepAndroidBatteryOk),
-                    )
-                  : compactBtn(
-                      L10nKey.settingsSleepAndroidBatteryAllow,
-                      () => unawaited(ctrl.requestAndroidBatteryUnrestricted()),
-                    ),
-            ),
-            for (final (show, lbl, btn, fn) in [
-              (
-                !ctrl.androidPowerState.notificationsEnabled,
-                L10nKey.settingsSleepAndroidNotifications,
-                L10nKey.settingsSleepAndroidNotificationsAllow,
-                () => unawaited(ctrl.requestAndroidNotificationPermission()),
-              ),
-              (
-                ctrl.androidPowerState.backgroundRestricted ||
-                    ctrl.androidPowerState.isStandbyRestricted,
-                L10nKey.settingsSleepAndroidBgRestricted,
-                L10nKey.settingsSleepAndroidOpenAppInfo,
-                () => unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
-              ),
-            ])
-              if (show)
-                BistreSettingRow(label: tr(lbl), trailing: compactBtn(btn, fn)),
-          ],
+          if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),
         ],
       ),
       if (isAndroid) ...[

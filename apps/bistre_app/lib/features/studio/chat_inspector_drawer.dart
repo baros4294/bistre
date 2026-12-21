@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_dropdown.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -34,9 +33,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   String? _syncedThreadId;
   int? _syncedChatCap;
 
-  bool _chatLimitInvalid = false;
-  bool _generationOpen = false;
-  bool _actionsOpen = false;
+  bool _chatLimitInvalid = false, _generationOpen = false, _actionsOpen = false;
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
@@ -64,14 +61,11 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     super.dispose();
   }
 
-  static int _numericOverrideCount(EngineThread? t) {
-    if (t == null) return 0;
-    var count = 0;
-    if (t.temperatureMilli != null) count++;
-    if (t.maxOutputTokens != null) count++;
-    if (t.topPMilli != null) count++;
-    return count;
-  }
+  static int _numericOverrideCount(EngineThread? t) => t == null
+      ? 0
+      : (t.temperatureMilli != null ? 1 : 0) +
+            (t.maxOutputTokens != null ? 1 : 0) +
+            (t.topPMilli != null ? 1 : 0);
 
   void _flushPendingPrompt() {
     _promptDebounce?.cancel();
@@ -176,48 +170,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     return (totalIn, totalOut, totalMicros, pinnedCount);
   }
 
-  Widget _buildProjectDropdown(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    EngineThread thread,
-  ) {
-    final selectedId = ctrl.projectOf(thread)?.id ?? '';
-    final options = <BistreDropdownOption<String>>[
-      BistreDropdownOption<String>(
-        value: '',
-        label: l10n.t(L10nKey.chatInspectorNoProject),
-      ),
-      for (final p in ctrl.projects)
-        BistreDropdownOption<String>(
-          value: p.id,
-          label: p.name,
-          leading: BistreUiIcon.folder.glyph(
-            13,
-            selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-          ),
-        ),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.caption(l10n.t(L10nKey.chatInspectorProject)),
-        const SizedBox(height: 6),
-        BistreDropdown<String>(
-          options: options,
-          selected: selectedId,
-          semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
-          alignStart: true,
-          expand: true,
-          minMenuWidth: 240,
-          onSelected: (id) => unawaited(
-            ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildGenerationSliders(
     BistreLocalizationController l10n,
     FolioController ctrl,
@@ -315,15 +267,18 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => BistreSpacing.steb(16, 10, 10, 10).pad(
-    Row(
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 10, 10),
+    child: Row(
       children: [
-        BistreUiIcon.sliders.glyph(15, theme.accentBrass),
+        BistreIcon(BistreUiIcon.sliders, size: 15, color: theme.accentBrass),
         const SizedBox(width: 8),
         Expanded(
-          child: InkText.label(
+          child: InkText(
             l10n.t(L10nKey.chatInspectorTitle),
+            role: InkTextRole.labelStrong,
             color: theme.inkPrimary,
+            isHeader: true,
           ),
         ),
         BistreIconButton(
@@ -383,9 +338,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                                 <String, Object?>{'count': pinnedCount},
                               ),
                               compact: true,
-                              leading: BistreUiIcon.pin.glyph(
-                                12,
-                                theme.accentBrass,
+                              leading: BistreIcon(
+                                BistreUiIcon.pin,
+                                size: 12,
+                                color: theme.accentBrass,
                               ),
                               onPressed: ctrl.togglePinnedPanel,
                             ),
@@ -396,11 +352,18 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         const SizedBox(height: 14),
                       ],
                       if (thread != null && ctrl.projects.isNotEmpty) ...[
-                        _buildProjectDropdown(theme, l10n, ctrl, thread),
+                        buildInspectorProjectDropdown(
+                          theme,
+                          l10n,
+                          ctrl,
+                          thread,
+                        ),
                         const SizedBox(height: 16),
                       ],
-                      InkText.caption(
+                      InkText(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
+                        role: InkTextRole.captionMeta,
+                        isHeader: true,
                       ),
                       const SizedBox(height: 6),
                       QuillInput(

@@ -13,23 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
 import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
-
-/// Section header with title and compact count badge for Studio Overview groups.
-Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    Row(
-      children: [
-        InkText.caption(title, color: theme.inkMuted),
-        const SizedBox(width: 6),
-        bistrePanel(
-          theme.bgCanvas,
-          radius: BistreRadius.full,
-          child: BistreSpacing.sym(
-            6,
-            1,
-          ).pad(InkText.caption('$count', color: theme.inkSecondary)),
-        ),
-      ],
-    );
+import 'studio_section_header.dart';
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -103,7 +87,7 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
+        studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         const SizedBox(height: 6),
         FolioSurface(
           tone: FolioTone.elevated,
@@ -331,7 +315,7 @@ class _StudioBackgroundTasksSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
@@ -461,7 +445,7 @@ class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionSubagents),
           subs.length,

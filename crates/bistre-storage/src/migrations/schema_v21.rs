@@ -32,10 +32,7 @@ builtin_concise_tldr\tConcise summary\tSummarize the key points in at most 5 sho
 
 /// Applies the `v20 -> v21` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(SCHEMA_V21_SQL).map_err(|err| {
-        tracing::error!(error = %err, "sqlite migration v20_to_v21 DDL failed");
-        map_sqlite_err(err)
-    })?;
+    tx.execute_batch(SCHEMA_V21_SQL).map_err(map_sqlite_err)?;
     let now = now_unix_ms();
     migrate_legacy_prompt_presets_tx(tx, now)?;
     seed_builtin_prompts_once_tx(tx, now)
@@ -75,36 +72,35 @@ fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreRes
         .take(MAX_MIGRATED_PRESETS)
         .enumerate()
     {
-        if !existing.insert((title.clone(), body.clone())) {
-            continue;
+        if existing.insert((title.clone(), body.clone())) {
+            let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
+            tx.execute(
+                "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
+                params![Uuid::now_v7().to_string(), title, body, ts],
+            )
+            .map_err(map_sqlite_err)?;
         }
-        let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
-        tx.execute(
-            "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
-            params![Uuid::now_v7().to_string(), title, body, ts],
-        )
-        .map_err(map_sqlite_err)?;
     }
     Ok(())
 }
 
 fn collect_preset_pairs(raw: &str, out: &mut Vec<(String, String)>) {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(trimmed) else {
-        tracing::warn!("skipping malformed legacy prompt_presets_json during v21 migration");
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw.trim()) else {
         return;
     };
-    for item in items.into_iter().take(MAX_MIGRATED_PRESETS) {
-        if let Some(obj) = item.as_object()
-            && let Some(name) = obj.get("name").and_then(Value::as_str).map(str::trim)
-            && let Some(text) = obj.get("text").and_then(Value::as_str).map(str::trim)
-            && !name.is_empty()
-            && !text.is_empty()
-        {
-            out.push((name.to_owned(), text.to_owned()));
+    for obj in items
+        .into_iter()
+        .take(MAX_MIGRATED_PRESETS)
+        .filter_map(|v| v.as_object().cloned())
+    {
+        let field = |k| {
+            obj.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
+        if let (Some(n), Some(t)) = (field("name"), field("text")) {
+            out.push((n.to_owned(), t.to_owned()));
         }
     }
 }
@@ -114,24 +110,20 @@ fn seed_builtin_prompts_once_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<
         return Ok(());
     }
     for (idx, line) in BUILTIN_STARTER_PROMPTS_TSV.lines().enumerate() {
-        let mut cols = line.split('\t');
-        let (Some(id), Some(title), Some(raw_body), Some(tags_json)) =
-            (cols.next(), cols.next(), cols.next(), cols.next())
-        else {
-            continue;
-        };
-        let body = raw_body.replace("\\n", "\n");
-        let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
-        tx.execute(
-            "INSERT OR IGNORE INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",
-            params![id, title, body, tags_json, ts],
-        )
-        .map_err(map_sqlite_err)?;
+        let parts: Vec<&str> = line.split('\t').collect();
+        if let [id, title, body, tags] = parts.as_slice() {
+            let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
+            tx.execute(
+                "INSERT OR IGNORE INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",
+                params![id, title, body.replace("\\n", "\n"), tags, ts],
+            )
+            .map_err(map_sqlite_err)?;
+        }
     }
     tx.execute(
         "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, '1')",
         params![KV_PROMPTS_SEEDED_KEY],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
+    .map_err(map_sqlite_err)
 }

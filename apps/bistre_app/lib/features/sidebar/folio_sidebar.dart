@@ -417,7 +417,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
             size: 22,
           ),
           const SizedBox(width: 9),
-          Expanded(child: InkText.title(l10n.t(L10nKey.appTitle))),
+          Expanded(
+            child: InkText.title(l10n.t(L10nKey.appTitle), isHeader: true),
+          ),
           BistreIconButton(
             icon: BistreUiIcon.newChat,
             size: 16,
@@ -517,14 +519,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
             isFirst ? 4 : 12,
             10,
             4,
-          ).pad(InkText.caption(l10n.t(labelKey), color: theme.inkMuted)),
+          ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
           ChatListProjectsHeader() => BistreSpacing.steb(10, 4, 0, 2).pad(
             Row(
               children: [
                 Expanded(
-                  child: InkText.caption(
+                  child: sidebarSectionHeader(
+                    theme,
                     l10n.t(L10nKey.settingsTabProjects),
-                    color: theme.inkMuted,
                   ),
                 ),
                 BistreIconButton(
