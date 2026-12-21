@@ -257,7 +257,7 @@ void main() {
     );
 
     testWidgets(
-      'HoverHint handles touch long-press linger and popover dismissal suppression',
+      'HoverHint persists touch long-press until outside tap and respects popover dismissal suppression',
       (tester) async {
         HoverHint.resetOverlaySuppression();
         addTearDown(HoverHint.resetOverlaySuppression);
@@ -282,7 +282,10 @@ void main() {
         await touch.up();
         await tester.pump();
         expect(tapped, isFalse);
-        await tester.pump(const Duration(milliseconds: 1850));
+        await tester.pump(const Duration(milliseconds: 1900));
+        expect(find.text('Send message'), findsOneWidget);
+        await tester.tapAt(const Offset(16, 16));
+        await tester.pump();
         expect(find.text('Send message'), findsNothing);
 
         final mouse = await createMouseAtOrigin(tester);
@@ -308,6 +311,82 @@ void main() {
         await mouse.moveTo(center + const Offset(10, 0));
         await tester.pump(const Duration(milliseconds: 650));
         expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'HoverHint reveals on Tab focus, dismisses on Escape before outer handlers, and bridges pointer onto tooltip',
+      (tester) async {
+        HoverHint.resetOverlaySuppression();
+        addTearDown(HoverHint.resetOverlaySuppression);
+        final btnFocus = FocusNode(debugLabel: 'hint_btn');
+        addTearDown(btnFocus.dispose);
+        var outerEscapeCount = 0;
+
+        await pumpFresh(
+          tester,
+          Shortcuts(
+            shortcuts: WidgetsApp.defaultShortcuts,
+            child: Actions(
+              actions: WidgetsApp.defaultActions,
+              child: FocusScope(
+                autofocus: true,
+                child: CallbackShortcuts(
+                  bindings: <ShortcutActivator, VoidCallback>{
+                    const SingleActivator(LogicalKeyboardKey.escape): () =>
+                        outerEscapeCount++,
+                  },
+                  child: Center(
+                    child: HoverHint(
+                      message: 'Inspect action',
+                      child: BistreInteractive(
+                        focusNode: btnFocus,
+                        semanticsLabel: 'Inspect action',
+                        onTap: () {},
+                        builder: (_, _, _) =>
+                            const SizedBox(width: 40, height: 40),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          size: const Size(800, 600),
+          settle: true,
+        );
+
+        await tester.tap(find.byType(BistreInteractive));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Inspect action'), findsNothing);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        expect(btnFocus.hasFocus, isTrue);
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.text('Inspect action'), findsNothing);
+        expect(btnFocus.hasFocus, isTrue);
+        expect(outerEscapeCount, 0);
+
+        btnFocus.unfocus();
+        await tester.pump();
+        final mouse = await createMouseAtOrigin(tester);
+        await mouse.moveTo(tester.getCenter(find.byType(BistreInteractive)));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await mouse.moveTo(tester.getCenter(find.text('Inspect action')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Inspect action'), findsOneWidget);
+
+        await mouse.moveTo(Offset.zero);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Inspect action'), findsNothing);
       },
     );
   });
