@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart'
@@ -240,13 +241,23 @@ class CodeChunkColumn extends StatelessWidget {
   const CodeChunkColumn({super.key});
 
   @override
-  Widget build(BuildContext context) => const Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: <Widget>[
-      _CompletedCodeChunks(),
-      RepaintBoundary(child: _LiveTailCodeChunk()),
-    ],
+  Widget build(BuildContext context) => LineSelection(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Semantics(
+          container: true,
+          child: const LineSelection(
+            appendOrder: true,
+            child: _CompletedCodeChunks(),
+          ),
+        ),
+        RepaintBoundary(
+          child: Semantics(container: true, child: const _LiveTailCodeChunk()),
+        ),
+      ],
+    ),
   );
 }
 
@@ -268,18 +279,14 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
       context,
       CodeBodyAspect.completed,
     ).completedChunks;
-    if (completed.isEmpty) {
-      _frozenBuckets.clear();
-      _lastCompletedRef = completed;
-      _lastCompletedLen = 0;
-      return const SizedBox.shrink();
-    }
-    if (!identical(_lastCompletedRef, completed) ||
+    if (completed.isEmpty ||
+        !identical(_lastCompletedRef, completed) ||
         completed.length < _lastCompletedLen) {
       _frozenBuckets.clear();
     }
     _lastCompletedRef = completed;
     _lastCompletedLen = completed.length;
+    if (completed.isEmpty) return const SizedBox.shrink();
 
     final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
     if (_frozenBuckets.length > fullBuckets) {
@@ -289,53 +296,49 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     while (_frozenBuckets.length < fullBuckets) {
       final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
       _frozenBuckets.add(
-        RepaintBoundary(
-          key: ValueKey<int>(_frozenBuckets.length),
-          child: _CodeChunkStack(
-            completedCount: _kChunksPerRepaintBucket,
-            textScaler: scaler,
-            children: completed.sublist(
-              start,
-              start + _kChunksPerRepaintBucket,
-            ),
-          ),
+        _buildBucket(
+          _frozenBuckets.length,
+          completed.sublist(start, start + _kChunksPerRepaintBucket),
+          scaler,
         ),
       );
     }
     final remStart = fullBuckets * _kChunksPerRepaintBucket;
-    final hasPartial = remStart < completed.length;
     return _CodeChunkStack(
       completedCount: _frozenBuckets.length,
       textScaler: scaler,
       children: <Widget>[
         ..._frozenBuckets,
-        if (hasPartial)
-          RepaintBoundary(
-            key: ValueKey<int>(fullBuckets),
-            child: _CodeChunkStack(
-              completedCount: completed.length - remStart,
-              textScaler: scaler,
-              children: completed.sublist(remStart),
-            ),
-          ),
+        if (remStart < completed.length)
+          _buildBucket(fullBuckets, completed.sublist(remStart), scaler),
       ],
     );
   }
+
+  Widget _buildBucket(int index, List<Widget> chunks, TextScaler scaler) =>
+      RepaintBoundary(
+        key: ValueKey<int>(index),
+        child: Semantics(
+          container: true,
+          child: LineSelection(
+            appendOrder: true,
+            child: _CodeChunkStack(
+              completedCount: chunks.length,
+              textScaler: scaler,
+              children: chunks,
+            ),
+          ),
+        ),
+      );
 }
 
 class _LiveTailCodeChunk extends StatelessWidget {
   const _LiveTailCodeChunk();
 
   @override
-  Widget build(BuildContext context) {
-    final completedVersion = CodeBodyScope.of(
-      context,
-      CodeBodyAspect.completed,
-    ).completedVersion;
-    final tail = CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget;
-    if (tail == null) return const SizedBox.shrink();
-    return KeyedSubtree(key: ValueKey<int>(completedVersion), child: tail);
-  }
+  Widget build(BuildContext context) =>
+      CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget ??
+      const SizedBox.shrink();
 }
 
 class _CodeChunkStack extends MultiChildRenderObjectWidget {

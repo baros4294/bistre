@@ -3,7 +3,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/layout/line_selection.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -169,10 +168,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       final headerSurface = theme.bgSurface;
       const codePad = EdgeInsetsDirectional.fromSTEB(14, 12, 18, 12);
       // Chunk rows paint without their newline; copying puts it back.
-      const codeText = LineSelection(
-        appendOrder: true,
-        child: CodeChunkColumn(),
-      );
+      const codeText = CodeChunkColumn();
       // Source code is always left-to-right even inside RTL Arabic conversations.
       // Right-click menu exposes the same actions as the code card header.
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the

@@ -587,5 +587,29 @@ void main() {
         clearSyntaxHighlightCaches();
       },
     );
+
+    test('resolveCodeBaseStyle caches per theme and invalidates on theme change or cache clear', () {
+      clearSyntaxHighlightCaches();
+      const light = BistreThemeData.warmSepia;
+      const dark = BistreThemeData.warmDark;
+
+      final lightFirst = resolveCodeBaseStyle(light);
+      final lightSecond = resolveCodeBaseStyle(light);
+      expect(identical(lightFirst, lightSecond), isTrue);
+
+      final span = highlightCodeSpans('let x = 1;', light, language: 'rust');
+      expect(identical(span.style, lightFirst), isTrue);
+
+      final darkFirst = resolveCodeBaseStyle(dark);
+      final darkSecond = resolveCodeBaseStyle(dark);
+      expect(darkFirst.color, isNot(lightFirst.color));
+      expect(identical(darkFirst, darkSecond), isTrue);
+
+      clearSyntaxHighlightCaches();
+      final lightAfterClear = resolveCodeBaseStyle(light);
+      expect(identical(lightAfterClear, lightFirst), isFalse);
+      expect(lightAfterClear, lightFirst);
+      clearSyntaxHighlightCaches();
+    });
   });
 }
