@@ -5,10 +5,9 @@
 //! `system`-scoped rows, and seeds curated built-in `user` starter templates once.
 
 use std::collections::HashSet;
-use std::path::Path;
 
 use bistre_protocol::BistreResult;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -80,11 +79,6 @@ const BUILTIN_STARTER_PROMPTS: [(&str, &str, &str, &str); 8] = [
         r#"["summary"]"#,
     ),
 ];
-
-/// Runs the idempotent `v20 -> v21` migration step when `PRAGMA user_version < 21`.
-pub(crate) fn apply_if_needed(conn: &mut Connection, db_path: &Path) -> BistreResult<()> {
-    crate::schema::run_tx_migration(conn, db_path, 21, "v20_to_v21", apply_v20_to_v21_tx)
-}
 
 /// Applies the `v20 -> v21` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {

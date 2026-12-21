@@ -6,24 +6,10 @@
 //! - Rebuilds FTS5 `UPDATE` triggers (`nodes_au`, `nodes_tri_au`) guarded with
 //!   `WHEN OLD.content IS NOT NEW.content`.
 
-use std::path::Path;
-
 use bistre_protocol::BistreResult;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::OptionalExtension;
 
 use crate::durability::{fts_table_exists, map_sqlite_err};
-
-/// Runs the `v15 -> v16` migration step inside `run_tx_migration` when `current_v < 16`.
-pub(crate) fn apply_if_needed(
-    conn: &mut Connection,
-    db_path: &Path,
-    current_v: u32,
-) -> BistreResult<()> {
-    if current_v < 16 {
-        crate::schema::run_tx_migration(conn, db_path, 16, "v15_to_v16", apply_v15_to_v16_tx)?;
-    }
-    Ok(())
-}
 
 const SCHEMA_V16_COVERING_INDEXES_SQL: &str = "\
 CREATE INDEX IF NOT EXISTS idx_wallet_ledger_thread_cost ON wallet_ledger (thread_id, cost_micros);\n\
@@ -34,7 +20,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned_updated ON memory_entries (
 
 const REBUILD_AGENT_RUN_CHUNKS_SQL: &str = "\
 DROP TABLE IF EXISTS agent_run_chunks_v16;\n\
-CREATE TABLE agent_run_chunks_v16 (run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, kind TEXT NOT NULL, seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq));\n\
+CREATE TABLE agent_run_chunks_v16 (run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, kind TEXT NOT NULL DEFAULT 'text', seq INTEGER NOT NULL, chunk TEXT NOT NULL, created_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, kind, seq));\n\
 INSERT INTO agent_run_chunks_v16 (run_id, kind, seq, chunk, created_at_ms) SELECT run_id, kind, seq, chunk, created_at_ms FROM agent_run_chunks;\n\
 DROP TABLE agent_run_chunks;\n\
 ALTER TABLE agent_run_chunks_v16 RENAME TO agent_run_chunks;";
