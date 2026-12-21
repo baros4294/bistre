@@ -219,12 +219,15 @@ void main() {
             url: 'https://docs.example/mcp',
           ),
         );
+        String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
         await openSettingsTab(t, c, SettingsTab.providers);
         for (final label in <String>[
-          s.l10n.t(L10nKey.providerKeyRemove, <String, Object?>{
-            'label': s.t(L10nKey.providerKeyPrimaryBadge),
-          }),
-          s.t(L10nKey.settingsProviderRemoveModel),
+          lbl(
+            L10nKey.providerKeyRemove,
+            'label',
+            s.t(L10nKey.providerKeyPrimaryBadge),
+          ),
+          lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
@@ -232,22 +235,26 @@ void main() {
         }
 
         await openSettingsTab(t, c, SettingsTab.agent);
-        for (final k in const [
-          L10nKey.settingsAgentRemoveFolder,
-          L10nKey.settingsAgentMcpRemove,
-          L10nKey.memoryPin,
-          L10nKey.memoryUnpin,
-          L10nKey.memoryDelete,
-          L10nKey.automationsDelete,
+        for (final label in <String>[
+          lbl(L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          lbl(L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          lbl(L10nKey.memoryPin, 'content', 'Unpinned note'),
+          lbl(L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          lbl(L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          lbl(L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          final btn = iconButtonByLabel(s.t(k));
+          final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
 
         await openSettingsTab(t, c, SettingsTab.updates);
         final delFile = iconButtonByLabel(
-          s.t(L10nKey.settingsStorageDeleteFile),
+          lbl(
+            L10nKey.settingsStorageDeleteFile,
+            'name',
+            'attachments/sample.txt',
+          ),
         );
         await scrollSettingsTo(t, delFile);
         expect(delFile, findsOneWidget);

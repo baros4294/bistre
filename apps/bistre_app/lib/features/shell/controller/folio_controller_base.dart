@@ -112,9 +112,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void syncContextUsage() {
     if (session.bootState != BootState.ready ||
         session.postBootDeferred ||
-        session.contextUsageDeferred) {
+        session.contextUsageDeferred)
       return;
-    }
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
@@ -125,18 +124,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
       return;
     }
+    bool stale() => seq != threadStore.contextUsageSeq || session.disposed;
     unawaited(
       gateway
           .contextBreakdown(thread, leaf)
           .then(
             (usage) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
-              threadStore.contextBreakdown.value = usage;
+              if (!stale()) threadStore.contextBreakdown.value = usage;
             },
             onError: (Object e) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
+              if (stale()) return;
               threadStore.contextUsageKey = null;
               noteNonFatal('context_usage', e);
             },
@@ -175,8 +172,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
       notify(StoreMask.session);
       return;
     }
-    final targetTid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(targetTid, key, detail: detail, reason: reason);
+    final tid = threadId ?? threadStore.activeThread?.id;
+    session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
     session.chatState.lastDiagnosticDetail = detail;
     recordUiLog('error', 'action', '$key ($error)');
     notify(StoreMask.sessionComposer);
@@ -219,9 +216,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }) async {
     try {
       await action();
-      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+      if (prefs.settingsOpen && (threadId == null || threadId.isEmpty))
         clearSettingsDiagnostic();
-      }
     } catch (e) {
       fail(e, threadId: threadId);
     }
@@ -254,8 +250,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     prefs.pendingQuietSettings = null;
     ++prefs.settingsSeq;
     prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+    prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
   }
 
   EngineSettings get settings => prefs.settings;
@@ -301,18 +296,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineNode? lastVisibleByRole(String role) =>
       visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
 
-  static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
-  static final RegExp _diagDetailRe = RegExp(
-    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
-  );
-  static final RegExp _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
+  static final _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
+  static final _detailRe = RegExp(r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)');
+  static final _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
 
   static String extractDiagKey(Object error) =>
       _diagKeyRe.firstMatch(error.toString())?.group(0) ??
       'diag.internal.error';
 
   static String? extractDiagDetail(Object error) {
-    final match = _diagDetailRe.firstMatch(error.toString());
+    final match = _detailRe.firstMatch(error.toString());
     if (match == null) return null;
     final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
     var raw = match.group(3)!.trim();
@@ -322,8 +315,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   static String? extractDiagReason(String? detail) {
-    if (detail == null || detail.isEmpty) return null;
-    final raw = _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
+    final raw = _diagReasonRe.firstMatch(detail ?? '')?.group(1)?.trim();
     return (raw == null || raw.isEmpty) ? null : raw;
   }
 
@@ -430,7 +422,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool showErrorToast = false,
   });
   Future<bool> saveProviderApiKey(String providerId, String rawKey);
-  Future<void> clearProviderApiKey(String providerId);
   Future<void> loadAgentWorkspaceConfig();
   Future<int> loadThreadKvExtras(
     String threadId,
@@ -490,6 +481,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
+
   @override
   void dispose() {
     session.disposed = true;
@@ -497,8 +498,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
     final activeVoiceId = media.liveVoiceSessionId;

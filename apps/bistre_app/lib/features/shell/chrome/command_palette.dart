@@ -274,11 +274,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                         ),
                         child: Row(
                           children: [
-                            BistreIcon(
-                              BistreUiIcon.search,
-                              size: 16,
-                              color: theme.accentBrass,
-                            ),
+                            const BistreIcon.accent(BistreUiIcon.search),
                             const SizedBox(width: BistreSpacing.s12),
                             Expanded(
                               child: QuillInput(

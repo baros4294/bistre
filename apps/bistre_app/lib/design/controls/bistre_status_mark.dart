@@ -35,10 +35,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
   final Key? copyKey;
   final Key? dismissKey;
 
-  Widget _buildActions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _buildActions(BistreLocalizationController l10n) {
     final allActions = <Widget>[
       ...actions,
       if (onCopyDetails != null)
@@ -47,11 +44,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
           label: l10n.t(L10nKey.chatFixCopyDetails),
           semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.copy,
           onPressed: onCopyDetails,
         ),
     ];
@@ -117,7 +110,7 @@ class DiagnosticBannerSurface extends StatelessWidget {
                       ],
                     ),
                   ),
-                  control: _buildActions(theme, l10n),
+                  control: _buildActions(l10n),
                 ),
               ),
               const SizedBox(width: 4),

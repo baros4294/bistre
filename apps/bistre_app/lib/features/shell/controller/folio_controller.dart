@@ -172,6 +172,8 @@ class FolioController extends FolioControllerBase
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
+  bool get projectEditorOpen => prefs.projectEditorOpen;
+  bool get assistantEditorOpen => prefs.assistantEditorOpen;
   String? get editingAssistantId => catalog.editingAssistantId;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
   L10nKey? get toastKey => prefs.toast.value?.key;
@@ -376,11 +378,6 @@ class FolioController extends FolioControllerBase
   String get workspaceRootPath {
     final folder = projectOf(threadStore.activeThread)?.folderPath.trim() ?? '';
     return folder.isNotEmpty ? folder : threadStore.workspaceRootPath;
-  }
-
-  void openProjectEditor(String projectId) {
-    catalog.editingProjectId = projectId;
-    openSettings(SettingsTab.projects);
   }
 
   @override

@@ -223,11 +223,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
               compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.arrowBack,
-                size: 14,
-                color: theme.inkPrimary,
-              ),
+              icon: BistreUiIcon.arrowBack,
+              iconSize: 14,
+              iconColor: theme.inkPrimary,
               onPressed: ctrl.closeSettings,
             ),
             const SizedBox(width: 14),
