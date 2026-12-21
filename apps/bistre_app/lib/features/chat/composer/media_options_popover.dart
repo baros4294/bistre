@@ -535,6 +535,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   ) => _col([
     EngravedButton(
       label: l10n.t(L10nKey.chatMediaMoreOptions),
+      expanded: _moreOpen,
       compact: true,
       onPressed: () => setState(() => _moreOpen = !_moreOpen),
     ),

@@ -289,6 +289,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                     : BistreUiIcon.chevronDown,
                 size: 13,
                 dimension: 28,
+                expanded: _portal.isShowing,
                 semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
                 onPressed: _toggleFromChevron,
               ),

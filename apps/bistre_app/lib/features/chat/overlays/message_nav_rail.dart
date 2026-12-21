@@ -162,12 +162,16 @@ class _MessageNavRailState extends State<MessageNavRail> {
                         widget.onJumpPrev,
                         size: 12,
                       ),
-                      _railBtn(
-                        BistreUiIcon.branchTree,
-                        l10n,
-                        L10nKey.chatNavMap,
-                        _toggleMap,
-                        active: _mapOverlay.isShowing,
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _mapOverlay.openListenable,
+                        builder: (_, mapOpen, _) => _railBtn(
+                          BistreUiIcon.branchTree,
+                          l10n,
+                          L10nKey.chatNavMap,
+                          _toggleMap,
+                          active: mapOpen,
+                          expanded: mapOpen,
+                        ),
                       ),
                       _railBtn(
                         BistreUiIcon.chevronEnd,
@@ -195,10 +199,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
 
   void _toggleMap() {
     _selectedRow = 0;
-    if (_mapOverlay.isShowing) {
-      _hideMap();
-      return;
-    }
+    if (_mapOverlay.isShowing) return _hideMap();
     _mapOverlay.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _filterFocus.requestFocus();
@@ -212,11 +213,13 @@ class _MessageNavRailState extends State<MessageNavRail> {
     VoidCallback onPressed, {
     double size = 13,
     bool active = false,
+    bool? expanded,
   }) => BistreIconButton(
     icon: icon,
     size: size,
     dimension: 28,
     active: active,
+    expanded: expanded,
     semanticsLabel: l10n.t(key),
     onPressed: onPressed,
   );
@@ -269,9 +272,9 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final dir = Directionality.of(context);
     final visible = _visibleTurns();
     final entries = _filteredEntries(visible);
-    if (_selectedRow >= entries.length) {
-      _selectedRow = entries.isEmpty ? 0 : entries.length - 1;
-    }
+    _selectedRow = entries.isEmpty
+        ? 0
+        : _selectedRow.clamp(0, entries.length - 1);
     final geom = _popoverGeometry(context, dir);
 
     final s = BistreTypography.labelStrong(

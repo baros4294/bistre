@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
@@ -13,6 +15,7 @@ import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -616,6 +619,49 @@ void main() {
         await t.pumpAndSettle();
         expect(_txt(s.t(L10nKey.shellCrashBanner)), findsOneWidget);
         expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'CommandPalette keeps query focus, scrolls, and announces active entry on arrow navigation',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      for (var i = 0; i < 16; i++) {
+        gw.seedThread(title: 'Topic $i', updatedAtMs: 1000 + i);
+      }
+      await withShell(tester, gw: gw, (shell) async {
+        shell.controller.toggleCommandPalette();
+        await tester.pumpAndSettle();
+        final palette = find.byType(CommandPalette);
+        String liveText() => tester
+            .widget<BistreLiveStatus>(
+              find.descendant(
+                of: find.byType(BistreListboxLiveAnnouncement),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            )
+            .announcement;
+        final firstAnnouncement = liveText();
+        expect(firstAnnouncement, isNotEmpty);
+        for (var i = 0; i < 12; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        final editable = tester.widget<EditableText>(
+          find.descendant(of: palette, matching: find.byType(EditableText)),
+        );
+        expect(editable.focusNode.hasFocus, isTrue);
+        expect(liveText(), isNot(firstAnnouncement));
+        final pos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: palette, matching: find.byType(Scrollable))
+                  .last,
+            )
+            .position;
+        expect(pos.pixels, greaterThan(0));
       });
     },
   );

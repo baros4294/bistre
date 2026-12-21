@@ -1,25 +1,35 @@
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/media_options_control.dart';
+import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/shell/chrome/command_palette.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/chat_fixtures.dart' show kSampleRawExchange;
 import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
@@ -205,6 +215,332 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'Chat disclosures and popovers update expanded state on tap and Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        const usage = NodeUsageMeta(
+          modelId: 'test-chat-model',
+          inputTokens: 120,
+          outputTokens: 80,
+          costKnown: false,
+        );
+        final l10n = await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const UsageDetailsPill(
+                  usage: usage,
+                  summaryText: '200 tokens',
+                  spokenLabel: '200 tokens',
+                ),
+                const CostUnavailableButton(usage: usage),
+                InlineSourcesDrawer(
+                  sources: const <EngineGroundingSource>[
+                    EngineGroundingSource(
+                      nodeId: 'n1',
+                      title: 'Docs',
+                      url: 'https://example.com',
+                    ),
+                  ],
+                  onOpenLink: (_) {},
+                  onCopyLink: (_) {},
+                ),
+                MediaOptionsPopoverBody(
+                  info: const EngineModelCatalogInfo(
+                    writesImages: true,
+                    aspectRatios: <String>['1:1'],
+                    resolutions: <String>['1K'],
+                  ),
+                  value: const MediaOptions(),
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
+          ),
+          size: const Size(900, 760),
+        );
+
+        final sourcesBtn = find.descendant(
+          of: find.byType(InlineSourcesDrawer),
+          matching: find.byType(EngravedButton),
+        );
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isFalse,
+        );
+        await tester.tap(sourcesBtn);
+        await tester.pumpAndSettle();
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isTrue,
+        );
+
+        final moreBtn = find.byWidgetPredicate(
+          (w) =>
+              w is EngravedButton &&
+              w.label == l10n.t(L10nKey.chatMediaMoreOptions),
+        );
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(moreBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isTrue);
+
+        final usageBtn = find.descendant(
+          of: find.byType(UsageDetailsPill),
+          matching: find.byWidgetPredicate(
+            (w) => w is BistreInteractive && w.semanticsLabel == '200 tokens',
+          ),
+        );
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(usageBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+
+        final costBtn = find.descendant(
+          of: find.byType(CostUnavailableButton),
+          matching: find.byType(BistreIconButton),
+        );
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(costBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'MessageNavRail map trigger and ComposerNotice model picker update expanded state on Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway();
+        final chat = gw.seedThread(title: 'Recovery', updatedAtMs: 1000);
+        gw.seedNode(threadId: chat.id, role: 'user', content: 'Hello');
+        await withShell(tester, gw: gw, (shell) async {
+          await shell.controller.selectThread(chat.id);
+          gw.emit(
+            DiagnosticRaisedEvent(
+              threadId: chat.id,
+              key: 'diag.provider.rate_limited',
+              detailCode: 'http_429',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final nodes = <EngineNode>[
+            EngineNode(
+              id: 'n1',
+              threadId: chat.id,
+              role: 'user',
+              content: 'Hello',
+              createdAtMs: 1,
+            ),
+            EngineNode(
+              id: 'n2',
+              threadId: chat.id,
+              role: 'assistant',
+              content: 'Hi there',
+              createdAtMs: 2,
+            ),
+          ];
+          final l10n = await pumpFresh(
+            tester,
+            Stack(
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 680,
+                    child: ComposerNotice(controller: shell.controller),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: MessageNavRail(
+                    nodes: nodes,
+                    visible: true,
+                    onJumpTop: () {},
+                    onJumpPrev: () {},
+                    onJumpNext: () {},
+                    onJumpLatest: () {},
+                    onJumpToIndex: (_) {},
+                  ),
+                ),
+              ],
+            ),
+            size: const Size(1000, 720),
+          );
+
+          final mapBtn = iconButtonByLabel(l10n.t(L10nKey.chatNavMap));
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+          await tester.tap(mapBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+
+          final switchBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.chatFixSwitchModel),
+          );
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(switchBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isTrue,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets('TurnDetailsModal raw exchange folds expose expanded semantics', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    try {
+      final gw = RecordingStubGateway()
+        ..on<EngineRawExchange?>('rawExchange', (_) => kSampleRawExchange);
+      await withShell(tester, gw: gw, (shell) async {
+        const node = EngineNode(
+          id: 'a1',
+          threadId: 't1',
+          role: 'assistant',
+          content: 'Reply',
+          createdAtMs: 10,
+          providerMetaJson: '{"request_id":"req-1"}',
+        );
+        final l10n = await pumpFresh(
+          tester,
+          TurnDetailsModal(
+            node: node,
+            controller: shell.controller,
+            onClose: () {},
+          ),
+          size: const Size(900, 760),
+        );
+        await tester.pumpAndSettle();
+
+        final reqBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawRequest));
+        final resBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawResponse));
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isFalse);
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(reqBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isTrue);
+        await tester.tap(resBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isTrue);
+      });
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets(
+    'Settings font picker and provider icon row expose expanded semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          var fontOpen = false;
+          var iconOpen = false;
+          final filterCtrl = TextEditingController();
+          final filterFocus = FocusNode();
+          addTearDown(() {
+            filterCtrl.dispose();
+            filterFocus.dispose();
+          });
+
+          final l10n = await pumpFresh(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) => SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppearanceFontPickerRow(
+                      controller: shell.controller,
+                      isMono: false,
+                      open: fontOpen,
+                      filterCtrl: filterCtrl,
+                      filterFocus: filterFocus,
+                      filter: '',
+                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
+                      onFilterChanged: (_) {},
+                      onBrowse: () {},
+                    ),
+                    ProviderIconRow(
+                      searchFieldKey: const Key('provider_icon_search'),
+                      iconSlug: '',
+                      open: iconOpen,
+                      onToggle: () => setState(() => iconOpen = !iconOpen),
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(900, 760),
+          );
+
+          final fontBtn = find.descendant(
+            of: find.byType(AppearanceFontPickerRow),
+            matching: find.byType(EngravedButton),
+          );
+          expect(
+            _chatButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(fontBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, fontBtn).isExpanded, Tristate.isTrue);
+
+          final iconBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.providerIconChange),
+          );
+          expect(
+            _chatButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(iconBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, iconBtn).isExpanded, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
   testWidgets(
     'MessageNavRail Map popover scrolls selected row into view and announces active turn',
     (tester) async {
@@ -273,313 +609,6 @@ void main() {
       expect(liveText(), '#15 Turn payload #14');
     },
   );
-
-  testWidgets(
-    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
-    (tester) async {
-      final items = <ComposerTriggerItem>[
-        for (var i = 0; i < 14; i++)
-          ComposerTriggerItem(
-            token: '/cmd$i',
-            label: '/cmd$i',
-            description: 'Command $i',
-            icon: BistreUiIcon.chat,
-          ),
-      ];
-      var selectedIndex = 0;
-      late StateSetter rebuild;
-      await pumpFresh(
-        tester,
-        Align(
-          alignment: AlignmentDirectional.bottomCenter,
-          child: StatefulBuilder(
-            builder: (_, setState) {
-              rebuild = setState;
-              return ComposerTriggerMenu(
-                title: 'Commands',
-                items: items,
-                selectedIndex: selectedIndex,
-                reduceMotionOverride: true,
-                onHoverIndex: (_) {},
-                onSelect: (_) {},
-              );
-            },
-          ),
-        ),
-        settle: true,
-      );
-      final liveFinder = find.descendant(
-        of: find.byType(BistreListboxLiveAnnouncement),
-        matching: find.byType(BistreLiveStatus),
-      );
-      expect(
-        tester.widget<BistreLiveStatus>(liveFinder).debounce,
-        Duration.zero,
-      );
-      expect(
-        tester.widget<BistreLiveStatus>(liveFinder).announcement,
-        '/cmd0 Command 0',
-      );
-      rebuild(() => selectedIndex = 12);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<BistreLiveStatus>(liveFinder).announcement,
-        '/cmd12 Command 12',
-      );
-      final pos = tester
-          .state<ScrollableState>(
-            find.descendant(
-              of: find.byType(ComposerTriggerMenu),
-              matching: find.byType(Scrollable),
-            ),
-          )
-          .position;
-      expect(pos.pixels, greaterThan(0));
-      rebuild(() => selectedIndex = 0);
-      await tester.pumpAndSettle();
-      expect(pos.pixels, 0);
-    },
-  );
-
-  testWidgets(
-    'BistreDropdown moves roving platform focus, scrolls long menu, and restores trigger focus',
-    (tester) async {
-      var selected = 'opt-0';
-      final options = <BistreDropdownOption<String>>[
-        for (var i = 0; i < 14; i++)
-          BistreDropdownOption<String>(value: 'opt-$i', label: 'Option $i'),
-      ];
-      await pumpFresh(
-        tester,
-        Align(
-          alignment: AlignmentDirectional.topStart,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.all(24),
-            child: StatefulBuilder(
-              builder: (_, setState) => BistreDropdown<String>(
-                options: options,
-                selected: selected,
-                semanticsLabel: 'Choice',
-                onSelected: (v) => setState(() => selected = v),
-              ),
-            ),
-          ),
-        ),
-        settle: true,
-      );
-      final trigger = find.byType(BistreDropdown<String>);
-      await tester.tap(trigger);
-      await tester.pumpAndSettle();
-      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'bistre_dropdown_option_0',
-      );
-      final menuScroll = tester
-          .state<ScrollableState>(
-            find.descendant(of: menu, matching: find.byType(Scrollable)),
-          )
-          .position;
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'bistre_dropdown_option_1',
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.end);
-      await tester.pumpAndSettle();
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'bistre_dropdown_option_13',
-      );
-      expect(menuScroll.pixels, greaterThan(0));
-      await tester.sendKeyEvent(LogicalKeyboardKey.home);
-      await tester.pumpAndSettle();
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'bistre_dropdown_option_0',
-      );
-      expect(menuScroll.pixels, 0);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      final triggerNode = Focus.of(
-        tester.element(
-          find.descendant(of: trigger, matching: find.byType(InkText)).first,
-        ),
-      );
-      expect(triggerNode.hasFocus, isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(selected, 'opt-1');
-      expect(triggerNode.hasFocus, isTrue);
-    },
-  );
-
-  testWidgets(
-    'CommandPalette keeps query focus, scrolls, and announces active entry on arrow navigation',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      for (var i = 0; i < 16; i++) {
-        gw.seedThread(title: 'Topic $i', updatedAtMs: 1000 + i);
-      }
-      await withShell(tester, gw: gw, (shell) async {
-        shell.controller.toggleCommandPalette();
-        await tester.pumpAndSettle();
-        final palette = find.byType(CommandPalette);
-        String liveText() => tester
-            .widget<BistreLiveStatus>(
-              find.descendant(
-                of: find.byType(BistreListboxLiveAnnouncement),
-                matching: find.byType(BistreLiveStatus),
-              ),
-            )
-            .announcement;
-        final firstAnnouncement = liveText();
-        expect(firstAnnouncement, isNotEmpty);
-        for (var i = 0; i < 12; i++) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-          await tester.pump();
-        }
-        await tester.pumpAndSettle();
-        final editable = tester.widget<EditableText>(
-          find.descendant(of: palette, matching: find.byType(EditableText)),
-        );
-        expect(editable.focusNode.hasFocus, isTrue);
-        expect(liveText(), isNot(firstAnnouncement));
-        final pos = tester
-            .state<ScrollableState>(
-              find
-                  .descendant(of: palette, matching: find.byType(Scrollable))
-                  .last,
-            )
-            .position;
-        expect(pos.pixels, greaterThan(0));
-      });
-    },
-  );
-
-  testWidgets(
-    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
-    (tester) async {
-      final h = await _pumpModelPickerHarness(tester);
-      final popover = find.byKey(
-        const ValueKey<String>('model_picker_popover'),
-      );
-      await tester.tap(find.byType(EditableText));
-      await tester.pumpAndSettle();
-      String liveText() => tester
-          .widget<BistreLiveStatus>(
-            find.descendant(
-              of: find.byType(BistreListboxLiveAnnouncement),
-              matching: find.byType(BistreLiveStatus),
-            ),
-          )
-          .announcement;
-      expect(liveText(), 'test-model-00');
-      for (var i = 0; i < 11; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-      expect(h.focus.hasFocus, isTrue);
-      expect(liveText(), 'test-model-11');
-      final pos = tester
-          .state<ScrollableState>(
-            find.descendant(of: popover, matching: find.byType(Scrollable)),
-          )
-          .position;
-      expect(pos.pixels, greaterThan(0));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(popover, findsOneWidget);
-      final loadBtn = find.descendant(
-        of: popover,
-        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
-      );
-      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      final closeBtn = find.descendant(
-        of: popover,
-        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
-      );
-      expect(
-        Focus.of(
-          tester.element(
-            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
-          ),
-        ).hasFocus,
-        isTrue,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(popover, findsNothing);
-      expect(h.focus.hasFocus, isTrue);
-      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
-      await tester.pumpAndSettle();
-      h.outsideFocus.requestFocus();
-      await tester.pumpAndSettle();
-      expect(popover, findsNothing);
-    },
-  );
-}
-
-Future<
-  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
->
-_pumpModelPickerHarness(WidgetTester tester) async {
-  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-    ..on<List<EngineProviderModel>>(
-      'fetchProviderModels',
-      (_) => <EngineProviderModel>[
-        for (var i = 0; i < 16; i++)
-          EngineProviderModel(
-            id: 'test-model-${i.toString().padLeft(2, '0')}',
-            displayName: 'Test Model $i',
-          ),
-      ],
-    );
-  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  final textCtrl = TextEditingController();
-  final focus = FocusNode();
-  final outsideFocus = FocusNode();
-  addTearDown(() async {
-    textCtrl.dispose();
-    focus.dispose();
-    outsideFocus.dispose();
-    c.dispose();
-    await gw.shutdown();
-  });
-  await c.bootstrap('memory');
-  await c.fetchModelsForProvider('openai');
-  final l10n = await pumpFresh(
-    tester,
-    Column(
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(16),
-          child: ModelPickerField(
-            controller: c,
-            providerId: 'openai',
-            textController: textCtrl,
-            focusNode: focus,
-            placeholder: 'Model',
-            onSelectedModel: (_) {},
-          ),
-        ),
-        Focus(
-          focusNode: outsideFocus,
-          child: const SizedBox(width: 40, height: 40),
-        ),
-      ],
-    ),
-    settle: true,
-  );
-  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {
@@ -663,4 +692,15 @@ _pumpModelPickerHarness(WidgetTester tester) async {
     special.id,
     <String>[nComp.id, nGoal.id, nWake.id, nAsk.id, nTool.id],
   );
+}
+
+SemanticsFlags _chatButtonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }

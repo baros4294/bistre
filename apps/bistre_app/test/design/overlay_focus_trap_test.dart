@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
@@ -627,6 +628,84 @@ void main() {
       await tester.pumpAndSettle();
       expect(open, isFalse);
       expect(mainFocus.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'BistreDropdown moves roving platform focus, scrolls long menu, and restores trigger focus',
+    (tester) async {
+      var selected = 'opt-0';
+      final options = <BistreDropdownOption<String>>[
+        for (var i = 0; i < 14; i++)
+          BistreDropdownOption<String>(value: 'opt-$i', label: 'Option $i'),
+      ];
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.all(24),
+            child: StatefulBuilder(
+              builder: (_, setState) => BistreDropdown<String>(
+                options: options,
+                selected: selected,
+                semanticsLabel: 'Choice',
+                onSelected: (v) => setState(() => selected = v),
+              ),
+            ),
+          ),
+        ),
+        settle: true,
+      );
+      final trigger = find.byType(BistreDropdown<String>);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      final menuScroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: menu, matching: find.byType(Scrollable)),
+          )
+          .position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_1',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_13',
+      );
+      expect(menuScroll.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'bistre_dropdown_option_0',
+      );
+      expect(menuScroll.pixels, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      final triggerNode = Focus.of(
+        tester.element(
+          find.descendant(of: trigger, matching: find.byType(InkText)).first,
+        ),
+      );
+      expect(triggerNode.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(selected, 'opt-1');
+      expect(triggerNode.hasFocus, isTrue);
     },
   );
 }
