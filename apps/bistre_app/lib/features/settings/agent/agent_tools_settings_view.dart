@@ -229,17 +229,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
 
-  static String _formatTermuxBadge(
-    BistreLocalizationController l10n,
-    AndroidTermuxStatus status,
-  ) {
-    if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
-    if (!status.permissionGranted) {
-      return l10n.t(L10nKey.settingsAgentTermuxPermission);
-    }
-    return l10n.t(L10nKey.settingsAgentTermuxReady);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -834,7 +823,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
             const SizedBox(height: 16),
             AndroidTermuxBridgeCard(
               controller: ctrl,
-              statusLabel: _formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
+              statusLabel: formatTermuxBadge(l10n, ctrl.androidTermuxStatus),
               onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
               onRequestGrant: () => unawaited(_requestTermuxGrant()),
             ),

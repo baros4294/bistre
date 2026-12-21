@@ -229,3 +229,30 @@ pub(crate) fn split_branch_with_policy(
         .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
         .filter(|&idx| idx > 0 && idx < regular.len())
 }
+
+pub(super) fn append_provenance_footer(
+    mut body: String,
+    count: usize,
+    span: (&str, &str),
+    touched_files: &[String],
+    blob_refs: &[String],
+    include_recall_hint: bool,
+) -> String {
+    if body.contains("[provenance:") {
+        return body;
+    }
+    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
+    if !touched_files.is_empty() {
+        parts.push(format!("files={}", touched_files.join(", ")));
+    }
+    if !blob_refs.is_empty() {
+        parts.push(format!("blobs={}", blob_refs.join(", ")));
+    }
+    if include_recall_hint {
+        parts.push("recall via history_search/history_open".to_owned());
+    }
+    body.push_str("\n\n[provenance: ");
+    body.push_str(&parts.join(" | "));
+    body.push(']');
+    body
+}

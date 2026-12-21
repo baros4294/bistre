@@ -8,6 +8,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/power_guard_host.dart' show AndroidTermuxStatus;
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
 
@@ -109,4 +110,16 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Formats the localized status badge label for Android Termux Bridge.
+String formatTermuxBadge(
+  BistreLocalizationController l10n,
+  AndroidTermuxStatus status,
+) {
+  if (!status.installed) return l10n.t(L10nKey.settingsAgentTermuxMissing);
+  if (!status.permissionGranted) {
+    return l10n.t(L10nKey.settingsAgentTermuxPermission);
+  }
+  return l10n.t(L10nKey.settingsAgentTermuxReady);
 }

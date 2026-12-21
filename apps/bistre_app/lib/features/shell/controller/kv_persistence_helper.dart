@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../../platform/power_guard_host.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 
@@ -177,4 +180,44 @@ Future<void> handleKeyboardImageInsertion(
   } catch (e) {
     if (isMounted() && !controller.disposed) controller.fail(e);
   }
+}
+
+/// Executes a host action request from the Rust engine and sends the reply.
+Future<void> executeHostActionRequest(
+  FolioControllerBase ctrl,
+  HostActionRequestedEvent event,
+) async {
+  if (event.requestId.isEmpty) return;
+  Future<void> reply(bool ok, String text, {String? image}) =>
+      ctrl.gateway.respondHostAction(
+        requestId: event.requestId,
+        ok: ok,
+        outputText: text,
+        imageBase64: image,
+      );
+  Map<String, Object?> parsed;
+  try {
+    final decoded = jsonDecode(event.actionJson);
+    parsed = decoded is Map<String, Object?>
+        ? decoded
+        : const <String, Object?>{};
+  } on FormatException {
+    await reply(false, 'Malformed host action payload.');
+    return;
+  }
+  if (parsed['action'] == 'termux_shell') {
+    final res = await BistrePowerGuardHost.runTermuxShell(
+      command: parsed['command'] as String? ?? '',
+      workDir: parsed['work_dir'] as String?,
+      timeoutMs: (parsed['timeout_ms'] as num?)?.toInt() ?? 30000,
+    );
+    await reply(res.ok, res.outputText);
+    return;
+  }
+  final res = await BistreDesktopHost.runComputerUseAction(parsed);
+  await reply(
+    res['ok'] as bool? ?? false,
+    res['outputText'] as String? ?? '',
+    image: res['imageBase64'] as String?,
+  );
 }

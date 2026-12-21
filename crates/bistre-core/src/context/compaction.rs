@@ -329,7 +329,7 @@ fn commit_compaction_summary(args: &CompactionCommit<'_>) -> BistreResult<NodeRe
             false
         }
     };
-    let summary_body = append_provenance_footer(
+    let summary_body = turn_groups::append_provenance_footer(
         base_body,
         args.to_compact.len(),
         (first_id, last_id),
@@ -453,33 +453,6 @@ fn extract_provenance_refs(nodes: &[&NodeRecord]) -> (Vec<String>, Vec<String>) 
         }
     }
     (files, blobs)
-}
-
-fn append_provenance_footer(
-    mut body: String,
-    count: usize,
-    span: (&str, &str),
-    touched_files: &[String],
-    blob_refs: &[String],
-    include_recall_hint: bool,
-) -> String {
-    if body.contains("[provenance:") {
-        return body;
-    }
-    let mut parts = vec![format!("covered={count} msgs ({}..{})", span.0, span.1)];
-    if !touched_files.is_empty() {
-        parts.push(format!("files={}", touched_files.join(", ")));
-    }
-    if !blob_refs.is_empty() {
-        parts.push(format!("blobs={}", blob_refs.join(", ")));
-    }
-    if include_recall_hint {
-        parts.push("recall via history_search/history_open".to_owned());
-    }
-    body.push_str("\n\n[provenance: ");
-    body.push_str(&parts.join(" | "));
-    body.push(']');
-    body
 }
 
 /// Creates a deterministic local reversible `CompactionSummary` DAG node without deleting prior
