@@ -249,11 +249,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
                 },
               ),
               compact: true,
-              leading: BistreIcon(
-                BistreUiIcon.refresh,
-                size: 13,
-                color: theme.statusErr,
-              ),
+              icon: BistreUiIcon.refresh,
+              iconColor: theme.statusErr,
               onPressed: _sync.busy || ctrl.hasAnyActiveRun
                   ? null
                   : () {

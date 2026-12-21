@@ -328,11 +328,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
           key: const Key('sync.push'),
           label: l10n.t(L10nKey.settingsSyncPush),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.exportIcon,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.exportIcon,
           onPressed: _sync.busy ? null : () => unawaited(_push()),
         ),
         BistreTwoPressConfirmButton.labeled(

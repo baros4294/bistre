@@ -97,7 +97,8 @@ String fixHintForRule(String rule) {
     'rust-literal-store-true' => 'Default `"store"` to `false` or gate behind an explicit user privacy opt-in.',
     'rust-shell-allowlist-filename' => 'Reject command paths with separators or resolve against trusted system directories instead of `.file_name()`.',
     'error-silencing' => 'Propagate errors with `?` or log a typed `DiagnosticKey`; never silence with `let _ =`, `_ =`, `.ok()`, or `unwrap_or*`.',
-    'sprawl' => 'Extract a standalone class/notifier instead of adding `part of`, and prune stale entries from `legacyPartOfAllowlist`.',
+    'sprawl' =>
+      'Extract a standalone class/notifier instead of adding `part of`.',
     'weak-test' || 'test-bounds' => 'Keep every test case between 1..20 real behavioral assertions and <= 100 SLOC; split multi-scenario mega-tests into focused domain tests and never write zero-assertion smoke tests or tautologies.',
     'test-density' => 'Keep every Flutter domain test file at >= 3 assertions per 100 executable SLOC; extract bloated setup into `test/support/` fixtures or add real behavioral assertions.',
     'test-runtime' => 'Keep every logical Flutter test file within the <= 10.0s execution budget; eliminate redundant pumps, oversized synthetic fixtures, or sleeps.',

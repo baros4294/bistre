@@ -1,15 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
-import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
-import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -19,7 +17,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/ota_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
@@ -91,25 +88,43 @@ void main() {
         final gear = iconButtonByLabel(
           s.t(L10nKey.sidebarProjectSettings, {'name': 'Novel'}),
         );
-        await tapSettled(t, _in(find.byType(FolioComposer), gear));
+        await tapSettled(t, _in(find.byType(FolioSidebar), gear));
         expect(c.editingProjectId, 'p1');
-        final v = find.byType(ProjectsSettingsView);
+        expect(c.settingsOpen, isFalse);
+        final v = find.byType(InlineProjectEditorModal);
+        expect(v, findsOneWidget);
         expect(_in(v, find.text('lint.sh')), findsOneWidget);
-        await tapSettled(t, _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))));
+        await tapScrolled(
+          t,
+          _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))),
+        );
         final hc = hGw.callsTo('approveWorkspaceHooks').single;
         expect((hc.arg(0), hc.arg(1)), ('/books/novel', 'd1'));
         expect(_in(v, f(L10nKey.settingsAgentHooksAllowed)), findsOneWidget);
 
-        c.closeSettings();
+        c.closeInlineEditor(project: true);
         await t.pumpAndSettle();
         final appFolder = c.appWorkspaceRootPath;
+        const desktopHostChannel = MethodChannel('bistre/desktop_host');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              desktopHostChannel,
+              (call) async =>
+                  call.method == 'pickLocalFolder' ? '/books/novel-v2' : null,
+            );
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(desktopHostChannel, null),
+        );
         await t.enterText(find.byType(EditableText).last, '@mount');
         await t.pumpAndSettle();
         await t.sendKeyEvent(LogicalKeyboardKey.enter);
         await t.pumpAndSettle();
-        expect(v, findsOneWidget);
+        expect(c.settingsOpen, isFalse);
+        expect(c.workspaceRootPath, '/books/novel-v2');
         expect(c.appWorkspaceRootPath, appFolder);
-        c.closeSettings();
         await c.selectThread(loose.id);
         await t.pumpAndSettle();
         expect(c.workspaceRootPath, c.appWorkspaceRootPath);
@@ -157,7 +172,7 @@ void main() {
         c.openProjectEditor('');
         await t.pumpAndSettle();
         final ed = _in(
-          find.byType(ProjectsSettingsView),
+          find.byType(InlineProjectEditorModal),
           find.byType(EditableText),
         );
         await t.enterText(ed.first, 'Thesis');
@@ -638,59 +653,38 @@ void main() {
   );
 
   testWidgets(
-    'Inline delete confirmation protects assistants and MCP servers',
+    'Sidebar project buttons open inline modal over chat, save, and link to Settings',
     (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..assistants.add(
-          const EngineAssistant(
-            id: 'helper',
-            name: 'Helper',
-            roleSubtitle: '',
-            systemPrompt: '',
-            defaultMode: 'chat',
-            badgeCode: 'HP',
-            isBuiltin: false,
-            createdAtMs: 2,
-          ),
-        );
-      gw.on<void>(
-        'deleteAssistant',
-        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
-      );
+      final (gw, projects) = seedProjectGateway(folderPath: '/books/novel');
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        await c.addMcpServer(kStdioLocalFilesMcp);
-        await openSettingsTab(t, c, SettingsTab.assistants);
-        final n = c.assistants.length;
-        final av = find.byType(AssistantsSettingsView);
-        final del = _in(av, _btn(s.t(L10nKey.settingsAssistantsDeleteAction)));
-        await t.ensureVisible(del);
-        await t.pumpAndSettle();
-        final r1 = await exerciseEscapeAndConfirm(
-          t,
-          del,
-          _in(av, _btn(s.t(L10nKey.settingsAssistantsDeleteConfirm))),
-          () => expect(c.assistants.length, n),
-        );
-        expect((r1, c.assistants.length), ((true, false), n - 1));
-        await openSettingsTab(t, c, SettingsTab.agent);
-        final ag = find.byType(AgentToolsSettingsView);
-        final mcpDel = _in(
-          ag,
-          iconButtonByLabel(
-            s.l10n.t(L10nKey.settingsAgentMcpRemove, {
-              'name': kStdioLocalFilesMcp.name,
-            }),
-          ),
-        );
-        await scrollSettingsTo(t, mcpDel);
-        final r2 = await exerciseEscapeAndConfirm(
-          t,
-          mcpDel,
-          _in(ag, _btn(s.t(L10nKey.settingsAgentMcpRemoveConfirm))),
-          () => expect(c.mcpServers.length, 1),
-        );
-        expect((r2, c.mcpServers.length), ((true, false), 0));
+        final sb = find.byType(FolioSidebar);
+        final newBtn = iconButtonByLabel(s.t(L10nKey.settingsProjectsNew));
+        await tapSettled(t, _in(sb, newBtn));
+        expect(c.settingsOpen, isFalse);
+        expect(c.projectEditorOpen, isTrue);
+        final modal = find.byType(InlineProjectEditorModal);
+        expect(modal, findsOneWidget);
+
+        await t.enterText(_in(modal, find.byType(EditableText)).first, 'Atlas');
+        final createBtn = _btn(s.t(L10nKey.settingsProjectsCreate));
+        await tapSettled(t, _in(modal, createBtn));
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(projects.map((p) => p.name), contains('Atlas'));
+        expect(c.toastKey, L10nKey.toastSettingsSaved);
+
+        final editLabel = s.t(L10nKey.sidebarProjectSettings, {
+          'name': 'Novel',
+        });
+        await tapSettled(t, _in(sb, iconButtonByLabel(editLabel)));
+        expect(modal, findsOneWidget);
+        expect(_in(modal, find.text('/books/novel')), findsOneWidget);
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.projects);
+        expect(find.byType(ProjectsSettingsView), findsOneWidget);
       });
     },
   );

@@ -39,29 +39,7 @@ pub fn random_hex(byte_len: usize) -> io::Result<String> {
     Ok(hex::encode(buf))
 }
 
-/// Strips Windows `\\?\` verbatim prefixes (`\\?\C:\...` -> `C:\...`, `\\?\UNC\...` -> `\\...`)
-/// so canonical roots and `GetFinalPathNameByHandleW` paths compare consistently.
-#[must_use]
-pub fn normalize_windows_verbatim(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let raw = path.to_string_lossy();
-        if let Some(unc) = raw
-            .strip_prefix(r"\\?\UNC\")
-            .or_else(|| raw.strip_prefix(r"\\?\unc\"))
-        {
-            return PathBuf::from(format!(r"\\{unc}"));
-        }
-        if let Some(local) = raw.strip_prefix(r"\\?\") {
-            return PathBuf::from(local);
-        }
-        path
-    }
-    #[cfg(not(windows))]
-    {
-        path
-    }
-}
+pub use bistre_protocol::normalize_windows_verbatim;
 
 /// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
 /// directory junctions).

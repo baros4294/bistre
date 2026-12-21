@@ -122,7 +122,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final dm = ctrl.defaultModels;
@@ -360,10 +359,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 focusNode: _node(_DmSlot.transLang),
                 placeholder: l10n.t(L10nKey.settingsDefaultModelsTargetLang),
                 actionLabel: l10n.t(L10nKey.threadSave),
-                actionLeading: BistreIcon(
+                actionLeading: const BistreIcon.accent(
                   BistreUiIcon.check,
                   size: 13,
-                  color: theme.accentBrass,
                 ),
                 onSubmit: () => _patch(
                   dm.copyWith(
