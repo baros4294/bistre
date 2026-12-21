@@ -225,40 +225,47 @@ pub(crate) fn resolve_mcp_call_target<'a>(
     ))
 }
 
-/// Inserts one MCP tool row into `servers` (respecting `max_servers` / `max_tools`).
-pub(crate) fn append_mcp_usage_row(
-    servers: &mut Vec<crate::context_breakdown::McpServerUsage>,
-    truncated: &mut bool,
-    listed: &mut usize,
-    max_servers: usize,
-    max_tools: usize,
-    srv: &McpServerConfig,
-    tool: crate::context_breakdown::McpToolUsage,
-) -> bool {
-    if *listed >= max_tools {
-        *truncated = true;
-        return false;
-    }
-    let pos = if let Some(p) = servers.iter().position(|s| s.server_id == srv.id) {
-        p
-    } else {
-        if servers.len() >= max_servers {
-            *truncated = true;
+/// Accumulator for bounded per-server MCP tool usage rows in context breakdowns.
+pub(crate) struct McpUsageSink<'a> {
+    pub(crate) servers: &'a mut Vec<crate::context_breakdown::McpServerUsage>,
+    pub(crate) truncated: &'a mut bool,
+    pub(crate) listed: usize,
+    pub(crate) max_servers: usize,
+    pub(crate) max_tools: usize,
+}
+
+impl McpUsageSink<'_> {
+    /// Inserts one MCP tool row into `servers` (respecting `max_servers` / `max_tools`).
+    pub(crate) fn push(
+        &mut self,
+        srv: &McpServerConfig,
+        tool: crate::context_breakdown::McpToolUsage,
+    ) -> bool {
+        if self.listed >= self.max_tools {
+            *self.truncated = true;
             return false;
         }
-        servers.push(crate::context_breakdown::McpServerUsage {
-            server_id: srv.id.clone(),
-            label: srv.name.clone(),
-            tools: Vec::new(),
-        });
-        servers.len() - 1
-    };
-    if let Some(server) = servers.get_mut(pos) {
-        server.tools.push(tool);
-        *listed += 1;
-        return true;
+        let pos = if let Some(p) = self.servers.iter().position(|s| s.server_id == srv.id) {
+            p
+        } else {
+            if self.servers.len() >= self.max_servers {
+                *self.truncated = true;
+                return false;
+            }
+            self.servers.push(crate::context_breakdown::McpServerUsage {
+                server_id: srv.id.clone(),
+                label: srv.name.clone(),
+                tools: Vec::new(),
+            });
+            self.servers.len() - 1
+        };
+        if let Some(server) = self.servers.get_mut(pos) {
+            server.tools.push(tool);
+            self.listed += 1;
+            return true;
+        }
+        false
     }
-    false
 }
 
 /// Appends cached MCP tools whose effective permission is `Off` with zero tokens so the
@@ -266,11 +273,7 @@ pub(crate) fn append_mcp_usage_row(
 pub(crate) fn append_disabled_mcp_tools(
     storage: &bistre_storage::StorageHandle,
     catalog: &ActiveToolCatalog,
-    servers: &mut Vec<crate::context_breakdown::McpServerUsage>,
-    truncated: &mut bool,
-    listed: &mut usize,
-    max_servers: usize,
-    max_tools: usize,
+    sink: &mut McpUsageSink<'_>,
 ) {
     if catalog.trust_preset == bistre_protocol::TrustPreset::Off {
         return;
@@ -289,15 +292,7 @@ pub(crate) fn append_disabled_mcp_tools(
                 deferred: false,
                 disabled: true,
             };
-            if !append_mcp_usage_row(
-                servers,
-                truncated,
-                listed,
-                max_servers,
-                max_tools,
-                &srv,
-                tool,
-            ) {
+            if !sink.push(&srv, tool) {
                 return;
             }
         }

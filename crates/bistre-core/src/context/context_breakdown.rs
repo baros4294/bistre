@@ -336,8 +336,17 @@ fn tool_rows(
         servers: Vec::new(),
         truncated: false,
     };
-    let mut listed = 0_usize;
-    let mut add = |rows: &mut ToolRows, exposed: &str, tokens: u64, deferred: bool| {
+    let mut sink = crate::mcp::agent_dispatch::McpUsageSink {
+        servers: &mut rows.servers,
+        truncated: &mut rows.truncated,
+        listed: 0,
+        max_servers: MAX_SERVERS,
+        max_tools: MAX_TOOLS,
+    };
+    let add = |sink: &mut crate::mcp::agent_dispatch::McpUsageSink<'_>,
+               exposed: &str,
+               tokens: u64,
+               deferred: bool| {
         let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) else {
             return;
         };
@@ -347,15 +356,7 @@ fn tool_rows(
             deferred,
             disabled: false,
         };
-        crate::mcp::agent_dispatch::append_mcp_usage_row(
-            &mut rows.servers,
-            &mut rows.truncated,
-            &mut listed,
-            MAX_SERVERS,
-            MAX_TOOLS,
-            srv,
-            tool,
-        );
+        sink.push(srv, tool);
     };
     let bump =
         |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
@@ -364,7 +365,7 @@ fn tool_rows(
         let tokens = tool_schema_tokens(schema, model);
         if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
-            add(&mut rows, name, tokens, false);
+            add(&mut sink, name, tokens, false);
         } else {
             rows.built_in = bump(rows.built_in, tokens);
         }
@@ -377,17 +378,9 @@ fn tool_rows(
             .get(exposed)
             .map_or(0, |s| tool_schema_tokens(s, model));
         rows.deferred = bump(rows.deferred, tokens);
-        add(&mut rows, exposed, tokens, true);
+        add(&mut sink, exposed, tokens, true);
     }
-    crate::mcp::agent_dispatch::append_disabled_mcp_tools(
-        storage,
-        &catalog,
-        &mut rows.servers,
-        &mut rows.truncated,
-        &mut listed,
-        MAX_SERVERS,
-        MAX_TOOLS,
-    );
+    crate::mcp::agent_dispatch::append_disabled_mcp_tools(storage, &catalog, &mut sink);
     Ok(rows)
 }
 
