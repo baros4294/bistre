@@ -4,7 +4,9 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -481,7 +483,6 @@ void main() {
         final c = s.controller;
         c.toggleInspector();
         await t.pumpAndSettle();
-
         final drawer = find.byType(ChatInspectorDrawer);
         expect(_in(drawer, find.byType(ThinkingEffortPicker)), findsNothing);
         expect(_in(drawer, find.byType(ModelPickerField)), findsNothing);
@@ -492,15 +493,13 @@ void main() {
           ),
           findsNothing,
         );
-        // Disclosures start collapsed when the active thread has no numeric override.
         expect(_in(drawer, find.byType(BistreSlider)), findsNothing);
         expect(
           _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
           findsNothing,
         );
-
-        // Per-chat spend limit validates invalid input, applies valid USD, and syncs per thread.
-        final limitField = _in(drawer, find.byType(EditableText)).at(1);
+        final limitQuill = _in(drawer, find.byType(QuillInput)).at(1);
+        final limitField = _in(limitQuill, find.byType(EditableText));
         final applyBtn = _in(
           drawer,
           _btn(s.t(L10nKey.settingsBudgetApplyAmount)),
@@ -508,12 +507,13 @@ void main() {
         await t.enterText(limitField, 'abc');
         await tapSettled(t, applyBtn);
         expect(
-          _in(drawer, find.text(s.t(L10nKey.settingsBudgetInvalidAmount))),
-          findsOneWidget,
+          t.widget<QuillInput>(limitQuill).errorText,
+          s.t(L10nKey.settingsBudgetInvalidAmount),
         );
         expect(c.activeChatSpendLimitMicros, isNull);
-
         await t.enterText(limitField, '2.50');
+        await t.pump();
+        expect(t.widget<QuillInput>(limitQuill).errorText, isNull);
         await tapSettled(t, applyBtn);
         expect(c.activeChatSpendLimitMicros, 2500000);
         final removeBtn = _in(
@@ -521,8 +521,6 @@ void main() {
           _btn(s.t(L10nKey.settingsProfileAvatarClear)),
         );
         expect(removeBtn, findsOneWidget);
-
-        // Switching to a thread with numeric overrides opens Generation parameters and syncs spend cap.
         await c.selectThread(tuned.id);
         await t.pumpAndSettle();
         expect(t.widget<EditableText>(limitField).controller.text, isEmpty);
@@ -538,8 +536,6 @@ void main() {
           ),
           findsOneWidget,
         );
-
-        // Expanding Conversation actions reveals maintenance and export actions.
         await tapVisible(
           t,
           _in(drawer, find.text(s.t(L10nKey.chatInspectorConversationActions))),
@@ -548,8 +544,6 @@ void main() {
           _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
           findsOneWidget,
         );
-
-        // Switching back restores the saved spend cap and Remove clears it.
         await c.selectThread(plain.id);
         await t.pumpAndSettle();
         expect(t.widget<EditableText>(limitField).controller.text, '2.50');
@@ -585,6 +579,58 @@ void main() {
           findsOneWidget,
         );
       });
+    },
+  );
+
+  testWidgets(
+    'WebSearchSettingsCard and BudgetSafetySettingsView bind inline errorText and clear on edit',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Budget chat');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_web_budget_err');
+      await ctrl.selectThread(thread.id);
+      final l = await pumpFresh(
+        t,
+        SingleChildScrollView(child: WebSearchSettingsCard(controller: ctrl)),
+        size: const Size(760, 600),
+        settle: true,
+      );
+      await pickDropdownOption(
+        t,
+        find.byKey(const ValueKey<String>('web_search_provider_dropdown')),
+        l.t(L10nKey.settingsAgentWebSearxng),
+      );
+      final urlIn = find.byType(QuillInput).first;
+      await t.enterText(_in(urlIn, find.byType(EditableText)), 'not-url');
+      await tapSettled(t, _btn(l.t(L10nKey.threadSave)));
+      expect(
+        t.widget<QuillInput>(urlIn).errorText,
+        l.t(L10nKey.settingsAgentInvalidUrl),
+      );
+      await t.enterText(
+        _in(urlIn, find.byType(EditableText)),
+        'https://search.example',
+      );
+      await t.pump();
+      expect(t.widget<QuillInput>(urlIn).errorText, isNull);
+      final l2 = await pumpFresh(
+        t,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(820, 1400),
+        settle: true,
+      );
+      final dailyIn = find.byType(QuillInput).first;
+      await t.enterText(_in(dailyIn, find.byType(EditableText)), '-2');
+      await tapSettled(t, _btn(l2.t(L10nKey.settingsBudgetApplyAmount)).first);
+      expect(t.widget<QuillInput>(dailyIn).errorText, isNotNull);
+      await t.enterText(_in(dailyIn, find.byType(EditableText)), '5');
+      await t.pump();
+      expect(t.widget<QuillInput>(dailyIn).errorText, isNull);
     },
   );
 }

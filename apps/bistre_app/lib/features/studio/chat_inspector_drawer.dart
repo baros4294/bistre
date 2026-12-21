@@ -38,9 +38,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   bool _generationOpen = false;
   bool _actionsOpen = false;
 
-  /// Clear messages was pressed once in this chat; the next press clears.
-  bool _confirmClear = false;
-
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
   final Map<String, String> _unsavedPrompt = <String, String>{};
@@ -125,7 +122,6 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     if (!threadChanged) return;
     _flushPendingPrompt();
     _syncedThreadId = t.id;
-    _confirmClear = false;
     _actionsOpen = false;
     _generationOpen = _numericOverrideCount(t) > 0;
     _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
@@ -485,18 +481,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         onToggle: () =>
                             setState(() => _actionsOpen = !_actionsOpen),
-                        child: InspectorActionsSection(
-                          controller: ctrl,
-                          confirmClear: _confirmClear,
-                          onPressClear: () {
-                            if (!_confirmClear) {
-                              setState(() => _confirmClear = true);
-                              return;
-                            }
-                            setState(() => _confirmClear = false);
-                            unawaited(ctrl.clearActiveMessages());
-                          },
-                        ),
+                        child: InspectorActionsSection(controller: ctrl),
                       ),
                     ],
                   ),

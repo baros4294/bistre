@@ -90,47 +90,42 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget _buildDailyLimitInput(
     BuildContext context,
     BistreLocalizationController l10n,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    crossAxisAlignment: _customAmountInvalid
+        ? WrapCrossAlignment.start
+        : WrapCrossAlignment.center,
     children: [
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: math.min(
-              math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
-              textScaledWidth(context, 156),
-            ),
-            child: QuillInput(
-              controller: _customAmountCtrl,
-              focusNode: _customAmountFocus,
-              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-              semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
-              hasError: _customAmountInvalid,
-              maxLines: 1,
-              submitOnEnter: false,
-              onChanged: (_) {
-                if (_customAmountInvalid) {
-                  setState(() => _customAmountInvalid = false);
-                }
-              },
-              onSubmitted: _applyCustomAmount,
-            ),
-          ),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-            primary: true,
-            compact: true,
-            onPressed: _applyCustomAmount,
-          ),
-        ],
-      ),
-      if (_customAmountInvalid)
-        SettingsInlineError(
-          message: l10n.t(L10nKey.settingsBudgetInvalidAmount),
+      SizedBox(
+        width: math.min(
+          math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
+          textScaledWidth(context, 156),
         ),
+        child: QuillInput(
+          controller: _customAmountCtrl,
+          focusNode: _customAmountFocus,
+          placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+          semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
+          errorText: _customAmountInvalid
+              ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+              : null,
+          maxLines: 1,
+          submitOnEnter: false,
+          onChanged: (_) {
+            if (_customAmountInvalid) {
+              setState(() => _customAmountInvalid = false);
+            }
+          },
+          onSubmitted: _applyCustomAmount,
+        ),
+      ),
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+        primary: true,
+        compact: true,
+        onPressed: _applyCustomAmount,
+      ),
     ],
   );
 

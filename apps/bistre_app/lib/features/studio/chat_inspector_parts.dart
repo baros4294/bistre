@@ -215,10 +215,6 @@ class InspectorUsageSpendSection extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         _buildLimitInput(l10n),
-        if (limitInvalid)
-          QuillInlineError(
-            message: l10n.t(L10nKey.settingsBudgetInvalidAmount),
-          ),
       ],
     );
   }
@@ -266,7 +262,9 @@ class InspectorUsageSpendSection extends StatelessWidget {
       return Wrap(
         spacing: 6,
         runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+        crossAxisAlignment: limitInvalid
+            ? WrapCrossAlignment.start
+            : WrapCrossAlignment.center,
         children: [
           SizedBox(
             width: fieldWidth,
@@ -275,7 +273,9 @@ class InspectorUsageSpendSection extends StatelessWidget {
               focusNode: limitFocusNode,
               placeholder: l10n.t(L10nKey.placeholderAmountUsd),
               semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-              hasError: limitInvalid,
+              errorText: limitInvalid
+                  ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+                  : null,
               maxLines: 1,
               compact: true,
               submitOnEnter: false,
@@ -303,16 +303,9 @@ class InspectorUsageSpendSection extends StatelessWidget {
 /// Maintenance and export actions grouped inside the collapsible
 /// `Conversation actions` disclosure in [ChatInspectorDrawer].
 class InspectorActionsSection extends StatelessWidget {
-  const InspectorActionsSection({
-    super.key,
-    required this.controller,
-    required this.confirmClear,
-    required this.onPressClear,
-  });
+  const InspectorActionsSection({super.key, required this.controller});
 
   final FolioController controller;
-  final bool confirmClear;
-  final VoidCallback onPressClear;
 
   @override
   Widget build(BuildContext context) {
@@ -371,19 +364,14 @@ class InspectorActionsSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         // Clearing cannot be undone: the first press asks, the second clears.
-        EngravedButton(
-          label: l10n.t(
-            confirmClear
-                ? L10nKey.chatInspectorClearConfirm
-                : L10nKey.chatInspectorClearMessages,
-          ),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.trash,
-            size: 13,
-            color: confirmClear ? theme.statusErr : theme.inkSecondary,
-          ),
-          onPressed: canMutate ? onPressClear : null,
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String?>(controller.activeThread?.id),
+          label: l10n.t(L10nKey.chatInspectorClearMessages),
+          confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
+          icon: BistreUiIcon.trash,
+          iconSize: 13,
+          enabled: canMutate,
+          onConfirmed: () => unawaited(controller.clearActiveMessages()),
         ),
       ],
     );
