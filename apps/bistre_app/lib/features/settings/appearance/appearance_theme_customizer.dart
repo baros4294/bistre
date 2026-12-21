@@ -12,109 +12,57 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 
-typedef _TokenSpec = (
-  String key,
-  L10nKey labelKey,
-  Color Function(BistreThemeData) readColor,
-  bool checkContrast,
-);
+typedef _TokenSpec = (String key, L10nKey labelKey, bool checkContrast);
 
-typedef _TokenGroup = (L10nKey titleKey, List<_TokenSpec> tokens);
-
-final List<_TokenGroup> _kSurfaceGroups = <_TokenGroup>[
+const List<(L10nKey, List<_TokenSpec>)> _kSurfaceGroups = [
   (
     L10nKey.settingsAppearanceSurfaceGroupSurfaces,
-    <_TokenSpec>[
-      (
-        'bgCanvas',
-        L10nKey.settingsAppearanceTokenBgCanvas,
-        (t) => t.bgCanvas,
-        false,
-      ),
-      (
-        'bgSurface',
-        L10nKey.settingsAppearanceTokenBgSurface,
-        (t) => t.bgSurface,
-        false,
-      ),
-      (
-        'bgElevated',
-        L10nKey.settingsAppearanceTokenBgElevated,
-        (t) => t.bgElevated,
-        false,
-      ),
+    [
+      ('bgCanvas', L10nKey.settingsAppearanceTokenBgCanvas, false),
+      ('bgSurface', L10nKey.settingsAppearanceTokenBgSurface, false),
+      ('bgElevated', L10nKey.settingsAppearanceTokenBgElevated, false),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupText,
-    <_TokenSpec>[
-      (
-        'inkPrimary',
-        L10nKey.settingsAppearanceTokenInkPrimary,
-        (t) => t.inkPrimary,
-        true,
-      ),
-      (
-        'inkSecondary',
-        L10nKey.settingsAppearanceTokenInkSecondary,
-        (t) => t.inkSecondary,
-        true,
-      ),
-      (
-        'inkMuted',
-        L10nKey.settingsAppearanceTokenInkMuted,
-        (t) => t.inkMuted,
-        true,
-      ),
+    [
+      ('inkPrimary', L10nKey.settingsAppearanceTokenInkPrimary, true),
+      ('inkSecondary', L10nKey.settingsAppearanceTokenInkSecondary, true),
+      ('inkMuted', L10nKey.settingsAppearanceTokenInkMuted, true),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupAccents,
-    <_TokenSpec>[
-      (
-        'accentWax',
-        L10nKey.settingsAppearanceTokenAccentWax,
-        (t) => t.accentWax,
-        true,
-      ),
-      (
-        'accentBrass',
-        L10nKey.settingsAppearanceTokenAccentBrass,
-        (t) => t.accentBrass,
-        true,
-      ),
-      (
-        'borderHairline',
-        L10nKey.settingsAppearanceTokenBorderHairline,
-        (t) => t.borderHairline,
-        false,
-      ),
+    [
+      ('accentWax', L10nKey.settingsAppearanceTokenAccentWax, true),
+      ('accentBrass', L10nKey.settingsAppearanceTokenAccentBrass, true),
+      ('borderHairline', L10nKey.settingsAppearanceTokenBorderHairline, false),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupStatus,
-    <_TokenSpec>[
-      (
-        'statusOk',
-        L10nKey.settingsAppearanceTokenStatusOk,
-        (t) => t.statusOk,
-        true,
-      ),
-      (
-        'statusWarn',
-        L10nKey.settingsAppearanceTokenStatusWarn,
-        (t) => t.statusWarn,
-        true,
-      ),
-      (
-        'statusErr',
-        L10nKey.settingsAppearanceTokenStatusErr,
-        (t) => t.statusErr,
-        true,
-      ),
+    [
+      ('statusOk', L10nKey.settingsAppearanceTokenStatusOk, true),
+      ('statusWarn', L10nKey.settingsAppearanceTokenStatusWarn, true),
+      ('statusErr', L10nKey.settingsAppearanceTokenStatusErr, true),
     ],
   ),
 ];
+
+Color _readTokenColor(BistreThemeData t, String key) => switch (key) {
+  'bgCanvas' => t.bgCanvas,
+  'bgSurface' => t.bgSurface,
+  'bgElevated' => t.bgElevated,
+  'inkPrimary' => t.inkPrimary,
+  'inkSecondary' => t.inkSecondary,
+  'inkMuted' => t.inkMuted,
+  'accentWax' => t.accentWax,
+  'accentBrass' => t.accentBrass,
+  'borderHairline' => t.borderHairline,
+  'statusOk' => t.statusOk,
+  'statusWarn' => t.statusWarn,
+  _ => t.statusErr,
+};
 
 /// Collapsible per-surface custom theme editor inside Settings > Appearance.
 class AppearanceThemeCustomizer extends StatefulWidget {
@@ -198,13 +146,11 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     key: const ValueKey<String>('appearance_reset_all_colors'),
                     label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
                     compact: true,
-                    onPressed: () {
-                      _updateOverrides(
-                        BistreCustomThemeOverrides(
-                          autoContrast: overrides.autoContrast,
-                        ),
-                      );
-                    },
+                    onPressed: () => _updateOverrides(
+                      BistreCustomThemeOverrides(
+                        autoContrast: overrides.autoContrast,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -221,12 +167,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                   ),
                 ),
                 for (final token in tokens)
-                  _buildTokenRow(
-                    theme: theme,
-                    l10n: l10n,
-                    overrides: overrides,
-                    token: token,
-                  ),
+                  _buildTokenRow(theme, l10n, overrides, token),
               ],
             ],
           ),
@@ -235,14 +176,14 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
     );
   }
 
-  Widget _buildTokenRow({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required BistreCustomThemeOverrides overrides,
-    required _TokenSpec token,
-  }) {
-    final (tokenKey, labelKey, readColor, checkContrast) = token;
-    final liveColor = readColor(theme);
+  Widget _buildTokenRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    BistreCustomThemeOverrides overrides,
+    _TokenSpec token,
+  ) {
+    final (tokenKey, labelKey, checkContrast) = token;
+    final liveColor = _readTokenColor(theme, tokenKey);
     final customHex = overrides.token(tokenKey);
     final isOverridden = customHex != null && customHex.isNotEmpty;
     final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);

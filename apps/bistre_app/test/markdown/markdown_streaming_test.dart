@@ -1,3 +1,4 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -12,12 +13,17 @@ import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming_fast_paths.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 /// Streaming Markdown regressions (Spec 08 "Code Fences"): line chunking, shell reuse,
 /// parse cache bounds, incremental AST parity, tail stabilization, and 120 Hz pacing.
@@ -612,4 +618,78 @@ void main() {
       clearSyntaxHighlightCaches();
     });
   });
+
+  testWidgets(
+    'TabSwitcherModal and FloatingVoicePill keep StreamingPulseDot decorative',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+        final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        await ctrl.selectThread(t2.id);
+        await ctrl.selectThread(t1.id);
+        gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+        ctrl.media.dictatingActive = true;
+
+        final l10n = await pumpFresh(
+          tester,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 500,
+                height: 320,
+                child: TabSwitcherModal(
+                  controller: ctrl,
+                  isWide: true,
+                  onClose: () {},
+                ),
+              ),
+              FloatingVoicePill(controller: ctrl),
+            ],
+          ),
+        );
+        await tester.pump();
+
+        List<String> labelsOf(SemanticsNode root) {
+          final out = <String>[];
+          void visit(SemanticsNode n) {
+            if (n.label.isNotEmpty) out.add(n.label);
+            n.visitChildren((c) {
+              visit(c);
+              return true;
+            });
+          }
+
+          visit(root);
+          return out;
+        }
+
+        final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+        final modalLabels = labelsOf(
+          tester.getSemantics(find.byType(TabSwitcherModal)),
+        );
+        expect(modalLabels.where((l) => l.contains(replyingBg)).length, 1);
+
+        final voiceLabels = labelsOf(
+          tester.getSemantics(find.byType(FloatingVoicePill)),
+        );
+        expect(
+          voiceLabels
+              .where((l) => l.contains(l10n.t(L10nKey.voicePillListening)))
+              .length,
+          1,
+        );
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 }
