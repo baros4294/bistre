@@ -41,12 +41,10 @@ use catalog_repo::normalize_topic;
 use durability::{
     StorageErrorKind, append_os_suffix, classify_storage_error, enable_fts5_secure_delete,
     harden_sqlite_sidecars, map_sqlite_err, open_writer_connection, reopen_writer,
-    verify_db_integrity,
 };
-use maintenance::backup::cleanup_orphaned_logs;
 #[cfg(test)]
 use maintenance::restore;
-use maintenance::{backup, forensic_scrub};
+use maintenance::{backup, forensic_scrub, post_boot};
 use migrations::{schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21};
 use read_pool::{PooledReader, ReadPool};
 use schema::{
@@ -57,7 +55,7 @@ use schema::{
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bistre_protocol::{
@@ -77,6 +75,7 @@ pub use durability::{
 };
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
+pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
 pub use migrations::scoped_search::ScopedHistoryQuery;
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
@@ -97,7 +96,6 @@ pub const DEFAULT_ASSISTANT_ID: &str = "default_assistant";
 /// Default topic assigned to new threads when unspecified.
 pub const DEFAULT_TOPIC: &str = "general";
 
-const WRITER_QUEUE_CAP: usize = 256;
 /// The workspace that holds every chat outside a project.
 pub const DEFAULT_WORKSPACE_ID: &str = "00000000-0000-7000-8000-000000000001";
 const DEFAULT_WORKSPACE_NAME: &str = "Default Workspace";
@@ -122,11 +120,14 @@ pub struct StorageHealth {
     pub node_count: u64,
 }
 
-type WriteTask = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
+pub(crate) type WriteTask = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
-    Shutdown(mpsc::SyncSender<BistreResult<CheckpointStats>>),
+    Shutdown {
+        reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
+        mark_clean: bool,
+    },
 }
 /// Deepest branch [`StorageHandle::list_branch`] walks (a guard against cycles).
 pub const MAX_BRANCH_DEPTH: i64 = 100_000;
@@ -142,6 +143,8 @@ pub struct StorageHandle {
     latest_cursor: Arc<AtomicU64>,
     /// Bounded full-event ring buffer for lossless reconnect replay (`A-034`).
     event_ring: Arc<harness_recovery::EventReplayRing>,
+    /// Startup integrity state and one-shot deferred post-boot maintenance controller.
+    post_boot: post_boot::PostBootState,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
     /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
@@ -179,6 +182,7 @@ impl StorageHandle {
             })?;
         }
 
+        let wal_clean_before_open = post_boot::is_wal_absent_or_empty(&db_path);
         let mut writer_conn = open_writer_connection(&db_path, true)?;
         configure_sqlite_connection(&writer_conn, ConnectionRole::ReadWrite)?;
         writer_conn.set_prepared_statement_cache_capacity(64);
@@ -188,9 +192,12 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?;
         }
         let migrated = run_migrations(&mut writer_conn, &db_path)?;
-        if !migrated {
-            verify_db_integrity(&writer_conn, &db_path)?;
-        }
+        let startup = post_boot::evaluate_startup_integrity(
+            &writer_conn,
+            &db_path,
+            migrated,
+            wal_clean_before_open,
+        )?;
         ensure_default_workspace(&writer_conn)?;
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
@@ -210,39 +217,40 @@ impl StorageHandle {
         )?;
         let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
         harden_sqlite_sidecars(&db_path);
-        cleanup_orphaned_logs(&writer_conn, &db_path);
         let read_pool = ReadPool::new(db_path.clone())?;
 
-        let (writer_tx, writer_rx) = mpsc::sync_channel::<WriterMessage>(WRITER_QUEUE_CAP);
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
-        let writer_db_path = db_path.clone();
-        let writer_read_pool = read_pool.clone();
-        let writer_scrub_deadline = Arc::clone(&forensic_scrub_deadline);
-        let writer_pre_mig = Arc::clone(&has_pre_migration_backups);
-        let handle = thread::Builder::new()
-            .name("bistre-sqlite-writer".to_owned())
-            .spawn(move || {
-                forensic_scrub::run_writer_loop(
-                    writer_conn,
-                    &writer_rx,
-                    &writer_db_path,
-                    &writer_read_pool,
-                    fts_secure_delete,
-                    &writer_scrub_deadline,
-                    &writer_pre_mig,
-                );
-            })
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "spawn_writer_thread")
-            })?;
+        let loop_flags = forensic_scrub::WriterLoopFlags {
+            fts_secure_delete,
+            clean_shutdown_active: startup.clean_shutdown_active,
+        };
+        let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
+            writer_conn,
+            db_path.clone(),
+            read_pool.clone(),
+            Arc::clone(&forensic_scrub_deadline),
+            Arc::clone(&has_pre_migration_backups),
+            loop_flags,
+        )?;
+
+        let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
+        let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
+        let post_boot = post_boot::PostBootState::spawn(
+            db_path.clone(),
+            &startup,
+            writer_tx.clone(),
+            Arc::clone(&event_ring),
+            Arc::clone(&latest_cursor),
+        );
 
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
             writer_thread: Mutex::new(Some(handle)),
             read_pool,
-            latest_cursor: Arc::new(AtomicU64::new(seed_cursor)),
-            event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
+            latest_cursor,
+            event_ring,
+            post_boot,
             fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
             fts_secure_delete,
             write_commits: Arc::new(AtomicU64::new(0)),
@@ -256,6 +264,16 @@ impl StorageHandle {
     #[must_use]
     pub fn write_commit_count(&self) -> u64 {
         self.write_commits.load(Ordering::Acquire)
+    }
+
+    /// Whether full deep integrity verification has completed for this handle.
+    ///
+    /// Immediately `true` after a schema migration; on clean or unclean non-migrated restarts,
+    /// deep page integrity is verified asynchronously (or via [`Self::verify_integrity_now`])
+    /// and this flips to `true` once that full check succeeds.
+    #[must_use]
+    pub fn bootstrap_integrity_verified(&self) -> bool {
+        self.post_boot.is_verified()
     }
 
     /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
@@ -435,9 +453,11 @@ impl StorageHandle {
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))
     }
 
-    /// Cleanly flushes any pending forensic scrub, drains pooled readers and the single-writer
-    /// actor, then truncates the WAL file.
+    /// Cleanly cancels deferred post-boot maintenance, flushes any pending forensic scrub,
+    /// drains pooled readers and the single-writer actor, persists `storage.clean_shutdown = 1`,
+    /// then truncates the WAL file.
     pub fn shutdown(&self) -> BistreResult<CheckpointStats> {
+        self.post_boot.cancel_and_join();
         if let Err(err) = self.flush_forensic_scrub() {
             tracing::warn!(
                 key = err.key.as_key(),
@@ -449,7 +469,10 @@ impl StorageHandle {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         if self
             .writer_tx
-            .send(WriterMessage::Shutdown(reply_tx))
+            .send(WriterMessage::Shutdown {
+                reply: reply_tx,
+                mark_clean: true,
+            })
             .is_err()
         {
             tracing::debug!("storage writer already stopped");
@@ -467,6 +490,7 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
+        self.post_boot.cancel_and_join();
         self.event_ring.clear();
         self.read_pool.drain_idle();
         let mut guard = lock_or_recover(&self.writer_thread, "writer_thread");
@@ -474,7 +498,10 @@ impl Drop for StorageHandle {
             let (reply_tx, _reply_rx) = mpsc::sync_channel(1);
             if self
                 .writer_tx
-                .send(WriterMessage::Shutdown(reply_tx))
+                .send(WriterMessage::Shutdown {
+                    reply: reply_tx,
+                    mark_clean: false,
+                })
                 .is_err()
             {
                 tracing::debug!("storage writer already stopped");

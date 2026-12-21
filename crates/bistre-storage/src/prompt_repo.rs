@@ -58,10 +58,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms
-             FROM prompt_templates
-             WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0)
-             ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
+            "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0) ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
             params![scope.map(PromptScope::as_str), i64::from(include_hidden)],
             read_prompt_template,
         )
@@ -87,9 +84,7 @@ impl StorageHandle {
             let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
             tx.execute(
-                "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9)
-                 ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, is_hidden = excluded.is_hidden, updated_at_ms = excluded.updated_at_ms",
+                "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9) ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, is_hidden = excluded.is_hidden, updated_at_ms = excluded.updated_at_ms",
                 params![record.id, record.title, record.body, tags_json, record.scope.as_str(), i64::from(record.is_hidden), usage_i64, created_ms, record.updated_at_ms],
             )
             .map_err(map_sqlite_err)?;
@@ -178,9 +173,7 @@ impl StorageHandle {
                 let created_ms = if rec.created_at_ms > 0 { rec.created_at_ms } else { now };
                 let updated_ms = if rec.updated_at_ms > 0 { rec.updated_at_ms } else { now };
                 tx.execute(
-                    "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)
-                     VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, ?6, ?7)
-                     ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, updated_at_ms = excluded.updated_at_ms",
+                    "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, ?6, ?7) ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, tags_json = excluded.tags_json, scope = excluded.scope, updated_at_ms = excluded.updated_at_ms",
                     params![rec.id, rec.title, rec.body, tags_json, rec.scope.as_str(), created_ms, updated_ms],
                 )
                 .map_err(map_sqlite_err)?;

@@ -112,11 +112,22 @@ pub(crate) fn init_http_lock(
     http_clients::SwappableHttpPool::with_optional_client(preseeded, providers::build_http_client)
 }
 
-/// Runs interrupted-run recovery during engine open, logging any non-fatal failure.
+/// Runs interrupted-run recovery during engine open, logging any non-fatal failure,
+/// and forwards deferred storage integrity faults onto the engine event bus.
 pub(crate) fn recover_interrupted_on_boot(
     storage: &StorageHandle,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
 ) {
+    let fault_tx = events_tx.clone();
+    storage.set_integrity_fault_listener(Arc::new(move |err| {
+        crate::engine::events::emit(
+            &fault_tx,
+            bistre_protocol::EngineEvent::DiagnosticRaised {
+                key: err.key,
+                detail_code: err.detail_code.clone(),
+            },
+        );
+    }));
     if let Err(err) = crate::durability::recover_interrupted_runs(storage, events_tx) {
         tracing::warn!(
             key = err.key.as_key(),

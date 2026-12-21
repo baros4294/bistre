@@ -18,16 +18,7 @@ const KV_PROMPTS_SEEDED_KEY: &str = "prompts_builtin_seeded_v1";
 const LEGACY_PROMPT_PRESETS_KV_KEY: &str = "settings.prompt_presets";
 const MAX_MIGRATED_PRESETS: usize = 200;
 
-const SCHEMA_V21_SQL: &str = "
-CREATE TABLE IF NOT EXISTS prompt_templates (
-    id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
-    tags_json TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL CHECK(scope IN ('user', 'system')),
-    is_builtin INTEGER NOT NULL DEFAULT 0, is_hidden INTEGER NOT NULL DEFAULT 0,
-    usage_count INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates(scope, is_hidden, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);
-";
+const SCHEMA_V21_SQL: &str = "CREATE TABLE IF NOT EXISTS prompt_templates ( id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL CHECK(scope IN ('user', 'system')), is_builtin INTEGER NOT NULL DEFAULT 0, is_hidden INTEGER NOT NULL DEFAULT 0, usage_count INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL ); CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates(scope, is_hidden, updated_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);";
 
 const BUILTIN_STARTER_PROMPTS: [(&str, &str, &str, &str); 8] = [
     (

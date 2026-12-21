@@ -25,16 +25,7 @@ pub(crate) fn upsert_memory_entry_on(
         MemorySourceThreadConflict::OverwriteSourceThread
     ));
     conn.execute(
-        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET
-            scope = excluded.scope,
-            scope_id = excluded.scope_id,
-            key = excluded.key,
-            content = excluded.content,
-            source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END,
-            pinned = excluded.pinned,
-            updated_at_ms = excluded.updated_at_ms",
+        "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms",
         params![
             entry.id,
             entry.scope,
@@ -53,23 +44,7 @@ pub(crate) fn upsert_memory_entry_on(
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
     conn.execute(
-        "INSERT INTO cron_jobs (
-            id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
-            unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-         ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            workspace_id = excluded.workspace_id,
-            assistant_id = excluded.assistant_id,
-            schedule_expr = excluded.schedule_expr,
-            prompt = excluded.prompt,
-            mode = excluded.mode,
-            unattended_policy = excluded.unattended_policy,
-            use_worktree = excluded.use_worktree,
-            enabled = excluded.enabled,
-            next_run_ms = excluded.next_run_ms,
-            last_run_id = excluded.last_run_id,
-            last_status = excluded.last_status",
+        "INSERT INTO cron_jobs ( id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET name = excluded.name, workspace_id = excluded.workspace_id, assistant_id = excluded.assistant_id, schedule_expr = excluded.schedule_expr, prompt = excluded.prompt, mode = excluded.mode, unattended_policy = excluded.unattended_policy, use_worktree = excluded.use_worktree, enabled = excluded.enabled, next_run_ms = excluded.next_run_ms, last_run_id = excluded.last_run_id, last_status = excluded.last_status",
         params![
             job.id,
             job.name,
@@ -117,9 +92,7 @@ impl StorageHandle {
         let now = now_unix_ms();
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO workspace_checkpoints (
-                    id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO workspace_checkpoints ( id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     id,
                     thread_id,
@@ -156,8 +129,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_opt(
             &conn,
-            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms
-             FROM workspace_checkpoints WHERE id = ?1",
+            "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms FROM workspace_checkpoints WHERE id = ?1",
             [checkpoint_id],
             map_checkpoint_row,
         )
@@ -169,8 +141,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT sha256, storage_rel_path
-             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            "SELECT sha256, storage_rel_path FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
             |row| {
                 Ok(AttachmentRef {
@@ -226,16 +197,14 @@ impl StorageHandle {
         if let Some(sc) = scope {
             crate::query_all(
                 &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE scope = ?1 ORDER BY pinned DESC, updated_at_ms DESC",
                 [sc],
                 map_memory_row,
             )
         } else {
             crate::query_all(
                 &conn,
-                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms
-                 FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
+                "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries ORDER BY pinned DESC, updated_at_ms DESC",
                 [],
                 map_memory_row,
             )
@@ -285,9 +254,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode,
-                    unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status
-             FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
+            "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
             [],
             map_cron_job_row,
         )
@@ -337,9 +304,7 @@ impl StorageHandle {
         let now = now_unix_ms();
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO attachments (
-                    id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-                 ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO attachments ( id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms ) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
                 params![id, thread_id, byte_len, sha256, storage_rel_path, extracted_text, now],
             )
             .map_err(map_sqlite_err)?;
@@ -355,8 +320,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         let rows = crate::query_all(
             &conn,
-            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms
-             FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
             |row| {
                 Ok((

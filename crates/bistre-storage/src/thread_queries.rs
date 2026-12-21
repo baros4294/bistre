@@ -62,23 +62,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "WITH finished_threads AS (
-                 SELECT DISTINCT thread_id FROM agent_runs
-                 WHERE status NOT IN ('running', 'waiting_approval', 'backoff_wait',
-                     'sleep_paused', 'indeterminate_halt', 'cancelled')
-             ),
-             thread_revs AS (
-                 SELECT n.thread_id AS thread_id, MAX(n.rowid) AS latest_rev
-                 FROM nodes n JOIN finished_threads ft ON ft.thread_id = n.thread_id
-                 GROUP BY n.thread_id
-             )
-             SELECT tr.thread_id, tr.latest_rev,
-                    COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev,
-                    kv.value IS NOT NULL AS has_viewed
-             FROM thread_revs tr
-             LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id
-             WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0)
-             ORDER BY tr.latest_rev DESC",
+            "WITH finished_threads AS ( SELECT DISTINCT thread_id FROM agent_runs WHERE status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ), thread_revs AS ( SELECT n.thread_id AS thread_id, MAX(n.rowid) AS latest_rev FROM nodes n JOIN finished_threads ft ON ft.thread_id = n.thread_id GROUP BY n.thread_id ) SELECT tr.thread_id, tr.latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev, kv.value IS NOT NULL AS has_viewed FROM thread_revs tr LEFT JOIN kv_meta kv ON kv.key = 'thread.last_viewed_rev:' || tr.thread_id WHERE tr.latest_rev > COALESCE(CAST(kv.value AS INTEGER), 0) ORDER BY tr.latest_rev DESC",
             [],
             |row| {
                 Ok(UnreadDoneEntry {
@@ -97,21 +81,13 @@ impl StorageHandle {
         let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
             crate::query_one(
                 &conn,
-                "SELECT COUNT(*),
-                        COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0),
-                        COALESCE(MAX(rowid), 0)
-                 FROM nodes WHERE thread_id = ?1",
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN role = 'user' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN role = 'assistant' THEN 1 ELSE 0 END), 0), COALESCE(MAX(rowid), 0) FROM nodes WHERE thread_id = ?1",
                 [thread_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
         let (input_tokens, output_tokens, settled_micros): (i64, i64, i64) = crate::query_one(
             &conn,
-            "SELECT COALESCE(SUM(input_tokens), 0),
-                    COALESCE(SUM(output_tokens), 0),
-                    COALESCE(SUM(cost_micros), 0)
-             FROM wallet_ledger
-             WHERE thread_id = ?1 AND status != 'reserved'",
+            "SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1 AND status != 'reserved'",
             [thread_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
@@ -141,8 +117,7 @@ impl StorageHandle {
         for node_id in pinned_ids {
             if let Some((rowid, node)) = crate::query_opt(
                 &conn,
-                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid
-                 FROM nodes WHERE thread_id = ?1 AND id = ?2",
+                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid FROM nodes WHERE thread_id = ?1 AND id = ?2",
                 params![thread_id, &node_id],
                 |row| Ok((row.get(7)?, map_node_row(row)?)),
             )? {
@@ -159,8 +134,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms
-             FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+            "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
             [thread_id],
             |row| {
                 let role_raw: String = row.get(2)?;
@@ -195,24 +169,7 @@ impl StorageHandle {
         let after_cap = i64::from(after.min(MAX_WINDOW_SIDE));
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-             FROM (
-                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM (
-                     SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                     FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3
-                 )
-                 UNION ALL
-                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 AND rowid = ?2
-                 UNION ALL
-                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM (
-                     SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                     FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4
-                 )
-             )
-             ORDER BY rowid ASC",
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3 ) UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid = ?2 UNION ALL SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM ( SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4 ) ) ORDER BY rowid ASC",
             params![thread_id, anchor_rowid, before_cap, after_cap],
             map_node_row,
         )
@@ -268,8 +225,7 @@ pub(crate) fn list_nodes_window_on(
     };
     let mut nodes = crate::query_all(
         conn,
-        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-         FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
         params![thread_id, before_rowid, probe],
         map_node_row,
     )?;
@@ -289,14 +245,7 @@ pub(crate) fn list_branch_on(
     // Recursive CTE yields leaf-to-root (depth 0, 1, ...); reversing in Rust avoids a temp B-tree sort.
     let mut nodes = crate::query_all(
         conn,
-        "WITH RECURSIVE branch(id, depth) AS (
-             SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
-             UNION ALL
-             SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
-             WHERE n.parent_id IS NOT NULL AND b.depth < ?3
-         )
-         SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
-         FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
+        "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1 UNION ALL SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id WHERE n.parent_id IS NOT NULL AND b.depth < ?3 ) SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
         params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
         map_node_row,
     )?;
@@ -312,9 +261,7 @@ pub(crate) fn list_checkpoints_metadata_on(
     let capped = i64::from(limit.clamp(1, MAX_CHECKPOINT_LIST));
     crate::query_all(
         conn,
-        "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3,
-                COALESCE(length(pre_image_blob), 0), created_at_ms
-         FROM workspace_checkpoints WHERE thread_id = ?1 ORDER BY created_at_ms DESC LIMIT ?2",
+        "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, COALESCE(length(pre_image_blob), 0), created_at_ms FROM workspace_checkpoints WHERE thread_id = ?1 ORDER BY created_at_ms DESC LIMIT ?2",
         params![thread_id, capped],
         |row| {
             Ok(CheckpointMetadata {
@@ -375,13 +322,11 @@ fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageR
         node_meta_jsons: live_att.node_meta_jsons,
         steering_attachments_jsons: collect_non_empty_strings(
             conn,
-            "SELECT attachments_json FROM steering_queue
-             WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
+            "SELECT attachments_json FROM steering_queue WHERE status != 'cancelled' AND attachments_json != '' AND attachments_json != '[]'",
         )?,
         background_overflow_paths: collect_non_empty_strings(
             conn,
-            "SELECT output_overflow_path FROM background_tasks
-             WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
+            "SELECT output_overflow_path FROM background_tasks WHERE output_overflow_path IS NOT NULL AND output_overflow_path != ''",
         )?,
     })
 }

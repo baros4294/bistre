@@ -12,37 +12,17 @@ use crate::{StorageHandle, schema};
 
 /// Full-text search within one thread: ?1 FTS query, ?2 thread id, ?3 limit.
 /// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
-pub(crate) const SEARCH_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
- FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
-       CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid
-       WHERE nodes_fts MATCH ?1 AND nf.thread_id = ?2
-       ORDER BY nodes_fts.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+pub(crate) const SEARCH_IN_THREAD_SQL: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ?1 AND nf.thread_id = ?2 ORDER BY nodes_fts.rank LIMIT ?3) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Full-text search across every thread: ?1 FTS query, ?2 limit.
 /// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
-pub(crate) const SEARCH_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
- FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
-       WHERE nodes_fts MATCH ?1 ORDER BY nodes_fts.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+pub(crate) const SEARCH_ALL_SQL: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts WHERE nodes_fts MATCH ?1 ORDER BY nodes_fts.rank LIMIT ?2) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Trigram search (CJK and mid-word substrings), in one thread: ?1 quoted phrase, ?2 thread, ?3 limit.
-pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
- FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
-       CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
-       WHERE nodes_fts_tri MATCH ?1 AND nf.thread_id = ?2
-       ORDER BY nodes_fts_tri.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid WHERE nodes_fts_tri MATCH ?1 AND nf.thread_id = ?2 ORDER BY nodes_fts_tri.rank LIMIT ?3) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 /// Trigram search across every thread: ?1 quoted phrase, ?2 limit.
-pub(crate) const SEARCH_TRI_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
- FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
-       WHERE nodes_fts_tri MATCH ?1 ORDER BY nodes_fts_tri.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+pub(crate) const SEARCH_TRI_ALL_SQL: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri WHERE nodes_fts_tri MATCH ?1 ORDER BY nodes_fts_tri.rank LIMIT ?2) h CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
 
 const MAX_SEARCH_TERMS: usize = 16;
 
@@ -172,12 +152,7 @@ fn search_nodes_trigram_or_hybrid(
     }
 
     let mut sql = String::from(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
-         FROM (
-             SELECT nodes_fts_tri.rowid AS hit_rowid
-             FROM nodes_fts_tri
-             CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
-             WHERE nodes_fts_tri MATCH ?1",
+        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms FROM ( SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid WHERE nodes_fts_tri MATCH ?1",
     );
     let mut bind: Vec<Value> = vec![Value::Text(tri_query)];
     if let Some(tid) = thread_id {
@@ -337,9 +312,7 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
         .and_then(|tx| {
             tx.execute_batch(schema::SEARCH_TRIGGERS_SQL)?;
             tx.execute_batch(
-                "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');
-                 INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');
-                 DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
+                "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild'); INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild'); DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
             )?;
             if crate::durability::fts_table_exists(&tx, "memory_entries_fts").unwrap_or(false) {
                 tx.execute_batch(crate::schema_v19::MEMORY_FTS_TRIGGERS_SQL)?;
