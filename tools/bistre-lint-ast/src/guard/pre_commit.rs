@@ -50,6 +50,7 @@ pub(crate) fn run_pre_commit_mode(opts: &GuardOptions) -> Result<usize, String> 
 }
 
 /// Runs all staged-blob pre-commit checks against `repo_root` for `staged` paths.
+#[cfg(test)]
 pub(crate) fn run_pre_commit_on_staged(
     repo_root: &Path,
     staged: &[String],
