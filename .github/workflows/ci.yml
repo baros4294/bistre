@@ -356,7 +356,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
       - name: Ensure unzip shim (Windows)
-        if: runner.os == 'Windows' && needs.plan.outputs.ffi_roundtrip == 'true'
+        if: runner.os == 'Windows'
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - name: Setup Flutter SDK
