@@ -48,13 +48,26 @@ pub(crate) fn estimate_tokens_for_model(text: &str, _model_id: Option<&str>) -> 
 pub(crate) fn estimate_branch_tokens_for_model(
     system_prompt: &str,
     history: &[NodeRecord],
-    _model_id: Option<&str>,
+    model_id: Option<&str>,
 ) -> u64 {
-    let mut total = count_tokens(system_prompt);
-    for node in history {
-        total = total.saturating_add(count_node_tokens(node, replayed_meta_tokens));
-    }
-    total
+    #[cfg(test)]
+    crate::engine::engine_runs_step_tests::note_full_branch_token_estimate();
+    count_tokens(system_prompt).saturating_add(estimate_history_tokens_for_model(history, model_id))
+}
+
+/// Counts tokens for a single replayed history node using the embedded BPE tokenizer.
+pub(crate) fn estimate_node_tokens_for_model(node: &NodeRecord, _model_id: Option<&str>) -> u64 {
+    count_node_tokens(node, replayed_meta_tokens)
+}
+
+/// Counts total tokens across a slice of history nodes using the embedded BPE tokenizer.
+pub(crate) fn estimate_history_tokens_for_model(
+    history: &[NodeRecord],
+    model_id: Option<&str>,
+) -> u64 {
+    history.iter().fold(0_u64, |acc, node| {
+        acc.saturating_add(estimate_node_tokens_for_model(node, model_id))
+    })
 }
 
 /// What replay sends besides the text: tool calls (name + arguments), a tool result's
