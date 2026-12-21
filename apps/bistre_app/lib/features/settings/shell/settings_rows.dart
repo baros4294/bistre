@@ -450,8 +450,7 @@ class SettingsSearchField extends StatelessWidget {
       onSubmitted: onSubmitted ?? () {},
       trailing: controller.text.isEmpty
           ? null
-          : BistreIconButton(
-              icon: BistreUiIcon.close,
+          : BistreIconButton.close(
               size: 12,
               dimension: 28,
               semanticsLabel: l10n.t(L10nKey.settingsClearSearch),

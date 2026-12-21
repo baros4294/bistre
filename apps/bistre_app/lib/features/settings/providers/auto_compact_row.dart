@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 
 /// The range core accepts for the auto-compact point (it clamps to the same bounds).
 const int kAutoCompactMinPercent = 50;
@@ -145,28 +146,24 @@ class HistoryLimitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
-    final label = l10n.t(L10nKey.settingsHistoryLimit);
-    return BistreSettingRow(
+    return SettingsDropdownRow<int>(
       anchorKey: 'providers.history_limit',
-      label: label,
+      dropdownKey: const ValueKey<String>('history_limit_dropdown'),
+      label: l10n.t(L10nKey.settingsHistoryLimit),
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
-      trailing: BistreDropdown<int>(
-        key: const ValueKey<String>('history_limit_dropdown'),
-        semanticsLabel: label,
-        selected: ctrl.historyMessageLimit,
-        onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
-        options: <BistreDropdownOption<int>>[
-          for (final limit in kHistoryLimits)
-            BistreDropdownOption<int>(
-              value: limit,
-              label: limit == 0
-                  ? l10n.t(L10nKey.settingsHistoryLimitAll)
-                  : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
-                      'count': limit,
-                    }),
-            ),
-        ],
-      ),
+      selected: ctrl.historyMessageLimit,
+      onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
+      options: <BistreDropdownOption<int>>[
+        for (final limit in kHistoryLimits)
+          BistreDropdownOption<int>(
+            value: limit,
+            label: limit == 0
+                ? l10n.t(L10nKey.settingsHistoryLimitAll)
+                : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
+                    'count': limit,
+                  }),
+          ),
+      ],
     );
   }
 }

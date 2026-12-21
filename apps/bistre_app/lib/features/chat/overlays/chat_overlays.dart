@@ -232,9 +232,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
             onPressed: () => unawaited(widget.controller.copyText(pretty)),
           ),
           const SizedBox(width: BistreSpacing.s4),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 15,
+          BistreIconButton.close(
             semanticsLabel: l10n.t(L10nKey.shellClose),
             onPressed: widget.onClose,
           ),
@@ -602,9 +600,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               ],
             ),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 15,
+          BistreIconButton.close(
             semanticsLabel: l10n.t(L10nKey.shellClose),
             onPressed: widget.onClose,
           ),

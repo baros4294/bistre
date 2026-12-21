@@ -12,6 +12,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart'
+    show failControllerWithToast;
 
 /// Standalone controller for local SQLite database restore and encrypted WebDAV/S3 snapshot sync.
 class SnapshotSyncController extends ChangeNotifier {
@@ -39,45 +41,56 @@ class SnapshotSyncController extends ChangeNotifier {
         _emit();
       });
 
+  static String? _cleanPassphrase(String? raw) {
+    final clean = raw?.trim();
+    return clean != null && clean.isNotEmpty ? clean : null;
+  }
+
+  void _finishSuccess(L10nKey toast) {
+    _folio.clearSettingsDiagnostic();
+    _folio.showToast(toast);
+  }
+
   Future<T> _runBusy<T>(
-    Future<T> Function() action,
-    T fallback, {
-    L10nKey errorKey = L10nKey.diagSyncFailed,
+    T fallbackValue,
+    Future<T> Function() run, {
+    L10nKey errorFallback = L10nKey.diagSyncFailed,
   }) async {
-    if (busy) return fallback;
+    if (busy) return fallbackValue;
     busy = true;
     _emit();
     try {
-      return await action();
+      return await run();
     } catch (e) {
-      _reportError(e, fallback: errorKey);
-      return fallback;
+      failControllerWithToast(_folio, e, fallback: errorFallback);
+      return fallbackValue;
     } finally {
       busy = false;
       _emit();
     }
   }
 
-  Future<bool> saveConfig(EngineSyncConfigInput input) => _runBusy(() async {
-    config = await _folio.gateway.saveSyncConfig(input);
-    conflictManifest = null;
-    _folio.showToast(L10nKey.toastSyncSaved);
-    return true;
-  }, false);
+  Future<bool> saveConfig(EngineSyncConfigInput input) =>
+      _runBusy<bool>(false, () async {
+        config = await _folio.gateway.saveSyncConfig(input);
+        conflictManifest = null;
+        _finishSuccess(L10nKey.toastSyncSaved);
+        return true;
+      });
 
-  Future<EngineSyncTestResult?> testConnection() => _runBusy(() async {
-    final result = await _folio.gateway.testSyncConnection();
-    _folio.showToast(L10nKey.toastSyncTestOk);
-    return result;
-  }, null);
+  Future<EngineSyncTestResult?> testConnection() =>
+      _runBusy<EngineSyncTestResult?>(null, () async {
+        final result = await _folio.gateway.testSyncConnection();
+        _finishSuccess(L10nKey.toastSyncTestOk);
+        return result;
+      });
 
   Future<EngineSyncPushResult?> pushSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
-  }) => _runBusy(() async {
-    final clean = passphrase?.trim();
+  }) => _runBusy<EngineSyncPushResult?>(null, () async {
     final result = await _folio.gateway.pushSyncSnapshot(
-      passphrase: clean != null && clean.isNotEmpty ? clean : null,
+      passphrase: _cleanPassphrase(passphrase),
       forceOverwrite: forceOverwrite,
     );
     if (result.isConflict) {
@@ -87,39 +100,28 @@ class SnapshotSyncController extends ChangeNotifier {
     }
     conflictManifest = null;
     config = await _folio.gateway.getSyncConfig();
-    _folio.showToast(L10nKey.toastSyncPushed);
+    _finishSuccess(L10nKey.toastSyncPushed);
     return result;
-  }, null);
+  });
 
-  Future<bool> pullSnapshot({String? passphrase}) => _runBusy(() async {
-    final clean = passphrase?.trim();
-    await _folio.gateway.pullSyncSnapshot(
-      passphrase: clean != null && clean.isNotEmpty ? clean : null,
-    );
-    conflictManifest = null;
-    await _reloadAfterRestore();
-    _folio.showToast(L10nKey.toastSyncPulled);
-    return true;
-  }, false);
+  Future<bool> pullSnapshot({String? passphrase}) =>
+      _runBusy<bool>(false, () async {
+        await _folio.gateway.pullSyncSnapshot(
+          passphrase: _cleanPassphrase(passphrase),
+        );
+        conflictManifest = null;
+        await _reloadAfterRestore();
+        _finishSuccess(L10nKey.toastSyncPulled);
+        return true;
+      });
 
-  Future<bool> restoreDatabaseFrom(String srcPath) => _runBusy(
-    () async {
-      await _folio.gateway.restoreDatabase(srcPath);
-      await _reloadAfterRestore();
-      _folio.showToast(L10nKey.toastDatabaseRestored);
-      return true;
-    },
-    false,
-    errorKey: L10nKey.diagStorageIoError,
-  );
-
-  void _reportError(Object error, {required L10nKey fallback}) {
-    _folio.fail(error);
-    _folio.showToast(
-      L10nKey.byKey[FolioController.extractDiagnosticKey(error)] ?? fallback,
-      tone: ToastTone.error,
-    );
-  }
+  Future<bool> restoreDatabaseFrom(String srcPath) =>
+      _runBusy<bool>(false, () async {
+        await _folio.gateway.restoreDatabase(srcPath);
+        await _reloadAfterRestore();
+        _finishSuccess(L10nKey.toastDatabaseRestored);
+        return true;
+      }, errorFallback: L10nKey.diagStorageIoError);
 
   Future<void> _reloadAfterRestore() async {
     final health = await _folio.gateway.getHealth();

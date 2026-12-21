@@ -481,7 +481,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  @override
   Future<void> cancelStreamingFor(String threadId) async {
     if (session.disposed) return;
     session.startingRuns.remove(threadId);
@@ -582,7 +581,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
         generation != threadStore.threadGeneration ||
         startVersion != threadStore.threadExtrasVersion ||
         session.disposed;
-    return tryNonFatal('thread_kv_extras_load', () async {
+    return runNonFatal('thread_kv_extras_load', () async {
       final (rawPins, rawLimit, rawPrefill) = await (
         gateway.getKvMeta('thread_pinned_nodes:$threadId'),
         gateway.getKvMeta('thread_spend_limit:$threadId'),

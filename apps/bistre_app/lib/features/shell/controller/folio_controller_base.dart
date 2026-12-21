@@ -112,9 +112,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void syncContextUsage() {
     if (session.bootState != BootState.ready ||
         session.postBootDeferred ||
-        session.contextUsageDeferred) {
+        session.contextUsageDeferred)
       return;
-    }
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
@@ -125,18 +124,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
       return;
     }
+    bool stale() => seq != threadStore.contextUsageSeq || session.disposed;
     unawaited(
       gateway
           .contextBreakdown(thread, leaf)
           .then(
             (usage) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
-              threadStore.contextBreakdown.value = usage;
+              if (!stale()) threadStore.contextBreakdown.value = usage;
             },
             onError: (Object e) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
+              if (stale()) return;
               threadStore.contextUsageKey = null;
               noteNonFatal('context_usage', e);
             },
@@ -168,16 +165,24 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (session.disposed) return;
     final key = extractDiagKey(error);
     final detail = extractDiagDetail(error);
-    final targetTid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(
-      targetTid,
-      key,
-      detail: detail,
-      reason: extractDiagReason(detail),
-    );
+    final reason = extractDiagReason(detail);
+    if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+      session.setSettingsDiagnostic(key, detail: detail, reason: reason);
+      recordUiLog('error', 'settings', '$key ($error)');
+      notify(StoreMask.session);
+      return;
+    }
+    final tid = threadId ?? threadStore.activeThread?.id;
+    session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
     session.chatState.lastDiagnosticDetail = detail;
     recordUiLog('error', 'action', '$key ($error)');
     notify(StoreMask.sessionComposer);
+  }
+
+  void clearSettingsDiagnostic() {
+    if (session.disposed || session.settingsDiagnostic == null) return;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.session);
   }
 
   /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
@@ -206,15 +211,30 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
-      guardOr<void>(action, null, threadId: threadId);
+      guardBool(action, threadId: threadId);
+
+  Future<T> runNonFatal<T>(
+    String where,
+    Future<T> Function() action,
+    T fallback,
+  ) async {
+    try {
+      return await action();
+    } catch (e) {
+      noteNonFatal(where, e);
+      return fallback;
+    }
+  }
+
+  Future<T?> guardNullable<T>(Future<T?> Function() run, {String? threadId}) =>
+      guardOr<T?>(run, null, threadId: threadId);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();
     prefs.pendingQuietSettings = null;
     ++prefs.settingsSeq;
     prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+    prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
   }
 
   EngineSettings get settings => prefs.settings;
@@ -260,18 +280,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineNode? lastVisibleByRole(String role) =>
       visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
 
-  static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
-  static final RegExp _diagDetailRe = RegExp(
-    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
-  );
-  static final RegExp _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
+  static final _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
+  static final _detailRe = RegExp(r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)');
+  static final _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
 
   static String extractDiagKey(Object error) =>
       _diagKeyRe.firstMatch(error.toString())?.group(0) ??
       'diag.internal.error';
 
   static String? extractDiagDetail(Object error) {
-    final match = _diagDetailRe.firstMatch(error.toString());
+    final match = _detailRe.firstMatch(error.toString());
     if (match == null) return null;
     final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
     var raw = match.group(3)!.trim();
@@ -281,13 +299,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   static String? extractDiagReason(String? detail) {
-    if (detail == null || detail.isEmpty) return null;
-    final raw = _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
+    final raw = _diagReasonRe.firstMatch(detail ?? '')?.group(1)?.trim();
     return (raw == null || raw.isEmpty) ? null : raw;
   }
 
   // Cross-mixin contracts.
-  FolioLayoutMode get layoutMode;
   bool isThreadStreaming(String threadId);
   bool isDefaultThreadTitle(String title);
   void selectSiblingNodeById(String parentKey, String nodeId);
@@ -316,9 +332,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     int keep = 0,
   });
   Future<void> reloadActiveNodes(String threadId);
-  Future<bool> loadEarlierNodes();
-  Future<void> loadEarlierUntil(bool Function() found);
-  Future<void> loadAllEarlierNodes();
   Future<int> refreshThreadSummary({bool notifyOnComplete = true});
   Future<int> refreshTreeOutline({bool notifyOnComplete = true});
   Future<void> loadProjects();
@@ -346,7 +359,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
   Future<void> reconcileAfterReconnect();
-  Future<void> cancelStreamingFor(String threadId);
   Future<void> syncAndroidService();
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
   void onRunStarted(String threadId, String nodeId);
@@ -364,21 +376,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     VoidCallback? onAction,
   });
   void dismissToast({bool triggerExpire = false});
-  String? get pendingSettingsSectionKey;
-  void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-  });
-  String effectiveWindowTitle({
-    required String appTitle,
-    String? defaultThreadTitle,
-  });
-  void syncPrivacyWindowTitle({required String appTitle});
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -408,7 +406,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool showErrorToast = false,
   });
   Future<bool> saveProviderApiKey(String providerId, String rawKey);
-  Future<void> clearProviderApiKey(String providerId);
   Future<void> loadAgentWorkspaceConfig();
   Future<int> loadThreadKvExtras(
     String threadId,
@@ -446,8 +443,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
-  Future<void> ensureLibraryLoaded();
-  Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
   Future<int> refreshThreadGrounding({
     bool notifyOnComplete = true,
@@ -460,8 +455,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String dialect,
     String baseUrl,
   );
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false});
-  Future<void> loadCachedModelsForProviders();
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
@@ -489,8 +482,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
     final activeVoiceId = media.liveVoiceSessionId;

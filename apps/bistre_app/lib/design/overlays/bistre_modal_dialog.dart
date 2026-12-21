@@ -74,8 +74,7 @@ class BistreModalDialog extends StatelessWidget {
                         headerTrailing!,
                       ],
                       const SizedBox(width: BistreSpacing.s8),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
+                      BistreIconButton.close(
                         semanticsLabel: closeLabel,
                         onPressed: onClose,
                         size: 14,

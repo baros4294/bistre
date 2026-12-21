@@ -14,19 +14,20 @@ class EngineSpendBreakdownRow {
     required this.costMicros,
   });
 
+  EngineSpendBreakdownRow._fromJsonMap(Map<String, Object?> m, String keyField)
+    : key = jsonStr(m, keyField),
+      requests = jsonInt(m, 'requests'),
+      inputTokens = jsonInt(m, 'input_tokens'),
+      outputTokens = jsonInt(m, 'output_tokens'),
+      costMicros = jsonInt(m, 'cost');
+
   final String key;
   final int requests, inputTokens, outputTokens, costMicros;
 
   int get totalTokens => inputTokens + outputTokens;
 
   static EngineSpendBreakdownRow fromJson(Map<String, Object?> m) =>
-      EngineSpendBreakdownRow(
-        key: jsonStr(m, 'key'),
-        requests: jsonInt(m, 'requests'),
-        inputTokens: jsonInt(m, 'input_tokens'),
-        outputTokens: jsonInt(m, 'output_tokens'),
-        costMicros: jsonInt(m, 'cost'),
-      );
+      EngineSpendBreakdownRow._fromJsonMap(m, 'key');
 }
 
 /// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
@@ -39,16 +40,13 @@ class EngineDailySpendRow extends EngineSpendBreakdownRow {
     required super.costMicros,
   }) : super(key: dayUtc);
 
+  EngineDailySpendRow._fromJson(Map<String, Object?> m)
+    : super._fromJsonMap(m, 'day_utc');
+
   String get dayUtc => key;
 
   static EngineDailySpendRow fromJson(Map<String, Object?> m) =>
-      EngineDailySpendRow(
-        dayUtc: jsonStr(m, 'day_utc'),
-        requests: jsonInt(m, 'requests'),
-        inputTokens: jsonInt(m, 'input_tokens'),
-        outputTokens: jsonInt(m, 'output_tokens'),
-        costMicros: jsonInt(m, 'cost'),
-      );
+      EngineDailySpendRow._fromJson(m);
 }
 
 /// Unified settled spend breakdown across models, providers, purposes, and UTC days.
@@ -72,27 +70,20 @@ class EngineWalletSpendBreakdown {
   final List<EnginePurposeUsage> byPurpose;
   final List<EngineDailySpendRow> byDay;
 
-  static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) {
-    List<T> parseList<T>(String field, T Function(Map<String, Object?>) from) {
-      final raw = m[field];
-      if (raw is! List) return <T>[];
-      return raw
-          .whereType<Map<Object?, Object?>>()
-          .map((e) => from(e.cast<String, Object?>()))
-          .toList(growable: false);
-    }
-
-    return EngineWalletSpendBreakdown(
-      totalRequests: jsonInt(m, 'total_requests'),
-      totalInputTokens: jsonInt(m, 'total_input_tokens'),
-      totalOutputTokens: jsonInt(m, 'total_output_tokens'),
-      totalCostMicros: jsonInt(m, 'total_cost'),
-      byModel: parseList('by_model', EngineSpendBreakdownRow.fromJson),
-      byProvider: parseList('by_provider', EngineSpendBreakdownRow.fromJson),
-      byPurpose: parseList('by_purpose', EnginePurposeUsage.fromJson),
-      byDay: parseList('by_day', EngineDailySpendRow.fromJson),
-    );
-  }
+  static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) =>
+      EngineWalletSpendBreakdown(
+        totalRequests: jsonInt(m, 'total_requests'),
+        totalInputTokens: jsonInt(m, 'total_input_tokens'),
+        totalOutputTokens: jsonInt(m, 'total_output_tokens'),
+        totalCostMicros: jsonInt(m, 'total_cost'),
+        byModel: jsonMapList(m['by_model'], EngineSpendBreakdownRow.fromJson),
+        byProvider: jsonMapList(
+          m['by_provider'],
+          EngineSpendBreakdownRow.fromJson,
+        ),
+        byPurpose: jsonMapList(m['by_purpose'], EnginePurposeUsage.fromJson),
+        byDay: jsonMapList(m['by_day'], EngineDailySpendRow.fromJson),
+      );
 }
 
 /// Wallet ledger export RPC mixed into [FrbBistreEngineGateway].

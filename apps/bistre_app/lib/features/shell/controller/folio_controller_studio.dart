@@ -141,45 +141,36 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    return guardOr(
-      () async {
-        // Copied files or a picture are read first; when that read fails (no `wl-paste`
-        // or `xclip` on Linux, a host error), plain text still pastes.
-        final copied = await tryNonFatal(
-          'clipboard_attachments',
-          BistreDesktopHost.clipboardAttachments,
-          null,
-        );
-        if (session.disposed) return null;
-        if (copied != null && copied.files.isNotEmpty) {
-          for (final f in copied.files) {
-            attachLocalFile(f, threadId: targetThreadId);
-          }
-          return null;
+    return guardNullable(() async {
+      // Copied files or a picture are read first; when that read fails (no `wl-paste`
+      // or `xclip` on Linux, a host error), plain text still pastes.
+      final copied = await runNonFatal(
+        'clipboard_attachments',
+        BistreDesktopHost.clipboardAttachments,
+        null,
+      );
+      if (session.disposed) return null;
+      if (copied != null && copied.files.isNotEmpty) {
+        for (final f in copied.files) {
+          attachLocalFile(f, threadId: targetThreadId);
         }
-        final png = copied?.png;
-        if (png != null) {
-          await _stageAndAttachPasted(
-            '$imageFileName.png',
-            png,
-            targetThreadId,
-          );
-          return null;
-        }
-        final text =
-            (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-        if (session.disposed) return null;
-        if (text.length <= kPasteAsFileChars) return text;
-        await _stageAndAttachPasted(
-          '$textFileName.txt',
-          utf8.encode(text),
-          targetThreadId,
-        );
         return null;
-      },
-      null,
-      threadId: targetThreadId,
-    );
+      }
+      final png = copied?.png;
+      if (png != null) {
+        await _stageAndAttachPasted('$imageFileName.png', png, targetThreadId);
+        return null;
+      }
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      if (session.disposed) return null;
+      if (text.length <= kPasteAsFileChars) return text;
+      await _stageAndAttachPasted(
+        '$textFileName.txt',
+        utf8.encode(text),
+        targetThreadId,
+      );
+      return null;
+    }, threadId: targetThreadId);
   }
 
   /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).
@@ -271,7 +262,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   });
 
   Future<(String, String)> loadProviderOverrides(String providerId) =>
-      tryNonFatal('provider_overrides_load', () async {
+      runNonFatal('provider_overrides_load', () async {
         final raw = await gateway.getKvMeta('provider.overrides:$providerId');
         if (raw == null || raw.trim().isEmpty) return ('', '');
         final decoded = jsonDecode(raw);
@@ -371,7 +362,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   Future<String> loadSkillBody(String skillPath) =>
       threadStore.workspaceRootPath.isEmpty
       ? Future<String>.value('')
-      : tryNonFatal(
+      : runNonFatal(
           'skill_body',
           () => gateway.loadSkillBody(threadStore.workspaceRootPath, skillPath),
           '',

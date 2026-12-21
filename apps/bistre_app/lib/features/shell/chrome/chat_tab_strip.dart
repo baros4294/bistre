@@ -217,8 +217,7 @@ class _ChatTab extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
+                    BistreIconButton.close(
                       size: 11,
                       dimension: 24,
                       semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {

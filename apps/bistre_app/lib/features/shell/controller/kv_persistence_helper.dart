@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
@@ -64,6 +65,22 @@ Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
 
 /// Shared KV-persistence rollback, error-toast reporting, and keyboard-image
 /// validation helpers used across `FolioController` mixins and the composer.
+Future<void> copyRedactedDiagnostic(
+  FolioControllerBase ctrl,
+  String key, {
+  required List<String> extra,
+  String? detail,
+  String? reason,
+}) {
+  final lines = <String>[
+    'diagnostic=$key',
+    ...extra,
+    if (detail?.trim() case final d? when d.isNotEmpty) 'detail=$d',
+    if (reason?.trim() case final r? when r.isNotEmpty) 'reason=$r',
+  ];
+  return ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
+}
+
 Map<String, Object?>? decodeKvJsonMap(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;
   final decoded = jsonDecode(raw);
@@ -85,23 +102,31 @@ void failControllerWithToast(
   FolioControllerBase ctrl,
   Object error, {
   String? threadId,
+  L10nKey fallback = L10nKey.diagStorageIoError,
 }) {
   ctrl.fail(error, threadId: threadId);
-  ctrl.showToast(
-    L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ??
-        L10nKey.diagStorageIoError,
-    tone: ToastTone.error,
-  );
+  if (!ctrl.prefs.settingsOpen || (threadId != null && threadId.isNotEmpty)) {
+    ctrl.showToast(
+      L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ?? fallback,
+      tone: ToastTone.error,
+    );
+  }
 }
 
 Future<T> guardControllerToastOr<T>(
   FolioControllerBase ctrl,
   Future<T> Function() run,
-  T fallback,
-) async {
+  T fallback, {
+  VoidCallback? onError,
+}) async {
   try {
-    return await run();
+    final result = await run();
+    if (!ctrl.session.disposed && ctrl.prefs.settingsOpen) {
+      ctrl.clearSettingsDiagnostic();
+    }
+    return result;
   } catch (e) {
+    if (!ctrl.session.disposed) onError?.call();
     failControllerWithToast(ctrl, e);
     return fallback;
   }
@@ -111,11 +136,20 @@ Future<bool> guardControllerBoolToast(
   FolioControllerBase ctrl,
   Future<void> Function() run, [
   L10nKey? toast,
-]) => guardControllerToastOr<bool>(ctrl, () async {
-  await run();
-  if (!ctrl.session.disposed && toast != null) ctrl.showToast(toast);
-  return true;
-}, false);
+  ToastTone toastTone = ToastTone.info,
+  VoidCallback? onError,
+]) => guardControllerToastOr<bool>(
+  ctrl,
+  () async {
+    await run();
+    if (!ctrl.session.disposed && toast != null) {
+      ctrl.showToast(toast, tone: toastTone);
+    }
+    return true;
+  },
+  false,
+  onError: onError,
+);
 
 void showExtendableUndoToast(
   FolioControllerBase ctrl,
@@ -142,19 +176,13 @@ Future<bool> persistControllerKv(
   String value, {
   VoidCallback? revert,
   L10nKey? savedToastKey,
-}) async {
-  try {
-    await ctrl.gateway.setKvMeta(key, value);
-    if (!ctrl.session.disposed && savedToastKey != null) {
-      ctrl.showToast(savedToastKey);
-    }
-    return true;
-  } catch (e) {
-    if (!ctrl.session.disposed) revert?.call();
-    failControllerWithToast(ctrl, e);
-    return false;
-  }
-}
+}) => guardControllerBoolToast(
+  ctrl,
+  () => ctrl.gateway.setKvMeta(key, value),
+  savedToastKey,
+  ToastTone.info,
+  revert,
+);
 
 Future<bool> persistOptimistic<T>(
   FolioControllerBase ctrl,

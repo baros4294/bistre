@@ -56,7 +56,7 @@ class EngineWorkspaceHooksStatus {
 
   static EngineWorkspaceHooksStatus fromJson(Map<String, Object?> m) =>
       EngineWorkspaceHooksStatus(
-        hooks: _decodeMapList(m['hooks'], EngineWorkspaceHook.fromJson),
+        hooks: jsonMapList(m['hooks'], EngineWorkspaceHook.fromJson),
         digest: jsonStr(m, 'digest'),
         approved: jsonBool(m, 'approved'),
       );
@@ -76,13 +76,8 @@ class EngineGroundingSource {
   String get host => Uri.tryParse(url)?.host ?? url;
 }
 
-List<T> _decodeMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
-    raw is List<Object?>
-    ? [for (final e in raw.whereType<Map<String, Object?>>()) fn(e)]
-    : List<T>.empty();
-
 List<T> _decodeJsonList<T>(String raw, T Function(Map<String, Object?>) fn) =>
-    _decodeMapList(jsonDecode(raw), fn);
+    jsonMapList(jsonDecode(raw), fn);
 
 class EngineDialectDescriptor {
   const EngineDialectDescriptor({
@@ -225,7 +220,7 @@ class EngineMcpServerUsage {
       EngineMcpServerUsage(
         serverId: jsonStr(m, 'server_id'),
         label: jsonStr(m, 'label'),
-        tools: _decodeMapList(m['tools'], EngineMcpToolUsage.fromJson),
+        tools: jsonMapList(m['tools'], EngineMcpToolUsage.fromJson),
       );
 
   @override
@@ -266,16 +261,13 @@ class EngineContextBreakdown {
       categories.where((c) => c.kind == kind).firstOrNull?.count;
 
   static EngineContextBreakdown fromJson(Map<String, Object?> m) {
-    final cats = _decodeMapList(
-      m['categories'],
-      EngineContextCategory.fromJson,
-    );
+    final cats = jsonMapList(m['categories'], EngineContextCategory.fromJson);
     return EngineContextBreakdown(
       categories: cats,
       totalSent: cats.where((c) => c.sent).fold(0, (s, c) => s + c.tokens),
       limitTokens: jsonOptInt(m, 'limit_tokens'),
       reserveTokens: jsonInt(m, 'reserve_tokens'),
-      mcp: _decodeMapList(m['mcp'], EngineMcpServerUsage.fromJson),
+      mcp: jsonMapList(m['mcp'], EngineMcpServerUsage.fromJson),
       mcpTruncated: jsonBool(m, 'mcp_truncated'),
       estimatedRequestCostMicros: jsonOptInt(
         m,

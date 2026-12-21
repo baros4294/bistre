@@ -125,7 +125,7 @@ mixin FolioChatMixin on FolioControllerBase {
   Future<int> refreshBackgroundTasks({
     bool notifyOnComplete = true,
     int? generation,
-  }) => tryNonFatal('background_tasks', () async {
+  }) => runNonFatal('background_tasks', () async {
     final threadId = threadStore.activeThread?.id;
     final tasks = await gateway.listBackgroundTasks(threadId: threadId);
     if (threadId != null
@@ -144,7 +144,7 @@ mixin FolioChatMixin on FolioControllerBase {
   });
 
   Future<EngineBackgroundTask?> getBackgroundTaskOutput(String taskId) =>
-      tryNonFatal(
+      runNonFatal(
         'background_task_output',
         () => gateway.getBackgroundTaskOutput(taskId),
         null,
@@ -161,7 +161,7 @@ mixin FolioChatMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return tryNonFatal('chat_action_state', () async {
+    return runNonFatal('chat_action_state', () async {
       final (excluded, goal, persistentRaw) = await (
         gateway.listExcludedNodes(threadId),
         gateway.getThreadGoal(threadId),
@@ -298,7 +298,7 @@ mixin FolioChatMixin on FolioControllerBase {
     final requestId = node.usageMeta?.requestId ?? '';
     return requestId.isEmpty
         ? Future<EngineRawExchange?>.value()
-        : tryNonFatal(
+        : runNonFatal(
             'raw_exchange',
             () => gateway.rawExchange(requestId),
             null,

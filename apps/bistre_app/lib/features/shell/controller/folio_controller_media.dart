@@ -43,7 +43,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<List<String>> loadProviderApiKeys(String providerId) async {
     final pending = catalog.pendingDeletes.effectiveApiKeys(providerId);
     if (pending != null) return pending;
-    return tryNonFatal(
+    return runNonFatal(
       'load_provider_api_keys',
       () => gateway.getProviderApiKeys(providerId),
       const <String>[],
@@ -53,10 +53,11 @@ mixin FolioMediaMixin on FolioControllerBase {
   int _ttsEpoch = 0;
 
   // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) => guardOr(
-    () async => List<String>.of(await gateway.getProviderApiKeys(providerId)),
-    null,
-  );
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
+      guardNullable(
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -116,7 +117,7 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<bool> _loadCachedModelsEntry(String providerId) async {
     if (catalog.modelsByProvider.containsKey(providerId)) return false;
-    return tryNonFatal('cached_models_load', () async {
+    return runNonFatal('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
       if (raw == null || raw.trim().isEmpty) return false;
       final decoded = jsonDecode(raw);
@@ -171,7 +172,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) => tryNonFatal('lookup_model_catalog_info', () async {
+  ) => runNonFatal('lookup_model_catalog_info', () async {
     var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
     if (info == null) {
       await gateway.refreshPrices();
@@ -408,7 +409,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   /// Settled spend per purpose over the last [days] days; `null` when it could not be read
   /// (logged with its diagnostic key).
   Future<List<EnginePurposeUsage>?> loadUsageByPurpose({int days = 30}) =>
-      tryNonFatal(
+      runNonFatal(
         'wallet_usage_by_purpose',
         () => gateway.getWalletUsageByPurpose(
           clock().subtract(Duration(days: days)),
@@ -431,6 +432,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<int> cleanUnusedStorageFiles() => guardOr(() async {
     final freed = await gateway.cleanUnusedStorageFiles();
     await refreshStorageFiles();
+    if (prefs.settingsOpen) clearSettingsDiagnostic();
     showToast(L10nKey.toastStorageCleaned);
     return freed;
   }, 0);
@@ -570,16 +572,21 @@ mixin FolioMediaMixin on FolioControllerBase {
     }
   }
 
-  Future<void> pauseDictation() async {
-    session.chatState.dictationSeq++;
-    session.chatState.dictationPaused = true;
+  Future<void> _endDictation({required bool paused}) async {
+    if (paused) session.chatState.dictationSeq++;
+    session.chatState.dictationPaused = paused;
     media.dictatingActive = false;
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) pending.complete(false);
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(!paused);
+      if (!paused) return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
+
+  Future<void> pauseDictation() => _endDictation(paused: true);
 
   Future<void> resumeDictation() async {
     session.chatState.dictationPaused = false;
@@ -587,21 +594,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     await continueDictationIntoComposer();
   }
 
-  Future<void> stopDictation() async {
-    final pending = session.chatState.dictationFallbackCompleter;
-    session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
-    session.chatState.dictationPaused = false;
-    media.dictatingActive = false;
-    _notifyVoice();
-    await BistreDesktopHost.stopVoiceDictation();
-  }
+  Future<void> stopDictation() => _endDictation(paused: false);
 
   Future<void> continueDictationIntoComposer() async {
     final heard = await dictateVoiceOnce();
@@ -697,21 +690,18 @@ mixin FolioMediaMixin on FolioControllerBase {
     // (OS dictation -> send passage -> read aloud reply) instead of failing with unsupported WS.
     final supportsRealtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
+    session.chatState.liveVoiceHandsFree = !supportsRealtime;
+    media
+      ..liveVoiceError = null
+      ..liveVoiceTranscript = ''
+      ..liveVoiceState = supportsRealtime ? 'connecting' : 'listening';
     if (!supportsRealtime) {
-      session.chatState.liveVoiceHandsFree = true;
       media.liveVoiceSessionId = 'hands_free';
-      media.liveVoiceError = null;
-      media.liveVoiceTranscript = '';
-      media.liveVoiceState = 'listening';
       _notifyVoice();
       await runHandsFreeVoiceTurn();
       return;
     }
-    session.chatState.liveVoiceHandsFree = false;
     media.liveVoiceConnecting = true;
-    media.liveVoiceError = null;
-    media.liveVoiceTranscript = '';
-    media.liveVoiceState = 'connecting';
     _notifyVoice();
     try {
       final assistant = activeAssistant;

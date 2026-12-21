@@ -328,8 +328,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                             ),
                           ),
                         ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        BistreIconButton.close(
                           size: 12,
                           dimension: 28,
                           semanticsLabel: tr(

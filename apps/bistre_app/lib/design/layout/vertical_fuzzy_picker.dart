@@ -187,8 +187,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                     ),
                     if (_searchCtrl.text.isNotEmpty) ...[
                       const SizedBox(width: 4),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
+                      BistreIconButton.close(
                         size: 12,
                         dimension: 28,
                         semanticsLabel: l10n.t(L10nKey.settingsClearSearch),

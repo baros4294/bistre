@@ -278,8 +278,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 ),
                 if (hasActiveFilter) ...[
                   const SizedBox(width: 6),
-                  BistreIconButton(
-                    icon: BistreUiIcon.close,
+                  BistreIconButton.close(
                     size: 13,
                     dimension: 30,
                     semanticsLabel: l10n.t(L10nKey.settingsClearSearch),

@@ -47,8 +47,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
 
   @override
   void dispose() {
-    _urlCtrl.dispose();
-    _urlFocus.dispose();
+    disposeNotifiers([_urlCtrl, _urlFocus]);
     super.dispose();
   }
 

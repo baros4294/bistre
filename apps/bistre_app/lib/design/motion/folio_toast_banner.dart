@@ -113,8 +113,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
           )
         : null;
     final dismiss = widget.onDismiss != null
-        ? BistreIconButton(
-            icon: BistreUiIcon.close,
+        ? BistreIconButton.close(
             size: 13,
             dimension: 28,
             semanticsLabel: widget.dismissLabel ?? widget.message,

@@ -125,8 +125,7 @@ class _GoalStrip extends StatelessWidget {
               ),
             ),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
+          BistreIconButton.close(
             size: 13,
             dimension: 28,
             semanticsLabel: l10n.t(L10nKey.composerGoalClear),
@@ -182,8 +181,7 @@ class ComposerQuoteBanner extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                BistreIconButton(
-                  icon: BistreUiIcon.close,
+                BistreIconButton.close(
                   size: 13,
                   dimension: 24,
                   semanticsLabel: l10n.t(L10nKey.chatReplyClear),
@@ -226,8 +224,7 @@ class _SideAnswerCard extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.chatActionCopy),
           onPressed: () => unawaited(controller.copyText(answer)),
         ),
-      BistreIconButton(
-        icon: BistreUiIcon.close,
+      BistreIconButton.close(
         size: 13,
         dimension: 28,
         semanticsLabel: l10n.t(L10nKey.shellDismiss),

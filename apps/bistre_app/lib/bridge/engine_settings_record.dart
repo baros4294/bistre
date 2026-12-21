@@ -12,6 +12,14 @@ List<String> jsonStrList(Map<String, Object?> m, String k) {
       : const <String>[];
 }
 
+List<T> jsonMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
+    raw is List<Object?>
+    ? [
+        for (final e in raw.whereType<Map<Object?, Object?>>())
+          fn(e.cast<String, Object?>()),
+      ]
+    : List<T>.empty();
+
 class EngineSettings {
   const EngineSettings({
     this.theme = 'system',

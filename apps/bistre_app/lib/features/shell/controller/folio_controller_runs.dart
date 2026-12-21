@@ -153,7 +153,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final entries = await tryNonFatal(
+    final entries = await runNonFatal(
       'unread_restore',
       gateway.listUnreadDoneSummary,
       const <EngineUnreadDoneEntry>[],
@@ -188,7 +188,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -239,7 +238,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final waiting = await tryNonFatal(
+    final waiting = await runNonFatal(
       'pending_approvals',
       gateway.pendingToolApprovals,
       const <BistreEvent>[],

@@ -182,9 +182,8 @@ class CatalogPendingDeletes {
     int? removeIndex,
   }) async {
     if (_apiKeys.containsKey(pid)) await commitApiKeyNow(c, pid);
-    final existing = await c.guardOr(
+    final existing = await c.guardNullable(
       () async => List<String>.of(await c.gateway.getProviderApiKeys(pid)),
-      null,
     );
     if (existing == null) return false;
     final rem = removeIndex == null ? <String>[] : List<String>.of(existing);

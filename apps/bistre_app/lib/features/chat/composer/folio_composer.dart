@@ -595,8 +595,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      BistreIconButton(
-                                        icon: BistreUiIcon.close,
+                                      BistreIconButton.close(
                                         size: 12,
                                         dimension: 22,
                                         semanticsLabel: l10n.t(
@@ -954,8 +953,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ),
           const SizedBox(width: 4),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
+          BistreIconButton.close(
             size: 10,
             dimension: 18,
             semanticsLabel: l10n.t(L10nKey.shellRemove),

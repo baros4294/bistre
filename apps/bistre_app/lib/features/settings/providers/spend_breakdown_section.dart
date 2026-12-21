@@ -80,7 +80,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
 
   Future<void> _loadRange(SpendBreakdownRange range) async {
     final seq = ++_loadSeq;
-    final data = await widget.controller.tryNonFatal(
+    final data = await widget.controller.runNonFatal(
       'wallet_spend_breakdown',
       () => widget.controller.gateway.getWalletSpendBreakdown(_sinceFor(range)),
       EngineWalletSpendBreakdown.empty,

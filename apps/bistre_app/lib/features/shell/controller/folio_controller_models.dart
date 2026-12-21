@@ -324,6 +324,9 @@ extension FolioControllerGuardExt on FolioControllerBase {
       guardOr<bool>(
         () async {
           await action();
+          if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+            clearSettingsDiagnostic();
+          }
           return true;
         },
         false,
@@ -343,19 +346,6 @@ extension FolioControllerGuardExt on FolioControllerBase {
     }
   }
 
-  Future<T> tryNonFatal<T>(
-    String tag,
-    Future<T> Function() action,
-    T fallback,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(tag, e);
-      return fallback;
-    }
-  }
-
   Future<void> tryNonFatalVoid(String tag, Future<void> Function() action) =>
-      tryNonFatal<void>(tag, action, null);
+      runNonFatal<void>(tag, action, null);
 }

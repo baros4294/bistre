@@ -155,6 +155,20 @@ class BistreIconButton extends StatefulWidget {
     this.selected,
   });
 
+  const BistreIconButton.close({
+    super.key,
+    required this.semanticsLabel,
+    required this.onPressed,
+    this.tooltip,
+    this.size = 15,
+    this.dimension = 34,
+    this.color,
+  }) : icon = BistreUiIcon.close,
+       active = false,
+       toggled = null,
+       expanded = null,
+       selected = null;
+
   final BistreUiIcon icon;
   final String semanticsLabel;
   final String? tooltip;

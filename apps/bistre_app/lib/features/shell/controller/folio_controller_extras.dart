@@ -55,7 +55,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return 0;
-    return tryNonFatal('thread_grounding', () async {
+    return runNonFatal('thread_grounding', () async {
       final sources = await gateway.listThreadGrounding(threadId);
       if (!isCurrentThread(threadId, generation)) return 0;
       threadStore.threadGrounding = sources;
@@ -78,15 +78,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify(StoreMask.thread);
       return;
     }
-    var mask = StoreMask.thread;
-    try {
-      threadStore.workspaceHooks = await gateway.workspaceHooksStatus(root);
-    } catch (e) {
-      threadStore.workspaceHooks = null;
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+    threadStore.workspaceHooks = await guardNullable(
+      () => gateway.workspaceHooksStatus(root),
+    );
+    notify(StoreMask.thread);
   }
 
   /// Approves the hooks file exactly as shown; a file changed meanwhile is refused by core.
@@ -94,12 +89,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     final status = threadStore.workspaceHooks;
     final root = threadStore.workspaceRootPath;
     if (status == null || root.isEmpty) return;
-    try {
+    await guardVoid(() async {
       await gateway.approveWorkspaceHooks(root, status.digest);
       showToast(L10nKey.toastSettingsSaved);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-    }
+    });
     await refreshWorkspaceHooks();
   }
 
@@ -230,7 +223,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       );
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      tryNonFatal('load_provider_adv', () async {
+      runNonFatal('load_provider_adv', () async {
         final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
@@ -254,14 +247,17 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Tests a provider connection live and shows a centered floating pill toast with timing & count.
   Future<void> testProviderConnection(String providerId) async {
     final sw = Stopwatch()..start();
-    await fetchModelsForProvider(providerId, showErrorToast: true);
+    final count = await fetchModelsForProvider(
+      providerId,
+      showErrorToast: true,
+    );
     sw.stop();
-    if (session.lastDiagnosticKey == null) {
+    if (count != null) {
       showToast(
         L10nKey.toastProviderConnectionOk,
         args: <String, Object?>{
           'durationMs': sw.elapsedMilliseconds,
-          'count': modelsForProvider(providerId).length,
+          'count': count,
         },
         tone: ToastTone.ok,
       );
@@ -332,7 +328,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   /// Imports MCP servers from pasted or read `.mcp.json` / `mcpServers` JSON text
   /// (`enabled: false` default), preserving `env` values and HTTP Bearer tokens.
   Future<int> importMcpJsonText(String rawJson) =>
-      tryNonFatal('mcp_import', () async {
+      runNonFatal('mcp_import', () async {
         final entries = parseMcpJsonEntries(rawJson);
         if (entries.isEmpty) return 0;
         for (final entry in entries) {
@@ -350,7 +346,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   /// Imports MCP servers from a standard `.mcp.json` / `mcp.json` file (`enabled: false` default).
   Future<int> importMcpJsonFile(String filePath) =>
-      tryNonFatal('mcp_import', () async {
+      runNonFatal('mcp_import', () async {
         final raw = await readFileStringCapped(
           File(filePath),
           kMaxMcpConfigBytes,
@@ -359,7 +355,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
       }, 0);
 
   Future<List<EngineNode>> loadThreadPreviewNodes(String threadId) =>
-      tryNonFatal('split_preview_nodes', () async {
+      runNonFatal('split_preview_nodes', () async {
         final page = await loadNodes(threadId);
         return ThreadStore.activeBranchOf(page.nodes, hasEarlier: page.earlier);
       }, const <EngineNode>[]);
@@ -434,15 +430,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
       return;
     }
     dismissToast();
-    var mask = StoreMask.thread;
-    try {
+    await guardVoid(() async {
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
       if (!session.disposed) showToast(L10nKey.toastRestored);
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+      notify(StoreMask.thread);
+    });
   }
 
   /// Commits every chat and message still inside its Undo window (app pause, close, or dispose).
