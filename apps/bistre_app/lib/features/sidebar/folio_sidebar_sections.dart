@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -45,11 +46,11 @@ class SidebarEmptyListState extends StatelessWidget {
               color: theme.inkMuted.withValues(alpha: 0.6),
             ),
             const SizedBox(height: 8),
-            InkText(
+            BistreLiveStatus.text(
               emptyText,
-              role: InkTextRole.captionMeta,
               color: theme.inkMuted,
               textAlign: TextAlign.center,
+              debounce: BistreLiveStatus.defaultDebounce,
             ),
           ],
         ),

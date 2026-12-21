@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -5,6 +7,8 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/daily_spend_strip.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
@@ -596,6 +600,105 @@ void main() {
       await t.enterText(_in(priceInput, find.byType(EditableText)), '1.5');
       await t.pump();
       expect(t.widget<QuillInput>(priceInput).errorText, isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
+      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
+      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final requestedFormats = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method != 'saveLocalFile') return null;
+        final name =
+            (call.arguments as Map<Object?, Object?>?)?['defaultName']
+                as String? ??
+            '';
+        return name.endsWith('.json') ? jsonPath : csvPath;
+      });
+
+      const breakdown = EngineWalletSpendBreakdown(
+        totalRequests: 3,
+        totalInputTokens: 460,
+        totalOutputTokens: 290,
+        totalCostMicros: 6500,
+        byModel: [
+          EngineSpendBreakdownRow(
+            key: 'test-chat-model',
+            requests: 3,
+            inputTokens: 460,
+            outputTokens: 290,
+            costMicros: 6500,
+          ),
+        ],
+        byProvider: [],
+        byPurpose: [],
+        byDay: [
+          EngineDailySpendRow(
+            dayUtc: '2026-01-01',
+            requests: 2,
+            inputTokens: 160,
+            outputTokens: 90,
+            costMicros: 2000,
+          ),
+          EngineDailySpendRow(
+            dayUtc: '2026-01-02',
+            requests: 1,
+            inputTokens: 300,
+            outputTokens: 200,
+            costMicros: 4500,
+          ),
+        ],
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>(
+          'getWalletSpendBreakdown',
+          (_) => breakdown,
+        )
+        ..on<String>('exportWalletLedger', (call) {
+          final fmt = call.arg(1)! as String;
+          requestedFormats.add(fmt);
+          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
+
+      await pumpFresh(
+        tester,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(find.byType(DailySpendStrip), findsOneWidget);
+      expect(find.textContaining('2026-01-01'), findsOneWidget);
+
+      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
+        final prevId = ctrl.toast.value?.id;
+        await tester.tap(find.byKey(ValueKey<String>(keyName)));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump();
+          final msg = ctrl.toast.value;
+          if (msg != null &&
+              msg.id != prevId &&
+              msg.key == L10nKey.toastExported) {
+            break;
+          }
+          await tester.runAsync(() => Future<void>(() {}));
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(requestedFormats, const ['csv', 'json']);
+      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
+      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
+      expect(tester.takeException(), isNull);
     },
   );
 }

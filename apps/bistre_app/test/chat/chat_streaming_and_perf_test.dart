@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
@@ -557,6 +560,77 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets(
+    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    (tester) async {
+      final firstCompleter = Completer<EngineContextBreakdown>();
+      final secondCompleter = Completer<EngineContextBreakdown>();
+      final seenDrafts = <String>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
+          final draft = (call.named['draft'] as String?) ?? '';
+          if (draft.isEmpty) {
+            return const EngineContextBreakdown(
+              totalSent: 500,
+              limitTokens: 100000,
+            );
+          }
+          seenDrafts.add(draft);
+          if (draft == 'first') return firstCompleter.future;
+          if (draft == 'second') return secondCompleter.future;
+          return const EngineContextBreakdown(
+            totalSent: 700,
+            limitTokens: 100000,
+          );
+        });
+      await seedConversation(gw, title: 'Draft Cost', messages: 1);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+
+      await pumpFresh(
+        tester,
+        FolioComposer(controller: ctrl, focusNode: focus),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'ignored');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(input, 'first');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first']);
+
+      await tester.enterText(input, 'second');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seenDrafts, const <String>['first', 'second']);
+
+      secondCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 900,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 9000,
+        ),
+      );
+      await pumpFrames(tester);
+      firstCompleter.complete(
+        const EngineContextBreakdown(
+          totalSent: 600,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 1000,
+        ),
+      );
+      await pumpFrames(tester);
+      expect(ctrl.contextBreakdown.value.totalSent, 900);
+      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+    },
+  );
 }
 
 ToolExecutionUpdatedEvent _toolExecEvent(

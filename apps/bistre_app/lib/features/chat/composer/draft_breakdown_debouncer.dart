@@ -31,8 +31,8 @@ class DraftBreakdownDebouncer {
   ) async {
     try {
       final breakdown = await _controller.contextBreakdownWithDraft(text);
-      if (_disposed) return;
-      if (!isMounted() ||
+      if (_disposed ||
+          !isMounted() ||
           seq != _seq ||
           _controller.activeThread?.id != threadId) {
         return;

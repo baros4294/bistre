@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -269,25 +270,20 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     final rtl = l10n.textDirection == TextDirection.rtl;
     final data = _breakdown ?? EngineWalletSpendBreakdown.empty;
     final rows = _activeRows(data, l10n, rtl);
-    final totalCostLabel = formatMicrosUsd(
-      data.totalCostMicros,
-      showSubCent: true,
-      isolateLtr: rtl,
-    );
+    String usd(int micros) =>
+        formatMicrosUsd(micros, showSubCent: true, isolateLtr: rtl);
 
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsBudgetBreakdownHeading),
       children: [
-        _buildFilters(l10n, totalCostLabel),
+        _buildFilters(l10n, usd(data.totalCostMicros)),
         if (data.byDay.isNotEmpty) DailySpendStrip(days: data.byDay),
         if (rows.isEmpty)
-          Padding(
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
+            color: theme.inkSecondary,
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 14),
-            child: InkText(
-              l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
+            debounce: BistreLiveStatus.defaultDebounce,
           )
         else
           for (final row in rows)
@@ -301,11 +297,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 },
               ),
               trailing: InkText(
-                formatMicrosUsd(
-                  row.costMicros,
-                  showSubCent: true,
-                  isolateLtr: rtl,
-                ),
+                usd(row.costMicros),
                 role: InkTextRole.bodyCompact,
                 color: theme.inkPrimary,
               ),

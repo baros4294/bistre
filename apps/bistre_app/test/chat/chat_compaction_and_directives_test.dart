@@ -1,16 +1,15 @@
-import 'dart:async';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
-import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
-import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +19,22 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+(bool, String) _liveState(WidgetTester t, Finder finder) {
+  final node = t.getSemantics(finder);
+  return (node.getSemanticsData().flagsCollection.isLiveRegion, node.label);
+}
+
+Future<FolioController> _makeController({RecordingStubGateway? gateway}) async {
+  final gw = gateway ?? RecordingStubGateway(seedConnectedOpenAi: true);
+  final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  return ctrl;
+}
 
 const MediaQueryData _composerBaseMedia = MediaQueryData(
   size: Size(1000, 800),
@@ -434,132 +449,210 @@ void main() {
   );
 
   testWidgets(
-    'ContextGaugeRing and ContextBreakdownPanel render pre-send cost when priced',
-    (tester) async {
-      await pumpFresh(
-        tester,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown(
-            categories: <EngineContextCategory>[
-              EngineContextCategory(kind: 'messages', tokens: 2000, count: 2),
-            ],
-            totalSent: 2000,
-            limitTokens: 100000,
-            estimatedRequestCostMicros: 4200,
+    'VerticalFuzzyPicker exposes debounced live status on zero matches without moving focus',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 320,
+              child: VerticalFuzzyPicker<String>(
+                items: const <String>['Alpha', 'Beta'],
+                labelOf: (s) => s,
+                searchFieldsOf: (s) => <String>[s],
+                isSelected: (_) => false,
+                onSelected: (_) {},
+                searchPlaceholder: 'Filter items',
+              ),
+            ),
           ),
-        ),
-      );
-      expect(find.textContaining(r'$0.0042'), findsOneWidget);
+        );
+        final input = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'zzzz_no_match');
+        await t.pump();
+        await t.pump(BistreLiveStatus.defaultDebounce);
 
-      await pumpFresh(
-        tester,
-        const ContextGaugeRing(
-          usage: EngineContextBreakdown(totalSent: 2000, limitTokens: 100000),
-        ),
-      );
-      expect(find.textContaining(r'$'), findsNothing);
-
-      final l10n = await pumpFresh(
-        tester,
-        ContextBreakdownPanel(
-          breakdown: const EngineContextBreakdown(
-            categories: <EngineContextCategory>[
-              EngineContextCategory(kind: 'messages', tokens: 1200, count: 2),
-              EngineContextCategory(kind: 'draft', tokens: 300),
-            ],
-            totalSent: 1500,
-            limitTokens: 128000,
-            estimatedRequestCostMicros: 3500,
-          ),
-          limitTokens: 128000,
-          sessionSpendMicros: 25000,
-          uploadedFilesCount: 0,
-          onClose: () {},
-        ),
-      );
-      expect(
-        find.textContaining(
-          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': r'$0.0035'}),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining(
-          l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.02'}),
-        ),
-        findsOneWidget,
-      );
+        final live = find.descendant(
+          of: find.byType(VerticalFuzzyPicker<String>),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (true, l10n.t(L10nKey.commonNoMatches)));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 
   testWidgets(
-    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
-    (tester) async {
-      final firstCompleter = Completer<EngineContextBreakdown>();
-      final secondCompleter = Completer<EngineContextBreakdown>();
-      final seenDrafts = <String>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
-          final draft = (call.named['draft'] as String?) ?? '';
-          if (draft.isEmpty) {
-            return const EngineContextBreakdown(
-              totalSent: 500,
-              limitTokens: 100000,
-            );
-          }
-          seenDrafts.add(draft);
-          if (draft == 'first') return firstCompleter.future;
-          if (draft == 'second') return secondCompleter.future;
-          return const EngineContextBreakdown(
-            totalSent: 700,
-            limitTokens: 100000,
+    'ModelPickerPopover exposes debounced live status for disconnected and zero-match queries',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        Widget host(FolioController ctrl) {
+          final link = LayerLink();
+          return Stack(
+            children: [
+              CompositedTransformTarget(
+                link: link,
+                child: const SizedBox(width: 40, height: 24),
+              ),
+              ModelPickerPopover(
+                controller: ctrl,
+                link: link,
+                onDismiss: () {},
+              ),
+            ],
           );
+        }
+
+        final disconnectedGw = RecordingStubGateway()
+          ..on<List<EngineProvider>>(
+            'listProviders',
+            (_) => const <EngineProvider>[],
+          );
+        final disconnected = await _makeController(gateway: disconnectedGw);
+        final l10n = await pumpFresh(t, host(disconnected));
+        final live = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.providerStatusNotConnected),
+        ));
+
+        final connectedGw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<List<EngineProviderModel>>(
+            'fetchProviderModels',
+            (_) => const <EngineProviderModel>[
+              EngineProviderModel(id: kTestChatModel, displayName: 'Chat 1'),
+              EngineProviderModel(id: kTestMiniModel, displayName: 'Mini 1'),
+              EngineProviderModel(
+                id: kTestReasoningModel,
+                displayName: 'Reason 1',
+              ),
+              EngineProviderModel(id: kTestProModel, displayName: 'Pro 1'),
+              EngineProviderModel(id: kTestLocalModel, displayName: 'Local 1'),
+            ],
+          );
+        final connected = await _makeController(gateway: connectedGw);
+        await connected.fetchModelsForProvider('openai');
+        await pumpFresh(t, host(connected));
+        final searchInput = find.descendant(
+          of: find.byType(ModelPickerPopover),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(searchInput);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(searchInput, 'zzz1');
+        await t.pump();
+        final firstMsg = l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+          'query': 'zzz1',
         });
-      await seedConversation(gw, title: 'Draft Cost', messages: 1);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final focus = FocusNode();
-      addTearDown(() async {
-        focus.dispose();
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.enterText(searchInput, 'zzz2');
+        await t.pump(const Duration(milliseconds: 150));
+        expect(_liveState(t, live), (true, firstMsg));
+        await t.pump(BistreLiveStatus.defaultDebounce);
+        expect(_liveState(t, live), (
+          true,
+          l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
+            'query': 'zzz2',
+          }),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 
-      await pumpFresh(
-        tester,
-        FolioComposer(controller: ctrl, focusNode: focus),
-        size: const Size(1280, 800),
-        settle: true,
-      );
-      final input = find.byType(EditableText);
-      await tester.enterText(input, 'ignored');
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.enterText(input, 'first');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first']);
+  testWidgets(
+    'SidebarEmptyListState and SidebarBulkActionBar expose live regions immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        final l10n = await pumpFresh(
+          t,
+          const SidebarEmptyListState(
+            icon: BistreUiIcon.pin,
+            emptyText: 'No pinned chats yet',
+          ),
+        );
+        expect(
+          _liveState(
+            t,
+            find.descendant(
+              of: find.byType(SidebarEmptyListState),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, 'No pinned chats yet'),
+        );
 
-      await tester.enterText(input, 'second');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seenDrafts, const <String>['first', 'second']);
+        var count = 1;
+        var confirming = false;
+        late StateSetter setHostState;
+        await pumpFresh(
+          t,
+          StatefulBuilder(
+            builder: (_, setState) {
+              setHostState = setState;
+              return Center(
+                child: SizedBox(
+                  width: 320,
+                  child: SidebarBulkActionBar(
+                    selectedCount: count,
+                    allVisibleSelected: false,
+                    allSelectedPinned: false,
+                    isConfirmingDelete: confirming,
+                    hasVisibleThreads: true,
+                    onToggleSelectAll: () {},
+                    onMove: () {},
+                    onTogglePin: () {},
+                    onDelete: () => setState(() => confirming = true),
+                    onCancel: () {},
+                  ),
+                ),
+              );
+            },
+          ),
+        );
 
-      secondCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 900,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 9000,
-        ),
-      );
-      await pumpFrames(tester);
-      firstCompleter.complete(
-        const EngineContextBreakdown(
-          totalSent: 600,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 1000,
-        ),
-      );
-      await pumpFrames(tester);
-      expect(ctrl.contextBreakdown.value.totalSent, 900);
-      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+        String countLabel(int n) => l10n.t(
+          L10nKey.sidebarBulkSelectedCount,
+          <String, Object?>{'count': n},
+        );
+        final barLive = find.descendant(
+          of: find.byType(SidebarBulkActionBar),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(_liveState(t, barLive.first), (true, countLabel(1)));
+        expect(_liveState(t, barLive.last), (true, ''));
+
+        setHostState(() => count = 2);
+        await t.pump();
+        expect(_liveState(t, barLive.first), (true, countLabel(2)));
+
+        await t.tap(find.text(l10n.t(L10nKey.sidebarBulkDelete)));
+        await t.pump();
+        expect(_liveState(t, barLive.last), (
+          true,
+          l10n.t(L10nKey.threadConfirmDelete),
+        ));
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }
