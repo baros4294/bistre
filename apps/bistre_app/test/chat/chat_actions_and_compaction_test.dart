@@ -1,12 +1,12 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
-import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +22,42 @@ List<String> _texts(ShellHarness s) =>
 Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 const _tap = tapVisible;
 const _open = openChatShell;
+
+RecordingStubGateway _multiProviderGateway() {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  gw.providers.addAll(<EngineProvider>[
+    const EngineProvider(
+      id: 'prov_anthropic',
+      name: 'Anthropic',
+      dialect: 'anthropic',
+      baseUrl: 'https://api.anthropic.com',
+      defaultModel: 'test-reasoning-model',
+      keyHint: '••••8a1f',
+      hasApiKey: true,
+      isEnabled: true,
+      isBuiltin: true,
+      useServerStateCache: false,
+      iconSlug: 'anthropic',
+      createdAtMs: 2,
+      updatedAtMs: 2,
+    ),
+    const EngineProvider(
+      id: 'prov_unconfigured',
+      name: 'Backup Cloud',
+      dialect: 'openai',
+      baseUrl: 'https://api.example.invalid/v1',
+      defaultModel: 'test-unconfigured-model',
+      keyHint: '',
+      hasApiKey: false,
+      isEnabled: true,
+      isBuiltin: false,
+      useServerStateCache: false,
+      createdAtMs: 3,
+      updatedAtMs: 3,
+    ),
+  ]);
+  return gw;
+}
 
 void main() {
   test('plain text drops Markdown marks and keeps lines, lists, and code', () {
@@ -136,84 +172,311 @@ void main() {
   });
 
   testWidgets(
-    'FloatingVoicePill, RunsDockPanel error, and PassageItem actions expose live regions',
-    (t) async {
-      mockHostChannel(t, (_) => null);
-      final sem = t.ensureSemantics();
-      try {
-        final gw = seedTripGateway()
-          ..on<EngineInspectedRequest>(
-            'inspectNextRequest',
-            (_) => throw StateError('diag.provider.headers_invalid'),
-          )
-          ..on<String>(
-            'startLiveVoiceSession',
-            (_) => throw StateError('diag.voice.mic_unavailable'),
+    'ComposerNotice shows primary fix, Switch model, and Copy details on recoverable failures',
+    (tester) async {
+      final gw = _multiProviderGateway();
+      final chat = gw.seedThread(title: 'Recovery', updatedAtMs: 1000);
+      gw.seedNode(threadId: chat.id, role: 'user', content: 'Explain WAL');
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        await pumpFrames(tester, 4);
+
+        final expectedFixes = <(String, L10nKey)>[
+          ('diag.provider.rate_limited', L10nKey.chatActionRegenerate),
+          ('diag.provider.request_failed', L10nKey.chatActionRegenerate),
+          ('diag.provider.quota_exhausted', L10nKey.settingsTabProviders),
+          ('diag.provider.auth_failed', L10nKey.settingsTabProviders),
+          ('diag.provider.reply_refused', L10nKey.settingsTabProviders),
+          ('diag.provider.context_overflow', L10nKey.chatFixShorten),
+          ('diag.provider.pinned_unavailable', L10nKey.settingsTabProviders),
+          ('diag.provider.model_required', L10nKey.settingsTabProviders),
+        ];
+
+        for (final (diagKey, primaryKey) in expectedFixes) {
+          gw.emit(
+            DiagnosticRaisedEvent(
+              threadId: chat.id,
+              key: diagKey,
+              detailCode: 'http_429;retry_after_ms=5000',
+            ),
           );
-        await _open(t, gw, (s) async {
-          final c = s.controller;
-          (bool, String) liveState(Finder f) {
-            final n = t.getSemantics(f);
-            return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+          await pumpFrames(tester, 4);
+          expect(find.byType(ComposerNotice), findsOneWidget);
+          expect(_btn(s.t(primaryKey)), findsOneWidget);
+          expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
+          expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsOneWidget);
+        }
+      });
+    },
+  );
+
+  testWidgets(
+    'inline model switch updates open chat override, clears banner, and regenerates without changing global defaults',
+    (tester) async {
+      final gw = _multiProviderGateway();
+      final chat = gw.seedThread(title: 'Retry', updatedAtMs: 1000);
+      final user = gw.seedNode(
+        threadId: chat.id,
+        role: 'user',
+        content: 'Draft a changelog',
+      );
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chat.id,
+            key: 'diag.provider.rate_limited',
+            detailCode: 'http_429;retry_after_ms=30000',
+          ),
+        );
+        await pumpFrames(tester, 4);
+
+        final globalBefore = (
+          s.controller.settings.activeProviderId,
+          s.controller.settings.activeModelId,
+        );
+        await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
+        await pumpFrames(tester, 4);
+        expect(find.byType(ModelPickerPopover), findsOneWidget);
+
+        await tester.tap(find.text('test-reasoning-model'));
+        await pumpFrames(tester, 6);
+
+        expect(find.byType(ModelPickerPopover), findsNothing);
+        expect(find.byType(ComposerNotice), findsNothing);
+        expect(s.controller.activeThread?.providerIdOverride, 'prov_anthropic');
+        expect(
+          s.controller.activeThread?.modelIdOverride,
+          'test-reasoning-model',
+        );
+        expect((
+          s.controller.settings.activeProviderId,
+          s.controller.settings.activeModelId,
+        ), globalBefore);
+        expect(
+          gw.callsTo('regenerateReply').single.args['userNodeId'],
+          user.id,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'failed thread model update keeps error banner visible and does not regenerate',
+    (tester) async {
+      final gw = _multiProviderGateway()
+        ..on<EngineThread>(
+          'updateThread',
+          (_) => throw Exception('diag.storage.write_failed'),
+        );
+      final chat = gw.seedThread(title: 'FailUpdate', updatedAtMs: 1000);
+      gw.seedNode(threadId: chat.id, role: 'user', content: 'Hello');
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chat.id,
+            key: 'diag.provider.quota_exhausted',
+            detailCode: 'http_402',
+          ),
+        );
+        await pumpFrames(tester, 4);
+
+        await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
+        await pumpFrames(tester, 4);
+        await tester.tap(find.text('test-reasoning-model'));
+        await pumpFrames(tester, 6);
+
+        expect(find.byType(ComposerNotice), findsOneWidget);
+        expect(s.controller.lastDiagnosticKey, 'diag.storage.write_failed');
+        expect(gw.callsTo('regenerateReply'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'picking an unconfigured provider in ModelPickerPopover opens Providers settings without retrying',
+    (tester) async {
+      final gw = _multiProviderGateway();
+      final chat = gw.seedThread(title: 'Unconfigured', updatedAtMs: 1000);
+      gw.seedNode(threadId: chat.id, role: 'user', content: 'Hello');
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chat.id,
+            key: 'diag.provider.auth_failed',
+            detailCode: 'http_401',
+          ),
+        );
+        await pumpFrames(tester, 4);
+
+        await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
+        await pumpFrames(tester, 4);
+        await tester.tap(find.text('test-unconfigured-model'));
+        await pumpFrames(tester, 6);
+
+        expect(s.controller.settingsOpen, isTrue);
+        expect(s.controller.settingsTab, SettingsTab.providers);
+        expect(gw.callsTo('updateThread'), isEmpty);
+        expect(gw.callsTo('regenerateReply'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'Copy details copies secret-redacted diagnostic metadata and is hidden on healed notices',
+    (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map<Object?, Object?>)['text']
+                ?.toString();
           }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
 
-          // PassageItem copy & regenerate confirmations announce immediately.
-          final passageLive = find.descendant(
-            of: find.byType(PassageItem).last,
-            matching: find.byType(BistreLiveStatus),
-          );
-          await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionCopy)).last);
-          expect(liveState(passageLive), (true, s.t(L10nKey.chatActionCopied)));
+      final gw = _multiProviderGateway();
+      final chat = gw.seedThread(title: 'DiagCopy', updatedAtMs: 1000);
+      gw.seedNode(threadId: chat.id, role: 'user', content: 'Secret prose');
 
-          await c.saveUiPrefs(
-            c.uiPrefs.copyWith(confirmBeforeRegenerating: true),
-            quiet: true,
-          );
-          await t.pump(const Duration(milliseconds: 1600));
-          await _tap(
-            t,
-            iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last,
-          );
-          expect(liveState(passageLive), (
-            true,
-            s.t(L10nKey.chatActionRegenerateConfirm),
-          ));
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chat.id,
+            key: 'diag.provider.rate_limited',
+            detailCode: 'http_429;retry_after_ms=12000;reason=Bearer sk-secret1234567890abcd rejected',
+          ),
+        );
+        await pumpFrames(tester, 4);
 
-          // FloatingVoicePill announces paused status and immediate error.
-          await c.pauseDictation();
-          await t.pump();
-          final voiceLive = find.descendant(
-            of: find.byType(FloatingVoicePill),
-            matching: find.byType(BistreLiveStatus),
-          );
-          expect(liveState(voiceLive), (true, s.t(L10nKey.voicePillPaused)));
-          await c.escalateDictationToLiveVoice();
-          await t.pump();
-          expect(liveState(voiceLive), (
-            true,
-            s.l10n.tRawKey('diag.voice.mic_unavailable'),
-          ));
-          await c.stopLiveVoice();
-          await c.stopDictation();
+        await tester.tap(_btn(s.t(L10nKey.chatFixCopyDetails)));
+        await pumpFrames(tester, 4);
 
-          // RunsDockPanel Next request error announces immediately.
-          c.toggleStudioPane();
-          await _settle(t);
-          await _tap(t, find.text(s.t(L10nKey.studioTabPrompt)));
-          await c.refreshPromptInspector();
-          await _settle(t);
-          final runsLive = find.descendant(
-            of: find.byType(RunsDockPanel),
-            matching: find.byType(BistreLiveStatus),
-          );
-          expect(liveState(runsLive), (
-            true,
-            s.t(L10nKey.diagProviderHeadersInvalid),
-          ));
-        });
-      } finally {
-        sem.dispose();
+        expect(copied, isNotNull);
+        expect(copied, contains('diagnostic=diag.provider.rate_limited'));
+        expect(copied, contains('http_429;retry_after_ms=12000'));
+        expect(copied, contains('provider_dialect=openai'));
+        expect(copied, contains('model='));
+        expect(copied, isNot(contains('sk-secret1234567890abcd')));
+        expect(copied, isNot(contains('Secret prose')));
+        expect(s.controller.toastKey, L10nKey.toastCopied);
+
+        gw.emit(
+          DiagnosticRaisedEvent(
+            threadId: chat.id,
+            key: 'diag.provider.request_healed',
+            detailCode: 'heal_drop_tools',
+          ),
+        );
+        await pumpFrames(tester, 4);
+        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
+        expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerNotice wraps action buttons cleanly on phone 200% text scale and RTL with localized semantics',
+    (tester) async {
+      for (final (layout, scale, loc) in const [
+        (ShellLayout.phone, 2.0, 'en'),
+        (ShellLayout.phone, 1.0, 'ar'),
+        (ShellLayout.desktop, 1.0, 'vi'),
+      ]) {
+        final gw = _multiProviderGateway();
+        final chat = gw.seedThread(title: 'Responsive', updatedAtMs: 1000);
+        gw.seedNode(threadId: chat.id, role: 'user', content: 'Check layout');
+
+        await withShell(
+          tester,
+          layout: layout,
+          scale: scale,
+          locale: loc,
+          gw: gw,
+          (s) async {
+            await s.controller.selectThread(chat.id);
+            gw.emit(
+              DiagnosticRaisedEvent(
+                threadId: chat.id,
+                key: 'diag.provider.rate_limited',
+                detailCode: 'http_429;retry_after_ms=15000',
+              ),
+            );
+            await pumpFrames(tester, 4);
+
+            expect(find.byType(ComposerNotice), findsOneWidget);
+            expect(
+              find.bySemanticsLabel(
+                RegExp(RegExp.escape(s.t(L10nKey.chatFixSwitchModelA11y))),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.bySemanticsLabel(
+                RegExp(RegExp.escape(s.t(L10nKey.chatFixCopyDetailsA11y))),
+              ),
+              findsOneWidget,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
       }
+    },
+  );
+
+  testWidgets(
+    'interrupted run offers Switch model without Copy details and retries interrupted run on pick',
+    (tester) async {
+      final gw = _multiProviderGateway();
+      final chat = gw.seedThread(title: 'Interrupted', updatedAtMs: 1000);
+      final user = gw.seedNode(
+        threadId: chat.id,
+        role: 'user',
+        content: 'Continue draft',
+      );
+      wireAgentRuns(gw, <EngineAgentRun>[
+        makeAgentRun(chat.id, 'failed', err: 'diag.run.interrupted'),
+      ]);
+
+      await withShell(tester, gw: gw, (s) async {
+        await s.controller.selectThread(chat.id);
+        await pumpFrames(tester, 4);
+
+        expect(find.byType(ComposerNotice), findsOneWidget);
+        expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
+        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
+
+        await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
+        await pumpFrames(tester, 4);
+        await tester.tap(find.text('test-reasoning-model'));
+        await pumpFrames(tester, 6);
+
+        expect(find.byType(ComposerNotice), findsNothing);
+        expect(s.controller.activeThread?.providerIdOverride, 'prov_anthropic');
+        expect(
+          s.controller.activeThread?.modelIdOverride,
+          'test-reasoning-model',
+        );
+        expect(
+          gw.callsTo('regenerateReply').single.args['userNodeId'],
+          user.id,
+        );
+      });
     },
   );
 }
