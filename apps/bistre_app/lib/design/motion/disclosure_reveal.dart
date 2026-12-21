@@ -110,12 +110,17 @@ class DisclosureReveal extends StatefulWidget {
   const DisclosureReveal({
     super.key,
     required this.open,
-    required this.child,
+    this.child,
+    this.childBuilder,
     this.reduceMotionOverride = false,
-  });
+  }) : assert(
+         (child != null) != (childBuilder != null),
+         'Provide exactly one of child or childBuilder.',
+       );
 
   final bool open;
-  final Widget child;
+  final Widget? child;
+  final WidgetBuilder? childBuilder;
   final bool reduceMotionOverride;
 
   @override
@@ -196,6 +201,7 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
 class _DisclosureRevealState extends State<DisclosureReveal>
     with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
   static const double _glideOffsetPx = 8.0;
+  Widget? _lazyChild;
 
   @override
   bool get disclosureOpen => widget.open;
@@ -216,7 +222,10 @@ class _DisclosureRevealState extends State<DisclosureReveal>
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final reduced = _reduceMotion();
-    final isolatedChild = RepaintBoundary(child: widget.child);
+    _lazyChild = null;
+    final isolatedChild = widget.child != null
+        ? RepaintBoundary(child: widget.child)
+        : null;
     return AnimatedBuilder(
       animation: _progress,
       child: isolatedChild,
@@ -224,7 +233,15 @@ class _DisclosureRevealState extends State<DisclosureReveal>
         final t = reduced
             ? (widget.open ? 1.0 : 0.0)
             : _progress.value.clamp(0.0, 1.0);
-        if (t == 0 && !widget.open) return const SizedBox.shrink();
+        if (t == 0 && !widget.open) {
+          _lazyChild = null;
+          return const SizedBox.shrink();
+        }
+        final resolvedChild =
+            child ??
+            (_lazyChild ??= RepaintBoundary(
+              child: widget.childBuilder!(context),
+            ));
         final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
         return ClipRect(
           clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
@@ -232,8 +249,11 @@ class _DisclosureRevealState extends State<DisclosureReveal>
             factor: t,
             dpr: dpr,
             child: t < 1 && dy != 0.0
-                ? Transform.translate(offset: Offset(0, dy), child: child)
-                : child!,
+                ? Transform.translate(
+                    offset: Offset(0, dy),
+                    child: resolvedChild,
+                  )
+                : resolvedChild,
           ),
         );
       },
