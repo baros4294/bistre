@@ -136,14 +136,15 @@ class _McpServerRowState extends State<McpServerRow> {
             compact: true,
             onPressed: widget.onDiscover,
           ),
-          BistreIconButton(
+          BistreTwoPressConfirmButton.icon(
+            key: ValueKey<String>('mcp_remove_${s.id}'),
             icon: BistreUiIcon.trash,
-            size: 14,
-            dimension: 28,
             semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
               'name': s.name,
             }),
-            onPressed: () => unawaited(widget.controller.removeMcpServer(s.id)),
+            confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
+            onConfirmed: () =>
+                unawaited(widget.controller.removeMcpServer(s.id)),
           ),
         ],
       ),

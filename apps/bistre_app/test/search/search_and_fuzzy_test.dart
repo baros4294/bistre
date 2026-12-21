@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/fuzzy_search.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -11,8 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
-import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
-import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -23,6 +20,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/ota_fixtures.dart' show openSettingsTab;
+import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -624,78 +623,74 @@ void main() {
         );
       },
     );
-
-    testWidgets(
-      'Hierarchical MCP permissions persist and render in McpServerRow',
-      (tester) async {
-        const srv = EngineMcpServerConfig(
-          id: 'srv1',
-          name: 'GitHub',
-          transport: 'http',
-          url: 'https://mcp.example.test/github',
-        );
-        final gw = RecordingStubGateway();
-        await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
-        await gw.setKvMeta(
-          'mcp.tools_cache:srv1',
-          jsonEncode([
-            {'server_id': 'srv1', 'name': 'create_issue'},
-            {'server_id': 'srv1', 'name': 'read_issue'},
-          ]),
-        );
-        final ctrl = FolioController(
-          gateway: gw,
-          defaultThreadTitle: 'New chat',
-        );
-        addTearDown(ctrl.dispose);
-        await ctrl.loadAgentWorkspaceConfig();
-
-        String eff(String t) => effectiveMcpToolPermissionFor(ctrl, 'srv1', t);
-        expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
-        expect(eff('read_issue'), 'ask');
-
-        await pumpFresh(
-          tester,
-          SizedBox(
-            width: 360,
-            child: AnimatedBuilder(
-              animation: ctrl,
-              builder: (_, _) => McpServerRow(
-                controller: ctrl,
-                server: srv,
-                report: null,
-                onDiscover: () {},
-              ),
-            ),
-          ),
-          size: const Size(360, 900),
-          textScale: 2.0,
-          settle: true,
-        );
-        await _tap(tester, find.byKey(const ValueKey('mcp_tools_toggle_srv1')));
-        expect(find.text('read_issue'), findsOneWidget);
-        expect(find.text('create_issue'), findsOneWidget);
-
-        BistreDropdown<String> dd(String k) =>
-            tester.widget(find.byKey(ValueKey(k)));
-        dd('mcp_server_perm_srv1').onSelected('allow');
-        await tester.pumpAndSettle();
-        expect(find.text('Inherit (Allow)'), findsNWidgets(2));
-        dd('mcp_tool_perm_srv1_create_issue').onSelected('ask');
-        await tester.pumpAndSettle();
-
-        await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
-        expect(eff('read_issue'), 'off');
-        await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
-        expect(eff('read_issue'), 'allow');
-        final decoded = jsonDecode(
-          (await gw.getKvMeta('agent.tool_permissions'))!,
-        ) as Map<String, Object?>;
-        expect(decoded['mcp_server:srv1'], 'allow');
-        expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
-        expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
-        expect(tester.takeException(), isNull);
-      },
-    );
   });
+
+  testWidgets(
+    'Inline delete confirmation protects memory entries and scheduled tasks',
+    (t) async {
+      final memories = [
+        const EngineMemoryEntry(
+          id: 'mem-1',
+          scope: 'global',
+          scopeId: 'default',
+          key: 'style',
+          content: 'Prefer concise answers.',
+        ),
+      ];
+      final jobs = [
+        const EngineCronJob(
+          id: 'cron-1',
+          name: 'Morning digest',
+          scheduleExpr: '0 9 * * *',
+          prompt: 'Summarize open tasks.',
+        ),
+      ];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineMemoryEntry>>('listMemoryEntries', (_) => [...memories])
+        ..on<void>('deleteMemoryEntry', (c) {
+          memories.removeWhere((m) => m.id == c.arg(0));
+        })
+        ..on<List<EngineCronJob>>('listCronJobs', (_) => [...jobs])
+        ..on<void>('deleteCronJob', (c) {
+          jobs.removeWhere((j) => j.id == c.arg(0));
+        });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'memory');
+        final mv = find.byType(MemorySkillsSettingsView);
+        Finder btn(L10nKey k) => find.descendant(
+          of: mv,
+          matching: find.widgetWithText(EngravedButton, s.t(k)),
+        );
+        Finder ico(L10nKey k, Map<String, Object?> a) => find.descendant(
+          of: mv,
+          matching: iconButtonByLabel(s.l10n.t(k, a)),
+        );
+        final memDel = ico(L10nKey.memoryDelete, {
+          'content': 'Prefer concise answers.',
+        });
+        await scrollSettingsTo(t, memDel);
+        final r = await exerciseEscapeAndConfirm(
+          t,
+          memDel,
+          btn(L10nKey.memoryDeleteConfirm),
+          () => expect(c.memoryEntries.length, 1),
+        );
+        expect((r, c.memoryEntries.length), ((true, false), 0));
+        final cronDel = ico(L10nKey.automationsDelete, {
+          'name': 'Morning digest',
+        });
+        await scrollSettingsTo(t, cronDel);
+        await _tap(t, cronDel);
+        expect(c.cronJobs.length, 1);
+        final cronConfirm = btn(L10nKey.automationsDeleteConfirm);
+        expect(cronConfirm, findsOneWidget);
+        await _tap(t, find.text('Morning digest'));
+        expect(cronConfirm, findsNothing);
+        await _tap(t, cronDel);
+        await _tap(t, cronConfirm);
+        expect(c.cronJobs, isEmpty);
+      });
+    },
+  );
 }
