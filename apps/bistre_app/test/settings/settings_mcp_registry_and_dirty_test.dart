@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
+import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
+import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/providers/auto_compact_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
@@ -85,7 +88,7 @@ void main() {
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
-          await openSettingsTab(t, c, SettingsTab.agent);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.settingsAgentMcpRegistryOpen),
@@ -218,35 +221,30 @@ void main() {
           ),
         );
         String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
+        const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final label in <String>[
-          lbl(
-            L10nKey.providerKeyRemove,
-            'label',
-            s.t(L10nKey.providerKeyPrimaryBadge),
-          ),
+        for (final label in [
+          lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.agent);
-        for (final label in <String>[
-          lbl(L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
-          lbl(L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
-          lbl(L10nKey.memoryPin, 'content', 'Unpinned note'),
-          lbl(L10nKey.memoryUnpin, 'content', 'Pinned note'),
-          lbl(L10nKey.memoryDelete, 'content', 'Unpinned note'),
-          lbl(L10nKey.automationsDelete, 'name', 'Morning brief'),
+        for (final (sec, k, p, v) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          ('mcp', L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
+          ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          final btn = iconButtonByLabel(label);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
           lbl(
             L10nKey.settingsStorageDeleteFile,
@@ -477,7 +475,7 @@ void main() {
         final inputKey = find.byKey(
           const ValueKey<String>('mcp_import_json_input'),
         );
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final openBtn = find.widgetWithText(
           EngravedButton,
           s.t(L10nKey.settingsAgentImportMcpJson),
@@ -629,6 +627,82 @@ void main() {
           findsNothing,
         );
       });
+    },
+  );
+
+  testWidgets(
+    'Hierarchical MCP permissions persist and render in McpServerRow',
+    (tester) async {
+      const srv = EngineMcpServerConfig(
+        id: 'srv1',
+        name: 'GitHub',
+        transport: 'http',
+        url: 'https://mcp.example.test/github',
+      );
+      final gw = RecordingStubGateway();
+      await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
+      await gw.setKvMeta(
+        'mcp.tools_cache:srv1',
+        jsonEncode([
+          {'server_id': 'srv1', 'name': 'create_issue'},
+          {'server_id': 'srv1', 'name': 'read_issue'},
+        ]),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.loadAgentWorkspaceConfig();
+
+      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
+
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 360,
+          child: AnimatedBuilder(
+            animation: ctrl,
+            builder: (_, _) => McpServerRow(
+              controller: ctrl,
+              server: srv,
+              report: null,
+              onDiscover: () {},
+            ),
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('read_issue'), findsOneWidget);
+      expect(find.text('create_issue'), findsOneWidget);
+
+      BistreDropdown<String> dd(String key) => tester
+          .widget<BistreDropdown<String>>(find.byKey(ValueKey<String>(key)));
+      dd('mcp_server_perm_srv1').onSelected('allow');
+      await tester.pumpAndSettle();
+      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
+      dd('mcp_tool_perm_srv1_create_issue').onSelected('ask');
+      await tester.pumpAndSettle();
+
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
+      expect(
+        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
+        'allow',
+      );
+
+      final decoded = jsonDecode(
+        (await gw.getKvMeta('agent.tool_permissions'))!,
+      ) as Map<String, Object?>;
+      expect(decoded['mcp_server:srv1'], 'allow');
+      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
+      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
+      expect(tester.takeException(), isNull);
     },
   );
 }
