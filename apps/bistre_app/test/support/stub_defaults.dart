@@ -13,20 +13,20 @@ export 'fake_context.dart' show scheduleSimulatedReply;
 typedef _Gw = RecordingStubGateway;
 typedef _Pt = EnginePromptTemplate;
 
-Future<List<T>> _empty<T>(RecordingStubGateway gw, String m) =>
+Future<List<T>> _empty<T>(_Gw gw, String m) =>
     gw.gated<List<T>>(m, () => const []);
-Future<T> _val<T>(RecordingStubGateway gw, String m, T v) =>
-    gw.gated<T>(m, () => v);
+Future<T> Function(_Gw, String) _c<T>(T v) =>
+    (g, m) => g.gated<T>(m, () => v);
 
-final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
+final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
-  'loadBootSnapshot': (g, m) => _val<EngineBootSnapshot?>(g, m, null),
+  'loadBootSnapshot': _c<EngineBootSnapshot?>(null),
   'listAgentRuns': _empty<EngineAgentRun>,
   'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
   'listCheckpoints': _empty<EngineCheckpoint>,
-  'getCheckpointBlob': (g, m) => _val<Uint8List?>(g, m, null),
+  'getCheckpointBlob': _c<Uint8List?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
@@ -37,39 +37,37 @@ final Map<String, Object? Function(RecordingStubGateway, String)> _kDefaults = {
   'listCronJobs': _empty<EngineCronJob>,
   'pendingToolApprovals': _empty<BistreEvent>,
   'getWalletUsageByPurpose': _empty<EnginePurposeUsage>,
-  'getWalletSpendBreakdown': (g, m) =>
-      _val(g, m, EngineWalletSpendBreakdown.empty),
+  'getWalletSpendBreakdown': _c(EngineWalletSpendBreakdown.empty),
   'synthesizeSpeech': _empty<int>,
-  'fetchProviderModels': (g, m) => _val(g, m, kDefaultModels),
-  'lookupModelCatalogInfo': (g, m) =>
-      _val<EngineModelCatalogInfo?>(g, m, kDefaultCatalogInfo),
-  'modelContextTokens': (g, m) => _val<int?>(g, m, 128000),
-  'powerGuardStatus': (g, m) => _val(g, m, const EnginePowerGuardStatus()),
-  'checkForUpdates': (g, m) => _val(g, m, kDefaultUpdateCheck),
-  'getWalletDailySpendMicros': (g, m) => _val(g, m, 0),
-  'notifyPowerEvent': (g, m) => _val(g, m, 0),
-  'cleanUnusedStorageFiles': (g, m) => _val(g, m, 0),
-  'exportChatsZip': (g, m) => _val(g, m, 0),
-  'importThreadsJson': (g, m) => _val(g, m, 1),
-  'importChatsZip': (g, m) => _val(g, m, 1),
-  'cancelActiveRun': (g, m) => _val(g, m, false),
-  'retryRunNow': (g, m) => _val(g, m, false),
-  'dataWipePending': (g, m) => _val(g, m, false),
-  'hasMcpToken': (g, m) => _val(g, m, false),
-  'killBackgroundTask': (g, m) => _val(g, m, false),
-  'cancelDataWipe': (g, m) => _val(g, m, false),
-  'respondToolApproval': (g, m) => _val(g, m, true),
-  'respondHostAction': (g, m) => _val(g, m, true),
-  'deleteStorageFile': (g, m) => _val(g, m, true),
-  'exportSettingsJson': (g, m) => _val(g, m, '{}'),
-  'getDiagnosticLog': (g, m) => _val(g, m, ''),
-  'loadSkillBody': (g, m) => _val(g, m, ''),
-  'installStagedUpdate': (g, m) => _val(g, m, ''),
-  'transcribeDictationAudio': (g, m) => _val(g, m, 'transcribed audio'),
-  'rewindCheckpoint': (g, m) => _val(g, m, 'rewound.txt'),
-  'startLiveVoiceSession': (g, m) => _val(g, m, 'live_stub_1'),
-  'askSideQuestion': (g, m) => _val(g, m, 'Side answer'),
-  'draftNextMessage': (g, m) => _val(g, m, 'Drafted message'),
+  'fetchProviderModels': _c(kDefaultModels),
+  'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
+  'modelContextTokens': _c<int?>(128000),
+  'powerGuardStatus': _c(const EnginePowerGuardStatus()),
+  'checkForUpdates': _c(kDefaultUpdateCheck),
+  'getWalletDailySpendMicros': _c(0),
+  'notifyPowerEvent': _c(0),
+  'cleanUnusedStorageFiles': _c(0),
+  'exportChatsZip': _c(0),
+  'importThreadsJson': _c(1),
+  'importChatsZip': _c(1),
+  'cancelActiveRun': _c(false),
+  'retryRunNow': _c(false),
+  'dataWipePending': _c(false),
+  'hasMcpToken': _c(false),
+  'killBackgroundTask': _c(false),
+  'cancelDataWipe': _c(false),
+  'respondToolApproval': _c(true),
+  'respondHostAction': _c(true),
+  'deleteStorageFile': _c(true),
+  'exportSettingsJson': _c('{}'),
+  'getDiagnosticLog': _c(''),
+  'loadSkillBody': _c(''),
+  'installStagedUpdate': _c(''),
+  'transcribeDictationAudio': _c('transcribed audio'),
+  'rewindCheckpoint': _c('rewound.txt'),
+  'startLiveVoiceSession': _c('live_stub_1'),
+  'askSideQuestion': _c('Side answer'),
+  'draftNextMessage': _c('Drafted message'),
 };
 
 /// Default typed responses for [RecordingStubGateway.noSuchMethod].
@@ -108,16 +106,15 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
     'listPromptTemplates' => g(
-      () => [
-        for (final p in gw.promptTemplates)
-          if ((c.named['scope'] == null || p.scope == c.named['scope']) &&
-              (c.named['includeHidden'] == true || !p.isHidden))
-            p,
-      ],
+      () => gw.promptTemplates
+          .where(
+            (p) =>
+                (c.named['scope'] == null || p.scope == c.named['scope']) &&
+                (c.named['includeHidden'] == true || !p.isHidden),
+          )
+          .toList(),
     ),
-    'savePromptTemplate' => g(
-      () => _savePrompt(gw, c.arg(0)! as EnginePromptTemplate),
-    ),
+    'savePromptTemplate' => g(() => _savePrompt(gw, c.arg(0)! as _Pt)),
     'deletePromptTemplate' => g<void>(
       () => gw.promptTemplates.removeWhere((p) => p.id == s(0)),
     ),
@@ -130,10 +127,10 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'exportPromptTemplatesJson' => g(
       () => jsonEncode({
         'format_version': 1,
-        'prompts': [
-          for (final p in gw.promptTemplates)
-            if (!p.isBuiltin) p.toJson(),
-        ],
+        'prompts': gw.promptTemplates
+            .where((p) => !p.isBuiltin)
+            .map((p) => p.toJson())
+            .toList(),
       }),
     ),
     'importPromptTemplatesJson' => g(() => _importPrompts(gw, s(0))),
@@ -279,7 +276,7 @@ void _deleteThread(RecordingStubGateway gw, String id) {
   gw.drafts.remove(id);
 }
 
-int _moveBatch(RecordingStubGateway gw, StubCall c) {
+int _moveBatch(_Gw gw, StubCall c) {
   final raw = (c.arg(1) as String? ?? '').trim();
   return _mapThreads(
     gw,
@@ -288,7 +285,7 @@ int _moveBatch(RecordingStubGateway gw, StubCall c) {
   );
 }
 
-int _pinBatch(RecordingStubGateway gw, StubCall c) => _mapThreads(
+int _pinBatch(_Gw gw, StubCall c) => _mapThreads(
   gw,
   c,
   (t) => _updateThread(
@@ -300,11 +297,7 @@ int _pinBatch(RecordingStubGateway gw, StubCall c) => _mapThreads(
   ),
 );
 
-int _mapThreads(
-  RecordingStubGateway gw,
-  StubCall c,
-  EngineThread Function(EngineThread) fn,
-) {
+int _mapThreads(_Gw gw, StubCall c, EngineThread Function(EngineThread) fn) {
   final ids = (c.arg(0)! as List<Object?>).cast<String>().toSet();
   var count = 0;
   for (var i = 0; i < gw.threads.length; i++) {
@@ -316,15 +309,13 @@ int _mapThreads(
   return count;
 }
 
-int _deleteBatch(RecordingStubGateway gw, StubCall c) {
+int _deleteBatch(_Gw gw, StubCall c) {
   final ids = (c.arg(0)! as List<Object?>).cast<String>().toSet();
-  final hits = gw.threads
-      .where((t) => ids.contains(t.id))
-      .map((t) => t.id)
-      .toList();
-  for (final id in hits) {
-    _deleteThread(gw, id);
-  }
+  final hits = [
+    for (final t in gw.threads)
+      if (ids.contains(t.id)) t.id,
+  ];
+  hits.forEach((id) => _deleteThread(gw, id));
   return hits.length;
 }
 
@@ -339,17 +330,12 @@ EngineNode _appendNode(RecordingStubGateway gw, StubCall c) {
   return n;
 }
 
-void _requireReady(RecordingStubGateway gw) {
-  if (!gw.providers.any((p) => p.isReady)) {
+void _requireReady(_Gw gw) {
+  if (!gw.providers.any((p) => p.isReady))
     throw StateError('diag.provider.not_configured');
-  }
 }
 
-EngineNode _send(
-  RecordingStubGateway gw,
-  StubCall c, {
-  String key = 'userContent',
-}) {
+EngineNode _send(_Gw gw, StubCall c, {String key = 'userContent'}) {
   _requireReady(gw);
   final tid = c.named['threadId']! as String;
   final user = gw.seedNode(
@@ -358,12 +344,13 @@ EngineNode _send(
     role: 'user',
     content: c.named[key]! as String,
   );
-  gw.emit(NodeCommittedEvent(user));
-  gw.emitSimulatedReply(tid, user.id);
+  gw
+    ..emit(NodeCommittedEvent(user))
+    ..emitSimulatedReply(tid, user.id);
   return user;
 }
 
-String _regen(RecordingStubGateway gw, StubCall c) {
+String _regen(_Gw gw, StubCall c) {
   _requireReady(gw);
   return gw.emitSimulatedReply(
     c.named['threadId']! as String,
@@ -371,7 +358,7 @@ String _regen(RecordingStubGateway gw, StubCall c) {
   );
 }
 
-String _continue(RecordingStubGateway gw, StubCall c) {
+String _continue(_Gw gw, StubCall c) {
   _requireReady(gw);
   final id = c.named['assistantNodeId']! as String;
   final n = gw.nodes.firstWhere((x) => x.id == id, orElse: () => gw.nodes.last);
@@ -420,11 +407,7 @@ EngineProvider _updateProvider(RecordingStubGateway gw, StubCall c) {
   );
 }
 
-EngineProvider _setApiKey(
-  RecordingStubGateway gw,
-  StubCall c, {
-  required bool has,
-}) {
+EngineProvider _setApiKey(_Gw gw, StubCall c, {required bool has}) {
   final id = has ? c.named['providerId']! as String : c.arg(0)! as String;
   final i = gw.providers.indexWhere((p) => p.id == id);
   final key = has ? (c.named['apiKey'] as String? ?? '').trim() : '';
@@ -464,12 +447,10 @@ _Pt _patchPrompt(_Gw gw, String id, {bool? hidden, bool bump = false}) {
 }
 
 int _importPrompts(_Gw gw, String raw) {
-  final d = jsonDecode(raw);
-  final items = d is Map<String, Object?> ? d['prompts'] : d;
+  final d = jsonDecode(raw),
+      items = d is Map<String, Object?> ? d['prompts'] : d;
   if (items is! List) return 0;
   final maps = items.whereType<Map<String, Object?>>().toList();
-  for (final e in maps) {
-    _savePrompt(gw, _Pt.fromJson(e));
-  }
+  maps.forEach((e) => _savePrompt(gw, _Pt.fromJson(e)));
   return maps.length;
 }

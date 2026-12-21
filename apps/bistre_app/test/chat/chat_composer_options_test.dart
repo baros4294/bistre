@@ -12,6 +12,7 @@ import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
+import 'package:bistre_app/features/chat/composer/prompt_template_variables.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/live_run_status_bar.dart';
@@ -639,4 +640,36 @@ void main() {
       });
     },
   );
+
+  test('extractPromptVariables and renderPromptTemplate handle defaults', () {
+    const body =
+        'Explain {{topic}} to {{audience|general readers}} about {{ topic }}.';
+    final vars = extractPromptVariables(body);
+    expect(vars.map((v) => v.name).toList(), <String>['topic', 'audience']);
+    expect(vars[0].defaultValue, isEmpty);
+    expect(vars[1].defaultValue, 'general readers');
+    expect(
+      renderPromptTemplate(body, const <String, String>{'topic': 'SQLite'}),
+      'Explain SQLite to general readers about SQLite.',
+    );
+    expect(
+      renderPromptTemplate(body, const <String, String>{
+        'topic': 'WAL',
+        'audience': 'engineers',
+      }),
+      'Explain WAL to engineers about WAL.',
+    );
+    expect(extractPromptVariables('Plain prompt without vars'), isEmpty);
+    const sample = EnginePromptTemplate(
+      id: 'p1',
+      title: 'Architecture Review',
+      body: 'Audit lock contention and tail latency',
+      tags: <String>['rust', 'perf'],
+    );
+    expect(promptMatchesQuery(sample, ''), isTrue);
+    expect(promptMatchesQuery(sample, 'arch'), isTrue);
+    expect(promptMatchesQuery(sample, 'rust'), isTrue);
+    expect(promptMatchesQuery(sample, 'latency'), isTrue);
+    expect(promptMatchesQuery(sample, 'python'), isFalse);
+  });
 }
