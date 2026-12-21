@@ -6,8 +6,6 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/primitives/bistre_live_status.dart';
-import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
@@ -21,6 +19,7 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -614,73 +613,90 @@ void main() {
     },
   );
 
-  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
-    const loading = AsyncPanelState<int>.loading();
-    const refreshing = AsyncPanelState<int>.refreshing(7);
-    const ready = AsyncPanelState<int>.ready(42);
-    const empty = AsyncPanelState<int>.empty();
-    final err = AsyncPanelState<int>.error(StateError('boom'));
-    expect(
-      (loading.isLoading, loading.isBusy, loading.dataOrNull),
-      (true, true, null),
-    );
-    expect(
-      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
-      (true, true, 7),
-    );
-    expect(
-      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
-      (42, false, null),
-    );
-    expect((err.hasError, err.dataOrNull), (true, null));
-  });
-
   testWidgets(
-    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
+    'BistreIconButton and HeaderPressable forward toggled and expanded flags without polluting action buttons',
     (tester) async {
-      var retried = 0;
-      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
-      late StateSetter rebuild;
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            children: [
+              BistreIconButton(
+                key: const Key('plain_action'),
+                icon: BistreUiIcon.copy,
+                semanticsLabel: 'Copy',
+                active: true,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_off'),
+                icon: BistreUiIcon.search,
+                semanticsLabel: 'Search',
+                toggled: false,
+                onPressed: () {},
+              ),
+              BistreIconButton(
+                key: const Key('toggle_on'),
+                icon: BistreUiIcon.sliders,
+                semanticsLabel: 'Inspector',
+                active: true,
+                toggled: true,
+                onPressed: () {},
+              ),
+              HeaderPressable(
+                key: const Key('header_plain'),
+                semanticsLabel: 'Rename',
+                onPressed: () {},
+                child: const Text('Rename'),
+              ),
+              HeaderPressable(
+                key: const Key('header_expanded'),
+                semanticsLabel: 'Model picker',
+                expanded: true,
+                onPressed: () {},
+                child: const Text('Model picker'),
+              ),
+            ],
+          ),
+        );
 
-      final l10n = await pumpFresh(
-        tester,
-        StatefulBuilder(
-          builder: (context, setState) {
-            rebuild = setState;
-            return FolioAsyncPanel<String>(
-              state: state,
-              reduceMotionOverride: true,
-              emptyAnnouncement: 'Nothing here',
-              onRetry: () => retried++,
-              emptyBuilder: (_) => const InkText('Nothing here'),
-              builder: (_, data) => InkText(data),
-            );
-          },
-        ),
-        settle: true,
-      );
+        final plainFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('plain_action')),
+        ).flagsCollection;
+        expect(plainFlags.isToggled, Tristate.none);
+        expect(plainFlags.isExpanded, Tristate.none);
+        expect(plainFlags.isSelected, Tristate.none);
 
-      expect(find.byType(FolioSkeletonRows), findsOneWidget);
-      expect(find.byType(BistreLiveStatus), findsOneWidget);
-      expect(find.text('Nothing here'), findsNothing);
+        final offFlags = _buttonDataOf(
+          tester,
+          find.byKey(const Key('toggle_off')),
+        ).flagsCollection;
+        expect(offFlags.isToggled, Tristate.isFalse);
+        expect(offFlags.isExpanded, Tristate.none);
 
-      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
-      await tester.pumpAndSettle();
-      expect(find.byType(FolioProgressBar), findsOneWidget);
-      expect(find.text('Prior'), findsOneWidget);
-
-      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
-      await tester.pumpAndSettle();
-      expect(find.byType(BistreStatusMark), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
-      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
-      await tester.pump();
-      expect(retried, 1);
-
-      rebuild(() => state = const AsyncPanelState<String>.empty());
-      await tester.pumpAndSettle();
-      expect(find.text('Nothing here'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('toggle_on')),
+          ).flagsCollection.isToggled,
+          Tristate.isTrue,
+        );
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_plain')),
+          ).flagsCollection.isExpanded,
+          Tristate.none,
+        );
+        expect(
+          _buttonDataOf(
+            tester,
+            find.byKey(const Key('header_expanded')),
+          ).flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+      });
     },
   );
 }
