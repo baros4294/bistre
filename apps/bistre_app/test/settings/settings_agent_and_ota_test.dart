@@ -6,6 +6,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
@@ -507,6 +508,107 @@ void main() {
       await _tapAndSettle(tester, _k('wallet_bump_open_settings'));
       expect(ctrl.settingsOpen, isTrue);
       expect(ctrl.settingsTab, SettingsTab.trust);
+    },
+  );
+
+  testWidgets(
+    'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
+    (tester) async {
+      final (gw, ctrl, _) = await _bootedBudgetChat();
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      final l = await pumpFresh(
+        tester,
+        Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (_, _, _) => AgentToolsSettingsView(controller: ctrl),
+          ),
+        ),
+        size: const Size(860, 1800),
+        settle: true,
+      );
+      final nameIn = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpNameLabel),
+      );
+      final urlIn = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpUrlLabel),
+      );
+      final mcpAdd = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.settingsAgentMcpAdd),
+      );
+      await tester.ensureVisible(mcpAdd);
+      await _tapAndSettle(tester, mcpAdd);
+      expect(tester.widget<QuillInput>(nameIn).errorText, isNotNull);
+      expect(tester.widget<QuillInput>(urlIn).errorText, isNotNull);
+      // Switching transport clears inline MCP errors.
+      await _tapAndSettle(
+        tester,
+        find.text(l.t(L10nKey.settingsAgentTransportStdio)),
+      );
+      expect(tester.widget<QuillInput>(nameIn).errorText, isNull);
+      // Import MCP JSON dialog binds inline errorText and clears on edit.
+      final importBtn = find.widgetWithText(
+        EngravedButton,
+        l.t(L10nKey.settingsAgentImportMcpJson),
+      );
+      await tapVisible(tester, importBtn);
+      final dlgInput = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l.t(L10nKey.settingsAgentImportMcpJson),
+      );
+      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
+      await _tapAndSettle(
+        tester,
+        find.widgetWithText(
+          EngravedButton,
+          l.t(L10nKey.settingsAgentMcpImportAction),
+        ),
+      );
+      expect(tester.widget<QuillInput>(dlgInput).errorText, isNotNull);
+      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
+      await tester.pump();
+      expect(tester.widget<QuillInput>(dlgInput).errorText, isNull);
+
+      final l2 = await pumpFresh(
+        tester,
+        MemorySkillsSettingsView(controller: ctrl),
+        size: const Size(860, 1800),
+        settle: true,
+      );
+      final taskName = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l2.t(L10nKey.automationsNameLabel),
+      );
+      final taskPrompt = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.semanticsLabel == l2.t(L10nKey.automationsPromptLabel),
+      );
+      await tester.enterText(
+        _in(taskName, find.byType(EditableText)),
+        'Morning',
+      );
+      await _tapAndSettle(
+        tester,
+        find.widgetWithText(EngravedButton, l2.t(L10nKey.automationsAddAction)),
+      );
+      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNotNull);
+      await tester.enterText(
+        _in(taskPrompt, find.byType(EditableText)),
+        'Digest',
+      );
+      await tester.pump();
+      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNull);
+      expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
     },
   );
 }
