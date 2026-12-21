@@ -269,20 +269,9 @@ impl Drop for KillOnCloseJob {
     }
 }
 
-/// Returns `true` when executing on the process main thread (`tid == pid`) so `PR_SET_PDEATHSIG`
-/// is never bound to an ephemeral worker thread whose exit would prematurely SIGKILL children (`A-131`).
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[expect(
-    unsafe_code,
-    reason = "Audited POSIX getpid/SYS_gettid comparison to avoid worker-thread PDEATHSIG traps (A-131)."
-)]
-fn is_main_thread() -> bool {
-    // SAFETY: `SYS_gettid` and `getpid` take no pointers and cannot fail.
-    unsafe { libc::syscall(libc::SYS_gettid) == libc::c_long::from(libc::getpid()) }
-}
-
-/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` only when spawning from the process main thread;
-/// worker-thread spawns rely on `process_group(0)` + `ChildContainment` tree-kill (`A-131`).
+/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` on Linux/Android (checking `getppid()` right
+/// after `prctl` to close the fork-to-prctl race) so children spawned from Tokio worker threads
+/// terminate on daemon death (`R2-E1`).
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[expect(
     unsafe_code,
@@ -291,9 +280,6 @@ fn is_main_thread() -> bool {
 pub fn kill_with_parent(cmd: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
 
-    if !is_main_thread() {
-        return;
-    }
     let Ok(parent) = libc::pid_t::try_from(std::process::id()) else {
         return;
     };
