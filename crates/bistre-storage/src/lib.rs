@@ -75,6 +75,8 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
+pub use migrations::scoped_search::ScopedHistoryQuery;
+pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use schema_v17::PendingRemoteDeletion;
@@ -150,6 +152,8 @@ pub struct StorageHandle {
     write_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
     forensic_scrub_deadline: Arc<Mutex<Option<Instant>>>,
+    /// Tracks whether `.pre-v*.bak` files may exist on disk so steady-state deletes skip `read_dir` (`EVO-01`).
+    has_pre_migration_backups: Arc<AtomicBool>,
 }
 
 impl StorageHandle {
@@ -193,16 +197,22 @@ impl StorageHandle {
             migrated,
             wal_clean_before_open,
         )?;
-        let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
         ensure_default_workspace(&writer_conn)?;
         ensure_default_assistant_if_empty(&writer_conn)?;
         seed_builtin_providers_once(&writer_conn)?;
+        // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
+        // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
+        let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
+        // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
+        // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
+        let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
         forensic_scrub::run_pending_forensic_scrub_with_quiesce(
             &writer_conn,
             &db_path,
             fts_secure_delete,
             None,
+            Some(&has_pre_migration_backups),
         )?;
         let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
         harden_sqlite_sidecars(&db_path);
@@ -218,6 +228,7 @@ impl StorageHandle {
             db_path.clone(),
             read_pool.clone(),
             Arc::clone(&forensic_scrub_deadline),
+            Arc::clone(&has_pre_migration_backups),
             loop_flags,
         )?;
 
@@ -243,6 +254,7 @@ impl StorageHandle {
             fts_secure_delete,
             write_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
+            has_pre_migration_backups,
         }))
     }
 
@@ -452,6 +464,7 @@ impl StorageHandle {
             );
         }
         let _quiesce = self.read_pool.quiesce();
+        self.read_pool.drain_idle();
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         if self
             .writer_tx

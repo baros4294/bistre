@@ -11,6 +11,7 @@ mod schema_v20_tests;
 mod thread_batch_tests;
 mod thread_tests;
 mod tool_commit_tests;
+mod v19_evo01_r2_tests;
 mod wallet_breakdown_tests;
 
 use bistre_protocol::BistreResult;

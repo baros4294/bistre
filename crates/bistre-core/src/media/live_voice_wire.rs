@@ -291,14 +291,24 @@ fn record_openai_response_usage(val: &Value, billing: Option<&mut LiveVoiceBilli
     if let Some(u) = val.pointer("/response/usage")
         && let Some(b) = billing
     {
+        let in_tok = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+        let in_audio = u
+            .pointer("/input_token_details/audio_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let in_cached = u
+            .pointer("/input_token_details/cached_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         let out_tok = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
         let out_audio = u
             .pointer("/output_token_details/audio_tokens")
             .and_then(Value::as_u64)
             .unwrap_or(0);
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0),
-            output_tokens: out_tok,
+            input_tokens: in_tok.max(in_audio),
+            cached_input_tokens: in_cached,
+            output_tokens: out_tok.max(out_audio),
             output_audio_tokens: out_audio,
             ..UsageMetrics::default()
         });

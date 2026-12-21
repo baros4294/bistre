@@ -343,6 +343,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
     let db_path = dir.path().join("intents.sqlite");
     let storage = StorageHandle::open(&db_path)?;
     assert_eq!(storage.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let (thread_id, _user_id, run_id) = seed_atomic_commit_run(&storage)?;
 
     for (call_id, key, replay_safe, state, ts) in [
         ("c_shell", "k1", false, ToolIntentState::Executing, 100),
@@ -352,7 +353,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
         ("c_done", "k5", false, ToolIntentState::Completed, 104),
     ] {
         storage.upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
-            run_id: "r1".to_owned(),
+            run_id: run_id.clone(),
             tool_call_id: call_id.to_owned(),
             idempotency_key: key.to_owned(),
             replay_safe,
@@ -362,13 +363,13 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
     }
 
     assert!(storage.transition_tool_execution_intent(
-        "r1".to_owned(),
+        run_id.clone(),
         "c_done".to_owned(),
         ToolIntentState::Completed,
         105
     )?);
     assert!(!storage.transition_tool_execution_intent(
-        "r1".to_owned(),
+        run_id.clone(),
         "missing".to_owned(),
         ToolIntentState::Failed,
         106
@@ -384,7 +385,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
             .all(|i| i.replay_safe && i.state == ToolIntentState::Pending)
     );
 
-    let intents = storage.list_tool_execution_intents("r1")?;
+    let intents = storage.list_tool_execution_intents(&run_id)?;
     let state_of = |call_id: &str| {
         intents
             .iter()
@@ -401,6 +402,9 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
         Some(ToolIntentState::Indeterminate)
     );
     assert_eq!(ToolIntentState::parse("unknown"), None);
+    // R2-S6: deleting the owning thread cascades tool_execution_intents cleanly.
+    storage.delete_thread(thread_id)?;
+    assert_eq!(storage.list_tool_execution_intents(&run_id)?.len(), 0);
     let _stats = storage.shutdown()?;
     Ok(())
 }

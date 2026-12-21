@@ -106,6 +106,39 @@ pub async fn get_valid_oauth_access_token(
     server_url: &str,
     now_unix_ms: i64,
 ) -> BistreResult<Option<String>> {
+    get_oauth_access_token_inner(transport, vault, server_id, server_url, now_unix_ms, None).await
+}
+
+/// Forces a single-flight OAuth 2.1 access token refresh after an HTTP `401 Unauthorized` response
+/// (`R2-E8`). If another task already rotated the stored token past `rejected_bearer`, returns the
+/// newer token without consuming the refresh token twice.
+pub(crate) async fn force_refresh_oauth_access_token(
+    transport: &McpHttpTransport,
+    vault: &LocalSecretVault,
+    server_id: &str,
+    server_url: &str,
+    rejected_bearer: Option<&str>,
+    now_unix_ms: i64,
+) -> BistreResult<Option<String>> {
+    get_oauth_access_token_inner(
+        transport,
+        vault,
+        server_id,
+        server_url,
+        now_unix_ms,
+        Some(rejected_bearer.unwrap_or("")),
+    )
+    .await
+}
+
+async fn get_oauth_access_token_inner(
+    transport: &McpHttpTransport,
+    vault: &LocalSecretVault,
+    server_id: &str,
+    server_url: &str,
+    now_unix_ms: i64,
+    force_refresh_if_matches: Option<&str>,
+) -> BistreResult<Option<String>> {
     let canonical = canonical_resource_uri(server_url)?;
     let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
         return Ok(None);
@@ -113,7 +146,12 @@ pub async fn get_valid_oauth_access_token(
     if tokens.resource != canonical {
         return Err(oauth_err("mcp_oauth_resource_mismatch"));
     }
-    if !tokens.is_expired(now_unix_ms, OAUTH_EXPIRY_SKEW_MS) {
+    let needs_refresh = |t: &OAuthTokenSet| {
+        t.is_expired(now_unix_ms, OAUTH_EXPIRY_SKEW_MS)
+            || force_refresh_if_matches
+                .is_some_and(|rejected| rejected.is_empty() || t.access_token == rejected)
+    };
+    if !needs_refresh(&tokens) {
         return Ok(Some(tokens.access_token));
     }
     let lock = refresh_lock_for(server_id);
@@ -124,7 +162,7 @@ pub async fn get_valid_oauth_access_token(
     if current.resource != canonical {
         return Err(oauth_err("mcp_oauth_resource_mismatch"));
     }
-    if !current.is_expired(now_unix_ms, OAUTH_EXPIRY_SKEW_MS) {
+    if !needs_refresh(&current) {
         return Ok(Some(current.access_token));
     }
     let Some(ref refresh_tok) = current.refresh_token else {

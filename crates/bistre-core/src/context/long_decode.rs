@@ -231,7 +231,6 @@ pub(crate) async fn drain_sse_stream_with_idle_tracker<F, T>(
         state.out.full_text.push_str(&tail);
         on_delta(&tail);
     }
-    state.finalize(dialect);
 }
 
 /// Runs sequential Gemini client-side continuation hops while the provider returns
@@ -293,6 +292,7 @@ pub(crate) async fn run_gemini_continuation_hops<F, T, H, Fut>(
             on_thinking,
         )
         .await;
+        hop_state.finalize(ProviderDialect::GoogleGemini);
         if (!hop_state.out.cancelled && !hop_state.terminal.is_seen())
             || matches!(hop_state.out.finish, Some(FinishKind::Error { .. }))
         {
@@ -357,6 +357,9 @@ where
         )
         .await;
     }
+    // R2-E6: finalize once after all background SSE resumes conclude so partial tool slots,
+    // grounding, and media accumulated before disconnect are preserved across resumes.
+    state.finalize(bg_ctx.dialect);
     if state.out.cancelled
         && can_bg_resume
         && !state.terminal.is_seen()

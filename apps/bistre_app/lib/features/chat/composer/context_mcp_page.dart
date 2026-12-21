@@ -59,11 +59,8 @@ Widget buildContextMcpPage(
           EngravedButton(
             label: l10n.t(L10nKey.chatContextBack),
             compact: true,
-            leading: BistreIcon(
-              BistreUiIcon.chevronStart,
-              size: 11,
-              color: theme.inkSecondary,
-            ),
+            icon: BistreUiIcon.chevronStart,
+            iconSize: 11,
             onPressed: onBack,
           ),
           InkText(

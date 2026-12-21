@@ -30,6 +30,18 @@ const PLAIN_WORD_GLOSSARY: &[(&str, &str)] = &[
     ("steer", "Send now"),
     ("reasoning effort", "Thinking"),
     ("auto-retrying", "Trying again"),
+    ("protocol", "API format"),
+    ("wire dialect", "API format"),
+    ("reasoning", "Thinking"),
+    ("sqlite", "Local storage"),
+    ("schema", "Storage format"),
+    ("daemon", "Background service"),
+    ("stdio", "Local command"),
+    ("streamable http", "Web server (HTTP)"),
+    ("run_command", "Command permission"),
+    ("glob", "Find files"),
+    ("grep", "Search files"),
+    ("prefill", "Starting reply text"),
 ];
 
 lazy_re!(RE_ICU_VAR, r"\{([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:,|\})");
@@ -190,8 +202,12 @@ fn validate_placeholder_types(
 }
 
 pub(crate) fn validate_plain_words(ctx: &EntryRef<'_>, message: &str, findings: &mut Vec<Finding>) {
+    let visible = RE_ICU_VAR.as_ref().map_or_else(
+        || message.to_owned(),
+        |re| re.replace_all(message, " ").into_owned(),
+    );
     for &word in BANNED_UI_WORDS {
-        if contains_word_exact(message, word) {
+        if contains_word_exact(&visible, word) {
             findings.push(Finding::error(
                 ctx.rel,
                 1,
@@ -207,7 +223,7 @@ pub(crate) fn validate_plain_words(ctx: &EntryRef<'_>, message: &str, findings: 
     if ctx.locale != "en" {
         return;
     }
-    let lower = message.to_lowercase();
+    let lower = visible.to_lowercase();
     for &(term, plain) in PLAIN_WORD_GLOSSARY {
         if contains_word_exact(&lower, term) {
             findings.push(Finding::error(

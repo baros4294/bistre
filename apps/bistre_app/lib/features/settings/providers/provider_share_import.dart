@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -41,23 +42,16 @@ Widget buildProviderSidebarList({
     label: l10n.t(L10nKey.providerAddButton),
     primary: !creating && ctrl.providers.isEmpty,
     compact: phone,
-    leading: BistreIcon(
-      BistreUiIcon.plus,
-      size: 14,
-      color: (!creating && ctrl.providers.isEmpty)
-          ? theme.onAccentWax
-          : theme.accentBrass,
-    ),
+    icon: BistreUiIcon.plus,
+    iconColor: (!creating && ctrl.providers.isEmpty)
+        ? theme.onAccentWax
+        : theme.accentBrass,
     onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
   );
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),
     compact: true,
-    leading: BistreIcon(
-      BistreUiIcon.download,
-      size: 13,
-      color: theme.inkSecondary,
-    ),
+    icon: BistreUiIcon.download,
     onPressed: onOpenImport,
   );
   final shown = fuzzyFilter<EngineProvider>(
@@ -87,15 +81,13 @@ Widget buildProviderSidebarList({
       ],
       const SizedBox(height: BistreSpacing.s12),
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
-        Padding(
+        BistreLiveStatus.text(
+          l10n.t(L10nKey.commonNoMatches),
           padding: const EdgeInsetsDirectional.symmetric(
             horizontal: 8,
             vertical: 10,
           ),
-          child: InkText(
-            l10n.t(L10nKey.commonNoMatches),
-            role: InkTextRole.captionMeta,
-          ),
+          debounce: BistreLiveStatus.defaultDebounce,
         )
       else if (shown.isNotEmpty)
         ...buildSettingsEntityList<EngineProvider>(

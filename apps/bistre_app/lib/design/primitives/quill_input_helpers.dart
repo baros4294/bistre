@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
@@ -17,6 +18,32 @@ bool isPrimaryFocusImeComposing() {
   return editable != null && isImeComposing(editable.controller.value);
 }
 
+/// Handles Enter / Ctrl+Enter submission for [QuillInput] without breaking IME composition.
+KeyEventResult handleQuillSubmitKeyEvent({
+  required KeyEvent event,
+  required TextEditingValue value,
+  required bool submitOnEnter,
+  required ImeSubmitGuard imeGuard,
+  required VoidCallback onWakeCursor,
+  required VoidCallback onSubmitted,
+}) {
+  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+  onWakeCursor();
+  // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
+  if (event.logicalKey != LogicalKeyboardKey.enter || isImeComposing(value)) {
+    return KeyEventResult.ignored;
+  }
+  final keys = HardwareKeyboard.instance;
+  if (keys.isShiftPressed) return KeyEventResult.ignored;
+  // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
+  if (!submitOnEnter && !keys.isControlPressed && !keys.isMetaPressed) {
+    return KeyEventResult.ignored;
+  }
+  if (imeGuard.recentlyEndedComposing()) return KeyEventResult.handled;
+  onSubmitted();
+  return KeyEventResult.handled;
+}
+
 class QuillSelectionGestureDetectorBuilder
     extends TextSelectionGestureDetectorBuilder {
   QuillSelectionGestureDetectorBuilder({
@@ -32,6 +59,32 @@ class QuillSelectionGestureDetectorBuilder
     final node = _focusNode();
     if (!node.hasFocus) node.requestFocus();
   }
+}
+
+/// Non-interactive placeholder drawn behind an empty [QuillInput].
+class QuillPlaceholder extends StatelessWidget {
+  const QuillPlaceholder({
+    super.key,
+    required this.text,
+    required this.maxLines,
+  });
+
+  final String text;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    // The field carries the name; the drawn placeholder is not read twice.
+    child: ExcludeSemantics(
+      child: InkText(
+        text,
+        role: InkTextRole.bodyCompact,
+        color: BistreTheme.of(context).inkMuted,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+  );
 }
 
 /// Accessible live-region inline validation error rendered beneath a [QuillInput].
