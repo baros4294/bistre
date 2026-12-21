@@ -16,6 +16,8 @@ import '../../chat/feed/content_direction.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
+export 'boot_failed_page.dart' show BootFailedPage;
+
 /// Formats toast arguments, converting `durationMs` into a localized duration label.
 Map<String, Object?> resolveToastArgs(
   Map<String, Object?>? raw,
@@ -97,57 +99,6 @@ class CompactTabBadge extends StatelessWidget {
           ).constrain(minWidth: 32, minHeight: 32),
         ),
       ),
-    );
-  }
-}
-
-class BootFailedPage extends StatelessWidget {
-  const BootFailedPage({super.key, required this.onRetry, this.diagnosticKey});
-
-  final VoidCallback onRetry;
-  final String? diagnosticKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final detail =
-        diagnosticKey != null &&
-            diagnosticKey!.isNotEmpty &&
-            diagnosticKey != L10nKey.bootFailed.key
-        ? l10n.tRawKey(diagnosticKey!)
-        : null;
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: (const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: BistreSpacing.s8,
-                children: [
-                  InkText(
-                    l10n.t(L10nKey.bootFailed),
-                    role: InkTextRole.titleMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                  if (detail != null)
-                    InkText.caption(detail, textAlign: TextAlign.center),
-                ],
-              ),
-            ),
-            const SizedBox(height: BistreSpacing.s16),
-            EngravedButton(
-              label: l10n.t(L10nKey.bootTryAgain),
-              primary: true,
-              onPressed: onRetry,
-            ),
-          ],
-        ),
-      )).centered,
     );
   }
 }
@@ -424,4 +375,47 @@ class ShellChatColumn extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
+class FolioShellBanners extends StatelessWidget {
+  const FolioShellBanners({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = controller;
+    final hasCrash = ctrl.pendingCrashReport != null;
+    final inSafeMode = ctrl.safeMode;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FolioTopBanner(
+          key: const Key('shell.safe_mode_banner'),
+          visible: inSafeMode,
+          icon: BistreUiIcon.shield,
+          accentColor: theme.statusWarn,
+          message: l10n.t(L10nKey.shellSafeModeBanner),
+          actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+          actionPrimary: true,
+          onAction: ctrl.exitSafeMode,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+        ),
+        FolioTopBanner(
+          visible: hasCrash,
+          icon: BistreUiIcon.info,
+          message: l10n.t(L10nKey.shellCrashBanner),
+          actionLabel: l10n.t(L10nKey.shellCrashCopy),
+          onAction: () => unawaited(ctrl.copyCrashReport()),
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: ctrl.dismissCrashReport,
+        ),
+        UpdateTopBanner(controller: ctrl, suppressed: hasCrash || inSafeMode),
+      ],
+    );
+  }
 }

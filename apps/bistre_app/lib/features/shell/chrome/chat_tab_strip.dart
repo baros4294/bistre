@@ -197,14 +197,13 @@ class _ChatTab extends StatelessWidget {
                         ],
                       ).constrain(minHeight: 24),
                     ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 11,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellCloseTabNamed, {
                         'title': thread.title,
                       }),
-                      onPressed: onClose,
+                      onClose,
+                      size: 11,
+                      dimension: 24,
                     ),
                   ],
                 ),

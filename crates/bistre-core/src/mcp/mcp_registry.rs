@@ -92,7 +92,7 @@ pub(crate) async fn search_registry(
     let fetched = web.get(url.as_str(), MAX_REGISTRY_BYTES).await?;
     if fetched.truncated || !(200..300).contains(&fetched.status) {
         return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
+            DiagnosticKey::McpRequestFailed,
             "mcp_registry",
         ));
     }
@@ -101,7 +101,7 @@ pub(crate) async fn search_registry(
 
 /// Parses one registry response; a body that is not the registry's shape is an error.
 pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
-    let bad = || BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_registry");
+    let bad = || BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_registry");
     let root: Value = serde_json::from_slice(body).map_err(|_| bad())?;
     let servers = root
         .get("servers")

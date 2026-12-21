@@ -117,9 +117,7 @@ class FloatingVoicePill extends StatelessWidget {
           SizedBox(
             width: 1,
             height: 18,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: theme.borderHairline),
-            ),
+            child: ColoredBox(color: theme.borderHairline),
           ),
           const SizedBox(width: BistreSpacing.s4),
           if (!isLive) ...[

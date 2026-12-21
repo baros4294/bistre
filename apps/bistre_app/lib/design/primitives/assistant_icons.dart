@@ -95,3 +95,19 @@ class AssistantIcon extends StatelessWidget {
     );
   }
 }
+
+/// Standard close/dismiss icon button using [BistreUiIcon.close].
+BistreIconButton bistreCloseButton(
+  String semanticsLabel,
+  VoidCallback? onPressed, {
+  Key? key,
+  double size = 13,
+  double dimension = 28,
+}) => BistreIconButton(
+  key: key,
+  icon: BistreUiIcon.close,
+  size: size,
+  dimension: dimension,
+  semanticsLabel: semanticsLabel,
+  onPressed: onPressed,
+);

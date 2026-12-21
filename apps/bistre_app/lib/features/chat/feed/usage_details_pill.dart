@@ -224,12 +224,11 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                               : l10n.t(L10nKey.shellRoleAssistant),
                           singleLine: true,
                         ).exp,
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        bistreCloseButton(
+                          l10n.t(L10nKey.shellClose),
+                          _dismissPopover,
                           size: 11,
                           dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.shellClose),
-                          onPressed: _dismissPopover,
                         ),
                       ],
                     ),

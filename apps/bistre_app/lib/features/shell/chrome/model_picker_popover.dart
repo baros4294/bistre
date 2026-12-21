@@ -284,15 +284,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                 onChanged: (_) => setState(() {}),
               ).exp,
               if (hasActiveFilter)
-                BistreIconButton(
-                  icon: BistreUiIcon.close,
-                  size: 13,
-                  dimension: 30,
-                  semanticsLabel: tr(L10nKey.settingsClearSearch),
-                  onPressed: () => setState(() {
+                bistreCloseButton(
+                  tr(L10nKey.settingsClearSearch),
+                  () => setState(() {
                     _queryCtrl.clear();
                     _providerFilter = _vendorFilter = _openFilterMenu = '';
                   }),
+                  dimension: 30,
                 ),
               if (refreshTargetId != null)
                 _refreshButton(l10n, refreshTargetId, isRefreshing),

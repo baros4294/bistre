@@ -29,6 +29,19 @@ enum SettingsTab {
 /// First-load progress of the shell.
 enum BootState { loading, ready, failed }
 
+/// Structured failure captured during manual MCP discovery in Settings > Agent.
+typedef McpDiscoveryFailure = ({
+  String diagnosticKey,
+  String? detail,
+  String? reason,
+});
+
+/// Result of a manual MCP server discovery attempt (report or scoped failure).
+typedef McpDiscoveryOutcome = ({
+  EngineMcpDiscoveryReport? report,
+  McpDiscoveryFailure? failure,
+});
+
 /// What a chat's run is doing, as the sidebar shows it.
 enum ThreadRunState { idle, running, awaitingApproval, doneUnread, failed }
 
@@ -141,8 +154,7 @@ class FolioChatActionState {
   Completer<bool>? dictationFallbackCompleter;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
-  AndroidAccessibilityStatus androidAccessibilityStatus =
-      const AndroidAccessibilityStatus();
+  var androidAccessibilityStatus = const AndroidAccessibilityStatus();
 }
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
@@ -219,9 +231,14 @@ final Set<String> kVolatilePortableMetaKeys =
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
+  final decoded = _tryDecodeJson(raw);
+  final scrubbed = decoded == null ? null : _scrubPortableMetaValue(decoded);
+  return scrubbed == null ? null : jsonEncode(scrubbed);
+}
+
+Object? _tryDecodeJson(String raw) {
   try {
-    final scrubbed = _scrubPortableMetaValue(jsonDecode(raw));
-    return scrubbed == null ? null : jsonEncode(scrubbed);
+    return jsonDecode(raw);
   } on FormatException {
     return null;
   }
@@ -229,10 +246,8 @@ String? sanitizePortableMetaJson(String? raw) {
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
-  final copy = Map<String, Object?>.of(value);
-  for (final key in kVolatilePortableMetaKeys) {
-    copy.remove(key);
-  }
+  final copy = Map<String, Object?>.of(value)
+    ..removeWhere((k, _) => kVolatilePortableMetaKeys.contains(k));
   final calls = copy['tool_calls'];
   if (calls is List<dynamic>) {
     copy['tool_calls'] = <Object?>[
@@ -250,15 +265,9 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(content);
-  } on FormatException {
-    return content;
-  }
+  final decoded = _tryDecodeJson(content);
   if (decoded is! Map<String, dynamic>) return content;
-  final copy = Map<String, Object?>.of(decoded);
-  _scrubNodeListInMap(copy);
+  final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
   final threads = copy['threads'];
   if (threads is List<dynamic>) {
     copy['threads'] = <Object?>[
@@ -284,12 +293,11 @@ Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
-  if (copy.containsKey('provider_meta_json')) {
-    copy['provider_meta_json'] = switch (copy['provider_meta_json']) {
-      final String s => sanitizePortableMetaJson(s),
-      final Map<String, dynamic> m => _scrubPortableMetaValue(m),
-      final other => other,
-    };
+  final rawMeta = copy['provider_meta_json'];
+  if (rawMeta is String) {
+    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
+  } else if (rawMeta is Map<String, dynamic>) {
+    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
   }
   return copy;
 }

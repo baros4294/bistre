@@ -58,11 +58,11 @@ class BistreModalDialog extends StatelessWidget {
                           child: InkText.title(title, singleLine: true),
                         ).exp,
                         if (headerTrailing != null) headerTrailing!,
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
-                          semanticsLabel: closeLabel,
-                          onPressed: onClose,
+                        bistreCloseButton(
+                          closeLabel,
+                          onClose,
                           size: 14,
+                          dimension: 34,
                         ),
                       ],
                     ),

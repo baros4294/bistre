@@ -101,13 +101,11 @@ class DiagnosticBannerSurface extends StatelessWidget {
                 control: _buildActions(l10n),
               ).exp,
               const SizedBox(width: 4),
-              BistreIconButton(
+              bistreCloseButton(
+                l10n.t(L10nKey.shellDismiss),
+                onDismiss,
                 key: dismissKey,
-                icon: BistreUiIcon.close,
-                size: 13,
                 dimension: 26,
-                semanticsLabel: l10n.t(L10nKey.shellDismiss),
-                onPressed: onDismiss,
               ),
             ],
           ),

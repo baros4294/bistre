@@ -11,6 +11,8 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
+import '../settings/shell/settings_helpers.dart'
+    show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
@@ -29,15 +31,20 @@ class RunsDockPanel extends StatefulWidget {
   State<RunsDockPanel> createState() => _RunsDockPanelState();
 }
 
-class _RunsDockPanelState extends State<RunsDockPanel> {
+class _RunsDockPanelState extends State<RunsDockPanel>
+    with SettingsControllerListenerMixin<RunsDockPanel> {
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_syncNextRequestForActiveThread);
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -46,16 +53,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   void didUpdateWidget(covariant RunsDockPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_syncNextRequestForActiveThread);
-      widget.controller.addListener(_syncNextRequestForActiveThread);
       _syncNextRequestForActiveThread();
     }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_syncNextRequestForActiveThread);
-    super.dispose();
   }
 
   void _syncNextRequestForActiveThread() {
@@ -145,12 +144,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < count; i++) ...[
-                if (i > 0) const SizedBox(height: BistreSpacing.s8),
-                row(i),
-              ],
-            ],
+            spacing: BistreSpacing.s8,
+            children: [for (var i = 0; i < count; i++) row(i)],
           );
     final sections = <Widget>[
       if (goal != null)
@@ -193,13 +188,11 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ).exp,
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.shellRemove),
-                      onPressed: () =>
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellRemove),
+                      () =>
                           unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                      size: 12,
                     ),
                   ],
                 ),
@@ -265,12 +258,11 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                   color: theme.inkPrimary,
                   isHeader: true,
                 ).exp,
-                BistreIconButton(
-                  icon: BistreUiIcon.close,
+                bistreCloseButton(
+                  l10n.t(L10nKey.shellClose),
+                  ctrl.toggleStudioPane,
                   size: 14,
                   dimension: 30,
-                  semanticsLabel: l10n.t(L10nKey.shellClose),
-                  onPressed: ctrl.toggleStudioPane,
                 ),
               ],
             ),

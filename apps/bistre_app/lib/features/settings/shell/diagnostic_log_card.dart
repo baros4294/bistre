@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_helpers.dart' show SettingsControllerListenerMixin;
 import 'settings_search_registry.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -181,36 +182,28 @@ class DiagnosticLogCard extends StatefulWidget {
   State<DiagnosticLogCard> createState() => _DiagnosticLogCardState();
 }
 
-class _DiagnosticLogCardState extends State<DiagnosticLogCard> {
+class _DiagnosticLogCardState extends State<DiagnosticLogCard>
+    with SettingsControllerListenerMixin<DiagnosticLogCard> {
   final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false, _loading = false;
   String _logText = '';
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() {
+    if (mounted) _maybeExpandForSearch();
+  }
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
     _maybeExpandForSearch(fromInit: true);
   }
 
   @override
   void didUpdateWidget(covariant DiagnosticLogCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    _maybeExpandForSearch();
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onControllerChanged);
-    super.dispose();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) return;
     _maybeExpandForSearch();
   }
 

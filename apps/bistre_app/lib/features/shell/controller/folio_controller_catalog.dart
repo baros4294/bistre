@@ -359,14 +359,14 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
   }
 
-  Future<void> _runOta(
-    Future<void> Function() action, {
-    bool recordError = true,
+  Future<void> _runOtaOp(
+    Future<void> Function() body, {
+    bool silent = false,
   }) async {
     try {
-      await action();
+      await body();
     } catch (e) {
-      if (recordError) _recordOtaError(e);
+      if (!silent) _recordOtaError(e);
     }
   }
 
@@ -378,11 +378,11 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.checkingUpdates = true;
     if (!background) _clearOtaError();
     notify(StoreMask.catalog);
-    await _runOta(
+    await _runOtaOp(
       () async => catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
       ),
-      recordError: !background,
+      silent: background,
     );
     catalog.checkingUpdates = false;
     notify(StoreMask.catalog);
@@ -436,7 +436,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
   /// Loads the staged update left from an earlier session, so Install update survives a
   /// restart.
   Future<void> loadPendingUpdate() async {
-    await _runOta(
+    await _runOtaOp(
       () async =>
           catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion(),
     );
@@ -452,7 +452,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.installingUpdate = true;
     _clearOtaError();
     notify(StoreMask.catalog);
-    await _runOta(() async {
+    await _runOtaOp(() async {
       final apk = await gateway.installStagedUpdate();
       if (apk.isEmpty) {
         catalog.pendingUpdateVersion = null;

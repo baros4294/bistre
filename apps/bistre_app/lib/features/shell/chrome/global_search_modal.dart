@@ -135,12 +135,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: BistreIconButton(
-        icon: BistreUiIcon.close,
+      trailing: bistreCloseButton(
+        l10n.t(L10nKey.shellClose),
+        widget.onClose,
         size: 14,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.shellClose),
-        onPressed: widget.onClose,
       ),
       children: [
         _buildFilterBar(l10n, ctrl),

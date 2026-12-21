@@ -266,9 +266,8 @@ class _PassageItemState extends State<PassageItem>
               // own pictures and media always show: they are the reply.
               if (widget.node.attachments.isNotEmpty &&
                   (isAssistant || widget.prefs.showSentFiles))
-                Padding(
-                  padding: BistreSpacing.only(t: 8),
-                  child: Wrap(
+                BistreSpacing.only(t: 8).pad(
+                  Wrap(
                     spacing: BistreSpacing.s8,
                     runSpacing: BistreSpacing.s4,
                     children: [

@@ -267,14 +267,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               onChanged: ctrl.setSidebarFilter,
                             ).exp,
                             if (_hasFilter)
-                              BistreIconButton(
-                                icon: BistreUiIcon.close,
+                              bistreCloseButton(
+                                l10n.t(L10nKey.settingsClearSearch),
+                                _clearFilter,
                                 size: 12,
                                 dimension: 24,
-                                semanticsLabel: l10n.t(
-                                  L10nKey.settingsClearSearch,
-                                ),
-                                onPressed: _clearFilter,
                               ),
                             BistreIconButton(
                               icon: BistreUiIcon.check,
@@ -337,38 +334,36 @@ class _FolioSidebarState extends State<FolioSidebar> {
                     },
                     onCancel: () => _setSelectionMode(false),
                   ),
-                Expanded(
-                  // Filter keystrokes rebuild only this list.
-                  child: ListenableBuilder(
-                    listenable: ctrl.sidebarList,
-                    builder: (context, _) => ScrollEdgeFade(
-                      key: ValueKey<SidebarTab>(ctrl.sidebarTab),
-                      fadeColor: theme.bgSurface,
-                      child: switch (ctrl.sidebarTab) {
-                        SidebarTab.assistant => SingleChildScrollView(
-                          padding: kSidebarListPadding,
-                          child: _buildAssistantsList(theme, l10n, ctrl),
-                        ),
-                        SidebarTab.chat => _buildGroupedChatsList(
+                // Filter keystrokes rebuild only this list.
+                ListenableBuilder(
+                  listenable: ctrl.sidebarList,
+                  builder: (context, _) => ScrollEdgeFade(
+                    key: ValueKey<SidebarTab>(ctrl.sidebarTab),
+                    fadeColor: theme.bgSurface,
+                    child: switch (ctrl.sidebarTab) {
+                      SidebarTab.assistant => SingleChildScrollView(
+                        padding: kSidebarListPadding,
+                        child: _buildAssistantsList(theme, l10n, ctrl),
+                      ),
+                      SidebarTab.chat => _buildGroupedChatsList(
+                        theme,
+                        l10n,
+                        ctrl,
+                      ),
+                      SidebarTab.pinned => SidebarPinnedList(
+                        ctrl: ctrl,
+                        buildThreadRow: (thread) => _buildThreadRow(
                           theme,
                           l10n,
                           ctrl,
+                          thread,
+                          subtitle: sidebarAssistantSubtitle(ctrl, thread),
                         ),
-                        SidebarTab.pinned => SidebarPinnedList(
-                          ctrl: ctrl,
-                          buildThreadRow: (thread) => _buildThreadRow(
-                            theme,
-                            l10n,
-                            ctrl,
-                            thread,
-                            subtitle: sidebarAssistantSubtitle(ctrl, thread),
-                          ),
-                          onCloseThen: _closeThen,
-                        ),
-                      },
-                    ),
+                        onCloseThen: _closeThen,
+                      ),
+                    },
                   ),
-                ),
+                ).exp,
                 const FolioDivider(),
                 sidebarQuietFooter(
                   theme,
@@ -390,9 +385,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    return Padding(
-      padding: BistreSpacing.steb(14, 12, 8, 10),
-      child: Row(
+    return BistreSpacing.steb(14, 12, 8, 10).pad(
+      Row(
         children: [
           EngravedIcon(
             assetPath: 'assets/icons/bistre_icon.vec',
@@ -579,12 +573,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               semanticsLabel: l10n.t(L10nKey.threadSave),
               onPressed: () => _finishRename(thread.id, commit: true),
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.close,
+            bistreCloseButton(
+              l10n.t(L10nKey.threadCancel),
+              () => _finishRename(thread.id, commit: false),
               size: 14,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.threadCancel),
-              onPressed: () => _finishRename(thread.id, commit: false),
             ),
           ],
         ),
