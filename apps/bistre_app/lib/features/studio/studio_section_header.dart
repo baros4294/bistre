@@ -7,34 +7,27 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 
 /// Compact numeric badge pill shared across Studio section headers.
-class _StudioCountBadge extends StatelessWidget {
-  const _StudioCountBadge({required this.count, required this.horizontalPad});
-
-  final int count;
-  final double horizontalPad;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgCanvas,
-        borderRadius: BistreRadius.full,
-      ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.symmetric(
-          horizontal: horizontalPad,
-          vertical: 1,
-        ),
-        child: InkText(
-          '$count',
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-        ),
-      ),
-    );
-  }
-}
+Widget _studioCountBadge(
+  BistreThemeData theme,
+  int count,
+  double horizontalPad,
+) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: theme.bgCanvas,
+    borderRadius: BistreRadius.full,
+  ),
+  child: Padding(
+    padding: EdgeInsetsDirectional.symmetric(
+      horizontal: horizontalPad,
+      vertical: 1,
+    ),
+    child: InkText(
+      '$count',
+      role: InkTextRole.captionMeta,
+      color: theme.inkSecondary,
+    ),
+  ),
+);
 
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
@@ -47,7 +40,7 @@ Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
           isHeader: true,
         ),
         const SizedBox(width: 6),
-        _StudioCountBadge(count: count, horizontalPad: 6),
+        _studioCountBadge(theme, count, 6),
       ],
     );
 
@@ -101,7 +94,7 @@ class CollapsibleStudioSection extends StatelessWidget {
                 ),
                 if (count != null && count! > 0) ...[
                   const SizedBox(width: 6),
-                  _StudioCountBadge(count: count!, horizontalPad: 7),
+                  _studioCountBadge(theme, count!, 7),
                 ],
               ],
             ),

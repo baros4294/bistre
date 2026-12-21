@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -11,7 +13,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
-import 'command_palette_entries.dart';
 
 /// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
 class CommandPalette extends StatefulWidget {
@@ -72,7 +73,127 @@ class _CommandPaletteState extends State<CommandPalette> {
     });
   }
 
-  void _runEntry(PaletteEntry entry) {
+  List<_PaletteEntry> _buildEntries(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final actionsSection = l10n.t(L10nKey.paletteSectionActions);
+    _PaletteEntry action(
+      BistreUiIcon icon,
+      L10nKey labelKey,
+      VoidCallback onRun, {
+      String? shortcutId,
+    }) => _PaletteEntry(
+      section: actionsSection,
+      icon: icon,
+      label: l10n.t(labelKey),
+      shortcut: shortcutId == null ? '' : ctrl.shortcutFor(shortcutId),
+      isKeyCombo: shortcutId != null,
+      onRun: onRun,
+    );
+
+    final all = <_PaletteEntry>[
+      action(
+        BistreUiIcon.key,
+        L10nKey.settingsTabProviders,
+        ctrl.openSettings,
+        shortcutId: 'settings',
+      ),
+      action(
+        BistreUiIcon.newChat,
+        L10nKey.shortcutNewFolio,
+        () => unawaited(ctrl.createNewFolio()),
+        shortcutId: 'new_chat',
+      ),
+      action(
+        BistreUiIcon.sliders,
+        L10nKey.chatInspectorTitle,
+        ctrl.toggleInspector,
+      ),
+      action(
+        BistreUiIcon.sidebar,
+        L10nKey.shortcutSidebar,
+        ctrl.toggleSidebar,
+        shortcutId: 'sidebar',
+      ),
+      action(
+        ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+        L10nKey.shortcutTheme,
+        ctrl.toggleTheme,
+        shortcutId: 'theme',
+      ),
+      action(
+        ctrl.layoutMode == FolioLayoutMode.openFolio
+            ? BistreUiIcon.bubbles
+            : BistreUiIcon.document,
+        L10nKey.shortcutLayout,
+        ctrl.toggleLayoutMode,
+        shortcutId: 'layout',
+      ),
+      action(
+        BistreUiIcon.search,
+        L10nKey.shortcutSearch,
+        widget.onTriggerSearch,
+        shortcutId: 'search',
+      ),
+      action(
+        BistreUiIcon.think,
+        L10nKey.settingsTabDefaultModels,
+        () => ctrl.openSettingsAt(
+          SettingsTab.providers,
+          sectionKey: 'default_models',
+        ),
+      ),
+      action(BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleStudioPane),
+      action(
+        BistreUiIcon.sidebar,
+        L10nKey.paletteSplitView,
+        ctrl.toggleSplitView,
+      ),
+      action(
+        BistreUiIcon.download,
+        L10nKey.settingsTabUpdates,
+        () => ctrl.openSettings(SettingsTab.updates),
+      ),
+      action(
+        BistreUiIcon.keyboard,
+        L10nKey.shortcutShortcuts,
+        () => ctrl.openSettingsAt(
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        ),
+        shortcutId: 'shortcuts',
+      ),
+      for (final thread in ctrl.threads)
+        _PaletteEntry(
+          section: l10n.t(L10nKey.paletteSectionFolios),
+          icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.chat,
+          label: thread.title,
+          onRun: () => unawaited(ctrl.selectThread(thread.id)),
+        ),
+      for (final assistant in ctrl.assistants)
+        _PaletteEntry(
+          section: l10n.t(L10nKey.paletteSectionAssistants),
+          icon: BistreUiIcon.assistant,
+          label: assistant.name,
+          shortcut: assistant.roleSubtitle,
+          onRun: () => unawaited(ctrl.selectAssistant(assistant.id)),
+        ),
+    ];
+
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all
+        .where(
+          (e) =>
+              e.label.toLowerCase().contains(q) ||
+              e.section.toLowerCase().contains(q) ||
+              e.shortcut.toLowerCase().contains(q),
+        )
+        .toList(growable: false);
+  }
+
+  void _runEntry(_PaletteEntry entry) {
     widget.controller.closeCommandPalette();
     entry.onRun();
   }
@@ -82,12 +203,7 @@ class _CommandPaletteState extends State<CommandPalette> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final entries = buildCommandPaletteEntries(
-      l10n: l10n,
-      controller: ctrl,
-      onTriggerSearch: widget.onTriggerSearch,
-      query: _query,
-    );
+    final entries = _buildEntries(l10n, ctrl);
     final clampedIndex = entries.isEmpty
         ? 0
         : _selectedIndex.clamp(0, entries.length - 1);
@@ -264,19 +380,17 @@ class _CommandPaletteState extends State<CommandPalette> {
 
   Widget _buildPaletteRow(
     BistreThemeData theme,
-    List<PaletteEntry> entries,
+    List<_PaletteEntry> entries,
     int index,
     int clampedIndex,
   ) {
     final entry = entries[index];
-    final showHeader =
-        index == 0 || entries[index - 1].section != entry.section;
     final isSelected = index == clampedIndex;
     return Column(
       key: _itemKeys.putIfAbsent(index, GlobalKey.new),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showHeader)
+        if (index == 0 || entries[index - 1].section != entry.section)
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
               10,
@@ -383,4 +497,22 @@ Widget _paletteKeycaps(BistreThemeData theme, String combo) {
       ],
     ),
   );
+}
+
+class _PaletteEntry {
+  const _PaletteEntry({
+    required this.section,
+    required this.icon,
+    required this.label,
+    required this.onRun,
+    this.shortcut = '',
+    this.isKeyCombo = false,
+  });
+
+  final String section;
+  final BistreUiIcon icon;
+  final String label;
+  final String shortcut;
+  final bool isKeyCombo;
+  final VoidCallback onRun;
 }

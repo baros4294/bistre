@@ -262,27 +262,25 @@ void main() {
 
         final missing = <String>[];
         (SettingsTab, String?)? mountedScope;
+        Future<void> openEntry(SettingsSearchEntry e) async {
+          s.controller.openSettingsAt(
+            e.tab,
+            sectionKey: e.sectionKey,
+            anchorKey: e.anchorKey,
+            disclosureId: e.disclosureId,
+          );
+          await t.pumpAndSettle();
+        }
+
         for (final entry in kSettingsSearchRegistry) {
           if (!entry.platform.isVisibleOnCurrentPlatform) continue;
           final scope = (entry.tab, entry.disclosureId);
           if (mountedScope != scope) {
-            s.controller.openSettingsAt(
-              entry.tab,
-              sectionKey: entry.sectionKey,
-              anchorKey: entry.anchorKey,
-              disclosureId: entry.disclosureId,
-            );
-            await t.pumpAndSettle();
+            await openEntry(entry);
             mountedScope = scope;
           }
           if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
-            s.controller.openSettingsAt(
-              entry.tab,
-              sectionKey: entry.sectionKey,
-              anchorKey: entry.anchorKey,
-              disclosureId: entry.disclosureId,
-            );
-            await t.pumpAndSettle();
+            await openEntry(entry);
             if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
               missing.add('${entry.tab.name}:${entry.anchorKey}');
             }

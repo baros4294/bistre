@@ -9,7 +9,7 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
 import 'ink_primitive_painters.dart';
-import 'ink_text.dart';
+import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
 export 'ink_primitive_painters.dart'
@@ -18,7 +18,6 @@ export 'ink_primitive_painters.dart'
         FolioOverlayController,
         ImeSubmitGuard,
         WaxSealStatus;
-export 'ink_text.dart' show InkText, InkTextRole;
 export 'quill_input_helpers.dart'
     show
         QuillInlineError,
@@ -113,6 +112,59 @@ class FolioSurface extends StatelessWidget {
       ),
       child: Padding(padding: padding, child: child),
     );
+  }
+}
+
+enum InkTextRole {
+  titleLarge,
+  titleMedium,
+  bodyProse,
+  bodyCompact,
+  labelStrong,
+  captionMeta,
+  codeBlock,
+}
+
+/// 3. `InkText`: Semantic text primitive bound to Sepia Book typography & contrast tokens.
+class InkText extends StatelessWidget {
+  const InkText(
+    this.data, {
+    super.key,
+    this.role = InkTextRole.bodyProse,
+    this.color,
+    this.maxLines,
+    this.overflow,
+    this.softWrap,
+    this.textAlign,
+    this.isHeader = false,
+  });
+
+  final String data;
+  final InkTextRole role;
+  final Color? color;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final bool? softWrap;
+  final TextAlign? textAlign;
+  final bool isHeader;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyle = resolveInkTextStyle(
+      role,
+      BistreTheme.of(context),
+      color: color,
+      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+    );
+    final text = Text(
+      data,
+      style: effectiveStyle,
+      maxLines: maxLines,
+      overflow: overflow,
+      softWrap: softWrap,
+      textAlign: textAlign,
+    );
+    return isHeader ? Semantics(header: true, child: text) : text;
   }
 }
 
@@ -679,6 +731,7 @@ class InkChip extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.semanticsLabel,
+    this.tooltip,
     this.leading,
   });
 
@@ -686,6 +739,7 @@ class InkChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onSelected;
   final String? semanticsLabel;
+  final String? tooltip;
 
   /// Drawn before the label (a format chip's shape).
   final Widget? leading;
@@ -696,46 +750,51 @@ class InkChip extends StatelessWidget {
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: minTapTarget,
-      child: BistreInteractive(
-        onTap: onSelected,
-        selected: selected,
-        semanticsLabel: semanticsLabel ?? label,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        focusBorderRadius: 6,
-        builder: (context, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-          child: EaseDecoration(
-            decoration: BoxDecoration(
-              color: selected ? theme.bgElevated : theme.bgSurface,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: selected ? theme.accentBrass : theme.borderControl,
+      child: HoverHint(
+        message: tooltip ?? semanticsLabel ?? label,
+        child: BistreInteractive(
+          onTap: onSelected,
+          selected: selected,
+          semanticsLabel: semanticsLabel ?? label,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          focusBorderRadius: 6,
+          builder: (context, _, _) => ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: selected ? theme.bgElevated : theme.bgSurface,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: selected ? theme.accentBrass : theme.borderControl,
+                ),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s12,
-                vertical: 6,
-              ),
-              child: Center(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (leading case final lead?) ...[
-                      lead,
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: selected ? theme.inkPrimary : theme.inkSecondary,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: BistreSpacing.s12,
+                  vertical: 6,
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (leading case final lead?) ...[
+                        lead,
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: InkText(
+                          label,
+                          role: InkTextRole.captionMeta,
+                          color: selected
+                              ? theme.inkPrimary
+                              : theme.inkSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -770,6 +829,7 @@ class FolioOverlay extends StatelessWidget {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
               !isPrimaryFocusImeComposing()) {
+            if (HoverHint.dismissActive()) return KeyEventResult.handled;
             controller.hide();
             return KeyEventResult.handled;
           }

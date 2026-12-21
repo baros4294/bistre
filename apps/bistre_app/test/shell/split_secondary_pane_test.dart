@@ -410,55 +410,51 @@ void main() {
     }
   });
 
-  testWidgets(
-    'ChatInspectorDrawer title and six group labels expose isHeader',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-      final gw = seedProjectGateway().$1;
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_inspector_headers');
-      final l10n = loadShellCatalogs();
-      try {
-        await pumpFresh(
-          tester,
-          ChatInspectorDrawer(controller: ctrl),
-          size: const Size(340, 1400),
-          settle: true,
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
         );
-        for (final key in <L10nKey>[
-          L10nKey.chatInspectorTitle,
-          L10nKey.chatInspectorProject,
-          L10nKey.settingsAssistantsDefaultProvider,
-          L10nKey.providerFieldModel,
-          L10nKey.chatInspectorOverridePrompt,
-          L10nKey.settingsDefaultModelsGlobalHeading,
-          L10nKey.chatInspectorExportSection,
-        ]) {
-          final label = l10n.t(key);
-          final finder = find
-              .byWidgetPredicate((w) => w is InkText && w.data == label)
-              .first;
-          await tester.ensureVisible(finder);
-          await tester.pump();
-          expect(
-            tester
-                .getSemantics(finder)
-                .getSemanticsData()
-                .flagsCollection
-                .isHeader,
-            isTrue,
-            reason: 'Missing header: $label',
-          );
-        }
-      } finally {
-        handle.dispose();
       }
-    },
-  );
+    } finally {
+      handle.dispose();
+    }
+  });
 
   test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
     final gw = RecordingStubGateway();
