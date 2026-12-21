@@ -374,14 +374,7 @@ pub(crate) fn list_checkpoints_metadata_on(
 
 fn load_pinned_ids(conn: &Connection, thread_id: &str) -> BistreResult<Vec<String>> {
     let key = format!("thread_pinned_nodes:{thread_id}");
-    let mut stmt = conn
-        .prepare_cached("SELECT value FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?;
-    let raw: Option<String> = stmt
-        .query_row([key], |row| row.get(0))
-        .optional()
-        .map_err(map_sqlite_err)?;
-    let Some(json) = raw else {
+    let Some(json) = crate::boot_snapshot::get_kv_meta_on(conn, &key)? else {
         return Ok(Vec::new());
     };
     let parsed: Vec<String> = match serde_json::from_str(&json) {

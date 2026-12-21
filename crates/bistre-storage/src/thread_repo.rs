@@ -8,6 +8,7 @@ use super::{
     ThreadMode, ThreadPatch, ThreadSummary, Uuid, clean_opt_string, map_sqlite_err, map_thread_row,
     normalize_topic, now_unix_ms, params, schema,
 };
+use crate::forensic_scrub::commit_node_delete_tx;
 
 pub(crate) const THREAD_COLUMNS: &str =
     "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
@@ -251,7 +252,6 @@ impl StorageHandle {
             other => other,
         })
     }
-
     pub(crate) fn write_node_change_tx<T, F>(&self, mut op: F) -> BistreResult<T>
     where
         T: Send + 'static,
@@ -260,54 +260,47 @@ impl StorageHandle {
         self.write_node_change(move |conn| crate::run_tx(conn, |tx| op(tx)))
     }
 
-    /// Deletes a chat and everything derived from it in one transaction, scrubs FTS5 shadow
-    /// tables, verifies `wal_checkpoint(TRUNCATE)` completes with `busy == 0` (`D4-05`), and
-    /// prunes `.pre-v*.bak` snapshots (`A-121`).
+    /// Deletes a chat and everything derived from it in one transaction, recording a durable
+    /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
+    /// background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
-        let db_path = self.db_path.clone();
         let purge_id = thread_id.clone();
-        let fts_secure_delete = self.fts_secure_delete;
-        // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
-        // completes immediately in the same writer hop without a second channel roundtrip.
-        let _quiesce = self.quiesce_read_pool();
-        self.write_node_change(move |conn| {
-            crate::run_tx(conn, |tx| {
-                let has_runs: bool = tx
-                    .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
-                    .map_err(map_sqlite_err)?
-                    .query_row([&thread_id], |r| r.get(0))
-                    .map_err(map_sqlite_err)?;
-                if has_runs {
-                    exec_cached(
-                        tx,
-                        "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                        [&thread_id],
-                    )?;
-                    exec_cached(
-                        tx,
-                        "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-                        [&thread_id],
-                    )?;
-                    exec_cached(tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])?;
-                }
-                exec_cached(tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", [&thread_id])?;
-                if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
-                    return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-                }
-                let mut del_kv = tx
-                    .prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-                    .map_err(map_sqlite_err)?;
-                for prefix in THREAD_KV_PREFIXES {
-                    del_kv
-                        .execute([format!("{prefix}{thread_id}")])
-                        .map_err(map_sqlite_err)?;
-                }
-                drop(del_kv);
-                crate::durability::scrub_fts5_after_delete(tx, fts_secure_delete)
-            })?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)
+        let removed_nodes = self.write_node_change(move |conn| {
+            let tx = crate::immediate_tx(conn)?;
+            let has_runs: bool = tx
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)")
+                .map_err(map_sqlite_err)?
+                .query_row([&thread_id], |r| r.get(0))
+                .map_err(map_sqlite_err)?;
+            if has_runs {
+                exec_cached(
+                    &tx,
+                    "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
+                    [&thread_id],
+                )?;
+                exec_cached(
+                    &tx,
+                    "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
+                    [&thread_id],
+                )?;
+                exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])?;
+            }
+            exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", [&thread_id])?;
+            let had_nodes: bool = tx
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)")
+                .map_err(map_sqlite_err)?
+                .query_row([&thread_id], |r| r.get(0))
+                .map_err(map_sqlite_err)?;
+            if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            }
+            for prefix in THREAD_KV_PREFIXES {
+                crate::boot_snapshot::delete_kv_meta_on(&tx, &format!("{prefix}{thread_id}"))?;
+            }
+            commit_node_delete_tx(tx, had_nodes)
         })?;
         self.event_ring.purge_thread(&purge_id);
+        self.finish_node_delete(removed_nodes);
         Ok(())
     }
 
@@ -419,8 +412,8 @@ impl StorageHandle {
     /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let fts_secure_delete = self.fts_secure_delete;
-        self.write_node_change_tx(move |tx| {
+        let removed_nodes = self.write_node_change(move |conn| {
+            let tx = crate::immediate_tx(conn)?;
             let parent_id: Option<String> = tx
                 .query_row(
                     "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
@@ -442,17 +435,17 @@ impl StorageHandle {
                 .flatten();
 
             exec_cached(
-                tx,
+                &tx,
                 "UPDATE nodes SET parent_id = ?1 WHERE parent_id = ?2 AND thread_id = ?3",
                 params![&parent_id, &node_id, &thread_id],
             )?;
             exec_cached(
-                tx,
+                &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id = ?2",
                 params![&thread_id, &node_id],
             )?;
             exec_cached(
-                tx,
+                &tx,
                 "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
                 params![&node_id, &thread_id],
             )?;
@@ -480,8 +473,10 @@ impl StorageHandle {
                 params![next_head, now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(tx, fts_secure_delete)
-        })
+            commit_node_delete_tx(tx, true)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 
     /// Rewrites the text of a compaction summary in `thread_id`, keeping its place in the chat
@@ -605,8 +600,8 @@ impl StorageHandle {
     /// node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let fts_secure_delete = self.fts_secure_delete;
-        self.write_node_change_tx(move |tx| {
+        let removed_nodes = self.write_node_change(move |conn| {
+            let tx = crate::immediate_tx(conn)?;
             let parent_id: Option<String> = tx
                 .query_row(
                     "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
@@ -638,12 +633,12 @@ impl StorageHandle {
                 )
                 .map_err(map_sqlite_err)?;
             exec_cached(
-                tx,
+                &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
                 [&thread_id],
             )?;
             exec_cached(
-                tx,
+                &tx,
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
                 [&thread_id],
             )?;
@@ -661,38 +656,38 @@ impl StorageHandle {
                 params![now, &thread_id],
             )
             .map_err(map_sqlite_err)?;
-            crate::durability::scrub_fts5_after_delete(tx, fts_secure_delete)
-        })
+            commit_node_delete_tx(tx, true)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 
     /// Deletes every message of a chat and their attachment rows, keeping the chat itself
     /// with its title and settings.
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let db_path = self.db_path.clone();
-        let fts_secure_delete = self.fts_secure_delete;
-        let _quiesce = self.quiesce_read_pool();
-        self.write_node_change(move |conn| {
-            crate::run_tx(conn, |tx| {
-                let updated = tx
-                    .execute(
-                        "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
-                        params![now, &thread_id],
-                    )
-                    .map_err(map_sqlite_err)?;
-                if updated == 0 {
-                    return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-                }
-                exec_cached(
-                    tx,
-                    "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
-                    [&thread_id],
-                )?;
-                exec_cached(tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])?;
-                crate::durability::scrub_fts5_after_delete(tx, fts_secure_delete)
-            })?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)
-        })
+        let removed_nodes = self.write_node_change(move |conn| {
+            let tx = crate::immediate_tx(conn)?;
+            let updated = tx
+                .execute(
+                    "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
+                    params![now, &thread_id],
+                )
+                .map_err(map_sqlite_err)?;
+            if updated == 0 {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+            }
+            exec_cached(
+                &tx,
+                "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
+                [&thread_id],
+            )?;
+            let deleted_nodes =
+                exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])?;
+            commit_node_delete_tx(tx, deleted_nodes != 0)
+        })?;
+        self.finish_node_delete(removed_nodes);
+        Ok(())
     }
 }
 

@@ -146,3 +146,19 @@ pub(crate) fn get_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<Optio
         .optional()
         .map_err(map_sqlite_err)
 }
+
+pub(crate) fn set_kv_meta_on(conn: &Connection, key: &str, value: &str) -> BistreResult<()> {
+    conn.prepare_cached("INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, ?2)")
+        .map_err(map_sqlite_err)?
+        .execute([key, value])
+        .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+pub(crate) fn delete_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<()> {
+    conn.prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
+        .map_err(map_sqlite_err)?
+        .execute([key])
+        .map_err(map_sqlite_err)?;
+    Ok(())
+}
