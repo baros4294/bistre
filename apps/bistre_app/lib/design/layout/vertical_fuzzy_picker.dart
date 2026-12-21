@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../controls/bistre_keyboard_listbox.dart';
 import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
@@ -100,28 +100,12 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     super.dispose();
   }
 
-  bool get _isComposing => isImeComposing(_searchCtrl.value);
-
-  void _moveHighlight(int delta, int count) {
-    if (count <= 0 || _isComposing) return;
-    final next = (_highlightedIndex + delta).clamp(0, count - 1);
+  void _moveHighlight(int next) {
     setState(() {
       _highlightedIndex = next;
       _keyboardNavigated = true;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _itemKeys[next]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: BistreMotion.shouldReduceMotion(context)
-              ? Duration.zero
-              : BistreMotion.leaving,
-          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        );
-      }
-    });
+    BistreListboxScroll.revealKeyedItem(context, _itemKeys[next]);
   }
 
   @override
@@ -137,18 +121,15 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent || _isComposing) {
-          return KeyEventResult.ignored;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-          _moveHighlight(1, filtered.length);
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-          _moveHighlight(-1, filtered.length);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+        final next = BistreListboxStep.nextIndex(
+          event,
+          currentIndex: _highlightedIndex,
+          itemCount: filtered.length,
+          composingValue: _searchCtrl.value,
+        );
+        if (next == null) return KeyEventResult.ignored;
+        _moveHighlight(next);
+        return KeyEventResult.handled;
       },
       child: DecoratedBox(
         decoration: BoxDecoration(

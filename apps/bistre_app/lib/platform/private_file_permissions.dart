@@ -19,19 +19,26 @@ bool restrictPathOwnerOnlySync(String path, {required bool isDir}) {
   return false;
 }
 
-typedef _MallocNative = ffi.Pointer<ffi.Uint8> Function(ffi.IntPtr);
-typedef _MallocDart = ffi.Pointer<ffi.Uint8> Function(int);
-typedef _FreeNative = ffi.Void Function(ffi.Pointer<ffi.Uint8>);
-typedef _FreeDart = void Function(ffi.Pointer<ffi.Uint8>);
-typedef _ChmodNative = ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32);
-typedef _ChmodDart = int Function(ffi.Pointer<ffi.Uint8>, int);
+typedef _U8P = ffi.Pointer<ffi.Uint8>;
+typedef _U16P = ffi.Pointer<ffi.Uint16>;
+typedef _U32P = ffi.Pointer<ffi.Uint32>;
+typedef _I32P = ffi.Pointer<ffi.Int32>;
+typedef _VP = ffi.Pointer<ffi.Void>;
 
 bool _restrictPosixModeSync(String path, int mode) {
   try {
     final lib = ffi.DynamicLibrary.process();
-    final malloc = lib.lookupFunction<_MallocNative, _MallocDart>('malloc');
-    final free = lib.lookupFunction<_FreeNative, _FreeDart>('free');
-    final chmod = lib.lookupFunction<_ChmodNative, _ChmodDart>('chmod');
+    final malloc = lib
+        .lookupFunction<_U8P Function(ffi.IntPtr), _U8P Function(int)>(
+          'malloc',
+        );
+    final free = lib
+        .lookupFunction<ffi.Void Function(_U8P), void Function(_U8P)>('free');
+    final chmod = lib
+        .lookupFunction<
+          ffi.Int32 Function(_U8P, ffi.Uint32),
+          int Function(_U8P, int)
+        >('chmod');
     final bytes = utf8.encode(path);
     final ptr = malloc(bytes.length + 1);
     if (ptr == ffi.nullptr) return false;
@@ -49,142 +56,8 @@ bool _restrictPosixModeSync(String path, int mode) {
   }
 }
 
-typedef _GetCurrentProcessNative = ffi.IntPtr Function();
-typedef _GetCurrentProcessDart = int Function();
-typedef _CloseHandleNative = ffi.Int32 Function(ffi.IntPtr);
-typedef _CloseHandleDart = int Function(int);
-typedef _LocalFreeNative = ffi.Pointer<ffi.Void> Function(
-  ffi.Pointer<ffi.Void>,
-);
-typedef _LocalFreeDart = ffi.Pointer<ffi.Void> Function(ffi.Pointer<ffi.Void>);
-typedef _GetProcessHeapNative = ffi.IntPtr Function();
-typedef _GetProcessHeapDart = int Function();
-typedef _HeapAllocNative = ffi.Pointer<ffi.Void> Function(
-  ffi.IntPtr,
-  ffi.Uint32,
-  ffi.IntPtr,
-);
-typedef _HeapAllocDart = ffi.Pointer<ffi.Void> Function(int, int, int);
-typedef _HeapFreeNative = ffi.Int32 Function(
-  ffi.IntPtr,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Void>,
-);
-typedef _HeapFreeDart = int Function(int, int, ffi.Pointer<ffi.Void>);
-typedef _OpenProcessTokenNative = ffi.Int32 Function(
-  ffi.IntPtr,
-  ffi.Uint32,
-  ffi.Pointer<ffi.IntPtr>,
-);
-typedef _OpenProcessTokenDart = int Function(int, int, ffi.Pointer<ffi.IntPtr>);
-typedef _GetTokenInfoNative = ffi.Int32 Function(
-  ffi.IntPtr,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Void>,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Uint32>,
-);
-typedef _GetTokenInfoDart = int Function(
-  int,
-  int,
-  ffi.Pointer<ffi.Void>,
-  int,
-  ffi.Pointer<ffi.Uint32>,
-);
-typedef _ConvertSidNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Pointer<ffi.Uint16>>,
-);
-typedef _ConvertSidDart = int Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Pointer<ffi.Uint16>>,
-);
-typedef _ConvertSddlNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Uint16>,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Pointer<ffi.Void>>,
-  ffi.Pointer<ffi.Uint32>,
-);
-typedef _ConvertSddlDart = int Function(
-  ffi.Pointer<ffi.Uint16>,
-  int,
-  ffi.Pointer<ffi.Pointer<ffi.Void>>,
-  ffi.Pointer<ffi.Uint32>,
-);
-typedef _GetSdDaclNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Int32>,
-  ffi.Pointer<ffi.Pointer<ffi.Void>>,
-  ffi.Pointer<ffi.Int32>,
-);
-typedef _GetSdDaclDart = int Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Int32>,
-  ffi.Pointer<ffi.Pointer<ffi.Void>>,
-  ffi.Pointer<ffi.Int32>,
-);
-typedef _SetNamedSecNative = ffi.Uint32 Function(
-  ffi.Pointer<ffi.Uint16>,
-  ffi.Uint32,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-);
-typedef _SetNamedSecDart = int Function(
-  ffi.Pointer<ffi.Uint16>,
-  int,
-  int,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Void>,
-);
-
 class _Win32Sec {
-  _Win32Sec._(this.kernel32, this.advapi32)
-    : heap = kernel32
-          .lookupFunction<_GetProcessHeapNative, _GetProcessHeapDart>(
-            'GetProcessHeap',
-          )(),
-      heapAlloc = kernel32.lookupFunction<_HeapAllocNative, _HeapAllocDart>(
-        'HeapAlloc',
-      ),
-      heapFree = kernel32.lookupFunction<_HeapFreeNative, _HeapFreeDart>(
-        'HeapFree',
-      ),
-      localFree = kernel32.lookupFunction<_LocalFreeNative, _LocalFreeDart>(
-        'LocalFree',
-      ),
-      closeHandle = kernel32
-          .lookupFunction<_CloseHandleNative, _CloseHandleDart>('CloseHandle'),
-      getCurrentProcess = kernel32
-          .lookupFunction<_GetCurrentProcessNative, _GetCurrentProcessDart>(
-            'GetCurrentProcess',
-          ),
-      openProcessToken = advapi32
-          .lookupFunction<_OpenProcessTokenNative, _OpenProcessTokenDart>(
-            'OpenProcessToken',
-          ),
-      getTokenInfo = advapi32
-          .lookupFunction<_GetTokenInfoNative, _GetTokenInfoDart>(
-            'GetTokenInformation',
-          ),
-      convertSid = advapi32.lookupFunction<_ConvertSidNative, _ConvertSidDart>(
-        'ConvertSidToStringSidW',
-      ),
-      convertSddl = advapi32
-          .lookupFunction<_ConvertSddlNative, _ConvertSddlDart>(
-            'ConvertStringSecurityDescriptorToSecurityDescriptorW',
-          ),
-      getSdDacl = advapi32.lookupFunction<_GetSdDaclNative, _GetSdDaclDart>(
-        'GetSecurityDescriptorDacl',
-      ),
-      setNamedSec = advapi32
-          .lookupFunction<_SetNamedSecNative, _SetNamedSecDart>(
-            'SetNamedSecurityInfoW',
-          );
+  _Win32Sec._(this.kernel32, this.advapi32);
 
   static _Win32Sec? _cached;
 
@@ -195,18 +68,60 @@ class _Win32Sec {
 
   final ffi.DynamicLibrary kernel32;
   final ffi.DynamicLibrary advapi32;
-  final int heap;
-  final _HeapAllocDart heapAlloc;
-  final _HeapFreeDart heapFree;
-  final _LocalFreeDart localFree;
-  final _CloseHandleDart closeHandle;
-  final _GetCurrentProcessDart getCurrentProcess;
-  final _OpenProcessTokenDart openProcessToken;
-  final _GetTokenInfoDart getTokenInfo;
-  final _ConvertSidDart convertSid;
-  final _ConvertSddlDart convertSddl;
-  final _GetSdDaclDart getSdDacl;
-  final _SetNamedSecDart setNamedSec;
+  late final int heap = kernel32
+      .lookupFunction<ffi.IntPtr Function(), int Function()>(
+        'GetProcessHeap',
+      )();
+  late final heapAlloc = kernel32
+      .lookupFunction<
+        _VP Function(ffi.IntPtr, ffi.Uint32, ffi.IntPtr),
+        _VP Function(int, int, int)
+      >('HeapAlloc');
+  late final heapFree = kernel32
+      .lookupFunction<
+        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, _VP),
+        int Function(int, int, _VP)
+      >('HeapFree');
+  late final localFree = kernel32
+      .lookupFunction<_VP Function(_VP), _VP Function(_VP)>('LocalFree');
+  late final closeHandle = kernel32
+      .lookupFunction<ffi.Int32 Function(ffi.IntPtr), int Function(int)>(
+        'CloseHandle',
+      );
+  late final getCurrentProcess = kernel32
+      .lookupFunction<ffi.IntPtr Function(), int Function()>(
+        'GetCurrentProcess',
+      );
+  late final openProcessToken = advapi32
+      .lookupFunction<
+        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, ffi.Pointer<ffi.IntPtr>),
+        int Function(int, int, ffi.Pointer<ffi.IntPtr>)
+      >('OpenProcessToken');
+  late final getTokenInfo = advapi32
+      .lookupFunction<
+        ffi.Int32 Function(ffi.IntPtr, ffi.Uint32, _VP, ffi.Uint32, _U32P),
+        int Function(int, int, _VP, int, _U32P)
+      >('GetTokenInformation');
+  late final convertSid = advapi32
+      .lookupFunction<
+        ffi.Int32 Function(_VP, ffi.Pointer<_U16P>),
+        int Function(_VP, ffi.Pointer<_U16P>)
+      >('ConvertSidToStringSidW');
+  late final convertSddl = advapi32
+      .lookupFunction<
+        ffi.Int32 Function(_U16P, ffi.Uint32, ffi.Pointer<_VP>, _U32P),
+        int Function(_U16P, int, ffi.Pointer<_VP>, _U32P)
+      >('ConvertStringSecurityDescriptorToSecurityDescriptorW');
+  late final getSdDacl = advapi32
+      .lookupFunction<
+        ffi.Int32 Function(_VP, _I32P, ffi.Pointer<_VP>, _I32P),
+        int Function(_VP, _I32P, ffi.Pointer<_VP>, _I32P)
+      >('GetSecurityDescriptorDacl');
+  late final setNamedSec = advapi32
+      .lookupFunction<
+        ffi.Uint32 Function(_U16P, ffi.Uint32, ffi.Uint32, _VP, _VP, _VP, _VP),
+        int Function(_U16P, int, int, _VP, _VP, _VP, _VP)
+      >('SetNamedSecurityInfoW');
 
   ffi.Pointer<ffi.Void> allocZero(int bytes) => heapAlloc(heap, 0x08, bytes);
 

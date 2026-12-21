@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -582,46 +582,44 @@ void main() {
   );
 
   testWidgets(
-    'main window handoff selects exact thread and Linux settings shows unsupported notice',
+    'CommandPalette keeps query focus, scrolls, and announces active entry on arrow navigation',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
-      await withShell(tester, gw: gw, (s) async {
-        final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+      for (var i = 0; i < 16; i++) {
+        gw.seedThread(title: 'Topic $i', updatedAtMs: 1000 + i);
+      }
+      await withShell(tester, gw: gw, (shell) async {
+        shell.controller.toggleCommandPalette();
         await tester.pumpAndSettle();
-        BistreQuickAskHost.quickEntryUnsupported.value = true;
+        final palette = find.byType(CommandPalette);
+        String liveText() => tester
+            .widget<BistreLiveStatus>(
+              find.descendant(
+                of: find.byType(BistreListboxLiveAnnouncement),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            )
+            .announcement;
+        final firstAnnouncement = liveText();
+        expect(firstAnnouncement, isNotEmpty);
+        for (var i = 0; i < 12; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
         await tester.pumpAndSettle();
-        final unsupported = find.text(
-          s.t(L10nKey.shortcutsQuickEntryUnsupported),
+        final editable = tester.widget<EditableText>(
+          find.descendant(of: palette, matching: find.byType(EditableText)),
         );
-        await tester.scrollUntilVisible(
-          unsupported,
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(unsupported, findsOneWidget);
-
-        final quickThread = gw.seedThread(
-          title: 'Quick Question',
-          updatedAtMs: 2000,
-        );
-        gw.seedNode(
-          threadId: quickThread.id,
-          role: 'user',
-          content: 'Explain Rust Pin',
-        );
-        expect(ctrl.activeThread?.id, mainChat.id);
-
-        BistreQuickAskHost.handleHostCall(
-          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-            'threadId': quickThread.id,
-          }),
-        );
-        await tester.pumpAndSettle();
-        expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.activeThread?.id, quickThread.id);
+        expect(editable.focusNode.hasFocus, isTrue);
+        expect(liveText(), isNot(firstAnnouncement));
+        final pos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: palette, matching: find.byType(Scrollable))
+                  .last,
+            )
+            .position;
+        expect(pos.pixels, greaterThan(0));
       });
     },
   );

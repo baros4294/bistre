@@ -263,6 +263,23 @@ impl BackgroundTaskManager {
         }
     }
 
+    /// Enqueues a structured reactive wakeup for `thread_id` (e.g., user subagent control event)
+    /// and notifies any waiting parent run immediately.
+    pub(crate) fn enqueue_external_wakeup(&self, thread_id: &str, wakeup: CompletedWakeup) {
+        let notify = {
+            let mut guard = lock_or_recover(&self.state, "bg_external_wakeup");
+            guard
+                .wakeups
+                .entry(thread_id.to_owned())
+                .or_default()
+                .push(wakeup);
+            guard.notifiers.get(thread_id).cloned()
+        };
+        if let Some(n) = notify {
+            n.notify_waiters();
+        }
+    }
+
     /// Spawns a contained shell command. If `!force_background` and the command exits within
     /// `wait_ms`, returns the complete result synchronously; otherwise promotes it to a persisted
     /// background task that wakes the run reactively upon exit.

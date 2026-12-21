@@ -3,15 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/host_memory.dart';
 import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -534,67 +540,122 @@ void main() {
     },
   );
 
-  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
-    const winBounds = QuickAskWindowBounds(
-      x: 180,
-      y: 90,
-      width: 520,
-      height: 460,
-    );
-    expect((winBounds.x, winBounds.y), (180, 90));
-    final parsedWin = QuickAskWindowBounds.tryParseJson(
-      winBounds.toJsonString(),
-    );
-    expect(parsedWin, winBounds);
-    expect(parsedWin!.toHostMap(), <String, Object>{
-      'width': 520,
-      'height': 460,
-      'x': 180,
-      'y': 90,
-    });
+  testWidgets(
+    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
+    (tester) async {
+      final h = await _pumpModelPickerHarness(tester);
+      final popover = find.byKey(
+        const ValueKey<String>('model_picker_popover'),
+      );
+      await tester.tap(find.byType(EditableText));
+      await tester.pumpAndSettle();
+      String liveText() => tester
+          .widget<BistreLiveStatus>(
+            find.descendant(
+              of: find.byType(BistreListboxLiveAnnouncement),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          )
+          .announcement;
+      expect(liveText(), 'test-model-00');
+      for (var i = 0; i < 11; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(h.focus.hasFocus, isTrue);
+      expect(liveText(), 'test-model-11');
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(of: popover, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsOneWidget);
+      final loadBtn = find.descendant(
+        of: popover,
+        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
+      );
+      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final closeBtn = find.descendant(
+        of: popover,
+        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
+      );
+      expect(
+        Focus.of(
+          tester.element(
+            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
+          ),
+        ).hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+      expect(h.focus.hasFocus, isTrue);
+      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
+      await tester.pumpAndSettle();
+      h.outsideFocus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(popover, findsNothing);
+    },
+  );
+}
 
-    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
-    final parsedWayland = QuickAskWindowBounds.tryParseJson(
-      waylandBounds.toJsonString(),
+Future<
+  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
+>
+_pumpModelPickerHarness(WidgetTester tester) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProviderModel>>(
+      'fetchProviderModels',
+      (_) => <EngineProviderModel>[
+        for (var i = 0; i < 16; i++)
+          EngineProviderModel(
+            id: 'test-model-${i.toString().padLeft(2, '0')}',
+            displayName: 'Test Model $i',
+          ),
+      ],
     );
-    expect(parsedWayland, waylandBounds);
-    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
-    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
-    expect(
-      QuickAskWindowBounds.tryParseMap(<String, Object?>{
-        'width': 200,
-        'height': 200,
-      }),
-      isNull,
-    );
-
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"active"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: true, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: true),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+K","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      isNull,
-    );
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  final textCtrl = TextEditingController();
+  final focus = FocusNode();
+  final outsideFocus = FocusNode();
+  addTearDown(() async {
+    textCtrl.dispose();
+    focus.dispose();
+    outsideFocus.dispose();
+    c.dispose();
+    await gw.shutdown();
   });
+  await c.bootstrap('memory');
+  await c.fetchModelsForProvider('openai');
+  final l10n = await pumpFresh(
+    tester,
+    Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.all(16),
+          child: ModelPickerField(
+            controller: c,
+            providerId: 'openai',
+            textController: textCtrl,
+            focusNode: focus,
+            placeholder: 'Model',
+            onSelectedModel: (_) {},
+          ),
+        ),
+        Focus(
+          focusNode: outsideFocus,
+          child: const SizedBox(width: 40, height: 40),
+        ),
+      ],
+    ),
+    settle: true,
+  );
+  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }

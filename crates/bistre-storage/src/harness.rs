@@ -19,7 +19,8 @@ const AGENT_RUN_SELECT: &str =
     "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
     unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
     partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-    created_at_ms, updated_at_ms FROM agent_runs";
+    created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason
+    FROM agent_runs";
 const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -88,6 +89,11 @@ pub struct AgentRunUpdate {
     pub cost_micros: Option<MoneyMicros>,
     pub error_key: Option<Option<String>>,
     pub worktree_path: Option<Option<String>>,
+    pub spawn_depth: Option<u32>,
+    pub sub_run_id: Option<Option<String>>,
+    pub worktree_owner: Option<Option<String>>,
+    pub held_by: Option<Option<String>>,
+    pub stop_reason: Option<Option<String>>,
 }
 
 impl StorageHandle {
@@ -144,6 +150,11 @@ impl StorageHandle {
                 error_key: None,
                 created_at_ms: now,
                 updated_at_ms: now,
+                spawn_depth: 0,
+                sub_run_id: None,
+                worktree_owner: None,
+                held_by: None,
+                stop_reason: None,
             })
         })
     }
@@ -555,6 +566,11 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
         error_key: row.get(15)?,
         created_at_ms: row.get(16)?,
         updated_at_ms: row.get(17)?,
+        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
+        sub_run_id: row.get(19)?,
+        worktree_owner: row.get(20)?,
+        held_by: row.get(21)?,
+        stop_reason: row.get(22)?,
     })
 }
 

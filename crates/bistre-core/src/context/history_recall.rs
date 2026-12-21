@@ -23,12 +23,17 @@ const SNIPPET_CHARS: usize = 240;
 const MAX_OPEN_CHARS: usize = 8_000;
 const MAX_STEP_LABEL_CHARS: usize = 80;
 
-/// Adds both tools, in name order, when the history about to be sent opens with a summary and
-/// tools are on. A tool the user turned off stays out.
+/// Adds both tools strictly at the deterministic tail of `canonical_schemas` (`A-150`) whenever
+/// any message in `history` is condensed, masked, compacted, or trimmed and tools are on.
 pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
-    if catalog.trust_preset == TrustPreset::Off
-        || !crate::compaction::history_opens_with_summary(history)
-    {
+    let any_condensed = crate::compaction::history_opens_with_summary(history)
+        || history.iter().any(|n| {
+            n.content.contains("[tool output spilled:")
+                || n.content.contains("[omitted")
+                || n.content.contains("[masked")
+                || n.content.contains("[trimmed")
+        });
+    if catalog.trust_preset == TrustPreset::Off || !any_condensed {
         return;
     }
     for (name, schema) in [(OPEN, open_schema()), (SEARCH, search_schema())] {
@@ -40,10 +45,7 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
         {
             continue;
         }
-        let at = catalog
-            .canonical_schemas
-            .partition_point(|s| s.get("name").and_then(Value::as_str) < Some(name));
-        catalog.canonical_schemas.insert(at, schema);
+        catalog.canonical_schemas.push(schema);
     }
 }
 
