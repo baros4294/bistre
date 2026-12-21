@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'engine_settings_record.dart';
 
 class EngineStorageFileEntry {
@@ -233,7 +235,7 @@ class EngineMcpServerUsage {
       other is EngineMcpServerUsage &&
       other.serverId == serverId &&
       other.label == label &&
-      EngineContextBreakdown._listEquals(other.tools, tools);
+      listEquals(other.tools, tools);
 
   @override
   int get hashCode => Object.hash(serverId, label, Object.hashAll(tools));
@@ -285,8 +287,8 @@ class EngineContextBreakdown {
       other.limitTokens == limitTokens &&
       other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
-      _listEquals(other.mcp, mcp) &&
-      _listEquals(other.categories, categories);
+      listEquals(other.mcp, mcp) &&
+      listEquals(other.categories, categories);
 
   @override
   int get hashCode => Object.hash(
@@ -297,14 +299,6 @@ class EngineContextBreakdown {
     Object.hashAll(mcp),
     Object.hashAll(categories),
   );
-
-  static bool _listEquals(List<Object?> a, List<Object?> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }
 
 class EngineInspectedRequest {

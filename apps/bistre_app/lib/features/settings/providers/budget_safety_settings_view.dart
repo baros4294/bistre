@@ -56,11 +56,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _customAmountCtrl,
-      _customAmountFocus,
-    ]);
+    disposeNotifiers([_scrollCtrl, _customAmountCtrl, _customAmountFocus]);
     super.dispose();
   }
 

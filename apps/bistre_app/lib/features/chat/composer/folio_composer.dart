@@ -595,16 +595,13 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      BistreIconButton(
-                                        icon: BistreUiIcon.close,
-                                        size: 12,
-                                        dimension: 22,
-                                        semanticsLabel: l10n.t(
-                                          L10nKey.shellRemove,
-                                        ),
-                                        onPressed: () => unawaited(
+                                      bistreCloseButton(
+                                        l10n.t(L10nKey.shellRemove),
+                                        () => unawaited(
                                           ctrl.removeSteeringMessage(item.id),
                                         ),
+                                        size: 12,
+                                        dimension: 22,
                                       ),
                                     ],
                                   ),
@@ -954,12 +951,11 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ),
           const SizedBox(width: 4),
-          BistreIconButton(
-            icon: BistreUiIcon.close,
+          bistreCloseButton(
+            l10n.t(L10nKey.shellRemove),
+            () => ctrl.removeAttachment(att.id),
             size: 10,
             dimension: 18,
-            semanticsLabel: l10n.t(L10nKey.shellRemove),
-            onPressed: () => ctrl.removeAttachment(att.id),
           ),
         ],
       ),

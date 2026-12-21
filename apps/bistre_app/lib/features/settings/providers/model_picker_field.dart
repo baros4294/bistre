@@ -16,6 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart' show rebindListenable;
 import '../shell/settings_rows.dart';
 
 /// The model field: one combobox. Focusing or clicking it opens the provider's models
@@ -67,10 +68,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   @override
   void didUpdateWidget(ModelPickerField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_onFocusChanged);
-      widget.focusNode.addListener(_onFocusChanged);
-    }
+    rebindListenable(oldWidget.focusNode, widget.focusNode, _onFocusChanged);
   }
 
   @override
@@ -382,12 +380,10 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                     ),
                             ),
                             const SizedBox(width: 4),
-                            BistreIconButton(
-                              icon: BistreUiIcon.close,
+                            bistreCloseButton(
+                              l10n.t(L10nKey.shellClose),
+                              () => _close(restoreFocus: true),
                               size: 12,
-                              dimension: 28,
-                              semanticsLabel: l10n.t(L10nKey.shellClose),
-                              onPressed: () => _close(restoreFocus: true),
                             ),
                           ],
                         ),

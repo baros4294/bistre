@@ -76,7 +76,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
     }, null);
   }
 
-  @override
   Future<void> ensureLibraryLoaded() async {
     if (catalog.library.loaded) return;
     catalog.library.loaded = true;
@@ -118,19 +117,18 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (clean.isEmpty || catalog.library.installingSkill) return false;
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
-    var failed = false;
     try {
       await gateway.installSkill(clean);
       catalog.library.appSkills = await gateway.listAppSkills();
+      if (prefs.settingsOpen) clearSettingsDiagnostic();
       showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
       return true;
     } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      failed = true;
+      fail(e);
       return false;
     } finally {
       catalog.library.installingSkill = false;
-      notify(StoreMask.catalog | (failed ? StoreMask.sessionComposer : 0));
+      notify(StoreMask.catalog);
     }
   }
 
@@ -166,7 +164,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
   Future<String?> draftNextMessage(String note) async {
     final threadId = threadStore.activeThread?.id;
     if (threadId == null) return null;
-    return guardControllerOrNull<String>(this, () async {
+    return guardNullable<String>(() async {
       final text = await gateway.draftNextMessage(
         threadId: threadId,
         note: note.trim(),
@@ -221,11 +219,12 @@ mixin FolioLibraryMixin on FolioControllerBase {
 
   /// Saves [token] as the MCP server's token; blank removes it. Returns whether it was saved.
   Future<bool> setMcpToken(String serverId, String token) =>
-      guardControllerBool(this, () async {
-        await gateway.setMcpToken(serverId: serverId, token: token.trim());
-        showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-        return true;
-      });
+      guardControllerBoolToast(
+        this,
+        () => gateway.setMcpToken(serverId: serverId, token: token.trim()),
+        L10nKey.toastSettingsSaved,
+        ToastTone.ok,
+      );
 
   /// The opening message of [assistantId]'s new chats ('' for none).
   Future<String> assistantGreeting(String assistantId) => runNonFatal(
@@ -293,8 +292,10 @@ mixin FolioLibraryMixin on FolioControllerBase {
   }
 
   Future<void> addMcpServer(EngineMcpServerConfig server) async {
-    final wire = <EngineMcpServerConfig>[...catalog.mcpServers, server];
-    if (await _persistMcpList(wire, toast: L10nKey.toastSettingsSaved)) {
+    if (await _persistMcpList(<EngineMcpServerConfig>[
+      ...catalog.mcpServers,
+      server,
+    ], toast: L10nKey.toastSettingsSaved)) {
       catalog.mcpServers = <EngineMcpServerConfig>[
         ...catalog.mcpServers,
         server.withoutPlaintextEnv(),
@@ -322,7 +323,9 @@ mixin FolioLibraryMixin on FolioControllerBase {
     EngineMcpServerConfig server,
   ) async {
     try {
-      return (report: await gateway.discoverMcpServer(server), failure: null);
+      final report = await gateway.discoverMcpServer(server);
+      if (prefs.settingsOpen) clearSettingsDiagnostic();
+      return (report: report, failure: null);
     } catch (e) {
       noteNonFatal('mcp_discover', e);
       final detail = FolioControllerBase.extractDiagDetail(e);

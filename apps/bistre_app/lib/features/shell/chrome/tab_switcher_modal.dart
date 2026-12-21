@@ -179,11 +179,11 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                       newTabButton,
                       const SizedBox(width: BistreSpacing.s4),
                     ],
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellTabsCloseOverview),
+                      widget.onClose,
                       size: 15,
-                      semanticsLabel: l10n.t(L10nKey.shellTabsCloseOverview),
-                      onPressed: widget.onClose,
+                      dimension: 34,
                     ),
                   ],
                 ),
@@ -435,14 +435,11 @@ class _TabCard extends StatelessWidget {
               PositionedDirectional(
                 top: 8,
                 end: 8,
-                child: BistreIconButton(
-                  icon: BistreUiIcon.close,
+                child: bistreCloseButton(
+                  l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
+                  onClose,
                   size: 12,
                   dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
-                    'title': thread.title,
-                  }),
-                  onPressed: onClose,
                 ),
               ),
             ],

@@ -308,15 +308,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
     required L10nKey toast,
     bool refreshStorage = false,
   }) async {
-    threadStore.bumpThreadRevision(tid);
-    if (isSameBranchState(tid, gen, bGen)) {
-      await reloadActiveNodes(tid);
-      if (isSameBranchState(tid, gen, bGen)) {
-        threadStore.selectedChildIndex.clear();
-        threadStore.branchSelectionVersion++;
-        threadStore.branchGeneration++;
-      }
-    }
+    await reloadBranchAfterMutation(this, tid, gen, bGen);
     if (refreshStorage && !session.disposed) {
       catalog.storageStats = await gateway.getStorageStats();
     }
@@ -476,7 +468,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  @override
   Future<void> cancelStreamingFor(String threadId) async {
     if (session.disposed) return;
     session.startingRuns.remove(threadId);

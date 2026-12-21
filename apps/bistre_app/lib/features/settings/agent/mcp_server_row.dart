@@ -10,8 +10,9 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/crash_recorder.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/kv_persistence_helper.dart'
+    show copyRedactedDiagnostic;
 import '../shell/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_token_row.dart';
@@ -58,18 +59,17 @@ class McpServerRow extends StatelessWidget {
   ]);
 
   Future<void> _copyFailureDetails(McpDiscoveryFailure err) =>
-      controller.copyText(
-        CrashRecorder.redactSecrets(
-          <String>[
-            'diagnostic=${err.diagnosticKey}',
-            'server=${server.name}',
-            'transport=${server.transport}',
-            if (server.transport == 'http' && server.url.trim().isNotEmpty)
-              'url=${server.url.trim()}',
-            if (err.detail?.trim() case final d? when d.isNotEmpty) 'detail=$d',
-            if (err.reason?.trim() case final r? when r.isNotEmpty) 'reason=$r',
-          ].join('\n'),
-        ),
+      copyRedactedDiagnostic(
+        controller,
+        err.diagnosticKey,
+        extra: <String>[
+          'server=${server.name}',
+          'transport=${server.transport}',
+          if (server.transport == 'http' && server.url.trim().isNotEmpty)
+            'url=${server.url.trim()}',
+        ],
+        detail: err.detail,
+        reason: err.reason,
       );
 
   Widget _buildInlineFailure(

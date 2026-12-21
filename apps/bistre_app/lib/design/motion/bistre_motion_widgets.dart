@@ -86,27 +86,21 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
-  late final Animation<double> _opacity;
-  late final Animation<Offset> _slide;
-  late final Animation<double> _scale;
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: widget.beginOffset,
+    end: Offset.zero,
+  ).animate(_opacity);
+  late final Animation<double> _scale = Tween<double>(
+    begin: widget.beginScale,
+    end: 1,
+  ).animate(_opacity);
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
-
-  @override
-  void initState() {
-    super.initState();
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: BistreMotion.easeOut,
-    );
-    _opacity = curved;
-    _slide = Tween<Offset>(
-      begin: widget.beginOffset,
-      end: Offset.zero,
-    ).animate(curved);
-    _scale = Tween<double>(begin: widget.beginScale, end: 1).animate(curved);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -474,7 +468,10 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       child: SizedBox(
         height: widget.height,
         child: DecoratedBox(
-          decoration: BoxDecoration(color: theme.borderHairline),
+          decoration: BoxDecoration(
+            color: theme.bgSurface,
+            border: Border.all(color: theme.borderControl),
+          ),
           child: ClipRect(
             child: _isIndeterminate
                 ? Align(
@@ -597,13 +594,7 @@ class FolioTopBanner extends StatelessWidget {
                     ),
                     if (onDismiss != null) ...[
                       const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: BistreUiIcon.close,
-                        size: 13,
-                        dimension: 28,
-                        semanticsLabel: dismissLabel ?? message,
-                        onPressed: onDismiss,
-                      ),
+                      bistreCloseButton(dismissLabel ?? message, onDismiss),
                     ],
                   ],
                 ),

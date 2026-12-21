@@ -332,16 +332,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                             ),
                           ),
                         ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        bistreCloseButton(
+                          tr(L10nKey.settingsAgentRemoveFolder, {
+                            'folder': folder,
+                          }),
+                          () => unawaited(ctrl.removeWorkspaceFolder(folder)),
                           size: 12,
-                          dimension: 28,
-                          semanticsLabel: tr(
-                            L10nKey.settingsAgentRemoveFolder,
-                            {'folder': folder},
-                          ),
-                          onPressed: () =>
-                              unawaited(ctrl.removeWorkspaceFolder(folder)),
                         ),
                       ],
                     ),

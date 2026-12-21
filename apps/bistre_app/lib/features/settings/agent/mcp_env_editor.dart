@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_helpers.dart' show disposeNotifiers;
 
 /// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
 /// submitted `env` values into `LocalSecretVault` while stripping plaintext values from heap.
@@ -17,25 +18,21 @@ Future<void> updateMcpServerConfig(
   FolioController ctrl,
   EngineMcpServerConfig updated, {
   bool quiet = false,
-}) async {
+}) => ctrl.guardVoid(() async {
   final wire = ctrl.catalog.mcpServers
       .map((s) => s.id == updated.id ? updated : s)
       .toList(growable: false);
   final sanitized = updated.withoutPlaintextEnv();
-  try {
-    await ctrl.gateway.setKvMeta(
-      'agent.mcp_servers',
-      jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
-    );
-    ctrl.catalog.mcpServers = ctrl.catalog.mcpServers
-        .map((s) => s.id == updated.id ? sanitized : s)
-        .toList(growable: false);
-    if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
-    ctrl.notify();
-  } catch (e) {
-    ctrl.fail(e);
-  }
-}
+  await ctrl.gateway.setKvMeta(
+    'agent.mcp_servers',
+    jsonEncode(wire.map((s) => s.toJson()).toList(growable: false)),
+  );
+  ctrl.catalog.mcpServers = ctrl.catalog.mcpServers
+      .map((s) => s.id == updated.id ? sanitized : s)
+      .toList(growable: false);
+  if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
+  ctrl.notify();
+});
 
 /// Per-server stdio environment variable configuration editor for an MCP server.
 /// Values are masked on entry and sealed into the OS vault by core on save.
@@ -74,10 +71,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
 
   @override
   void dispose() {
-    _keyCtrl.dispose();
-    _valCtrl.dispose();
-    _keyFocus.dispose();
-    _valFocus.dispose();
+    disposeNotifiers([_keyCtrl, _valCtrl, _keyFocus, _valFocus]);
     super.dispose();
   }
 

@@ -64,39 +64,43 @@ class CompactTabBadge extends StatelessWidget {
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
-          builder: (_, hovered, focused) => Container(
+          builder: (_, hovered, focused) => ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: active
-                  ? theme.accentBrass.withValues(alpha: 0.16)
-                  : (hovered ? theme.hoverTint : theme.bgSurface),
-              borderRadius: BistreRadius.chip,
-              border: Border.all(
-                color: focused || active
-                    ? theme.accentBrass
-                    : theme.borderHairline,
-                width: focused ? 1.8 : 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (active) ...[
-                  StreamingPulseDot(
-                    color: theme.accentBrass,
-                    size: 6,
-                    reduceMotionOverride: reduceMotionOverride,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                InkText(
-                  count.toString(),
-                  role: InkTextRole.labelStrong,
-                  color: active ? theme.accentBrass : theme.inkPrimary,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: active
+                    ? theme.accentBrass.withValues(alpha: 0.16)
+                    : (hovered ? theme.hoverTint : theme.bgSurface),
+                borderRadius: BistreRadius.chip,
+                border: Border.all(
+                  color: focused || active
+                      ? theme.accentBrass
+                      : theme.borderHairline,
+                  width: focused ? 1.8 : 1,
                 ),
-              ],
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (active) ...[
+                      StreamingPulseDot(
+                        color: theme.accentBrass,
+                        size: 6,
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    InkText(
+                      count.toString(),
+                      role: InkTextRole.labelStrong,
+                      color: active ? theme.accentBrass : theme.inkPrimary,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

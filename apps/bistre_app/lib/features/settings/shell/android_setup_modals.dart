@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -208,11 +207,6 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     }
   }
 
-  Future<void> _copySetupCommand(String cmd) async {
-    await Clipboard.setData(ClipboardData(text: cmd));
-    widget.controller.showToast(L10nKey.toastCopied);
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -231,6 +225,14 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             status.installed &&
             status.permissionDeclared &&
             !status.permissionGranted;
+        final note = needsPlayWarning
+            ? (L10nKey.settingsAgentTermuxModalPlayNote, theme.statusWarn)
+            : (needsGrant || _reinstallHint)
+            ? (
+                L10nKey.settingsAgentTermuxModalReinstallNote,
+                theme.inkSecondary,
+              )
+            : null;
         return buildSettingsModalDialog(
           context,
           controller: widget.controller,
@@ -254,22 +256,13 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
-            if (needsPlayWarning) ...[
+            if (note case (final key, final color)) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
                 child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalPlayNote),
+                  l10n.t(key),
                   role: InkTextRole.captionMeta,
-                  color: theme.statusWarn,
-                ),
-              ),
-            ] else if (needsGrant || _reinstallHint) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(L10nKey.settingsAgentTermuxModalReinstallNote),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkSecondary,
+                  color: color,
                 ),
               ),
             ],
@@ -283,7 +276,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               label: l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
               compact: true,
               onPressed: () =>
-                  unawaited(_copySetupCommand(status.setupCommand)),
+                  unawaited(widget.controller.copyText(status.setupCommand)),
             ),
             if (status.installed)
               EngravedButton(
@@ -292,20 +285,20 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                 onPressed: () =>
                     unawaited(BistrePowerGuardHost.openTermuxApp()),
               ),
-            if (needsGrant)
+            if (needsGrant) ...[
               EngravedButton(
                 label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
                 compact: true,
                 onPressed: () =>
                     unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
               ),
-            if (needsGrant)
               EngravedButton(
                 label: l10n.t(L10nKey.settingsAgentTermuxGrant),
                 primary: true,
                 compact: true,
                 onPressed: () => unawaited(_requestPermission()),
               ),
+            ],
           ],
         );
       },

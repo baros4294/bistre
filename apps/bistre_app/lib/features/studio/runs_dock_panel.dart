@@ -191,13 +191,11 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 28,
-                      semanticsLabel: l10n.t(L10nKey.shellRemove),
-                      onPressed: () =>
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellRemove),
+                      () =>
                           unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                      size: 12,
                     ),
                   ],
                 ),
@@ -291,12 +289,11 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       color: theme.inkPrimary,
                     ),
                   ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.close,
+                  bistreCloseButton(
+                    l10n.t(L10nKey.shellClose),
+                    ctrl.toggleStudioPane,
                     size: 14,
                     dimension: 30,
-                    semanticsLabel: l10n.t(L10nKey.shellClose),
-                    onPressed: ctrl.toggleStudioPane,
                   ),
                 ],
               ),

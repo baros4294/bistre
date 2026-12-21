@@ -296,14 +296,11 @@ class _FolioSidebarState extends State<FolioSidebar> {
                               ),
                             ),
                             if (_hasFilter)
-                              BistreIconButton(
-                                icon: BistreUiIcon.close,
+                              bistreCloseButton(
+                                l10n.t(L10nKey.settingsClearSearch),
+                                _clearFilter,
                                 size: 12,
                                 dimension: 24,
-                                semanticsLabel: l10n.t(
-                                  L10nKey.settingsClearSearch,
-                                ),
-                                onPressed: _clearFilter,
                               ),
                             BistreIconButton(
                               icon: BistreUiIcon.check,
@@ -631,12 +628,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
               semanticsLabel: l10n.t(L10nKey.threadSave),
               onPressed: () => _finishRename(thread.id, commit: true),
             ),
-            BistreIconButton(
-              icon: BistreUiIcon.close,
+            bistreCloseButton(
+              l10n.t(L10nKey.threadCancel),
+              () => _finishRename(thread.id, commit: false),
               size: 14,
-              dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.threadCancel),
-              onPressed: () => _finishRename(thread.id, commit: false),
             ),
           ],
         ),

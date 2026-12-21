@@ -232,12 +232,11 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        BistreIconButton(
-                          icon: BistreUiIcon.close,
+                        bistreCloseButton(
+                          l10n.t(L10nKey.shellClose),
+                          _dismissPopover,
                           size: 11,
                           dimension: 24,
-                          semanticsLabel: l10n.t(L10nKey.shellClose),
-                          onPressed: _dismissPopover,
                         ),
                       ],
                     ),

@@ -820,12 +820,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                             selected: ctrl.searchAllThreads,
                             onSelected: () => ctrl.setSearchAllThreads(true),
                           ),
-                          BistreIconButton(
-                            icon: BistreUiIcon.close,
+                          bistreCloseButton(
+                            l10n.t(L10nKey.shellClose),
+                            _toggleSearch,
                             size: 14,
                             dimension: 30,
-                            semanticsLabel: l10n.t(L10nKey.shellClose),
-                            onPressed: _toggleSearch,
                           ),
                         ],
                       ),

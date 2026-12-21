@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -23,7 +22,6 @@ import 'folio_controller_runs.dart';
 import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -185,6 +183,7 @@ class FolioController extends FolioControllerBase
   bool get draftSaved => threadStore.draftSavedState.value;
   String? get lastDiagnosticKey => session.lastDiagnosticKey;
   String? get lastDiagnosticReason => session.lastDiagnosticReason;
+  ThreadDiagnosticState? get settingsDiagnostic => session.settingsDiagnostic;
   MediaOptions get mediaOptions => prefs.mediaOptions;
   Set<String> get disabledThinkingLevels => prefs.disabledThinkingLevels;
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
@@ -220,9 +219,8 @@ class FolioController extends FolioControllerBase
   Future<void> copyCrashReport() async {
     final report = session.pendingCrashReport;
     if (report == null) return;
-    await Clipboard.setData(ClipboardData(text: report));
+    await copyText(report);
     session.pendingCrashReport = null;
-    showToast(L10nKey.toastCopied);
     notify(StoreMask.session);
   }
 
@@ -388,11 +386,12 @@ class FolioController extends FolioControllerBase
   );
 
   Future<EngineProject?> saveProject(EngineProject project) =>
-      guardControllerOrNull<EngineProject>(this, () async {
+      guardNullable(() async {
         final saved = await gateway.saveProject(project);
         catalog.projects = await gateway.listProjects();
         if (catalog.editingProjectId == '') catalog.editingProjectId = saved.id;
         syncChatFolder();
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         showToast(L10nKey.toastSettingsSaved);
         notify(StoreMask.thread | StoreMask.catalog);
         return saved;
@@ -416,15 +415,10 @@ class FolioController extends FolioControllerBase
     _ => null,
   };
 
-  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async {
-    if (folder.trim().isEmpty) return null;
-    try {
-      return await gateway.workspaceHooksStatus(folder.trim());
-    } catch (e) {
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      return null;
-    }
-  }
+  Future<EngineWorkspaceHooksStatus?> projectHooks(String folder) async =>
+      folder.trim().isEmpty
+      ? null
+      : guardNullable(() => gateway.workspaceHooksStatus(folder.trim()));
 
   Future<void> approveProjectHooks(String folder, String digest) =>
       guardVoid(() async {
@@ -490,7 +484,6 @@ class FolioController extends FolioControllerBase
     threadStore.partialThreadSpendMicros = spend;
   }
 
-  @override
   Future<bool> loadEarlierNodes() async {
     final thread = threadStore.activeThread?.id;
     final anchor = threadStore.nodes.firstOrNull?.id;
@@ -528,14 +521,12 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  @override
   Future<void> loadEarlierUntil(bool Function() found) async {
     while (!found() && threadStore.hasEarlierNodes) {
       if (!await loadEarlierNodes()) return;
     }
   }
 
-  @override
   Future<void> loadAllEarlierNodes() => loadEarlierUntil(() => false);
 
   Future<int> _refreshActiveThreadMeta(
