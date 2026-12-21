@@ -13,8 +13,8 @@ use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::spill_off_worker;
 use crate::tools::classify_tool_risk;
 use bistre_protocol::{
-    BistreError, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, ToolApprovalDecision,
-    ToolRiskTier, TrustPreset, lock_or_recover,
+    BistreError, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, RunStepRecord,
+    StoredAttachment, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use serde_json::{Value, json};
@@ -117,6 +117,134 @@ pub(crate) fn format_turn_meter(
     )
 }
 
+/// Payload for committing one paired `NodeRole::Tool` result node.
+struct ToolResultCommit<'a> {
+    call: &'a StoredToolCall,
+    risk_tier: ToolRiskTier,
+    output_text: &'a str,
+    is_error: bool,
+    media_attachments: Vec<StoredAttachment>,
+    diff_text: Option<String>,
+    checkpoint_id: Option<String>,
+    duration_ms: i64,
+}
+
+/// Payload for emitting one `EngineEvent::ToolExecutionUpdated` status update.
+struct ToolUpdatePayload<'a> {
+    risk_tier: ToolRiskTier,
+    status: &'a str,
+    summary: String,
+    output_text: String,
+    diff_text: Option<String>,
+    checkpoint_id: Option<String>,
+    duration_ms: i64,
+}
+
+/// Centralizes tool-result node commits, live status updates, and run-step completions for one batch.
+struct ToolBatchRecorder<'a> {
+    storage: &'a StorageHandle,
+    events_tx: &'a broadcast::Sender<EngineEvent>,
+    thread_id: &'a str,
+    run_id: &'a str,
+    parent_id: String,
+}
+
+impl<'a> ToolBatchRecorder<'a> {
+    const fn new(
+        storage: &'a StorageHandle,
+        events_tx: &'a broadcast::Sender<EngineEvent>,
+        thread_id: &'a str,
+        run_id: &'a str,
+        parent_id: String,
+    ) -> Self {
+        Self {
+            storage,
+            events_tx,
+            thread_id,
+            run_id,
+            parent_id,
+        }
+    }
+
+    fn commit_result(&mut self, result: ToolResultCommit<'_>) {
+        self.parent_id = commit_tool_result_node(
+            self.storage,
+            self.events_tx,
+            self.thread_id,
+            self.run_id,
+            &self.parent_id,
+            result.call,
+            result.risk_tier,
+            result.output_text,
+            result.is_error,
+            result.media_attachments,
+            result.diff_text,
+            result.checkpoint_id,
+            result.duration_ms,
+        );
+    }
+
+    fn commit_error(
+        &mut self,
+        call: &StoredToolCall,
+        risk_tier: ToolRiskTier,
+        output_text: &str,
+        duration_ms: i64,
+    ) {
+        self.commit_result(ToolResultCommit {
+            call,
+            risk_tier,
+            output_text,
+            is_error: true,
+            media_attachments: Vec::new(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms,
+        });
+    }
+
+    fn emit_tool_update(&self, call: &StoredToolCall, update: ToolUpdatePayload<'_>) {
+        emit(
+            self.events_tx,
+            EngineEvent::ToolExecutionUpdated {
+                thread_id: self.thread_id.to_owned(),
+                run_id: self.run_id.to_owned(),
+                call_id: call.call_id.clone(),
+                tool_name: call.name.clone(),
+                arguments_json: call.arguments_json.clone(),
+                risk_tier: update.risk_tier,
+                status: update.status.to_owned(),
+                summary: update.summary,
+                output_text: update.output_text,
+                diff_text: update.diff_text,
+                checkpoint_id: update.checkpoint_id,
+                duration_ms: update.duration_ms,
+            },
+        );
+    }
+
+    fn complete_step(
+        &self,
+        step_rec: Option<&RunStepRecord>,
+        write_label: &'static str,
+        status: &str,
+        output_json: String,
+        duration_ms: i64,
+    ) {
+        if let Some(st) = step_rec {
+            note_write(
+                write_label,
+                self.storage.complete_run_step(
+                    st.id.clone(),
+                    status.to_owned(),
+                    output_json,
+                    duration_ms,
+                ),
+            );
+        }
+    }
+}
+
 /// Executes every tool call emitted by an assistant turn, enforcing `TrustPreset`,
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
@@ -144,7 +272,13 @@ pub(crate) async fn execute_tool_batch(
     run_policy: &RunApprovalPolicy,
     meter_footer: Option<&str>,
 ) -> ToolBatchOutcome {
-    let mut parent_id = assistant_node_id.to_owned();
+    let mut recorder = ToolBatchRecorder::new(
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        assistant_node_id.to_owned(),
+    );
     let mut any_succeeded = false;
     let mut all_failed = true;
     let mut cancelled = false;
@@ -181,19 +315,10 @@ pub(crate) async fn execute_tool_batch(
         let parsed_args: Value = if let Some(args) = parse_tool_arguments(&call.arguments_json) {
             args
         } else {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 ToolRiskTier::Tier0ReadOnly,
                 "Tool arguments are not valid JSON; the call was not run.",
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
@@ -207,12 +332,7 @@ pub(crate) async fn execute_tool_batch(
         // Fail-closed checks: cancelled, Tier 3, TrustPreset::Off, or explicit tool Off.
         if waiting_for_user || cancel_flag.load(Ordering::SeqCst) {
             cancelled |= !waiting_for_user;
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 risk,
                 if waiting_for_user {
@@ -220,28 +340,15 @@ pub(crate) async fn execute_tool_batch(
                 } else {
                     "Cancelled by user before tool execution."
                 },
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
         }
         if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 risk,
                 "Refused: this chat is in read-only Plan mode, so only tools that read may run.",
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
@@ -261,19 +368,10 @@ pub(crate) async fn execute_tool_batch(
             || explicit_perm == Some(ToolPermission::Off)
             || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 risk,
                 "Tool execution blocked by security policy or trust preset.",
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
@@ -289,19 +387,10 @@ pub(crate) async fn execute_tool_batch(
             )
         };
         if denied_earlier {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 risk,
                 "Tool call already denied by user earlier in this run.",
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
@@ -326,19 +415,10 @@ pub(crate) async fn execute_tool_batch(
         // A scheduled run follows its job's policy for a call that would wait for approval.
         let unattended = (!auto_approve).then(|| run_policy.decide(&call.name));
         if unattended == Some(UnattendedApproval::Skip) {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
+            recorder.commit_error(
                 call,
                 risk,
                 "Not run: this scheduled run skips actions that need approval.",
-                true,
-                Vec::new(),
-                None,
-                None,
                 0,
             );
             continue;
@@ -437,21 +517,7 @@ pub(crate) async fn execute_tool_batch(
                                 .deny(run_id, &call.name, &parsed_args);
                             "Tool execution denied by user."
                         };
-                    parent_id = commit_tool_result_node(
-                        storage,
-                        events_tx,
-                        thread_id,
-                        run_id,
-                        &parent_id,
-                        call,
-                        risk,
-                        msg,
-                        true,
-                        Vec::new(),
-                        None,
-                        None,
-                        0,
-                    );
+                    recorder.commit_error(call, risk, msg, 0);
                     continue;
                 }
             }
@@ -461,35 +527,16 @@ pub(crate) async fn execute_tool_batch(
             .broker
             .claim(&permit, thread_id, &call.name, &parsed_args)
         {
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
-                call,
-                risk,
-                &format!("Approval permit rejected: {err}"),
-                true,
-                Vec::new(),
-                None,
-                None,
-                0,
-            );
+            recorder.commit_error(call, risk, &format!("Approval permit rejected: {err}"), 0);
             continue;
         }
 
         // Emit live running status to the UI ToolTimelineView.
-        emit(
-            events_tx,
-            EngineEvent::ToolExecutionUpdated {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-                tool_name: call.name.clone(),
-                arguments_json: call.arguments_json.clone(),
+        recorder.emit_tool_update(
+            call,
+            ToolUpdatePayload {
                 risk_tier: risk,
-                status: "running".to_owned(),
+                status: "running",
                 summary: running_tool_summary(&call.name, &parsed_args),
                 output_text: String::new(),
                 diff_text: None,
@@ -538,27 +585,18 @@ pub(crate) async fn execute_tool_batch(
         }
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            if let Some(ref st) = step_rec {
-                note_write(
-                    "run_step_tool_hook_blocked",
-                    storage.complete_run_step(
-                        st.id.clone(),
-                        "failed".to_owned(),
-                        json!({ "blocked": msg }).to_string(),
-                        hook_duration_ms,
-                    ),
-                );
-            }
-            emit(
-                events_tx,
-                EngineEvent::ToolExecutionUpdated {
-                    thread_id: thread_id.to_owned(),
-                    run_id: run_id.to_owned(),
-                    call_id: call.call_id.clone(),
-                    tool_name: call.name.clone(),
-                    arguments_json: call.arguments_json.clone(),
+            recorder.complete_step(
+                step_rec.as_ref(),
+                "run_step_tool_hook_blocked",
+                "failed",
+                json!({ "blocked": msg }).to_string(),
+                hook_duration_ms,
+            );
+            recorder.emit_tool_update(
+                call,
+                ToolUpdatePayload {
                     risk_tier: risk,
-                    status: "failed".to_owned(),
+                    status: "failed",
                     summary: msg.clone(),
                     output_text: msg.clone(),
                     diff_text: None,
@@ -566,21 +604,7 @@ pub(crate) async fn execute_tool_batch(
                     duration_ms: hook_duration_ms,
                 },
             );
-            parent_id = commit_tool_result_node(
-                storage,
-                events_tx,
-                thread_id,
-                run_id,
-                &parent_id,
-                call,
-                risk,
-                &msg,
-                true,
-                Vec::new(),
-                None,
-                None,
-                hook_duration_ms,
-            );
+            recorder.commit_error(call, risk, &msg, hook_duration_ms);
             continue;
         }
 
@@ -595,32 +619,14 @@ pub(crate) async fn execute_tool_batch(
             Err(err) => {
                 note_write::<()>("tool_execution_intent", Err(err));
                 let msg = "Tool execution aborted: durable intent journal unavailable.";
-                if let Some(ref st) = step_rec {
-                    note_write(
-                        "run_step_tool_intent_failed",
-                        storage.complete_run_step(
-                            st.id.clone(),
-                            "failed".to_owned(),
-                            json!({ "error": "intent_journal_failed" }).to_string(),
-                            0,
-                        ),
-                    );
-                }
-                parent_id = commit_tool_result_node(
-                    storage,
-                    events_tx,
-                    thread_id,
-                    run_id,
-                    &parent_id,
-                    call,
-                    risk,
-                    msg,
-                    true,
-                    Vec::new(),
-                    None,
-                    None,
+                recorder.complete_step(
+                    step_rec.as_ref(),
+                    "run_step_tool_intent_failed",
+                    "failed",
+                    json!({ "error": "intent_journal_failed" }).to_string(),
                     0,
                 );
+                recorder.commit_error(call, risk, msg, 0);
                 continue;
             }
         };
@@ -697,27 +703,18 @@ pub(crate) async fn execute_tool_batch(
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, &call.name, cancel_flag).await;
                 }
-                if let Some(ref st) = step_rec {
-                    note_write(
-                        "run_step_tool_complete",
-                        storage.complete_run_step(
-                            st.id.clone(),
-                            if out.ok { "completed" } else { "failed" }.to_owned(),
-                            json!({ "summary": out.summary, "ok": out.ok }).to_string(),
-                            duration_ms,
-                        ),
-                    );
-                }
-                emit(
-                    events_tx,
-                    EngineEvent::ToolExecutionUpdated {
-                        thread_id: thread_id.to_owned(),
-                        run_id: run_id.to_owned(),
-                        call_id: call.call_id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments_json: call.arguments_json.clone(),
+                recorder.complete_step(
+                    step_rec.as_ref(),
+                    "run_step_tool_complete",
+                    if out.ok { "completed" } else { "failed" },
+                    json!({ "summary": out.summary, "ok": out.ok }).to_string(),
+                    duration_ms,
+                );
+                recorder.emit_tool_update(
+                    call,
+                    ToolUpdatePayload {
                         risk_tier: out.risk_tier,
-                        status: if out.ok { "completed" } else { "failed" }.to_owned(),
+                        status: if out.ok { "completed" } else { "failed" },
                         summary: out.summary.clone(),
                         output_text: spilled,
                         diff_text: out.diff_text.clone(),
@@ -725,21 +722,16 @@ pub(crate) async fn execute_tool_batch(
                         duration_ms,
                     },
                 );
-                parent_id = commit_tool_result_node(
-                    storage,
-                    events_tx,
-                    thread_id,
-                    run_id,
-                    &parent_id,
+                recorder.commit_result(ToolResultCommit {
                     call,
-                    out.risk_tier,
-                    &committed_text,
-                    !out.ok,
-                    out.media_attachments,
-                    out.diff_text,
-                    out.checkpoint_id,
+                    risk_tier: out.risk_tier,
+                    output_text: &committed_text,
+                    is_error: !out.ok,
+                    media_attachments: out.media_attachments,
+                    diff_text: out.diff_text,
+                    checkpoint_id: out.checkpoint_id,
                     duration_ms,
-                );
+                });
             }
             Err(err) => {
                 let end_state = if cancelled && !replay_safe {
@@ -765,28 +757,18 @@ pub(crate) async fn execute_tool_batch(
                     ),
                 );
                 let err_text = format!("Tool `{}` failed: {err}", call.name);
-                if let Some(ref st) = step_rec {
-                    note_write(
-                        "run_step_tool_failed",
-                        storage.complete_run_step(
-                            st.id.clone(),
-                            "failed".to_owned(),
-                            json!({ "error": err.key.as_key(), "detail": err.detail_code })
-                                .to_string(),
-                            duration_ms,
-                        ),
-                    );
-                }
-                emit(
-                    events_tx,
-                    EngineEvent::ToolExecutionUpdated {
-                        thread_id: thread_id.to_owned(),
-                        run_id: run_id.to_owned(),
-                        call_id: call.call_id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments_json: call.arguments_json.clone(),
+                recorder.complete_step(
+                    step_rec.as_ref(),
+                    "run_step_tool_failed",
+                    "failed",
+                    json!({ "error": err.key.as_key(), "detail": err.detail_code }).to_string(),
+                    duration_ms,
+                );
+                recorder.emit_tool_update(
+                    call,
+                    ToolUpdatePayload {
                         risk_tier: risk,
-                        status: "failed".to_owned(),
+                        status: "failed",
                         summary: err_text.clone(),
                         output_text: err_text.clone(),
                         diff_text: None,
@@ -794,27 +776,13 @@ pub(crate) async fn execute_tool_batch(
                         duration_ms,
                     },
                 );
-                parent_id = commit_tool_result_node(
-                    storage,
-                    events_tx,
-                    thread_id,
-                    run_id,
-                    &parent_id,
-                    call,
-                    risk,
-                    &err_text,
-                    true,
-                    Vec::new(),
-                    None,
-                    None,
-                    duration_ms,
-                );
+                recorder.commit_error(call, risk, &err_text, duration_ms);
             }
         }
     }
 
     ToolBatchOutcome {
-        last_node_id: parent_id,
+        last_node_id: recorder.parent_id,
         any_succeeded,
         all_failed: !calls.is_empty() && all_failed,
         cancelled,
