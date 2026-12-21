@@ -341,6 +341,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
   }) {
     prefs.openSettingsState(
       tab: tab,
@@ -348,6 +349,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       anchorKey: anchorKey,
       disclosureId: disclosureId,
       settingKey: settingKey,
+      providerId: providerId,
     );
     setSettingsTab(tab);
   }

@@ -57,6 +57,7 @@ class UiPrefsStore extends ChangeNotifier {
   String? pendingSettingsSectionKey;
   String? pendingSettingsAnchorKey;
   String? pendingSettingsDisclosureId;
+  String? pendingSettingsProviderId;
   int settingsNavigationSeq = 0;
 
   void openSettingsState({
@@ -65,6 +66,7 @@ class UiPrefsStore extends ChangeNotifier {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
     bool clearTarget = false,
   }) {
     if (clearTarget) {
@@ -77,6 +79,10 @@ class UiPrefsStore extends ChangeNotifier {
       );
     }
     pendingSettingsSectionKey = sectionKey;
+    pendingSettingsProviderId =
+        !clearTarget && providerId != null && providerId.isNotEmpty
+        ? providerId
+        : null;
     commandPaletteOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
@@ -102,6 +108,7 @@ class UiPrefsStore extends ChangeNotifier {
     if (clearHighlight) highlightedSettingKey = null;
     pendingSettingsAnchorKey = null;
     pendingSettingsDisclosureId = null;
+    pendingSettingsProviderId = null;
   }
 
   String? lastWindowTitleKey;

@@ -317,11 +317,24 @@ void main() {
 
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
         await pumpFrames(tester, 4);
-        await tester.tap(find.text('test-unconfigured-model'));
+        expect(find.text('test-unconfigured-model'), findsNothing);
+        await tapVisible(
+          tester,
+          find.byKey(const Key('model_picker_unconfigured_toggle')),
+        );
+        await tester.pumpAndSettle();
+        await tapVisible(
+          tester,
+          find.byKey(
+            const ValueKey('model_picker_unconfigured_prov_unconfigured'),
+          ),
+        );
         await pumpFrames(tester, 6);
 
         expect(s.controller.settingsOpen, isTrue);
         expect(s.controller.settingsTab, SettingsTab.providers);
+        expect(s.controller.prefs.pendingSettingsProviderId, isNull);
+        expect(find.text('Backup Cloud'), findsWidgets);
         expect(gw.callsTo('updateThread'), isEmpty);
         expect(gw.callsTo('regenerateReply'), isEmpty);
       });

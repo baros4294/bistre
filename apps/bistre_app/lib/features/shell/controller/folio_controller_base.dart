@@ -376,6 +376,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
   });
   String effectiveWindowTitle({
     required String appTitle,

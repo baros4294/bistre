@@ -165,7 +165,7 @@ void main() {
         expect(find.bySemanticsLabel('Send'), findsNothing);
         has(const [
           'Connect an AI provider',
-          'Connect and start chatting',
+          'Verify & connect',
           'Open full provider settings',
         ]);
         await tapVisible(t, find.text('Open full provider settings'));
@@ -346,6 +346,10 @@ void main() {
         await tapVisible(
           t,
           find.byKey(const ValueKey('quick_setup_chip_custom')),
+        );
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_preset_custom')),
         );
         await t.enterText(
           editableIn('quick_setup_server_url_input'),

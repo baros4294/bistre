@@ -237,6 +237,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       _selectedId = null;
       return true;
     }
+    final requestedId = widget.controller.prefs.pendingSettingsProviderId;
+    if (requestedId != null) {
+      final match = providers.where((p) => p.id == requestedId).firstOrNull;
+      widget.controller.prefs.pendingSettingsProviderId = null;
+      if (match != null) {
+        _flushIfDirty(exceptId: match.id);
+        _loadProviderIntoForm(match);
+        if (!_lastWide) _mobileShowingDetail = true;
+        return true;
+      }
+    }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
       if (_isComposingAny()) return false;
       final current = providers.firstWhere((p) => p.id == _selectedId);
