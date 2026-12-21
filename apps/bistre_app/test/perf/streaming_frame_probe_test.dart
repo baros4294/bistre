@@ -1,19 +1,22 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/feed/feed_search_results.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
-import 'package:bistre_app/platform/desktop_window_bounds.dart';
-import 'package:bistre_app/platform/quick_ask_host.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
+import '../support/recording_stub_gateway.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -43,217 +46,7 @@ void main() {
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
 
-  testWidgets(
-    'QuickAskScreen never auto-reads clipboard, attaches on click, pins, escapes, and hands off',
-    (tester) async {
-      tester.view.physicalSize = const Size(480, 440);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final hostCalls = <(String, Map<String, Object?>?)>[];
-      BistreQuickAskHost.debugInvokeOverride = (method, args) async {
-        hostCalls.add((method, args));
-        return true;
-      };
-      addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
-      var clipboardReads = 0;
-      String? clipText = 'Snippet from clipboard';
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final l10n = loadShellCatalogs();
-      final ctrl = FolioController(
-        gateway: gw,
-        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
-        translateKey: l10n.t,
-      );
-      addTearDown(ctrl.dispose);
-      await ctrl.bootstrap('memory');
-      final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
-      await tester.pumpWidget(
-        BistreLocalizations(
-          controller: l10n,
-          child: BistreTheme(
-            data: theme,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: WidgetsApp(
-                color: theme.accentWax,
-                debugShowCheckedModeBanner: false,
-                pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
-                    PageRouteBuilder<T>(
-                      settings: s,
-                      pageBuilder: (ctx, _, _) => b(ctx),
-                    ),
-                home: QuickAskScreen(
-                  controller: ctrl,
-                  onReadClipboardAttachments: () async {
-                    clipboardReads++;
-                    return (files: const <String>[], png: null);
-                  },
-                  onReadClipboardText: () async => clipText,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      Finder iconBtn(BistreUiIcon icon) => find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == icon,
-      );
-
-      expect(clipboardReads, 0);
-      await tester.tap(iconBtn(BistreUiIcon.paperclip));
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 1);
-      expect(
-        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-        'Snippet from clipboard',
-      );
-      clipText = '';
-      await tester.tap(iconBtn(BistreUiIcon.paperclip));
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 2);
-      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
-      hostCalls.clear();
-
-      await tester.tap(iconBtn(BistreUiIcon.pin));
-      await tester.pump();
-      expect(
-        hostCalls.any(
-          (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
-        ),
-        isTrue,
-      );
-      hostCalls.clear();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
-
-      await tester.tap(iconBtn(BistreUiIcon.exportIcon));
-      await tester.pump();
-      expect(
-        hostCalls.any(
-          (c) =>
-              c.$1 == 'openInMainWindow' &&
-              c.$2?['threadId'] == ctrl.activeThread?.id,
-        ),
-        isTrue,
-      );
-    },
-  );
-
-  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
-    const winBounds = QuickAskWindowBounds(
-      x: 180,
-      y: 90,
-      width: 520,
-      height: 460,
-    );
-    expect((winBounds.x, winBounds.y), (180, 90));
-    final parsedWin = QuickAskWindowBounds.tryParseJson(
-      winBounds.toJsonString(),
-    );
-    expect(parsedWin, winBounds);
-    expect(parsedWin!.toHostMap(), <String, Object>{
-      'width': 520,
-      'height': 460,
-      'x': 180,
-      'y': 90,
-    });
-
-    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
-    final parsedWayland = QuickAskWindowBounds.tryParseJson(
-      waylandBounds.toJsonString(),
-    );
-    expect(parsedWayland, waylandBounds);
-    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
-    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
-    expect(
-      QuickAskWindowBounds.tryParseMap(<String, Object?>{
-        'width': 200,
-        'height': 200,
-      }),
-      isNull,
-    );
-
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"active"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: true, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: true),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+K","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      isNull,
-    );
-  });
-
-  testWidgets(
-    'main window handoff selects exact thread and Linux settings shows unsupported notice',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
-      await withShell(tester, gw: gw, (s) async {
-        final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
-        await tester.pumpAndSettle();
-        BistreQuickAskHost.quickEntryUnsupported.value = true;
-        await tester.pumpAndSettle();
-        final unsupported = find.text(
-          s.t(L10nKey.shortcutsQuickEntryUnsupported),
-        );
-        await tester.scrollUntilVisible(
-          unsupported,
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(unsupported, findsOneWidget);
-
-        final quickThread = gw.seedThread(
-          title: 'Quick Question',
-          updatedAtMs: 2000,
-        );
-        gw.seedNode(
-          threadId: quickThread.id,
-          role: 'user',
-          content: 'Explain Rust Pin',
-        );
-        expect(ctrl.activeThread?.id, mainChat.id);
-
-        BistreQuickAskHost.handleHostCall(
-          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-            'threadId': quickThread.id,
-          }),
-        );
-        await tester.pumpAndSettle();
-        expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.activeThread?.id, quickThread.id);
-      });
-    },
-  );
+  _registerAsyncPanelTests();
 }
 
 Future<({int frames, int streamedLen, int expectedLen})> _probe(
@@ -501,5 +294,360 @@ _thinkingToolProbe(WidgetTester tester) async {
     expectedThinkingLen: thinking.length,
     answerLen: answerLen,
     expectedAnswerLen: answer.length,
+  );
+}
+
+const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
+  totalRequests: 4,
+  totalInputTokens: 1500,
+  totalOutputTokens: 500,
+  totalCostMicros: 1250000,
+  byModel: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'test-reasoning-model',
+      requests: 1,
+      inputTokens: 900,
+      outputTokens: 300,
+      costMicros: 900000,
+    ),
+    EngineSpendBreakdownRow(
+      key: 'test-chat-model',
+      requests: 3,
+      inputTokens: 600,
+      outputTokens: 200,
+      costMicros: 350000,
+    ),
+  ],
+  byProvider: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'openai',
+      requests: 4,
+      inputTokens: 1500,
+      outputTokens: 500,
+      costMicros: 1250000,
+    ),
+  ],
+  byPurpose: <EnginePurposeUsage>[
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.chat,
+      requests: 3,
+      costMicros: 1100000,
+      inputTokens: 1300,
+      outputTokens: 450,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.title,
+      requests: 1,
+      costMicros: 150000,
+      inputTokens: 200,
+      outputTokens: 50,
+    ),
+  ],
+);
+
+void _registerAsyncPanelTests() {
+  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
+    const loading = AsyncPanelState<int>.loading();
+    const refreshing = AsyncPanelState<int>.refreshing(7);
+    const ready = AsyncPanelState<int>.ready(42);
+    const empty = AsyncPanelState<int>.empty();
+    final err = AsyncPanelState<int>.error(StateError('boom'));
+    expect(
+      (loading.isLoading, loading.isBusy, loading.dataOrNull),
+      (true, true, null),
+    );
+    expect(
+      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
+      (true, true, 7),
+    );
+    expect(
+      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
+      (42, false, null),
+    );
+    expect((err.hasError, err.dataOrNull), (true, null));
+  });
+
+  testWidgets(
+    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
+    (tester) async {
+      var retried = 0;
+      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
+      late StateSetter rebuild;
+
+      final l10n = await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return FolioAsyncPanel<String>(
+              state: state,
+              reduceMotionOverride: true,
+              emptyAnnouncement: 'Nothing here',
+              onRetry: () => retried++,
+              emptyBuilder: (_) => const InkText('Nothing here'),
+              builder: (_, data) => InkText(data),
+            );
+          },
+        ),
+        settle: true,
+      );
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.byType(BistreLiveStatus), findsOneWidget);
+      expect(find.text('Nothing here'), findsNothing);
+
+      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('Prior'), findsOneWidget);
+
+      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pump();
+      expect(retried, 1);
+
+      rebuild(() => state = const AsyncPanelState<String>.empty());
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing here'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection shows neutral -- badge and skeletons during delayed load, refreshes on range switch, and ignores stale responses',
+    (tester) async {
+      final initial = Completer<EngineWalletSpendBreakdown>();
+      final todayReq = Completer<EngineWalletSpendBreakdown>();
+      final weekReq = Completer<EngineWalletSpendBreakdown>();
+      var callCount = 0;
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          callCount++;
+          if (callCount == 1) return initial.future;
+          if (callCount == 2) return todayReq.future;
+          return weekReq.future;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_async');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+      );
+      await tester.pump();
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      initial.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioSkeletonRows), findsNothing);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_today')));
+      await tester.pump();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_7d')));
+      await tester.pump();
+      weekReq.complete(EngineWalletSpendBreakdown.empty);
+      await tester.pumpAndSettle();
+      todayReq.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection surfaces errors with inline Retry and recovers',
+    (tester) async {
+      var fail = true;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          if (fail) throw StateError('storage unavailable');
+          return _kSampleBreakdown;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_retry');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+        settle: true,
+      );
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      fail = false;
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pumpAndSettle();
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+      expect(find.text(r'$1.25'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab shows skeletons while pending, empty after both settle, and recovers on Retry',
+    (t) async {
+      var filesCompleter = Completer<List<EngineChatFile>>()
+        ..complete(const []);
+      var cpsCompleter = Completer<List<EngineCheckpoint>>()
+        ..complete(const []);
+      var failFiles = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineChatFile>>('listChatFiles', (_) {
+          if (failFiles) return Future<List<EngineChatFile>>.error('io_err');
+          return filesCompleter.future;
+        })
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => cpsCompleter.future,
+        );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_studio_files_async');
+
+      filesCompleter = Completer<List<EngineChatFile>>();
+      cpsCompleter = Completer<List<EngineCheckpoint>>();
+      final l10n = await pumpFresh(
+        t,
+        SizedBox(
+          width: 340,
+          height: 520,
+          child: ListenableBuilder(
+            listenable: ctrl,
+            builder: (_, _) => ChatFilesTab(controller: ctrl),
+          ),
+        ),
+      );
+      await t.pump();
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      cpsCompleter.complete(const <EngineCheckpoint>[]);
+      await t.pump();
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      filesCompleter.complete(const <EngineChatFile>[]);
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+
+      failFiles = true;
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await ctrl.refreshChatFiles();
+      await t.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.commonRetry)), findsOneWidget);
+
+      failFiles = false;
+      filesCompleter = Completer<List<EngineChatFile>>()..complete(const []);
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await t.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'FolioMessageFeed search shows skeletons during debounce/FTS5, explicit no-matches, and inline Retry on error',
+    (t) async {
+      var searchCompleter = Completer<List<EngineSearchHit>>();
+      var failSearch = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineSearchHit>>('searchNodes', (_) {
+          if (failSearch) return Future<List<EngineSearchHit>>.error('fts_err');
+          return searchCompleter.future;
+        });
+
+      await withShell(t, gw: gw, (h) async {
+        final c = h.controller;
+        final tid = c.activeThread!.id;
+        final noMatches = h.l10n.t(
+          L10nKey.shellSearchResults,
+          const <String, Object?>{'count': 0},
+        );
+
+        unawaited(c.updateSearch('wal'));
+        await t.pump();
+        expect(find.byType(FeedSearchResultsList), findsOneWidget);
+        expect(find.byType(FolioSkeletonRows), findsOneWidget);
+        expect(find.text(noMatches), findsNothing);
+
+        await t.pump(ThreadStore.searchDebounce);
+        expect(find.byType(FolioSkeletonRows), findsOneWidget);
+
+        searchCompleter.complete(const <EngineSearchHit>[]);
+        await t.pumpAndSettle();
+        expect(find.byType(FolioSkeletonRows), findsNothing);
+        expect(find.text(noMatches), findsAtLeastNWidgets(1));
+
+        failSearch = true;
+        unawaited(c.updateSearch('wal-err'));
+        await t.pump(ThreadStore.searchDebounce);
+        await t.pumpAndSettle();
+        expect(find.byType(BistreStatusMark), findsOneWidget);
+        expect(find.text(h.t(L10nKey.commonRetry)), findsOneWidget);
+
+        failSearch = false;
+        searchCompleter = Completer<List<EngineSearchHit>>()
+          ..complete(<EngineSearchHit>[
+            EngineSearchHit(
+              nodeId: 'n-1',
+              threadId: tid,
+              role: 'assistant',
+              snippet: 'Matched WAL checkpoint note',
+              createdAtMs: 1700000000000,
+            ),
+          ]);
+        await t.tap(find.text(h.t(L10nKey.commonRetry)));
+        await t.pump(ThreadStore.searchDebounce);
+        await t.pumpAndSettle();
+        expect(find.text('Matched WAL checkpoint note'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
   );
 }

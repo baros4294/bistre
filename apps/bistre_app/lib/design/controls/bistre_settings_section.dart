@@ -84,8 +84,7 @@ class BistreSettingsSection extends StatelessWidget {
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
-  final String? subtitle;
-  final String? anchorKey;
+  final String? subtitle, anchorKey;
   final List<Widget> children;
 
   @override

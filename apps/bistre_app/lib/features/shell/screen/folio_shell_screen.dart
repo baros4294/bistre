@@ -835,11 +835,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         ],
                       ),
                       BistreLiveStatus.text(
-                        ctrl.searchQuery.isEmpty
-                            ? ''
-                            : l10n.t(L10nKey.shellSearchResults, {
-                                'count': ctrl.searchHits.length,
-                              }),
+                        folioSearchLiveStatusText(ctrl, l10n),
                         padding: const EdgeInsetsDirectional.only(top: 6),
                       ),
                     ],
