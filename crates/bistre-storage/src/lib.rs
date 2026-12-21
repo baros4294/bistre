@@ -597,16 +597,6 @@ where
     Ok(out)
 }
 
-impl StorageHandle {
-    pub(crate) fn write_tx<T, F>(&self, op: F) -> BistreResult<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
-    {
-        self.write(move |conn| run_tx(conn, op))
-    }
-}
-
 pub(crate) fn query_all<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<Vec<T>>
 where
     P: rusqlite::Params,
