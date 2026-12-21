@@ -1,17 +1,23 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/settings_fixtures.dart';
 import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
@@ -195,6 +201,133 @@ void main() {
       );
     } finally {
       sem.dispose();
+    }
+  });
+
+  testWidgets('Sidebar and CommandPalette visual headings expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final pinned = gw.seedThread(
+      title: 'Pinned thread',
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    gw.threads[gw.threads.indexOf(pinned)] = EngineThread(
+      id: pinned.id,
+      workspaceId: pinned.workspaceId,
+      title: pinned.title,
+      mode: pinned.mode,
+      createdAtMs: pinned.createdAtMs,
+      updatedAtMs: pinned.updatedAtMs,
+      isPinned: true,
+    );
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_sidebar_palette_headers');
+    await ctrl.submitPassage('Pinned reply check');
+    if (ctrl.visibleBranchNodes.isNotEmpty) {
+      await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);
+    }
+    final l10n = loadShellCatalogs();
+    Finder ink(String s) =>
+        find.byWidgetPredicate((w) => w is InkText && w.data == s);
+    bool isHdr(Finder f) =>
+        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    try {
+      await pumpFresh(
+        tester,
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) =>
+              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
+        ),
+        size: const Size(320, 900),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.appTitle))), isTrue);
+      expect(isHdr(ink(l10n.t(L10nKey.settingsTabProjects))), isTrue);
+      expect(isHdr(ink(l10n.t(L10nKey.sidebarGroupToday))), isTrue);
+
+      ctrl.setSidebarTab(SidebarTab.pinned);
+      await tester.pumpAndSettle();
+      expect(
+        isHdr(
+          find.descendant(
+            of: find.byType(SidebarPinnedList),
+            matching: ink(l10n.t(L10nKey.sidebarTabChat)),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isHdr(
+          find.descendant(
+            of: find.byType(SidebarPinnedList),
+            matching: ink(l10n.t(L10nKey.chatPinnedRepliesTitle)),
+          ),
+        ),
+        isTrue,
+      );
+
+      await pumpFresh(
+        tester,
+        CommandPalette(controller: ctrl, onTriggerSearch: () {}),
+        size: const Size(960, 720),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.paletteSectionActions))), isTrue);
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
     }
   });
 }

@@ -8,13 +8,12 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
-import 'package:bistre_app/features/shell/chrome/command_palette.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
-import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -23,8 +22,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
+import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+
+Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
   await tester.runAsync(() async {
@@ -329,132 +331,132 @@ void main() {
     },
   );
 
-  testWidgets('Sidebar and CommandPalette visual headings expose isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final pinned = gw.seedThread(
-      title: 'Pinned thread',
-      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-    );
-    gw.threads[gw.threads.indexOf(pinned)] = EngineThread(
-      id: pinned.id,
-      workspaceId: pinned.workspaceId,
-      title: pinned.title,
-      mode: pinned.mode,
-      createdAtMs: pinned.createdAtMs,
-      updatedAtMs: pinned.updatedAtMs,
-      isPinned: true,
-    );
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_sidebar_palette_headers');
-    await ctrl.submitPassage('Pinned reply check');
-    if (ctrl.visibleBranchNodes.isNotEmpty) {
-      await ctrl.togglePinNode(ctrl.visibleBranchNodes.first.id);
-    }
-    final l10n = loadShellCatalogs();
-    Finder ink(String s) =>
-        find.byWidgetPredicate((w) => w is InkText && w.data == s);
-    bool isHdr(Finder f) =>
-        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
-    try {
-      await pumpFresh(
-        tester,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) =>
-              FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
-        ),
-        size: const Size(320, 900),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.appTitle))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.settingsTabProjects))), isTrue);
-      expect(isHdr(ink(l10n.t(L10nKey.sidebarGroupToday))), isTrue);
-
-      ctrl.setSidebarTab(SidebarTab.pinned);
-      await tester.pumpAndSettle();
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.sidebarTabChat)),
-          ),
-        ),
-        isTrue,
-      );
-      expect(
-        isHdr(
-          find.descendant(
-            of: find.byType(SidebarPinnedList),
-            matching: ink(l10n.t(L10nKey.chatPinnedRepliesTitle)),
-          ),
-        ),
-        isTrue,
-      );
-
-      await pumpFresh(
-        tester,
-        CommandPalette(controller: ctrl, onTriggerSearch: () {}),
-        size: const Size(960, 720),
-        settle: true,
-      );
-      expect(isHdr(ink(l10n.t(L10nKey.paletteSectionActions))), isTrue);
-    } finally {
-      handle.dispose();
-    }
-  });
-
-  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final gw = seedProjectGateway().$1;
-    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    addTearDown(() async {
-      ctrl.dispose();
-      await gw.shutdown();
-    });
-    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
-    final l10n = loadShellCatalogs();
-    try {
-      await pumpFresh(
-        tester,
-        ChatInspectorDrawer(controller: ctrl),
-        size: const Size(340, 1400),
-        settle: true,
-      );
-      for (final key in <L10nKey>[
-        L10nKey.chatInspectorTitle,
-        L10nKey.chatInspectorProject,
-        L10nKey.chatInspectorOverridePrompt,
-        L10nKey.chatInspectorUsageSpendLimit,
-      ]) {
-        final label = l10n.t(key);
-        final finder = find
-            .byWidgetPredicate((w) => w is InkText && w.data == label)
-            .first;
-        await tester.ensureVisible(finder);
-        await tester.pump();
-        expect(
-          tester
-              .getSemantics(finder)
-              .getSemanticsData()
-              .flagsCollection
-              .isHeader,
-          isTrue,
-          reason: 'Missing header: $label',
+  testWidgets(
+    'Sidebar assistant buttons open inline modal over chat, save, and link to Settings',
+    (t) async {
+      final (gw, _) = wireLibraryActionGateway();
+      gw.on<EngineAssistant>('updateAssistant', (c) {
+        final id = c.named['assistantId']! as String;
+        final idx = gw.assistants.indexWhere((a) => a.id == id);
+        final prev = gw.assistants[idx];
+        final next = EngineAssistant(
+          id: prev.id,
+          name: (c.named['name'] as String?) ?? prev.name,
+          roleSubtitle:
+              (c.named['roleSubtitle'] as String?) ?? prev.roleSubtitle,
+          systemPrompt:
+              (c.named['systemPrompt'] as String?) ?? prev.systemPrompt,
+          defaultMode: prev.defaultMode,
+          badgeCode: prev.badgeCode,
+          isBuiltin: prev.isBuiltin,
+          createdAtMs: prev.createdAtMs,
+          defaultProviderId:
+              (c.named['defaultProviderId'] as String?) ??
+              prev.defaultProviderId,
+          defaultModelId:
+              (c.named['defaultModelId'] as String?) ?? prev.defaultModelId,
         );
-      }
-    } finally {
-      handle.dispose();
-    }
-  });
+        gw.assistants[idx] = next;
+        return next;
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final sb = find.byType(FolioSidebar);
+        await tapSettled(
+          t,
+          _in(sb, find.text(s.t(L10nKey.sidebarTabAssistant))),
+        );
+        await tapSettled(t, _in(sb, _btn(s.t(L10nKey.sidebarAssistantNew))));
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistantEditorOpen, isTrue);
+        final modal = find.byType(InlineAssistantEditorModal);
+        expect(modal, findsOneWidget);
+
+        final fields = _in(modal, find.byType(EditableText));
+        await t.enterText(fields.at(0), 'Editor Helper');
+        await t.enterText(fields.at(1), 'Concise reviewer');
+        await t.enterText(fields.at(2), 'Be brief.');
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsCreateAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistants.any((a) => a.name == 'Editor Helper'), isTrue);
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(modal, findsOneWidget);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Renamed Assistant',
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsSaveAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.assistants.first.name, 'Renamed Assistant');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.assistants);
+        expect(find.byType(AssistantsSettingsView), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'Unsaved changes guard warns on close, Discard closes, and Escape/Back dismiss modals',
+    (t) async {
+      final (gw, _) = seedProjectGateway(folderPath: '/books/novel');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final activeId = c.activeThread?.id;
+
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        expect(find.byType(InlineProjectEditorModal), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
+
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        final modal = find.byType(InlineProjectEditorModal);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Edited',
+        );
+        await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isTrue);
+        expect(
+          _in(modal, find.text(s.t(L10nKey.settingsUnsavedChanges))),
+          findsOneWidget,
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsDiscardChanges))),
+        );
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.projects.first.name, 'Novel');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(find.byType(InlineAssistantEditorModal), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
+      });
+    },
+  );
 
   test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
     final gw = RecordingStubGateway();

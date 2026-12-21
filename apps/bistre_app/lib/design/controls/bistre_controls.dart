@@ -191,6 +191,15 @@ class _BistreSliderState extends State<BistreSlider>
     return KeyEventResult.handled;
   }
 
+  void _finishDrag(double target) {
+    _lastDraggedValue = null;
+    setState(() {
+      _dragging = false;
+      _dragFraction = null;
+    });
+    _animateTo(_fractionFor(target));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -249,32 +258,19 @@ class _BistreSliderState extends State<BistreSlider>
                       dragging: true,
                     );
                   },
-                  onHorizontalDragUpdate: (d) {
-                    _lastDraggedValue = _updateFromLocalOffset(
-                      d.localPosition.dx,
-                      trackW,
-                      isRtl,
-                      dragging: true,
-                    );
-                  },
+                  onHorizontalDragUpdate: (d) =>
+                      _lastDraggedValue = _updateFromLocalOffset(
+                        d.localPosition.dx,
+                        trackW,
+                        isRtl,
+                        dragging: true,
+                      ),
                   onHorizontalDragEnd: (_) {
                     final committed = _lastDraggedValue ?? widget.value;
-                    _lastDraggedValue = null;
-                    setState(() {
-                      _dragging = false;
-                      _dragFraction = null;
-                    });
-                    _animateTo(_fractionFor(committed));
+                    _finishDrag(committed);
                     widget.onChangeEnd?.call(committed);
                   },
-                  onHorizontalDragCancel: () {
-                    _lastDraggedValue = null;
-                    setState(() {
-                      _dragging = false;
-                      _dragFraction = null;
-                    });
-                    _animateTo(_fractionFor(widget.value));
-                  },
+                  onHorizontalDragCancel: () => _finishDrag(widget.value),
                   child: SizedBox(
                     height: 30,
                     width: trackW,
@@ -609,12 +605,14 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.expand = false,
+    this.semanticsLabel,
   });
 
   final List<BistreSegmentedOption<T>> options;
   final T selected;
   final ValueChanged<T> onSelected;
   final bool expand;
+  final String? semanticsLabel;
 
   static const double _tilePadH = 9.0;
   static const double _tileGap = 2.0;
@@ -669,29 +667,30 @@ class BistreSegmentedControl<T> extends StatelessWidget {
         (options.length > 1 ? (options.length - 1) * _tileGap : 0.0) +
         8.0;
 
-    return _IntrinsicHintBox(
-      intrinsicWidth: totalNeeded,
-      intrinsicHeight: 38.0,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final avail = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : double.infinity;
-          final fitsSingleRow = totalNeeded <= avail;
+    return Semantics(
+      container: true,
+      label: semanticsLabel,
+      child: _IntrinsicHintBox(
+        intrinsicWidth: totalNeeded,
+        intrinsicHeight: 38.0,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final avail = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : double.infinity;
+            final fitsSingleRow = totalNeeded <= avail;
 
-          Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
-            option: opt,
-            selected: opt.value == selected,
-            onTap: () => onSelected(opt.value),
-          );
-          Widget content;
-          if (fitsSingleRow) {
-            content = Row(
-              mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
+              option: opt,
+              selected: opt.value == selected,
+              onTap: () => onSelected(opt.value),
+            );
+            Widget row(bool useExpand) => Row(
+              mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
               children: [
                 for (var i = 0; i < options.length; i++) ...[
                   if (i > 0) const SizedBox(width: _tileGap),
-                  if (expand)
+                  if (useExpand)
                     Expanded(
                       flex: naturalWidths[i].ceil().clamp(1, 10000),
                       child: tile(options[i]),
@@ -701,39 +700,32 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                 ],
               ],
             );
-          } else if (options.length <= 4) {
-            content = Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [for (final opt in options) tile(opt)],
-            );
-          } else {
-            content = ScrollEdgeFade.singleChild(
-              axis: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < options.length; i++) ...[
-                    if (i > 0) const SizedBox(width: _tileGap),
-                    tile(options[i]),
-                  ],
-                ],
+            final content = fitsSingleRow
+                ? row(expand)
+                : options.length <= 4
+                ? Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [for (final opt in options) tile(opt)],
+                  )
+                : ScrollEdgeFade.singleChild(
+                    axis: Axis.horizontal,
+                    child: row(false),
+                  );
+
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgSurface,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: theme.borderControl),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(3),
+                child: content,
               ),
             );
-          }
-
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.bgSurface,
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: theme.borderControl),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(3),
-              child: content,
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -763,11 +755,7 @@ class _IntrinsicHintBox extends SingleChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     _RenderIntrinsicHintBox renderObject,
-  ) {
-    renderObject
-      ..intrinsicWidth = intrinsicWidth
-      ..intrinsicHeight = intrinsicHeight;
-  }
+  ) => renderObject.updateDimensions(intrinsicWidth, intrinsicHeight);
 }
 
 class _RenderIntrinsicHintBox extends RenderProxyBox {
@@ -778,16 +766,12 @@ class _RenderIntrinsicHintBox extends RenderProxyBox {
        _intrinsicHeight = intrinsicHeight;
 
   double _intrinsicWidth;
-  set intrinsicWidth(double v) {
-    if (_intrinsicWidth == v) return;
-    _intrinsicWidth = v;
-    markNeedsLayout();
-  }
-
   double _intrinsicHeight;
-  set intrinsicHeight(double v) {
-    if (_intrinsicHeight == v) return;
-    _intrinsicHeight = v;
+
+  void updateDimensions(double width, double height) {
+    if (_intrinsicWidth == width && _intrinsicHeight == height) return;
+    _intrinsicWidth = width;
+    _intrinsicHeight = height;
     markNeedsLayout();
   }
 

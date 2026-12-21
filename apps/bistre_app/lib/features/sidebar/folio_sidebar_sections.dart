@@ -159,11 +159,7 @@ class SidebarPinnedList extends StatelessWidget {
               padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 10, 7),
               child: Row(
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.pinFilled,
-                    size: 11,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
                   const SizedBox(width: 7),
                   Expanded(
                     child: InkText(
