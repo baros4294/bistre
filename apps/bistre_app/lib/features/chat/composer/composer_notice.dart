@@ -9,13 +9,16 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/crash_recorder.dart';
+import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// The compact inline notice above the composer: a status dot, one plain sentence, the one
-/// fix it needs, and dismiss; announced to screen readers. It shows the last error, or else a
-/// reply a restart cut off, which stays on its chat until it is tried again or closed. The fix
-/// sits beside the sentence and drops below it when both do not fit (phone, large text).
-class ComposerNotice extends StatelessWidget {
+/// The compact inline notice above the composer: a status dot, one plain sentence, a compact
+/// action group (primary fix, inline model switch, and redacted diagnostic copy), and dismiss;
+/// announced to screen readers. It shows the last error, or else a reply a restart cut off,
+/// which stays on its chat until it is tried again or closed. Actions sit beside the sentence
+/// and drop below it when both do not fit (phone, large text).
+class ComposerNotice extends StatefulWidget {
   const ComposerNotice({super.key, required this.controller});
 
   final FolioController controller;
@@ -25,10 +28,143 @@ class ComposerNotice extends StatelessWidget {
       ctrl.lastDiagnosticKey != null || ctrl.interruptedRun != null;
 
   @override
+  State<ComposerNotice> createState() => _ComposerNoticeState();
+}
+
+class _ComposerNoticeState extends State<ComposerNotice> {
+  static const Set<String> _kSwitchModelDiags = <String>{
+    'diag.provider.rate_limited',
+    'diag.provider.request_failed',
+    'diag.provider.quota_exhausted',
+    'diag.provider.auth_failed',
+    'diag.provider.reply_refused',
+    'diag.provider.context_overflow',
+    'diag.provider.pinned_unavailable',
+    'diag.provider.model_required',
+  };
+
+  final OverlayPortalController _modelPickerCtrl = OverlayPortalController();
+  final LayerLink _modelPickerLink = LayerLink();
+  final GlobalKey _modelPickerKey = GlobalKey();
+
+  Future<void> _switchModelAndRetry(
+    FolioController ctrl,
+    String providerId,
+    String modelId, {
+    required bool retryInterrupted,
+  }) async {
+    final tid = ctrl.activeThread?.id;
+    if (tid == null || ctrl.isThreadStreaming(tid)) return;
+    final updated = await ctrl.setActiveProviderAndModel(
+      providerId,
+      modelId,
+      forOpenChat: true,
+    );
+    if (!updated || !mounted || ctrl.activeThread?.id != tid) return;
+    if (retryInterrupted && ctrl.interruptedRun != null) {
+      await ctrl.retryInterruptedRun();
+      return;
+    }
+    final lastUser = ctrl.visibleBranchNodes.reversed
+        .where((n) => n.role == 'user')
+        .firstOrNull;
+    if (lastUser != null) await ctrl.regenerateFromUserNode(lastUser);
+  }
+
+  Future<void> _copyFailureDiagnostic(FolioController ctrl) async {
+    final key = ctrl.lastDiagnosticKey;
+    if (key == null || key == 'diag.provider.request_healed') return;
+    final model = ctrl.activeModelId.trim();
+    final lines = <String>[
+      'diagnostic=$key',
+      'provider_dialect=${ctrl.activeProvider?.dialect ?? 'none'}',
+      'model=${model.isEmpty ? 'none' : model}',
+      if (ctrl.lastDiagnosticDetail?.trim() case final d? when d.isNotEmpty)
+        'detail=$d',
+      if (ctrl.lastDiagnosticReason?.trim() case final r? when r.isNotEmpty)
+        'reason=$r',
+    ];
+    await ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
+  }
+
+  Widget _buildSwitchModelButton(
+    FolioController ctrl,
+    BistreThemeData theme,
+    BistreLocalizationController l10n, {
+    required bool interrupted,
+  }) => FolioOverlay(
+    controller: _modelPickerCtrl,
+    overlayBuilder: (_) => ModelPickerPopover(
+      controller: ctrl,
+      link: _modelPickerLink,
+      anchorKey: _modelPickerKey,
+      onDismiss: _modelPickerCtrl.hide,
+      onModelSelected: (providerId, modelId) => unawaited(
+        _switchModelAndRetry(
+          ctrl,
+          providerId,
+          modelId,
+          retryInterrupted: interrupted,
+        ),
+      ),
+    ),
+    child: CompositedTransformTarget(
+      key: _modelPickerKey,
+      link: _modelPickerLink,
+      child: EngravedButton(
+        label: l10n.t(L10nKey.chatFixSwitchModel),
+        semanticsLabel: l10n.t(L10nKey.chatFixSwitchModelA11y),
+        compact: true,
+        trailing: BistreIcon(
+          BistreUiIcon.chevronDown,
+          size: 11,
+          color: theme.inkMuted,
+        ),
+        onPressed: _modelPickerCtrl.toggle,
+      ),
+    ),
+  );
+
+  Widget _buildActions(
+    String diag,
+    bool interrupted,
+    bool isHealNotice,
+    FolioController ctrl,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final fix = _fixFor(diag, interrupted, ctrl, l10n);
+    final actions = <Widget>[
+      ?fix,
+      if (interrupted || _kSwitchModelDiags.contains(diag))
+        _buildSwitchModelButton(ctrl, theme, l10n, interrupted: interrupted),
+      if (ctrl.lastDiagnosticKey != null && !isHealNotice)
+        EngravedButton(
+          label: l10n.t(L10nKey.chatFixCopyDetails),
+          semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+          compact: true,
+          leading: BistreIcon(
+            BistreUiIcon.copy,
+            size: 13,
+            color: theme.inkSecondary,
+          ),
+          onPressed: () => unawaited(_copyFailureDiagnostic(ctrl)),
+        ),
+    ];
+    if (actions.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: actions,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
+    final ctrl = widget.controller;
     final interrupted = ctrl.lastDiagnosticKey == null
         ? ctrl.interruptedRun
         : null;
@@ -39,7 +175,6 @@ class ComposerNotice extends StatelessWidget {
         diag == 'diag.provider.stream_interrupted';
     final isHealNotice = diag == 'diag.provider.request_healed';
     final providerReason = ctrl.lastDiagnosticReason;
-    final fix = _fixFor(diag, interrupted != null, ctrl, l10n);
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
         : _resolveDiagText(diag, l10n);
@@ -96,7 +231,14 @@ class ComposerNotice extends StatelessWidget {
                       ],
                     ),
                   ),
-                  control: fix ?? const SizedBox.shrink(),
+                  control: _buildActions(
+                    diag,
+                    interrupted != null,
+                    isHealNotice,
+                    ctrl,
+                    theme,
+                    l10n,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
