@@ -25,17 +25,14 @@ String effectiveMcpServerPermissionFor(FolioControllerBase ctrl, String id) =>
     ctrl.threadStore.toolPermissions['mcp'] ??
     'ask';
 
-/// Effective permission for `(serverId, toolName)` (`tool` -> `server` -> global `'mcp'`).
+/// Effective permission for `(id, tool)` (`tool` -> `server` -> global `'mcp'`).
 String effectiveMcpToolPermissionFor(
   FolioControllerBase ctrl,
-  String serverId,
-  String toolName,
+  String id,
+  String tool,
 ) =>
-    ctrl.threadStore.toolPermissions[mcpToolPermissionKey(
-      serverId,
-      toolName,
-    )] ??
-    effectiveMcpServerPermissionFor(ctrl, serverId);
+    ctrl.threadStore.toolPermissions[mcpToolPermissionKey(id, tool)] ??
+    effectiveMcpServerPermissionFor(ctrl, id);
 
 /// Persists or clears (`mode == 'inherit'`) an MCP permission override at [key].
 Future<void> setMcpPermissionOverride(

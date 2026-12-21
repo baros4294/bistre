@@ -472,18 +472,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
       attachment.mimeType != 'image/svg+xml';
 
   Future<void> copyPictureOf(ComposerAttachment attachment) async {
-    var copied = false;
-    try {
-      copied = await BistreDesktopHost.copyPicture(attachment.path);
-    } on Exception catch (e) {
-      // A file that is unreadable or not a picture Flutter decodes.
-      noteNonFatal('copy_picture', e);
-    }
-    if (copied) {
-      showToast(L10nKey.toastCopied, tone: ToastTone.ok);
-    } else {
-      showToast(L10nKey.viewerCopyFailed, tone: ToastTone.error);
-    }
+    final copied = await nonFatalOr(
+      'copy_picture',
+      false,
+      () => BistreDesktopHost.copyPicture(attachment.path),
+    );
+    showToast(
+      copied ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
+      tone: copied ? ToastTone.ok : ToastTone.error,
+    );
   }
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {

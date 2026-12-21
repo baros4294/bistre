@@ -125,40 +125,53 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     BistreLocalizationController l10n,
     bool rtl,
   ) => switch (_group) {
-    SpendBreakdownGrouping.model =>
-      data.byModel
-          .map(
-            (r) => (
-              label: rtl ? l10n.isolateLtr(r.key) : r.key,
-              requests: r.requests,
-              tokens: r.totalTokens,
-              costMicros: r.costMicros,
-            ),
-          )
-          .toList(growable: false),
-    SpendBreakdownGrouping.provider =>
-      data.byProvider
-          .map(
-            (r) => (
-              label: _providerName(r.key),
-              requests: r.requests,
-              tokens: r.totalTokens,
-              costMicros: r.costMicros,
-            ),
-          )
-          .toList(growable: false),
-    SpendBreakdownGrouping.purpose =>
-      data.byPurpose
-          .map(
-            (u) => (
-              label: l10n.t(spendPurposeLabel(u.purpose)),
-              requests: u.requests,
-              tokens: u.totalTokens,
-              costMicros: u.costMicros,
-            ),
-          )
-          .toList(growable: false),
+    SpendBreakdownGrouping.model => [
+      for (final r in data.byModel)
+        (
+          label: rtl ? l10n.isolateLtr(r.key) : r.key,
+          requests: r.requests,
+          tokens: r.totalTokens,
+          costMicros: r.costMicros,
+        ),
+    ],
+    SpendBreakdownGrouping.provider => [
+      for (final r in data.byProvider)
+        (
+          label: _providerName(r.key),
+          requests: r.requests,
+          tokens: r.totalTokens,
+          costMicros: r.costMicros,
+        ),
+    ],
+    SpendBreakdownGrouping.purpose => [
+      for (final u in data.byPurpose)
+        (
+          label: l10n.t(spendPurposeLabel(u.purpose)),
+          requests: u.requests,
+          tokens: u.totalTokens,
+          costMicros: u.costMicros,
+        ),
+    ],
   };
+
+  Widget _filterChip(
+    BistreLocalizationController l10n, {
+    required String keyName,
+    required L10nKey labelKey,
+    required L10nKey hintKey,
+    required String hintParam,
+    required bool selected,
+    required VoidCallback onSelected,
+  }) {
+    final label = l10n.t(labelKey);
+    return InkChip(
+      key: ValueKey<String>(keyName),
+      label: label,
+      tooltip: l10n.t(hintKey, {hintParam: label}),
+      selected: selected,
+      onSelected: onSelected,
+    );
+  }
 
   Widget _buildFilters(
     BistreLocalizationController l10n,
@@ -179,9 +192,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               runSpacing: 6,
               children: [
                 for (final r in SpendBreakdownRange.values)
-                  InkChip(
-                    key: ValueKey<String>(_rangeKeyName(r)),
-                    label: l10n.t(_rangeLabel(r)),
+                  _filterChip(
+                    l10n,
+                    keyName: _rangeKeyName(r),
+                    labelKey: _rangeLabel(r),
+                    hintKey: L10nKey.settingsBudgetBreakdownRangeHint,
+                    hintParam: 'range',
                     selected: _range == r,
                     onSelected: () => _selectRange(r),
                   ),
@@ -199,9 +215,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
           runSpacing: 6,
           children: [
             for (final g in SpendBreakdownGrouping.values)
-              InkChip(
-                key: ValueKey<String>(_groupKeyName(g)),
-                label: l10n.t(_groupLabel(g)),
+              _filterChip(
+                l10n,
+                keyName: _groupKeyName(g),
+                labelKey: _groupLabel(g),
+                hintKey: L10nKey.settingsBudgetBreakdownGroupHint,
+                hintParam: 'group',
                 selected: _group == g,
                 onSelected: () => setState(() => _group = g),
               ),

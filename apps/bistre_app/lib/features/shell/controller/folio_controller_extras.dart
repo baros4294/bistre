@@ -138,12 +138,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Map<String, Object?>? _decodeKvMap(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final decoded = jsonDecode(raw);
-    return decoded is Map<String, Object?> ? decoded : null;
-  }
-
   Future<void> loadExtendedKvPrefs() => nonFatalVoid(
     'load_extended_prefs',
     () async {
@@ -155,7 +149,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = _decodeKvMap(rawDm);
+      final dmMap = decodeKvJsonMap(rawDm);
       if (dmMap != null) {
         catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
@@ -172,21 +166,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = _decodeKvMap(rawMedia);
+      final mediaMap = decodeKvJsonMap(rawMedia);
       if (mediaMap != null) {
         prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
-      if (rawFolders != null && rawFolders.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawFolders);
-        if (decoded is List<Object?>) {
-          threadStore.workspaceFolders = decoded
-              .whereType<String>()
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-        }
+      final decodedFolders = decodeKvStringList(rawFolders);
+      if (decodedFolders != null) {
+        threadStore.workspaceFolders = decodedFolders;
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
@@ -244,7 +232,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
       nonFatalOr('load_provider_adv', const ProviderAdvancedConfig(), () async {
-        final decoded = _decodeKvMap(
+        final decoded = decodeKvJsonMap(
           await gateway.getKvMeta('provider.adv:$providerId'),
         );
         return decoded != null
@@ -463,15 +451,12 @@ mixin FolioExtrasMixin on FolioControllerBase {
   Future<void> flushPendingDeletes() async {
     final ids = threadStore.pendingThreadDeletes.drain();
     if (ids.isNotEmpty) {
-      try {
-        if (ids.length == 1) {
-          await gateway.deleteThread(ids.first);
-        } else {
-          await gateway.deleteThreadsBatch(ids);
-        }
-      } catch (e) {
-        noteNonFatal('flush_pending_delete', e);
-      }
+      await nonFatalVoid(
+        'flush_pending_delete',
+        () => ids.length == 1
+            ? gateway.deleteThread(ids.first)
+            : gateway.deleteThreadsBatch(ids),
+      );
       if (!session.disposed) dismissToast();
     }
     await flushPendingNodeDeletes();
@@ -509,14 +494,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
   }
 
   /// Lazily loads raw pre-image bytes for one checkpoint on demand without carrying blobs in lists.
-  Future<Uint8List?> loadCheckpointBlob(String checkpointId) async {
-    try {
-      return await gateway.getCheckpointBlob(checkpointId);
-    } catch (e) {
-      noteNonFatal('checkpoint_blob', e);
-      return null;
-    }
-  }
+  Future<Uint8List?> loadCheckpointBlob(String checkpointId) => nonFatalOr(
+    'checkpoint_blob',
+    null,
+    () => gateway.getCheckpointBlob(checkpointId),
+  );
 
   Future<void> toggleContextStartPin(String nodeId) async {
     final active = threadStore.activeThread;

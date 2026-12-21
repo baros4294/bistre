@@ -152,6 +152,9 @@ class _McpServerRowState extends State<McpServerRow> {
     );
   }
 
+  void _updateServer(EngineMcpServerConfig next) =>
+      unawaited(updateMcpServerConfig(widget.controller, next, quiet: true));
+
   Widget _buildHeader(BistreLocalizationController l10n, int toolCount) {
     final ctrl = widget.controller;
     final server = widget.server;
@@ -179,13 +182,7 @@ class _McpServerRowState extends State<McpServerRow> {
             value: server.enabled,
             semanticsLabel: server.name,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (v) => unawaited(
-              updateMcpServerConfig(
-                ctrl,
-                server.copyWith(enabled: v),
-                quiet: true,
-              ),
-            ),
+            onChanged: (v) => _updateServer(server.copyWith(enabled: v)),
           ),
           EngravedButton(
             label: l10n.t(L10nKey.settingsAgentMcpDiscover),
@@ -277,13 +274,8 @@ class _McpServerRowState extends State<McpServerRow> {
               controller: widget.controller,
               serverId: server.id,
               authMode: server.authMode,
-              onAuthModeChanged: (mode) => unawaited(
-                updateMcpServerConfig(
-                  widget.controller,
-                  server.copyWith(authMode: mode),
-                  quiet: true,
-                ),
-              ),
+              onAuthModeChanged: (m) =>
+                  _updateServer(server.copyWith(authMode: m)),
             ),
         ],
       ),

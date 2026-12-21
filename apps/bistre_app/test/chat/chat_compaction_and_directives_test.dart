@@ -1,8 +1,11 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -424,6 +427,83 @@ void main() {
         rebuilt.where((w) => w.runtimeType.toString() == '_SideAnswerCard'),
         isNotEmpty,
       );
+    },
+  );
+
+  testWidgets(
+    'ContextBreakdownPanel MCP page toggles tools and updates tokens',
+    (tester) async {
+      var createDisabled = false;
+      final toggleCalls = <(String, String, bool)>[];
+      EngineContextBreakdown currentBreakdown() => EngineContextBreakdown(
+        categories: <EngineContextCategory>[
+          EngineContextCategory(
+            kind: 'mcp_tools',
+            tokens: createDisabled ? 120 : 300,
+            count: createDisabled ? 1 : 2,
+          ),
+        ],
+        totalSent: createDisabled ? 120 : 300,
+        limitTokens: 8000,
+        mcp: <EngineMcpServerUsage>[
+          EngineMcpServerUsage(
+            serverId: 'srv1',
+            label: 'GitHub',
+            tools: <EngineMcpToolUsage>[
+              const EngineMcpToolUsage(
+                name: 'read_issue',
+                tokens: 120,
+                deferred: false,
+              ),
+              EngineMcpToolUsage(
+                name: 'create_issue',
+                tokens: createDisabled ? 0 : 180,
+                deferred: false,
+                disabled: createDisabled,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 320,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ContextBreakdownPanel(
+                breakdown: currentBreakdown(),
+                limitTokens: 8000,
+                sessionSpendMicros: 0,
+                uploadedFilesCount: 0,
+                onClose: () {},
+                onToggleMcpTool: (sid, tool, enabled) async {
+                  toggleCalls.add((sid, tool, enabled));
+                  rebuild(() => createDisabled = !enabled);
+                },
+              );
+            },
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(find.textContaining('MCP tools'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('300'), findsOneWidget);
+      const toggleKey = ValueKey<String>(
+        'context_mcp_toggle_srv1_create_issue',
+      );
+      await tester.tap(find.byKey(toggleKey));
+      await tester.pumpAndSettle();
+      expect(toggleCalls, [('srv1', 'create_issue', false)]);
+      expect(tester.widget<BistreSwitch>(find.byKey(toggleKey)).value, isFalse);
+      expect(find.textContaining('300'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

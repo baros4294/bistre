@@ -350,17 +350,13 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() async {
-    try {
-      session.agentRuns = await gateway.listAgentRuns(
-        limit: SessionStore.kAgentRunsPageLimit,
-      );
-      return true;
-    } catch (e) {
-      noteNonFatal('list_agent_runs', e);
-      return false;
-    }
-  }
+  Future<bool> refreshAgentRuns() =>
+      nonFatalOr('list_agent_runs', false, () async {
+        session.agentRuns = await gateway.listAgentRuns(
+          limit: SessionStore.kAgentRunsPageLimit,
+        );
+        return true;
+      });
 
   // --- Quick Entry & Projects ---
 

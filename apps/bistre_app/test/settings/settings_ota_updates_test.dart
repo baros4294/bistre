@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/agent/mcp_permission_helpers.dart';
+import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
@@ -8,6 +13,7 @@ import 'package:bistre_app/features/settings/shell/settings_search_registry.dart
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,19 +227,30 @@ void main() {
         );
         expect(c.settings.walletDailyCeilingMicros, 25000000);
 
-        await t.enterText(inputs.at(1), '4.50');
-        await tapVisible(t, applies.at(1));
-        expect(c.activeChatSpendLimitMicros, 4500000);
-        await t.enterText(inputs.at(1), '99.00');
-        await t.pump();
-        await c.setActiveChatSpendLimitMicros(2000000);
-        await t.pumpAndSettle();
-        expect(t.widget<EditableText>(inputs.at(1)).controller.text, '2.00');
-
         final maskSwitch = switchByLabel(s.t(L10nKey.settingsTrustMaskTitles));
         expect(c.settings.maskWindowTitleAndNotifications, isFalse);
         await tapScrolled(t, maskSwitch);
         expect(c.settings.maskWindowTitleAndNotifications, isTrue);
+
+        c.closeSettings();
+        c.toggleInspector();
+        await t.pumpAndSettle();
+        final drawer = find.byType(ChatInspectorDrawer);
+        final chatLimitInput = find
+            .descendant(of: drawer, matching: find.byType(EditableText))
+            .at(1);
+        final chatApply = find.descendant(
+          of: drawer,
+          matching: find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
+        );
+        await t.enterText(chatLimitInput, '4.50');
+        await tapVisible(t, chatApply);
+        expect(c.activeChatSpendLimitMicros, 4500000);
+        await t.enterText(chatLimitInput, '99.00');
+        await t.pump();
+        await c.setActiveChatSpendLimitMicros(2000000);
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(chatLimitInput).controller.text, '2.00');
       });
     },
   );
@@ -469,4 +486,92 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets(
+    'Hierarchical MCP permissions persist and render in McpServerRow',
+    (tester) async {
+      const server = EngineMcpServerConfig(
+        id: 'srv1',
+        name: 'GitHub',
+        transport: 'http',
+        url: 'https://mcp.example.test/github',
+      );
+      final gw = RecordingStubGateway();
+      await gw.setKvMeta(
+        'agent.mcp_servers',
+        jsonEncode(<Map<String, Object?>>[server.toJson()]),
+      );
+      await gw.setKvMeta(
+        'mcp.tools_cache:srv1',
+        jsonEncode(<Map<String, Object?>>[
+          <String, Object?>{'server_id': 'srv1', 'name': 'create_issue'},
+          <String, Object?>{'server_id': 'srv1', 'name': 'read_issue'},
+        ]),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.loadAgentWorkspaceConfig();
+
+      expect(cachedMcpToolsFor(ctrl, 'srv1'), ['create_issue', 'read_issue']);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'ask');
+
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 360,
+          child: AnimatedBuilder(
+            animation: ctrl,
+            builder: (_, _) => McpServerRow(
+              controller: ctrl,
+              server: server,
+              report: null,
+              onDiscover: () {},
+            ),
+          ),
+        ),
+        size: const Size(360, 900),
+        textScale: 2.0,
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('mcp_tools_toggle_srv1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('read_issue'), findsOneWidget);
+      expect(find.text('create_issue'), findsOneWidget);
+
+      tester
+          .widget<BistreDropdown<String>>(
+            find.byKey(const ValueKey<String>('mcp_server_perm_srv1')),
+          )
+          .onSelected('allow');
+      await tester.pumpAndSettle();
+      expect(find.text('Inherit (Allow)'), findsNWidgets(2));
+
+      tester
+          .widget<BistreDropdown<String>>(
+            find.byKey(
+              const ValueKey<String>('mcp_tool_perm_srv1_create_issue'),
+            ),
+          )
+          .onSelected('ask');
+      await tester.pumpAndSettle();
+
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', false);
+      expect(effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'), 'off');
+      await setMcpToolEnabledFromContext(ctrl, 'srv1', 'read_issue', true);
+      expect(
+        effectiveMcpToolPermissionFor(ctrl, 'srv1', 'read_issue'),
+        'allow',
+      );
+
+      final decoded = jsonDecode(
+        (await gw.getKvMeta('agent.tool_permissions'))!,
+      ) as Map<String, Object?>;
+      expect(decoded['mcp_server:srv1'], 'allow');
+      expect(decoded['mcp_tool:srv1:create_issue'], 'ask');
+      expect(decoded.containsKey('mcp_tool:srv1:read_issue'), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

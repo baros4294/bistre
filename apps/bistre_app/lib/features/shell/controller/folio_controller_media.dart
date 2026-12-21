@@ -233,18 +233,14 @@ mixin FolioMediaMixin on FolioControllerBase {
     ).wait;
     catalog.assistants = loadedAssistants;
     catalog.projects = loadedProjects;
-    if (rawUiPrefs == null || rawUiPrefs.trim().isEmpty) {
+    try {
+      final decoded = decodeKvJsonMap(rawUiPrefs);
+      prefs.uiPrefs = decoded != null
+          ? UiDisplayPrefs.fromJson(decoded)
+          : const UiDisplayPrefs();
+    } on FormatException catch (e) {
+      noteNonFatal('ui_prefs_reload', e);
       prefs.uiPrefs = const UiDisplayPrefs();
-    } else {
-      try {
-        final decoded = jsonDecode(rawUiPrefs);
-        prefs.uiPrefs = decoded is Map<String, Object?>
-            ? UiDisplayPrefs.fromJson(decoded)
-            : const UiDisplayPrefs();
-      } on FormatException catch (e) {
-        noteNonFatal('ui_prefs_reload', e);
-        prefs.uiPrefs = const UiDisplayPrefs();
-      }
     }
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
@@ -330,14 +326,12 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<void> loadAllAssistantTools() async {
     for (final a in catalog.assistants) {
-      try {
+      await nonFatalVoid('load_assistant_tools', () async {
         final raw = await gateway.getKvMeta(
           '${AssistantToolConfig.kvPrefix}${a.id}',
         );
         _setAssistantToolsEntry(a.id, AssistantToolConfig.fromJsonString(raw));
-      } catch (e) {
-        noteNonFatal('load_assistant_tools', e);
-      }
+      });
     }
   }
 
@@ -619,7 +613,6 @@ mixin FolioMediaMixin on FolioControllerBase {
       pending.complete(true);
       return;
     }
-    session.chatState.dictationSeq++;
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
@@ -674,11 +667,11 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wavBytes.isNotEmpty) {
-          await BistreDesktopHost.playWavBytes(
+          final played = await BistreDesktopHost.playWavBytes(
             wavBytes,
             waitForCompletion: true,
           );
-          return;
+          if (played) return;
         }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
