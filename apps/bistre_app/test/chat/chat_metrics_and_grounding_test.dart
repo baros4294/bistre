@@ -447,4 +447,50 @@ void main() {
     expect(opened, 'https://example.org/spec');
     await s.dispose();
   });
+
+  testWidgets(
+    'ComposerNotice renders specific localized text for every user-visible heal code',
+    (tester) async {
+      final (s, _) = await _chatWithSources(tester);
+      final generic = s.l10n.tRawKey('diag.provider.request_healed');
+      const expectedByCode = <String, L10nKey>{
+        'heal_strip_thought_signatures':
+            L10nKey.noticeHealStripThoughtSignatures,
+        'heal_strip_reply_prefill': L10nKey.noticeHealStripReplyPrefill,
+        'heal_strip_prompt_cache_control':
+            L10nKey.noticeHealStripPromptCacheControl,
+        'heal_strip_include': L10nKey.noticeHealStripInclude,
+        'heal_fallback_input_file': L10nKey.noticeHealInputFileFallback,
+        'heal_strip_adaptive_thinking': L10nKey.noticeHealStripAdaptiveThinking,
+        'heal_strip_builtin_tools': L10nKey.noticeHealDropTools,
+        'heal_strip_sampling_params': L10nKey.noticeHealStripSampling,
+        'heal_strip_service_tier': L10nKey.noticeHealStripServiceTier,
+        'heal_drop_reasoning': L10nKey.noticeHealDropReasoning,
+        'heal_drop_reasoning_once': L10nKey.noticeHealDropReasoning,
+        'heal_drop_server_chain': L10nKey.noticeHealDropServerChain,
+        'heal_fallback_input_file;provider=openai':
+            L10nKey.noticeHealInputFileFallback,
+      };
+      for (final entry in expectedByCode.entries) {
+        s.gateway.emit(
+          DiagnosticRaisedEvent(
+            key: 'diag.provider.request_healed',
+            detailCode: entry.key,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(s.t(entry.value)), findsOneWidget);
+        expect(find.text(generic), findsNothing);
+      }
+      s.gateway.emit(
+        const DiagnosticRaisedEvent(
+          key: 'diag.provider.request_healed',
+          detailCode: 'heal_unknown_future_code',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(generic), findsOneWidget);
+      await s.dispose();
+    },
+  );
 }

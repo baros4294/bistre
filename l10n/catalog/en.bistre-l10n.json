@@ -3522,9 +3522,23 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_openrouter_zdr": {
-      "message": "Strict zero-retention routing was unavailable for this model.",
-      "context": "Specific amber notice when ZDR routing had to be dropped",
+    "notice.heal.strip_include": {
+      "message": "Extra response fields were omitted because this model does not support them.",
+      "context": "Specific amber notice when include fields had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_prompt_cache_control": {
+      "message": "Prompt caching was omitted because this model does not support it.",
+      "context": "Specific amber notice when prompt cache_control had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_reply_prefill": {
+      "message": "Assistant reply prefill was omitted because this model does not support it.",
+      "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
@@ -3543,23 +3557,9 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_system_role": {
-      "message": "System instructions were merged into the first message for this model.",
-      "context": "Specific amber notice when system role was merged into user message",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "notice.heal.strip_temperature": {
-      "message": "Temperature was omitted for this model.",
-      "context": "Specific amber notice when temperature was omitted",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "notice.heal.thinking_budget_fallback": {
-      "message": "Thinking switched to a token budget for this model.",
-      "context": "Specific amber notice when thinking level fell back to token budget",
+    "notice.heal.strip_thought_signatures": {
+      "message": "Prior thinking signatures were omitted for this model.",
+      "context": "Specific amber notice when opaque thought signatures had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}

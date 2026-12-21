@@ -311,13 +311,11 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           final lastAssistant = ctrl.visibleBranchNodes.reversed
               .where((n) => n.role == 'assistant')
               .firstOrNull;
-          if (lastAssistant != null) {
-            unawaited(ctrl.continueTurn(lastAssistant));
-          } else {
-            unawaited(
-              ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
-            );
-          }
+          unawaited(
+            lastAssistant != null
+                ? ctrl.continueTurn(lastAssistant)
+                : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage)),
+          );
         }),
       'diag.wallet.price_unknown' => button(
         L10nKey.chatFixAllowUnpricedOnce,
@@ -358,18 +356,20 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   ) {
     final code = (detailCode ?? '').split(';').first.trim();
     final key = switch (code) {
-      'heal_drop_reasoning' => L10nKey.noticeHealDropReasoning,
-      'heal_drop_tools' => L10nKey.noticeHealDropTools,
+      'heal_drop_reasoning' ||
+      'heal_drop_reasoning_once' => L10nKey.noticeHealDropReasoning,
+      'heal_strip_builtin_tools' => L10nKey.noticeHealDropTools,
       'heal_strip_sampling_params' => L10nKey.noticeHealStripSampling,
-      'heal_strip_temperature' => L10nKey.noticeHealStripTemperature,
       'heal_strip_service_tier' => L10nKey.noticeHealStripServiceTier,
-      'heal_strip_openrouter_zdr' => L10nKey.noticeHealStripOpenrouterZdr,
       'heal_strip_adaptive_thinking' => L10nKey.noticeHealStripAdaptiveThinking,
-      'heal_thinking_level_to_budget' =>
-        L10nKey.noticeHealThinkingBudgetFallback,
-      'heal_fallback_input_files' => L10nKey.noticeHealInputFileFallback,
+      'heal_fallback_input_file' => L10nKey.noticeHealInputFileFallback,
       'heal_drop_server_chain' => L10nKey.noticeHealDropServerChain,
-      'heal_strip_system_role' => L10nKey.noticeHealStripSystemRole,
+      'heal_strip_thought_signatures' =>
+        L10nKey.noticeHealStripThoughtSignatures,
+      'heal_strip_reply_prefill' => L10nKey.noticeHealStripReplyPrefill,
+      'heal_strip_prompt_cache_control' =>
+        L10nKey.noticeHealStripPromptCacheControl,
+      'heal_strip_include' => L10nKey.noticeHealStripInclude,
       _ => null,
     };
     return key != null

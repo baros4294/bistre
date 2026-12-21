@@ -3522,9 +3522,23 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_openrouter_zdr": {
-      "message": "التوجيه الصارم دون احتفاظ غير متاح لهذا النموذج.",
-      "context": "Specific amber notice when ZDR routing had to be dropped",
+    "notice.heal.strip_include": {
+      "message": "تم استبعاد حقول الاستجابة الإضافية لأن هذا النموذج لا يدعمها.",
+      "context": "Specific amber notice when include fields had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_prompt_cache_control": {
+      "message": "تم استبعاد التخزين المؤقت للمطالبة لأن هذا النموذج لا يدعمه.",
+      "context": "Specific amber notice when prompt cache_control had to be stripped",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "notice.heal.strip_reply_prefill": {
+      "message": "تم استبعاد التعبئة المسبقة للرد لأن هذا النموذج لا يدعمها.",
+      "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
@@ -3543,23 +3557,9 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "notice.heal.strip_system_role": {
-      "message": "دُمجت تعليمات النظام في الرسالة الأولى لهذا النموذج.",
-      "context": "Specific amber notice when system role was merged into user message",
-      "tone": "calm_editorial",
-      "max_chars": 120,
-      "placeholders": {}
-    },
-    "notice.heal.strip_temperature": {
-      "message": "تم استبعاد درجة الحرارة لهذا النموذج.",
-      "context": "Specific amber notice when temperature was omitted",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
-    "notice.heal.thinking_budget_fallback": {
-      "message": "تم تحويل التفكير إلى ميزانية رموز لهذا النموذج.",
-      "context": "Specific amber notice when thinking level fell back to token budget",
+    "notice.heal.strip_thought_signatures": {
+      "message": "تم استبعاد توقيعات التفكير السابقة لهذا النموذج.",
+      "context": "Specific amber notice when opaque thought signatures had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
