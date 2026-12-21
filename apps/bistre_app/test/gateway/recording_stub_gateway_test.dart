@@ -533,4 +533,68 @@ void main() {
       await shell.dispose();
     },
   );
+
+  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
+    const winBounds = QuickAskWindowBounds(
+      x: 180,
+      y: 90,
+      width: 520,
+      height: 460,
+    );
+    expect((winBounds.x, winBounds.y), (180, 90));
+    final parsedWin = QuickAskWindowBounds.tryParseJson(
+      winBounds.toJsonString(),
+    );
+    expect(parsedWin, winBounds);
+    expect(parsedWin!.toHostMap(), <String, Object>{
+      'width': 520,
+      'height': 460,
+      'x': 180,
+      'y': 90,
+    });
+
+    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
+    final parsedWayland = QuickAskWindowBounds.tryParseJson(
+      waylandBounds.toJsonString(),
+    );
+    expect(parsedWayland, waylandBounds);
+    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
+    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
+    expect(
+      QuickAskWindowBounds.tryParseMap(<String, Object?>{
+        'width': 200,
+        'height': 200,
+      }),
+      isNull,
+    );
+
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"active"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: false, unsupported: false),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"refused"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: true, unsupported: false),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: false, unsupported: true),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+K","status":"refused"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      isNull,
+    );
+  });
 }

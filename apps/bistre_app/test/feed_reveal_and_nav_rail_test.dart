@@ -1,22 +1,34 @@
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/media_options_control.dart';
+import 'package:bistre_app/features/chat/composer/media_options_popover.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
+import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
+import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_font_picker_row.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/chat_fixtures.dart' show kSampleRawExchange;
 import 'support/shell_fixtures.dart' show buildNavRail;
 import 'support/shell_harness.dart';
 import 'support/studio_fixtures.dart' show tapVisible;
@@ -203,245 +215,328 @@ void main() {
     }
   });
 
-  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
-    const winBounds = QuickAskWindowBounds(
-      x: 180,
-      y: 90,
-      width: 520,
-      height: 460,
-    );
-    expect((winBounds.x, winBounds.y), (180, 90));
-    final parsedWin = QuickAskWindowBounds.tryParseJson(
-      winBounds.toJsonString(),
-    );
-    expect(parsedWin, winBounds);
-    expect(parsedWin!.toHostMap(), <String, Object>{
-      'width': 520,
-      'height': 460,
-      'x': 180,
-      'y': 90,
-    });
-
-    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
-    final parsedWayland = QuickAskWindowBounds.tryParseJson(
-      waylandBounds.toJsonString(),
-    );
-    expect(parsedWayland, waylandBounds);
-    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
-    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
-    expect(
-      QuickAskWindowBounds.tryParseMap(<String, Object?>{
-        'width': 200,
-        'height': 200,
-      }),
-      isNull,
-    );
-
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"active"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: true, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: true),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+K","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      isNull,
-    );
-  });
-
-  Future<(FolioController, BistreLocalizationController)> pumpQuickAsk(
-    WidgetTester tester, {
-    Future<({List<String> files, Uint8List? png})> Function()? onClipMedia,
-    Future<String?> Function()? onClipText,
-  }) async {
-    tester.view.physicalSize = const Size(480, 440);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final l10n = loadShellCatalogs();
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
-      translateKey: l10n.t,
-    );
-    addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('memory');
-    final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
-    await tester.pumpWidget(
-      BistreLocalizations(
-        controller: l10n,
-        child: BistreTheme(
-          data: theme,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: WidgetsApp(
-              color: theme.accentWax,
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
-                  PageRouteBuilder<T>(
-                    settings: s,
-                    pageBuilder: (ctx, _, _) => b(ctx),
+  testWidgets(
+    'Chat disclosures and popovers update expanded state on tap and Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        const usage = NodeUsageMeta(
+          modelId: 'test-chat-model',
+          inputTokens: 120,
+          outputTokens: 80,
+          costKnown: false,
+        );
+        final l10n = await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const UsageDetailsPill(
+                  usage: usage,
+                  summaryText: '200 tokens',
+                  spokenLabel: '200 tokens',
+                ),
+                const CostUnavailableButton(usage: usage),
+                InlineSourcesDrawer(
+                  sources: const <EngineGroundingSource>[
+                    EngineGroundingSource(
+                      nodeId: 'n1',
+                      title: 'Docs',
+                      url: 'https://example.com',
+                    ),
+                  ],
+                  onOpenLink: (_) {},
+                  onCopyLink: (_) {},
+                ),
+                MediaOptionsPopoverBody(
+                  info: const EngineModelCatalogInfo(
+                    writesImages: true,
+                    aspectRatios: <String>['1:1'],
+                    resolutions: <String>['1K'],
                   ),
-              home: QuickAskScreen(
-                controller: ctrl,
-                onReadClipboardAttachments: onClipMedia,
-                onReadClipboardText: onClipText,
-              ),
+                  value: const MediaOptions(),
+                  onChanged: (_) {},
+                ),
+              ],
             ),
           ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    return (ctrl, l10n);
-  }
+          size: const Size(900, 760),
+        );
 
-  testWidgets(
-    'QuickAskScreen never auto-reads clipboard and attaches on click',
-    (tester) async {
-      var clipboardReads = 0;
-      String? clipText = 'Snippet from clipboard';
-      final (_, l10n) = await pumpQuickAsk(
-        tester,
-        onClipMedia: () async {
-          clipboardReads++;
-          return (files: const <String>[], png: null);
-        },
-        onClipText: () async => clipText,
-      );
-      expect(clipboardReads, 0);
+        final sourcesBtn = find.descendant(
+          of: find.byType(InlineSourcesDrawer),
+          matching: find.byType(EngravedButton),
+        );
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isFalse,
+        );
+        await tester.tap(sourcesBtn);
+        await tester.pumpAndSettle();
+        expect(
+          _chatButtonFlags(tester, sourcesBtn).isExpanded,
+          Tristate.isTrue,
+        );
 
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 1);
-      final ed = tester.widget<EditableText>(find.byType(EditableText));
-      expect(ed.controller.text, 'Snippet from clipboard');
+        final moreBtn = find.byWidgetPredicate(
+          (w) =>
+              w is EngravedButton &&
+              w.label == l10n.t(L10nKey.chatMediaMoreOptions),
+        );
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(moreBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, moreBtn).isExpanded, Tristate.isTrue);
 
-      clipText = '';
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 2);
-      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
+        final usageBtn = find.descendant(
+          of: find.byType(UsageDetailsPill),
+          matching: find.byWidgetPredicate(
+            (w) => w is BistreInteractive && w.semanticsLabel == '200 tokens',
+          ),
+        );
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(usageBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, usageBtn).isExpanded, Tristate.isFalse);
+
+        final costBtn = find.descendant(
+          of: find.byType(CostUnavailableButton),
+          matching: find.byType(BistreIconButton),
+        );
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(costBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, costBtn).isExpanded, Tristate.isFalse);
+      } finally {
+        handle.dispose();
+      }
     },
   );
 
-  testWidgets('QuickAskScreen pins, escapes when unpinned, and hands off', (
+  testWidgets(
+    'MessageNavRail map trigger and ComposerNotice model picker update expanded state on Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway();
+        final chat = gw.seedThread(title: 'Recovery', updatedAtMs: 1000);
+        gw.seedNode(threadId: chat.id, role: 'user', content: 'Hello');
+        await withShell(tester, gw: gw, (shell) async {
+          await shell.controller.selectThread(chat.id);
+          gw.emit(
+            DiagnosticRaisedEvent(
+              threadId: chat.id,
+              key: 'diag.provider.rate_limited',
+              detailCode: 'http_429',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final nodes = <EngineNode>[
+            EngineNode(
+              id: 'n1',
+              threadId: chat.id,
+              role: 'user',
+              content: 'Hello',
+              createdAtMs: 1,
+            ),
+            EngineNode(
+              id: 'n2',
+              threadId: chat.id,
+              role: 'assistant',
+              content: 'Hi there',
+              createdAtMs: 2,
+            ),
+          ];
+          final l10n = await pumpFresh(
+            tester,
+            Stack(
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 680,
+                    child: ComposerNotice(controller: shell.controller),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: MessageNavRail(
+                    nodes: nodes,
+                    visible: true,
+                    onJumpTop: () {},
+                    onJumpPrev: () {},
+                    onJumpNext: () {},
+                    onJumpLatest: () {},
+                    onJumpToIndex: (_) {},
+                  ),
+                ),
+              ],
+            ),
+            size: const Size(1000, 720),
+          );
+
+          final mapBtn = iconButtonByLabel(l10n.t(L10nKey.chatNavMap));
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+          await tester.tap(mapBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, mapBtn).isExpanded, Tristate.isFalse);
+
+          final switchBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.chatFixSwitchModel),
+          );
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(switchBtn);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isTrue,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            _chatButtonFlags(tester, switchBtn).isExpanded,
+            Tristate.isFalse,
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets('TurnDetailsModal raw exchange folds expose expanded semantics', (
     tester,
   ) async {
-    final hostCalls = <(String, Map<String, Object?>?)>[];
-    BistreQuickAskHost.debugInvokeOverride = (method, args) async {
-      hostCalls.add((method, args));
-      return true;
-    };
-    addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
-    final (ctrl, _) = await pumpQuickAsk(tester);
+    final handle = tester.ensureSemantics();
+    try {
+      final gw = RecordingStubGateway()
+        ..on<EngineRawExchange?>('rawExchange', (_) => kSampleRawExchange);
+      await withShell(tester, gw: gw, (shell) async {
+        const node = EngineNode(
+          id: 'a1',
+          threadId: 't1',
+          role: 'assistant',
+          content: 'Reply',
+          createdAtMs: 10,
+          providerMetaJson: '{"request_id":"req-1"}',
+        );
+        final l10n = await pumpFresh(
+          tester,
+          TurnDetailsModal(
+            node: node,
+            controller: shell.controller,
+            onClose: () {},
+          ),
+          size: const Size(900, 760),
+        );
+        await tester.pumpAndSettle();
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
-    hostCalls.clear();
-
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.pin,
-      ),
-    );
-    await tester.pump();
-    expect(
-      hostCalls.any(
-        (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
-      ),
-      isTrue,
-    );
-    hostCalls.clear();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
-
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.exportIcon,
-      ),
-    );
-    await tester.pump();
-    expect(
-      hostCalls.any(
-        (c) =>
-            c.$1 == 'openInMainWindow' &&
-            c.$2?['threadId'] == ctrl.activeThread?.id,
-      ),
-      isTrue,
-    );
+        final reqBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawRequest));
+        final resBtn = iconButtonByLabel(l10n.t(L10nKey.chatTurnRawResponse));
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isFalse);
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isFalse);
+        await tester.tap(reqBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, reqBtn).isExpanded, Tristate.isTrue);
+        await tester.tap(resBtn);
+        await tester.pumpAndSettle();
+        expect(_chatButtonFlags(tester, resBtn).isExpanded, Tristate.isTrue);
+      });
+    } finally {
+      handle.dispose();
+    }
   });
 
   testWidgets(
-    'main window handoff selects exact thread and Linux settings shows unsupported notice',
+    'Settings font picker and provider icon row expose expanded semantics',
     (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
-      await withShell(tester, gw: gw, (s) async {
-        final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
-        await tester.pumpAndSettle();
-        BistreQuickAskHost.quickEntryUnsupported.value = true;
-        await tester.pumpAndSettle();
-        final unsupported = find.text(
-          s.t(L10nKey.shortcutsQuickEntryUnsupported),
-        );
-        await tester.scrollUntilVisible(
-          unsupported,
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(unsupported, findsOneWidget);
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          var fontOpen = false;
+          var iconOpen = false;
+          final filterCtrl = TextEditingController();
+          final filterFocus = FocusNode();
+          addTearDown(() {
+            filterCtrl.dispose();
+            filterFocus.dispose();
+          });
 
-        final quickThread = gw.seedThread(
-          title: 'Quick Question',
-          updatedAtMs: 2000,
-        );
-        gw.seedNode(
-          threadId: quickThread.id,
-          role: 'user',
-          content: 'Explain Rust Pin',
-        );
-        expect(ctrl.activeThread?.id, mainChat.id);
+          final l10n = await pumpFresh(
+            tester,
+            StatefulBuilder(
+              builder: (_, setState) => SingleChildScrollView(
+                child: Column(
+                  children: [
+                    AppearanceFontPickerRow(
+                      controller: shell.controller,
+                      isMono: false,
+                      open: fontOpen,
+                      filterCtrl: filterCtrl,
+                      filterFocus: filterFocus,
+                      filter: '',
+                      onToggleOpen: () => setState(() => fontOpen = !fontOpen),
+                      onFilterChanged: (_) {},
+                      onBrowse: () {},
+                    ),
+                    ProviderIconRow(
+                      searchFieldKey: const Key('provider_icon_search'),
+                      iconSlug: '',
+                      open: iconOpen,
+                      onToggle: () => setState(() => iconOpen = !iconOpen),
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(900, 760),
+          );
 
-        BistreQuickAskHost.handleHostCall(
-          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-            'threadId': quickThread.id,
-          }),
-        );
-        await tester.pumpAndSettle();
-        expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.activeThread?.id, quickThread.id);
-      });
+          final fontBtn = find.descendant(
+            of: find.byType(AppearanceFontPickerRow),
+            matching: find.byType(EngravedButton),
+          );
+          expect(
+            _chatButtonFlags(tester, fontBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(fontBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, fontBtn).isExpanded, Tristate.isTrue);
+
+          final iconBtn = find.byWidgetPredicate(
+            (w) =>
+                w is EngravedButton &&
+                w.label == l10n.t(L10nKey.providerIconChange),
+          );
+          expect(
+            _chatButtonFlags(tester, iconBtn).isExpanded,
+            Tristate.isFalse,
+          );
+          await tester.tap(iconBtn);
+          await tester.pumpAndSettle();
+          expect(_chatButtonFlags(tester, iconBtn).isExpanded, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
     },
   );
 }
@@ -527,4 +622,15 @@ void main() {
     special.id,
     <String>[nComp.id, nGoal.id, nWake.id, nAsk.id, nTool.id],
   );
+}
+
+SemanticsFlags _chatButtonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }

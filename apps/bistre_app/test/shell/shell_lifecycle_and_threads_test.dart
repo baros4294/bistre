@@ -4,9 +4,11 @@ import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -575,6 +577,51 @@ void main() {
           ctrl.notify();
           await t.pump();
         }
+      });
+    },
+  );
+
+  testWidgets(
+    'main window handoff selects exact thread and Linux settings shows unsupported notice',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
+      await withShell(tester, gw: gw, (s) async {
+        final ctrl = s.controller;
+        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        await tester.pumpAndSettle();
+        BistreQuickAskHost.quickEntryUnsupported.value = true;
+        await tester.pumpAndSettle();
+        final unsupported = find.text(
+          s.t(L10nKey.shortcutsQuickEntryUnsupported),
+        );
+        await tester.scrollUntilVisible(
+          unsupported,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(unsupported, findsOneWidget);
+
+        final quickThread = gw.seedThread(
+          title: 'Quick Question',
+          updatedAtMs: 2000,
+        );
+        gw.seedNode(
+          threadId: quickThread.id,
+          role: 'user',
+          content: 'Explain Rust Pin',
+        );
+        expect(ctrl.activeThread?.id, mainChat.id);
+
+        BistreQuickAskHost.handleHostCall(
+          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
+            'threadId': quickThread.id,
+          }),
+        );
+        await tester.pumpAndSettle();
+        expect(ctrl.settingsOpen, isFalse);
+        expect(ctrl.activeThread?.id, quickThread.id);
       });
     },
   );

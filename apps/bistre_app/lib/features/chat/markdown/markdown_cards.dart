@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
@@ -16,7 +16,8 @@ import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
-import 'markdown_code_card.dart' show buildMarkdownCardFrame;
+import 'markdown_code_card.dart'
+    show CopiedFeedbackMixin, buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 
@@ -42,16 +43,7 @@ class GfmTableCard extends StatefulWidget {
   State<GfmTableCard> createState() => _GfmTableCardState();
 }
 
-class _GfmTableCardState extends State<GfmTableCard> {
-  String _copiedMode = '';
-  Timer? _copiedTimer;
-
-  @override
-  void dispose() {
-    _copiedTimer?.cancel();
-    super.dispose();
-  }
-
+class _GfmTableCardState extends State<GfmTableCard> with CopiedFeedbackMixin {
   String _buildCsv() {
     String escape(String raw) {
       final cell = markdownToPlainText(raw);
@@ -70,11 +62,7 @@ class _GfmTableCardState extends State<GfmTableCard> {
 
   void _copy(String mode, String text) {
     widget.onCopy(text);
-    setState(() => _copiedMode = mode);
-    _copiedTimer?.cancel();
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copiedMode = '');
-    });
+    flashCopied(mode);
   }
 
   @override
@@ -121,6 +109,21 @@ class _GfmTableCardState extends State<GfmTableCard> {
       ),
     );
 
+    Widget copyBtn(
+      String mode,
+      BistreUiIcon icon,
+      L10nKey label,
+      String Function() text,
+    ) => BistreIconButton(
+      icon: copiedTag == mode ? BistreUiIcon.check : icon,
+      size: 13,
+      dimension: 28,
+      semanticsLabel: l10n.t(
+        copiedTag == mode ? L10nKey.chatActionCopied : label,
+      ),
+      onPressed: () => _copy(mode, text()),
+    );
+
     return buildMarkdownCardFrame(
       theme,
       children: [
@@ -133,27 +136,17 @@ class _GfmTableCardState extends State<GfmTableCard> {
                 children: [
                   const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
                   const Spacer(),
-                  BistreIconButton(
-                    icon: _copiedMode == 'csv'
-                        ? BistreUiIcon.check
-                        : BistreUiIcon.exportIcon,
-                    size: 13,
-                    dimension: 28,
-                    semanticsLabel: _copiedMode == 'csv'
-                        ? l10n.t(L10nKey.chatActionCopied)
-                        : l10n.t(L10nKey.chatTableCopyCsv),
-                    onPressed: () => _copy('csv', _buildCsv()),
+                  copyBtn(
+                    'csv',
+                    BistreUiIcon.exportIcon,
+                    L10nKey.chatTableCopyCsv,
+                    _buildCsv,
                   ),
-                  BistreIconButton(
-                    icon: _copiedMode == 'md'
-                        ? BistreUiIcon.check
-                        : BistreUiIcon.copy,
-                    size: 13,
-                    dimension: 28,
-                    semanticsLabel: _copiedMode == 'md'
-                        ? l10n.t(L10nKey.chatActionCopied)
-                        : l10n.t(L10nKey.chatTableCopyMd),
-                    onPressed: () => _copy('md', widget.rawMarkdown),
+                  copyBtn(
+                    'md',
+                    BistreUiIcon.copy,
+                    L10nKey.chatTableCopyMd,
+                    () => widget.rawMarkdown,
                   ),
                 ],
               ),
@@ -376,6 +369,7 @@ class InlineRichTextState extends State<InlineRichText> {
   }
 
   ValueChanged<String>? _onOpenLink;
+  BistreLocalizationController? _l10n;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
@@ -559,10 +553,12 @@ class InlineRichTextState extends State<InlineRichText> {
         case MdInlineMath(:final latex, :final raw):
           if (rendersMath) {
             final rendered = MathFolioView.renderInlineUnicode(latex);
-            final isolated = isRtl ? '\u2066$rendered\u2069' : rendered;
             spans.add(
               TextSpan(
-                text: isolated,
+                text: isRtl ? '\u2066$rendered\u2069' : rendered,
+                semanticsLabel: _l10n == null
+                    ? null
+                    : MathFolioView.renderInlineSpoken(latex, _l10n!),
                 style: currentStyle.copyWith(
                   fontFamily: MathFontGate.family,
                   color: inLink ? theme.accentBrass : theme.inkPrimary,
@@ -572,9 +568,7 @@ class InlineRichTextState extends State<InlineRichText> {
           } else {
             spans.add(TextSpan(text: raw, style: currentStyle));
           }
-        case MdSubscript(:final text):
-          addScript(text);
-        case MdSuperscript(:final text):
+        case MdSubscript(:final text) || MdSuperscript(:final text):
           addScript(text);
       }
     }
@@ -584,6 +578,7 @@ class InlineRichTextState extends State<InlineRichText> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    _l10n = BistreLocalizations.maybeOf(context);
     final rendersMath = MdDisplay.rendersMath(context);
     _onOpenLink = MdDisplay.linkOpener(context);
     final rawRefs = MdDisplay.refsOf(context);
@@ -595,6 +590,7 @@ class InlineRichTextState extends State<InlineRichText> {
       rendersMath,
       refs,
       isRtl,
+      _l10n?.activeLocale,
       theme.accentBrass,
       theme.bgSurface,
       theme.inkPrimary,
@@ -617,6 +613,10 @@ class InlineRichTextState extends State<InlineRichText> {
         textAlign: widget.textAlign,
       );
     }
-    return Text.rich(_cachedSpan!, textAlign: widget.textAlign);
+    return Text.rich(
+      _cachedSpan!,
+      key: ValueKey<String?>(_l10n?.activeLocale),
+      textAlign: widget.textAlign,
+    );
   }
 }

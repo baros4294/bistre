@@ -3,11 +3,18 @@ import 'dart:convert';
 
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -521,6 +528,109 @@ void main() {
     c.dispose();
     await gw.shutdown();
   });
+
+  testWidgets(
+    'QuickAskScreen never auto-reads clipboard, attaches on click, pins, escapes, and hands off',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 440);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final hostCalls = <(String, Map<String, Object?>?)>[];
+      BistreQuickAskHost.debugInvokeOverride = (method, args) async {
+        hostCalls.add((method, args));
+        return true;
+      };
+      addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
+      var clipboardReads = 0;
+      String? clipText = 'Snippet from clipboard';
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+        translateKey: l10n.t,
+      );
+      addTearDown(ctrl.dispose);
+      await ctrl.bootstrap('memory');
+      final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
+      await tester.pumpWidget(
+        BistreLocalizations(
+          controller: l10n,
+          child: BistreTheme(
+            data: theme,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: WidgetsApp(
+                color: theme.accentWax,
+                debugShowCheckedModeBanner: false,
+                pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
+                    PageRouteBuilder<T>(
+                      settings: s,
+                      pageBuilder: (ctx, _, _) => b(ctx),
+                    ),
+                home: QuickAskScreen(
+                  controller: ctrl,
+                  onReadClipboardAttachments: () async {
+                    clipboardReads++;
+                    return (files: const <String>[], png: null);
+                  },
+                  onReadClipboardText: () async => clipText,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder iconBtn(BistreUiIcon icon) => find.byWidgetPredicate(
+        (w) => w is BistreIconButton && w.icon == icon,
+      );
+
+      expect(clipboardReads, 0);
+      await tester.tap(iconBtn(BistreUiIcon.paperclip));
+      await tester.pumpAndSettle();
+      expect(clipboardReads, 1);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'Snippet from clipboard',
+      );
+      clipText = '';
+      await tester.tap(iconBtn(BistreUiIcon.paperclip));
+      await tester.pumpAndSettle();
+      expect(clipboardReads, 2);
+      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
+      hostCalls.clear();
+
+      await tester.tap(iconBtn(BistreUiIcon.pin));
+      await tester.pump();
+      expect(
+        hostCalls.any(
+          (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
+        ),
+        isTrue,
+      );
+      hostCalls.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
+
+      await tester.tap(iconBtn(BistreUiIcon.exportIcon));
+      await tester.pump();
+      expect(
+        hostCalls.any(
+          (c) =>
+              c.$1 == 'openInMainWindow' &&
+              c.$2?['threadId'] == ctrl.activeThread?.id,
+        ),
+        isTrue,
+      );
+    },
+  );
 }
 
 class _CountingFolioController extends FolioController {
