@@ -38,14 +38,21 @@ mixin FolioCatalogMixin on FolioControllerBase {
             ? apiKey.trim()
             : null,
       );
-      catalog.providers = await gateway.listProviders();
-      replaceSettings(await gateway.loadSettings());
-      session.lastDiagnosticKey = null;
-      showToast(L10nKey.toastProviderAdded);
-      notify();
-      if (created.hasApiKey) unawaited(_maybeAutoFetchModels(created.id));
+      await _finishProviderAdded(created, reloadSettings: true);
       return created;
     }, null);
+  }
+
+  Future<void> _finishProviderAdded(
+    EngineProvider created, {
+    bool reloadSettings = false,
+  }) async {
+    catalog.providers = await gateway.listProviders();
+    if (reloadSettings) replaceSettings(await gateway.loadSettings());
+    session.lastDiagnosticKey = null;
+    showToast(L10nKey.toastProviderAdded);
+    notify();
+    if (created.hasApiKey) unawaited(_maybeAutoFetchModels(created.id));
   }
 
   /// Copies [provider]'s share code; core leaves the key out unless [includeApiKey].
@@ -66,11 +73,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     if (code.trim().isEmpty) return null;
     return guardValue<EngineProvider?>(() async {
       final created = await gateway.importProviderShareCode(code.trim());
-      catalog.providers = await gateway.listProviders();
-      session.lastDiagnosticKey = null;
-      showToast(L10nKey.toastProviderAdded);
-      notify();
-      if (created.hasApiKey) unawaited(_maybeAutoFetchModels(created.id));
+      await _finishProviderAdded(created);
       return created;
     }, null);
   }
@@ -164,7 +167,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   /// [forOpenChat]: picked in the chat's model picker, so it becomes that chat's own model
   /// without mutating the global default model (Settings > Default models).
-  Future<void> setActiveProviderAndModel(
+  Future<bool> setActiveProviderAndModel(
     String providerId,
     String modelId, {
     bool forOpenChat = false,
@@ -172,17 +175,19 @@ mixin FolioCatalogMixin on FolioControllerBase {
     try {
       final cleanModel = modelId.trim();
       final active = threadStore.activeThread;
-      if (forOpenChat && active != null) {
+      if (forOpenChat) {
+        if (active == null) return false;
         final updated = await gateway.updateThread(
           threadId: active.id,
           providerIdOverride: providerId,
           modelIdOverride: cleanModel,
         );
+        if (session.disposed) return false;
         _replaceThread(updated);
-        session.lastDiagnosticKey = null;
+        session.clearDiagnosticFor(active.id);
         showToast(L10nKey.toastSettingsSaved);
         notify();
-        return;
+        return true;
       }
       if (cleanModel.isNotEmpty) {
         await gateway.updateProvider(
@@ -216,8 +221,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
       session.lastDiagnosticKey = null;
       showToast(L10nKey.toastSettingsSaved);
       notify();
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     }
   }
 
@@ -462,22 +469,16 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
     final ext = _extensionOf(attachment.name);
-    final outcome = await BistreFileTransferHost.saveFileWith(
+    await _saveFileWithOutcome(
       title: title,
       defaultName: attachment.name,
       filterLabel: ext.isEmpty ? attachment.name : ext.toUpperCase(),
       filterSpec: ext.isEmpty ? '*.*' : '*.$ext',
-      writeToPath: (dest) async {
-        try {
-          await File(attachment.path).copy(dest);
-          return true;
-        } on FileSystemException catch (e) {
-          noteNonFatal('save_copy', e);
-          return false;
-        }
-      },
+      op: 'save_copy',
+      write: (dest) => File(attachment.path).copy(dest),
+      okKey: L10nKey.viewerSaved,
+      okTone: ToastTone.ok,
     );
-    _reportSaveOutcome(outcome, L10nKey.viewerSaved, okTone: ToastTone.ok);
   }
 
   /// A sound or video plays in the app on Windows, Linux, and Android.
@@ -535,12 +536,32 @@ mixin FolioCatalogMixin on FolioControllerBase {
     }
   }
 
-  void _reportSaveOutcome(
-    SaveFileResult outcome,
-    L10nKey okKey, {
+  Future<void> _saveFileWithOutcome({
+    required String title,
+    required String defaultName,
+    required String filterLabel,
+    required String filterSpec,
+    required String op,
+    required Future<Object?> Function(String path) write,
+    required L10nKey okKey,
     ToastTone okTone = ToastTone.info,
     String? failDiag,
-  }) {
+  }) async {
+    final outcome = await BistreFileTransferHost.saveFileWith(
+      title: title,
+      defaultName: defaultName,
+      filterLabel: filterLabel,
+      filterSpec: filterSpec,
+      writeToPath: (path) async {
+        try {
+          await write(path);
+          return true;
+        } on FileSystemException catch (e) {
+          noteNonFatal(op, e);
+          return false;
+        }
+      },
+    );
     switch (outcome) {
       case SaveFileResult.saved:
         showToast(okKey, tone: okTone);
@@ -566,22 +587,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
       await copyText(code);
       return;
     }
-    final outcome = await BistreFileTransferHost.saveFileWith(
+    await _saveFileWithOutcome(
       title: saveTitle,
       defaultName: 'snippet.$ext',
       filterLabel: saveTitle,
       filterSpec: '*.$ext',
-      writeToPath: (path) async {
-        try {
-          await File(path).writeAsString(code, flush: true);
-          return true;
-        } on FileSystemException catch (e) {
-          noteNonFatal('save_code_block', e);
-          return false;
-        }
-      },
+      op: 'save_code_block',
+      write: (path) => File(path).writeAsString(code, flush: true),
+      okKey: L10nKey.toastSettingsSaved,
     );
-    _reportSaveOutcome(outcome, L10nKey.toastSettingsSaved);
   }
 
   Future<String?> exportActiveThread(String format) async {
@@ -622,24 +636,14 @@ mixin FolioCatalogMixin on FolioControllerBase {
       await copyExportedThreadToClipboard(content, format);
       return;
     }
-    final outcome = await BistreFileTransferHost.saveFileWith(
+    await _saveFileWithOutcome(
       title: saveTitle,
       defaultName: defaultName,
       filterLabel: format == 'json' ? 'JSON' : 'Markdown',
       filterSpec: '*.$ext',
-      writeToPath: (chosen) async {
-        try {
-          await File(chosen).writeAsString(content);
-          return true;
-        } on FileSystemException catch (e) {
-          noteNonFatal('export_active_thread', e);
-          return false;
-        }
-      },
-    );
-    _reportSaveOutcome(
-      outcome,
-      L10nKey.toastExported,
+      op: 'export_active_thread',
+      write: (chosen) => File(chosen).writeAsString(content),
+      okKey: L10nKey.toastExported,
       failDiag: 'diag.export.failed',
     );
   }
