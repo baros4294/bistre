@@ -943,6 +943,8 @@ fn hydrate_run_chunks(conn: &Connection, run: &mut AgentRunRecord) -> BistreResu
 #[path = "harness_records.rs"]
 mod records;
 
+pub(crate) use records::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
+
 #[cfg(test)]
 #[path = "tests/harness_tests.rs"]
 mod spill_tests;
