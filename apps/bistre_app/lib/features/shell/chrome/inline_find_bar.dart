@@ -120,6 +120,7 @@ class InlineFindBar extends StatelessWidget {
               ),
               InkChip(
                 label: l10n.t(L10nKey.chatSearchAllScope),
+                tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
                 selected: false,
                 onSelected: onOpenGlobalSearch,
               ),
