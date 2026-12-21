@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -130,16 +131,14 @@ class FolioChatActionState {
   EngineThreadGoal? goal;
   bool? threadPersistentOverride;
   String sideQuestion = '';
-  String? sideAnswer;
-  bool sideBusy = false;
+  String? sideAnswer, lastDiagnosticDetail;
+  bool sideBusy = false, dictationPaused = false, liveVoiceHandsFree = false;
+  bool androidKeepReadyInBackground = false;
   final Set<String> generatingTitleThreads = <String>{};
   final List<String> uiLogEntries = <String>[];
-  String? lastDiagnosticDetail;
   List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
-  bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool liveVoiceHandsFree = false, androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
   AndroidAccessibilityStatus androidAccessibilityStatus =
@@ -220,15 +219,12 @@ final Set<String> kVolatilePortableMetaKeys =
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(raw);
+    final scrubbed = _scrubPortableMetaValue(jsonDecode(raw));
+    return scrubbed == null ? null : jsonEncode(scrubbed);
   } on FormatException {
     return null;
   }
-  final scrubbed = _scrubPortableMetaValue(decoded);
-  if (scrubbed == null) return null;
-  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
@@ -288,19 +284,33 @@ Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
-  if (!copy.containsKey('provider_meta_json')) return copy;
-  final rawMeta = copy['provider_meta_json'];
-  if (rawMeta is String) {
-    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
-  } else if (rawMeta is Map<String, dynamic>) {
-    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
+  if (copy.containsKey('provider_meta_json')) {
+    copy['provider_meta_json'] = switch (copy['provider_meta_json']) {
+      final String s => sanitizePortableMetaJson(s),
+      final Map<String, dynamic> m => _scrubPortableMetaValue(m),
+      final other => other,
+    };
   }
   return copy;
 }
 
-/// Builds a safe default filename for a thread export in [format] (`json` or `md`).
+/// File extension for a thread export [format] (`markdown`, `html`, or `json`).
+String exportFileExtension(String format) => switch (format.toLowerCase()) {
+  'json' => 'json',
+  'html' => 'html',
+  _ => 'md',
+};
+
+/// Localized file dialog filter label key for a thread export [format].
+L10nKey exportFileFilterKey(String format) => switch (format.toLowerCase()) {
+  'json' => L10nKey.fileFilterJson,
+  'html' => L10nKey.fileFilterHtml,
+  _ => L10nKey.fileFilterMarkdown,
+};
+
+/// Builds a safe default filename for a thread export in [format] (`markdown`, `html`, or `json`).
 String defaultExportFileName(String? title, String format) {
-  final ext = format == 'json' ? 'json' : 'md';
+  final ext = exportFileExtension(format);
   final safeTitle = (title ?? 'bistre-chat')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
       .trim()

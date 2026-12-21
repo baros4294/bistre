@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/prompt_template_variables.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -665,5 +667,37 @@ void main() {
         }
       }
     });
+  });
+
+  test('extractPromptVariables and renderPromptTemplate handle defaults', () {
+    const body =
+        'Explain {{topic}} to {{audience|general readers}} about {{ topic }}.';
+    final vars = extractPromptVariables(body);
+    expect(vars.map((v) => v.name).toList(), <String>['topic', 'audience']);
+    expect(vars[0].defaultValue, isEmpty);
+    expect(vars[1].defaultValue, 'general readers');
+    expect(
+      renderPromptTemplate(body, const <String, String>{'topic': 'SQLite'}),
+      'Explain SQLite to general readers about SQLite.',
+    );
+    expect(
+      renderPromptTemplate(body, const <String, String>{
+        'topic': 'WAL',
+        'audience': 'engineers',
+      }),
+      'Explain WAL to engineers about WAL.',
+    );
+    expect(extractPromptVariables('Plain prompt without vars'), isEmpty);
+    const sample = EnginePromptTemplate(
+      id: 'p1',
+      title: 'Architecture Review',
+      body: 'Audit lock contention and tail latency',
+      tags: <String>['rust', 'perf'],
+    );
+    expect(promptMatchesQuery(sample, ''), isTrue);
+    expect(promptMatchesQuery(sample, 'arch'), isTrue);
+    expect(promptMatchesQuery(sample, 'rust'), isTrue);
+    expect(promptMatchesQuery(sample, 'latency'), isTrue);
+    expect(promptMatchesQuery(sample, 'python'), isFalse);
   });
 }
