@@ -6,6 +6,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
@@ -85,7 +86,7 @@ void main() {
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
-          await openSettingsTab(t, c, SettingsTab.agent);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.settingsAgentMcpRegistryOpen),
@@ -218,35 +219,30 @@ void main() {
           ),
         );
         String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
+        const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final label in <String>[
-          lbl(
-            L10nKey.providerKeyRemove,
-            'label',
-            s.t(L10nKey.providerKeyPrimaryBadge),
-          ),
+        for (final label in [
+          lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.agent);
-        for (final label in <String>[
-          lbl(L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
-          lbl(L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
-          lbl(L10nKey.memoryPin, 'content', 'Unpinned note'),
-          lbl(L10nKey.memoryUnpin, 'content', 'Pinned note'),
-          lbl(L10nKey.memoryDelete, 'content', 'Unpinned note'),
-          lbl(L10nKey.automationsDelete, 'name', 'Morning brief'),
+        for (final (sec, k, p, v) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          ('mcp', L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
+          ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          final btn = iconButtonByLabel(label);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
           lbl(
             L10nKey.settingsStorageDeleteFile,
@@ -477,7 +473,7 @@ void main() {
         final inputKey = find.byKey(
           const ValueKey<String>('mcp_import_json_input'),
         );
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final openBtn = find.widgetWithText(
           EngravedButton,
           s.t(L10nKey.settingsAgentImportMcpJson),
@@ -631,4 +627,75 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'Settings > Agent shows inline MCP discovery error with Retry and redacted Copy details without mutating chat diagnostics',
+    (t) async {
+      final gw = _ScriptedMcpGateway();
+      final writes = mockClipboard(t);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        Finder btn(L10nKey k, [Finder? of]) => of == null
+            ? find.widgetWithText(EngravedButton, s.t(k))
+            : _in(of, find.widgetWithText(EngravedButton, s.t(k)));
+        await ctrl.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'mcp_docs',
+            name: 'Docs MCP',
+            transport: 'http',
+            url: 'https://user:pass@mcp.example.invalid/rpc',
+          ),
+        );
+        ctrl.session.setDiagnosticFor(null, 'diag.provider.rate_limited');
+        ctrl.notify();
+        ctrl.openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
+        await t.pumpAndSettle();
+        final discover = btn(L10nKey.settingsAgentMcpDiscover);
+        await t.scrollUntilVisible(
+          discover,
+          300,
+          scrollable: _in(
+            find.byType(AgentToolsSettingsView),
+            find.byType(Scrollable),
+          ).first,
+        );
+        await t.tap(discover);
+        await t.pump();
+        final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));
+        expect(errBox, findsOneWidget);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+        final copy = btn(L10nKey.chatFixCopyDetails, errBox);
+        await t.ensureVisible(copy);
+        await t.tap(copy);
+        await t.pump();
+        expect(writes.last, contains('diagnostic=diag.mcp.request_failed'));
+        expect(writes.last, contains('[REDACTED]'));
+        expect(writes.last, isNot(contains('sk-proj-secret1234567890')));
+        expect(writes.last, isNot(contains('user:pass@')));
+        gw.failNextDiscover = false;
+        await t.tap(btn(L10nKey.settingsAgentMcpRetry, errBox));
+        await t.pump();
+        expect(gw.discoverCalls, 2);
+        expect(errBox, findsNothing);
+        expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+      });
+    },
+  );
+}
+
+class _ScriptedMcpGateway extends RecordingStubGateway {
+  _ScriptedMcpGateway() : super(seedConnectedOpenAi: true);
+  int discoverCalls = 0;
+  bool failNextDiscover = true;
+  @override
+  Future<EngineMcpDiscoveryReport> discoverMcpServer(
+    EngineMcpServerConfig server,
+  ) async => (++discoverCalls > 0 && failNextDiscover)
+      ? throw StateError(
+          'diag.mcp.request_failed (mcp_http_502;reason=bad_gateway bearer sk-proj-secret1234567890)',
+        )
+      : const EngineMcpDiscoveryReport(
+          negotiatedProtocol: '2026-07-28',
+          toolNames: <String>['search_docs'],
+        );
 }

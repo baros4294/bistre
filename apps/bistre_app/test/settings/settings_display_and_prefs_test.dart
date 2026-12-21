@@ -211,7 +211,12 @@ void main() {
         );
         expect(c.uiPrefs.showUserTimestamp, isFalse);
 
-        await openSettingsTab(t, c, SettingsTab.appearance);
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        );
         await tapScrolled(
           t,
           find.bySemanticsLabel(s.t(L10nKey.shortcutSidebar)),
@@ -228,6 +233,12 @@ void main() {
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.shortcutFor('sidebar'), 'F6');
 
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
+        );
         final night = f(L10nKey.settingsAppearancePresetNightBlue);
         await scrollSettingsTo(t, night);
         for (final k in kAllAppearancePresetKeys) {
@@ -253,7 +264,7 @@ void main() {
         s.l10n.setLocale('en');
         t.platformDispatcher.textScaleFactorTestValue = 1.0;
         t.view.physicalSize = const Size(1280, 820);
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
@@ -566,9 +577,21 @@ void main() {
           _quillWithLabel(s.t(L10nKey.settingsAppearanceFontSize)),
           findsOneWidget,
         );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'profile',
+        );
         expect(
           _quillWithLabel(s.t(L10nKey.settingsProfileName)),
           findsOneWidget,
+        );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
         );
 
         final hexInput = _quillWithLabel(
