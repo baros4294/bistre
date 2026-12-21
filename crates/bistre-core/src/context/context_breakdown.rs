@@ -27,6 +27,10 @@ pub enum ContextCategoryKind {
     /// The chat's project instructions.
     ProjectInstructions,
     WorkspaceInstructions,
+    SkillsIndex,
+    LoadedSkills,
+    SavedMemory,
+    WorkspaceRules,
     Attachments,
     Draft,
     /// Deferred MCP schemas: loaded on demand, never part of the total.
@@ -42,6 +46,10 @@ impl ContextCategoryKind {
             Self::SystemPrompt => "system_prompt",
             Self::ProjectInstructions => "project_instructions",
             Self::WorkspaceInstructions => "workspace_instructions",
+            Self::SkillsIndex => "skills_index",
+            Self::LoadedSkills => "loaded_skills",
+            Self::SavedMemory => "saved_memory",
+            Self::WorkspaceRules => "workspace_rules",
             Self::Attachments => "attachments",
             Self::Draft => "draft",
             Self::DeferredMcpTools => "deferred_mcp_tools",
@@ -87,6 +95,9 @@ pub struct ContextBreakdown {
     /// Estimated pre-send cost of the next request in micro-USD, when model rates are known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimated_request_cost_micros: Option<MoneyMicros>,
+    /// Prompt cache hit percentage (`0..=100`) observed on the most recent assistant turn.
+    #[serde(default)]
+    pub prompt_cache_hit_pct: Option<u8>,
 }
 
 impl ContextBreakdown {
@@ -96,7 +107,7 @@ impl ContextBreakdown {
         self.categories
             .iter()
             .filter(|c| c.sent)
-            .fold(0_u64, |acc, c| acc.saturating_add(c.tokens))
+            .fold(0_u64, |a, c| a.saturating_add(c.tokens))
     }
 
     /// Tokens of one category (0 when the row is absent).
@@ -163,35 +174,26 @@ pub(crate) fn load_thread_and_assistant(
 fn assemble_categories(
     history: &[NodeRecord],
     model_ref: Option<&str>,
-    prompt_tokens: (u64, u64, u64),
+    prompts: (u64, u64, u64),
     tools: &ToolRows,
     att: (u64, u32),
     draft: &str,
 ) -> Vec<ContextCategory> {
     use ContextCategoryKind as K;
-    let msg_tokens = compaction::estimate_branch_tokens_for_model("", history, model_ref);
-    let msg_count = u32::try_from(history.len()).unwrap_or(u32::MAX);
-    let draft_tokens = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
+    let msgs = compaction::estimate_branch_tokens_for_model("", history, model_ref);
+    let turns = u32::try_from(history.len()).unwrap_or(u32::MAX);
+    let draft_t = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
+    let (bi, ms, df) = (tools.built_in, tools.mcp_sent, tools.deferred);
     crate::context::cost::build_categories(&[
-        (K::Messages, msg_tokens, Some(msg_count), true),
-        (
-            K::BuiltInTools,
-            tools.built_in.0,
-            Some(tools.built_in.1),
-            true,
-        ),
-        (K::McpTools, tools.mcp_sent.0, Some(tools.mcp_sent.1), true),
-        (K::SystemPrompt, prompt_tokens.0, None, true),
-        (K::ProjectInstructions, prompt_tokens.1, None, true),
-        (K::WorkspaceInstructions, prompt_tokens.2, None, true),
+        (K::Messages, msgs, Some(turns), true),
+        (K::BuiltInTools, bi.0, Some(bi.1), true),
+        (K::McpTools, ms.0, Some(ms.1), true),
+        (K::SystemPrompt, prompts.0, None, true),
+        (K::ProjectInstructions, prompts.1, None, true),
+        (K::WorkspaceInstructions, prompts.2, None, true),
         (K::Attachments, att.0, Some(att.1), true),
-        (K::Draft, draft_tokens, None, true),
-        (
-            K::DeferredMcpTools,
-            tools.deferred.0,
-            Some(tools.deferred.1),
-            false,
-        ),
+        (K::Draft, draft_t, None, true),
+        (K::DeferredMcpTools, df.0, Some(df.1), false),
     ])
 }
 
@@ -206,71 +208,97 @@ pub(crate) fn branch_context_breakdown(
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
     let (settings, thread, assistant) = load_thread_and_assistant(storage, thread_id)?;
-    let base_prompt = thread.system_prompt_override.clone().unwrap_or_else(|| {
-        assistant
-            .as_ref()
-            .map_or_else(String::new, |a| a.system_prompt.clone())
-    });
+    let asst = assistant.as_ref();
+    let base_prompt = thread
+        .system_prompt_override
+        .clone()
+        .unwrap_or_else(|| asst.map_or_else(String::new, |a| a.system_prompt.clone()));
     let defaults = crate::provider_prefs::load_default_models(storage);
     let provider_id = first_non_empty([
         thread.provider_id_override.as_deref(),
-        assistant.as_ref().map(|a| a.default_provider_id.as_str()),
-        Some(defaults.global_provider_id.as_str()),
-        Some(settings.active_provider_id.as_str()),
+        asst.map(|a| a.default_provider_id.as_str()),
+        Some(&defaults.global_provider_id),
+        Some(&settings.active_provider_id),
     ]);
     let model = first_non_empty([
         thread.model_id_override.as_deref(),
-        assistant.as_ref().map(|a| a.default_model_id.as_str()),
-        Some(defaults.global_model_id.as_str()),
-        Some(settings.active_model_id.as_str()),
+        asst.map(|a| a.default_model_id.as_str()),
+        Some(&defaults.global_model_id),
+        Some(&settings.active_model_id),
     ]);
-    let model_ref = model.as_deref();
-    let rates = model_ref.and_then(rates_for);
-    let limit_tokens = model_ref.and_then(|m| {
-        crate::context::cost::context_limit(storage, provider_id.as_deref(), m, rates.as_ref())
-    });
+    let (m_ref, pid) = (model.as_deref(), provider_id.as_deref());
+    let rates = m_ref.and_then(rates_for);
+    let limit_tokens =
+        m_ref.and_then(|m| crate::context::cost::context_limit(storage, pid, m, rates.as_ref()));
     let base_prompt =
         crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
-    // The same builder the run uses: projected history and the effective system prompt.
     let (history, _mode, effective_prompt) =
         crate::engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
-    let system_tokens = compaction::estimate_tokens_for_model(&base_prompt, model_ref);
-    let project_tokens = crate::projects::project_instructions(storage, thread_id)?
-        .map_or(0, |block| {
-            compaction::estimate_tokens_for_model(&block, model_ref)
-        });
-    let workspace_tokens = compaction::estimate_tokens_for_model(&effective_prompt, model_ref)
-        .saturating_sub(system_tokens)
-        .saturating_sub(project_tokens);
-    let tools = tool_rows(storage, &thread, &history, model_ref)?;
+    let sys_t = compaction::estimate_tokens_for_model(&base_prompt, m_ref);
+    let proj_t = crate::projects::project_instructions(storage, thread_id)?
+        .map_or(0, |b| compaction::estimate_tokens_for_model(&b, m_ref));
+    let ws_t = compaction::estimate_tokens_for_model(&effective_prompt, m_ref)
+        .saturating_sub(sys_t)
+        .saturating_sub(proj_t);
+    let tools = tool_rows(storage, &thread, &history, m_ref)?;
     let categories = assemble_categories(
         &history,
-        model_ref,
-        (system_tokens, project_tokens, workspace_tokens),
+        m_ref,
+        (sys_t, proj_t, ws_t),
         &tools,
         attachment_totals(&history, data_dir),
         draft,
     );
-    let reserve = u64::from(compaction::auto_compact_reserve_percent(
+    let res = u64::from(compaction::auto_compact_reserve_percent(
         settings.auto_compact_at_percent,
     ));
-    let reserve_tokens = limit_tokens.map_or(0, |limit| limit.saturating_mul(reserve) / 100);
+    let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
     let total_sent = categories.iter().filter(|c| c.sent).map(|c| c.tokens).sum();
+    let est = crate::context::cost::estimate_request_cost(
+        storage,
+        thread_id,
+        pid,
+        rates.as_ref(),
+        total_sent,
+        tools.tools_enabled,
+    )?;
     Ok(ContextBreakdown {
-        estimated_request_cost_micros: crate::context::cost::estimate_request_cost(
-            storage,
-            thread_id,
-            provider_id.as_deref(),
-            rates.as_ref(),
-            total_sent,
-            tools.tools_enabled,
-        )?,
+        estimated_request_cost_micros: est,
         categories,
         limit_tokens,
         reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
+        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
     })
+}
+
+fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
+    let last_asst = history
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
+    let Ok(meta) = serde_json::from_str::<Value>(last_asst.provider_meta_json.as_deref()?) else {
+        return None;
+    };
+    let usage = meta.get("usage")?;
+    let input = usage
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cached = usage
+        .get("cached_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let total_in = input.saturating_add(cached);
+    if total_in == 0 {
+        return None;
+    }
+    let pct = cached.saturating_mul(100) / total_in;
+    match u8::try_from(pct.min(100)) {
+        Ok(v) => Some(v),
+        Err(_) => None,
+    }
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.

@@ -1,4 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
@@ -6,6 +11,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 /// `just perf` streaming probe (Spec 11 §5): streams an ~87 KB code fence into a seeded chat in
 /// 16 ms delta batches and reports build + layout + paint time per frame (p50/p95).
@@ -32,6 +39,167 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  testWidgets(
+    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    (tester) async {
+      final first = Completer<EngineContextBreakdown>();
+      final second = Completer<EngineContextBreakdown>();
+      final seen = <String>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
+          final draft = (call.named['draft'] as String?) ?? '';
+          if (draft.isEmpty) {
+            return const EngineContextBreakdown(
+              totalSent: 500,
+              limitTokens: 100000,
+            );
+          }
+          seen.add(draft);
+          if (draft == 'first') return first.future;
+          if (draft == 'second') return second.future;
+          return const EngineContextBreakdown(
+            totalSent: 700,
+            limitTokens: 100000,
+          );
+        });
+      await seedConversation(gw, title: 'Draft Cost', messages: 1);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      final focus = FocusNode();
+      addTearDown(() async {
+        focus.dispose();
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
+      await pumpFresh(
+        tester,
+        FolioComposer(controller: ctrl, focusNode: focus),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'ignored');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(input, 'first');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seen, const <String>['first']);
+      await tester.enterText(input, 'second');
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(seen, const <String>['first', 'second']);
+      second.complete(
+        const EngineContextBreakdown(
+          totalSent: 900,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 9000,
+        ),
+      );
+      await pumpFrames(tester);
+      first.complete(
+        const EngineContextBreakdown(
+          totalSent: 600,
+          limitTokens: 100000,
+          estimatedRequestCostMicros: 1000,
+        ),
+      );
+      await pumpFrames(tester);
+      expect(ctrl.contextBreakdown.value.totalSent, 900);
+      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
+      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
+      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final fmts = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method != 'saveLocalFile') return null;
+        final name =
+            ((call.arguments as Map?)?['defaultName'] as String?) ?? '';
+        return name.endsWith('.json') ? jsonPath : csvPath;
+      });
+      const breakdown = EngineWalletSpendBreakdown(
+        totalRequests: 3,
+        totalInputTokens: 460,
+        totalOutputTokens: 290,
+        totalCostMicros: 6500,
+        byModel: [
+          EngineSpendBreakdownRow(
+            key: 'test-chat-model',
+            requests: 3,
+            inputTokens: 460,
+            outputTokens: 290,
+            costMicros: 6500,
+          ),
+        ],
+        byDay: [
+          EngineDailySpendRow(
+            dayUtc: '2026-01-01',
+            requests: 2,
+            inputTokens: 160,
+            outputTokens: 90,
+            costMicros: 2000,
+          ),
+          EngineDailySpendRow(
+            dayUtc: '2026-01-02',
+            requests: 1,
+            inputTokens: 300,
+            outputTokens: 200,
+            costMicros: 4500,
+          ),
+        ],
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>(
+          'getWalletSpendBreakdown',
+          (_) => breakdown,
+        )
+        ..on<String>('exportWalletLedger', (call) {
+          final fmt = call.arg(1)! as String;
+          fmts.add(fmt);
+          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
+      await pumpFresh(
+        tester,
+        BudgetSafetySettingsView(controller: ctrl),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('spend_daily_strip')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('2026-01-01'), findsOneWidget);
+      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
+        final prevId = ctrl.toast.value?.id;
+        await tester.tap(find.byKey(ValueKey<String>(keyName)));
+        for (var i = 0; i < 200; i++) {
+          await tester.pump();
+          final msg = ctrl.toast.value;
+          if (msg != null &&
+              msg.id != prevId &&
+              msg.key == L10nKey.toastExported)
+            break;
+          await tester.runAsync(() => Future<void>(() {}));
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(fmts, const ['csv', 'json']);
+      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
+      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<({int frames, int streamedLen, int expectedLen})> _probe(

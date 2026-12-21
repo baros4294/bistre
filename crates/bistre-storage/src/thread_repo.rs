@@ -309,6 +309,11 @@ impl StorageHandle {
                 exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])?;
             }
             exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", [&thread_id])?;
+            exec_cached(
+                &tx,
+                "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
+                [&thread_id],
+            )?;
             let had_nodes: bool = crate::query_one(
                 &tx,
                 "SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)",

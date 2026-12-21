@@ -5,10 +5,10 @@ import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -603,70 +603,57 @@ void main() {
   );
 
   testWidgets(
-    'FolioComposer debounces draft breakdown updates and ignores out-of-order responses',
+    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
     (tester) async {
-      final first = Completer<EngineContextBreakdown>();
-      final second = Completer<EngineContextBreakdown>();
-      final seen = <String>[];
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineContextBreakdown>('contextBreakdown', (call) {
-          final draft = (call.named['draft'] as String?) ?? '';
-          if (draft.isEmpty) {
-            return const EngineContextBreakdown(
-              totalSent: 500,
-              limitTokens: 100000,
-            );
-          }
-          seen.add(draft);
-          if (draft == 'first') return first.future;
-          if (draft == 'second') return second.future;
-          return const EngineContextBreakdown(
-            totalSent: 700,
-            limitTokens: 100000,
-          );
-        });
-      await seedConversation(gw, title: 'Draft Cost', messages: 1);
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      final focus = FocusNode();
-      addTearDown(() async {
-        focus.dispose();
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.bootstrap('/tmp/bistre_composer_debounce');
-      await pumpFresh(
-        tester,
-        FolioComposer(controller: ctrl, focusNode: focus),
-        size: const Size(1280, 800),
-        settle: true,
-      );
-      final input = find.byType(EditableText);
-      await tester.enterText(input, 'ignored');
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.enterText(input, 'first');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seen, const <String>['first']);
-      await tester.enterText(input, 'second');
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(seen, const <String>['first', 'second']);
-      second.complete(
-        const EngineContextBreakdown(
-          totalSent: 900,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 9000,
-        ),
-      );
-      await pumpFrames(tester);
-      first.complete(
-        const EngineContextBreakdown(
-          totalSent: 600,
-          limitTokens: 100000,
-          estimatedRequestCostMicros: 1000,
-        ),
-      );
-      await pumpFrames(tester);
-      expect(ctrl.contextBreakdown.value.totalSent, 900);
-      expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+      final sem = tester.ensureSemantics();
+      try {
+        await pumpFresh(
+          tester,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('labeled-dot'),
+                  reduceMotionOverride: true,
+                  semanticsLabel: 'Replying',
+                ),
+              ),
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('decorative-dot'),
+                  reduceMotionOverride: true,
+                ),
+              ),
+            ],
+          ),
+        );
+        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
+        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
+        expect(
+          find.descendant(of: labeled, matching: find.byType(Semantics)),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(labeled).getSemanticsData().label,
+          'Replying',
+        );
+        expect(
+          find.descendant(
+            of: decorative,
+            matching: find.byType(ExcludeSemantics),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getSemantics(decorative).getSemanticsData().label,
+          isEmpty,
+        );
+      } finally {
+        sem.dispose();
+      }
     },
   );
 }

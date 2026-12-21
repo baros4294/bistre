@@ -1,15 +1,16 @@
-import 'dart:io';
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/chrome/tab_switcher_modal.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_projects.dart';
@@ -623,96 +624,79 @@ void main() {
     },
   );
 
-  testWidgets(
-    'SpendBreakdownSection renders daily spend strip and exports CSV and JSON ledgers',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('bistre_ledger_export_');
-      final csvPath = '${dir.path}${Platform.pathSeparator}ledger.csv';
-      final jsonPath = '${dir.path}${Platform.pathSeparator}ledger.json';
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final fmts = <String>[];
-      mockHostChannel(tester, (call) {
-        if (call.method != 'saveLocalFile') return null;
-        final name =
-            ((call.arguments as Map?)?['defaultName'] as String?) ?? '';
-        return name.endsWith('.json') ? jsonPath : csvPath;
-      });
-      const breakdown = EngineWalletSpendBreakdown(
-        totalRequests: 3,
-        totalInputTokens: 460,
-        totalOutputTokens: 290,
-        totalCostMicros: 6500,
-        byModel: [
-          EngineSpendBreakdownRow(
-            key: 'test-chat-model',
-            requests: 3,
-            inputTokens: 460,
-            outputTokens: 290,
-            costMicros: 6500,
-          ),
-        ],
-        byDay: [
-          EngineDailySpendRow(
-            dayUtc: '2026-01-01',
-            requests: 2,
-            inputTokens: 160,
-            outputTokens: 90,
-            costMicros: 2000,
-          ),
-          EngineDailySpendRow(
-            dayUtc: '2026-01-02',
-            requests: 1,
-            inputTokens: 300,
-            outputTokens: 200,
-            costMicros: 4500,
-          ),
-        ],
-      );
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-        ..on<EngineWalletSpendBreakdown>(
-          'getWalletSpendBreakdown',
-          (_) => breakdown,
-        )
-        ..on<String>('exportWalletLedger', (call) {
-          final fmt = call.arg(1)! as String;
-          fmts.add(fmt);
-          return fmt == 'csv' ? 'id,cost_micros\n1,6500\n' : '[{"id":"1"}]';
-        });
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  testWidgets('_ChatTab and CompactTabBadge announce streaming state', (
+    tester,
+  ) async {
+    final sem = tester.ensureSemantics();
+    try {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final t1 = gw.seedThread(title: 'Alpha Notes', updatedAtMs: 2000);
+      final t2 = gw.seedThread(title: 'Beta Draft', updatedAtMs: 1000);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New');
       addTearDown(() async {
         ctrl.dispose();
         await gw.shutdown();
       });
-      await ctrl.bootstrap('/tmp/bistre_ledger_export_test');
-      await pumpFresh(
+      await ctrl.bootstrap('memory');
+      await ctrl.selectThread(t2.id);
+      await ctrl.selectThread(t1.id);
+
+      final l10n = await pumpFresh(
         tester,
-        BudgetSafetySettingsView(controller: ctrl),
-        size: const Size(1280, 960),
+        ListenableBuilder(
+          listenable: ctrl,
+          builder: (_, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 600, child: ChatTabStrip(controller: ctrl)),
+              ChatHeaderActions(
+                controller: ctrl,
+                isWide: false,
+                canDockInspector: false,
+                sidebarOpen: false,
+                stacked: false,
+                onToggleSearch: () {},
+              ),
+            ],
+          ),
+        ),
         settle: true,
       );
-      expect(
-        find.byKey(const ValueKey<String>('spend_daily_strip')),
-        findsOneWidget,
+
+      final tabBtn = find.descendant(
+        of: find.byKey(ValueKey<String>(t2.id)),
+        matching: find.byType(BistreInteractive),
       );
-      expect(find.textContaining('2026-01-01'), findsOneWidget);
-      for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
-        final prevId = ctrl.toast.value?.id;
-        await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        for (var i = 0; i < 200; i++) {
-          await tester.pump();
-          final msg = ctrl.toast.value;
-          if (msg != null &&
-              msg.id != prevId &&
-              msg.key == L10nKey.toastExported)
-            break;
-          await tester.runAsync(() => Future<void>(() {}));
-        }
-        await tester.pumpAndSettle();
-      }
-      expect(fmts, const ['csv', 'json']);
-      expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
-      expect(File(jsonPath).readAsStringSync(), '[{"id":"1"}]');
-      expect(tester.takeException(), isNull);
-    },
-  );
+      final badge = find.byType(CompactTabBadge);
+      final badgeBtn = find.descendant(
+        of: badge,
+        matching: find.byType(BistreInteractive),
+      );
+      final countText = l10n.t(L10nKey.shellTabsCount, {'count': 2});
+      final replyingBg = l10n.t(L10nKey.shellTabsReplyingBackground);
+      expect(
+        tester.getSemantics(tabBtn.first).getSemanticsData().label,
+        'Beta Draft',
+      );
+      expect(tester.getSemantics(badgeBtn).getSemanticsData().label, countText);
+
+      gw.emit(RunStartedEvent(threadId: t2.id, nodeId: 'run-beta'));
+      await tester.pump();
+      await tester.pump();
+
+      final tabSem = tester.getSemantics(tabBtn.first).getSemanticsData().label;
+      expect(tabSem, contains('Beta Draft'));
+      expect(tabSem, contains(l10n.t(L10nKey.sidebarRunRunning)));
+
+      final badgeSem = tester.getSemantics(badgeBtn).getSemanticsData().label;
+      expect(badgeSem, contains(countText));
+      expect(badgeSem, contains(replyingBg));
+      final hint = tester.widget<HoverHint>(
+        find.descendant(of: badge, matching: find.byType(HoverHint)),
+      );
+      expect(hint.message, contains(replyingBg));
+    } finally {
+      sem.dispose();
+    }
+  });
 }

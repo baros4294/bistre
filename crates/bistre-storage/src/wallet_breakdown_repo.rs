@@ -79,14 +79,19 @@ impl StorageHandle {
     /// open `reserved` entries.
     pub fn export_wallet_ledger(&self, since_unix_ms: i64, format: &str) -> BistreResult<String> {
         let norm = format.trim().to_ascii_lowercase();
-        if norm != "csv" && norm != "json" {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "wallet_ledger_export_format",
-            ));
-        }
-        let rows = query_settled_ledger_rows(&*self.open_reader()?, since_unix_ms)?;
-        if norm == "json" {
+        let is_json = match norm.as_str() {
+            "csv" => false,
+            "json" => true,
+            _ => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "wallet_ledger_export_format",
+                ));
+            }
+        };
+        let conn = self.open_reader()?;
+        let rows = query_settled_ledger_rows(&conn, since_unix_ms)?;
+        if is_json {
             return serde_json::to_string_pretty(&rows).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
             });
@@ -97,13 +102,13 @@ impl StorageHandle {
 
 fn query_daily_spend_rows(
     conn: &rusqlite::Connection,
-    since_unix_ms: i64,
+    since: i64,
 ) -> BistreResult<Vec<DailySpendRow>> {
     let sql = format!(
         "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
          {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
     );
-    query_all(conn, &sql, [since_unix_ms], |row| {
+    query_all(conn, &sql, [since], |row| {
         let r = map_breakdown_row(row)?;
         Ok(DailySpendRow {
             day_utc: r.key,
@@ -117,33 +122,28 @@ fn query_daily_spend_rows(
 
 fn query_settled_ledger_rows(
     conn: &rusqlite::Connection,
-    since_unix_ms: i64,
+    since: i64,
 ) -> BistreResult<Vec<ExportedLedgerRow>> {
-    query_all(
-        conn,
-        "SELECT id, created_at_ms,
-                COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''),
-                thread_id, provider_id, model_id, purpose, status,
-                input_tokens, output_tokens, cost_micros
-         FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'
-         ORDER BY created_at_ms ASC, id ASC",
-        [since_unix_ms],
-        |row| {
-            Ok(ExportedLedgerRow {
-                id: row.get(0)?,
-                created_at_ms: row.get(1)?,
-                day_utc: row.get(2)?,
-                thread_id: row.get(3)?,
-                provider_id: row.get(4)?,
-                model_id: row.get(5)?,
-                purpose: row.get(6)?,
-                status: row.get(7)?,
-                input_tokens: u64::try_from(row.get::<_, i64>(8)?).unwrap_or(0),
-                output_tokens: u64::try_from(row.get::<_, i64>(9)?).unwrap_or(0),
-                cost_micros: row.get(10)?,
-            })
-        },
-    )
+    let sql = format!(
+        "SELECT id, created_at_ms, COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
+         thread_id, provider_id, model_id, purpose, status, input_tokens, output_tokens, cost_micros \
+         {WALLET_SETTLED_FILTER} ORDER BY created_at_ms ASC, id ASC"
+    );
+    query_all(conn, &sql, [since], |r| {
+        Ok(ExportedLedgerRow {
+            id: r.get(0)?,
+            created_at_ms: r.get(1)?,
+            day_utc: r.get(2)?,
+            thread_id: r.get(3)?,
+            provider_id: r.get(4)?,
+            model_id: r.get(5)?,
+            purpose: r.get(6)?,
+            status: r.get(7)?,
+            input_tokens: u64::try_from(r.get::<_, i64>(8)?).unwrap_or(0),
+            output_tokens: u64::try_from(r.get::<_, i64>(9)?).unwrap_or(0),
+            cost_micros: r.get(10)?,
+        })
+    })
 }
 
 fn escape_csv_field(field: &str) -> String {
@@ -158,23 +158,21 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
     let mut out = String::from(
         "id,created_at_ms,day_utc,thread_id,provider_id,model_id,purpose,status,input_tokens,output_tokens,cost_micros\n",
     );
-    let e = escape_csv_field;
     for r in rows {
-        let tid = r.thread_id.as_deref().unwrap_or("");
+        let cols = [
+            &r.id,
+            &r.day_utc,
+            r.thread_id.as_deref().unwrap_or(""),
+            &r.provider_id,
+            &r.model_id,
+            &r.purpose,
+            &r.status,
+        ];
+        let [id, day, tid, prov, model, purpose, status] = cols.map(escape_csv_field);
         writeln!(
             &mut out,
-            "{},{},{},{},{},{},{},{},{},{},{}",
-            e(&r.id),
-            r.created_at_ms,
-            e(&r.day_utc),
-            e(tid),
-            e(&r.provider_id),
-            e(&r.model_id),
-            e(&r.purpose),
-            e(&r.status),
-            r.input_tokens,
-            r.output_tokens,
-            r.cost_micros,
+            "{id},{},{day},{tid},{prov},{model},{purpose},{status},{},{},{}",
+            r.created_at_ms, r.input_tokens, r.output_tokens, r.cost_micros
         )
         .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_csv"))?;
     }

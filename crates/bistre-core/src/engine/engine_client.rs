@@ -1,7 +1,9 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
 use crate::chat_files::ChatFile;
@@ -11,9 +13,6 @@ use crate::goal::ThreadGoal;
 use crate::hooks::WorkspaceHooksStatus;
 use crate::mcp::{McpDiscoveryReport, McpServerConfig};
 use crate::mcp_registry::McpRegistryPage;
-use crate::ota_install::StagedInstall;
-use crate::raw_exchange::RawExchange;
-use crate::skills::SkillIndexEntry;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
@@ -21,7 +20,8 @@ use crate::{
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
     SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast,
+    UnreadDoneEntry, UpdateCheckResult, broadcast, ota_install::StagedInstall,
+    raw_exchange::RawExchange, skills::SkillIndexEntry,
 };
 
 /// Unified engine boundary implemented by:
@@ -477,12 +477,8 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
     fn delete_cron_job(&self, job_id: String) -> EngineFuture<'_, ()>;
     /// Starts a due job's run in a new chat under its unattended policy; returns the chat id.
     fn start_scheduled_run(&self, job: CronJobRecord) -> EngineFuture<'_, String>;
-    /// Builds the exact credential-free wire request core would send next for `thread_id`.
-    fn inspect_next_request(
-        &self,
-        thread_id: String,
-        draft: String,
-    ) -> EngineFuture<'_, InspectedRequest>;
+    /// Builds the exact credential-free wire request core would send next for `id`.
+    fn inspect_next_request(&self, id: String, d: String) -> EngineFuture<'_, InspectedRequest>;
     /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
     /// Generates and saves a short title for `thread_id` using Settings > Default models > Chat titles.
@@ -529,6 +525,33 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         &self,
         task_id: String,
     ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
+    fn list_subagent_transcript(
+        &self,
+        sub_run_id: String,
+        cursor: Option<u32>,
+        mode: SubagentInspectMode,
+        step_range: Option<(u32, u32)>,
+        max_chars: Option<u32>,
+    ) -> EngineFuture<'_, SubagentTranscriptSlice>;
+    fn control_subagent(
+        &self,
+        request: SubagentControlRequest,
+    ) -> EngineFuture<'_, SubagentControlResult>;
+    fn manage_subagent_worktree(
+        &self,
+        action: String,
+        sub_run_id: Option<String>,
+    ) -> EngineFuture<'_, WorktreeConflictResult>;
+    fn list_skills_state(
+        &self,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, Vec<SkillStateEntry>>;
+    fn set_skill_enabled(
+        &self,
+        slug: String,
+        enabled: bool,
+        thread_id: Option<String>,
+    ) -> EngineFuture<'_, SkillStateEntry>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

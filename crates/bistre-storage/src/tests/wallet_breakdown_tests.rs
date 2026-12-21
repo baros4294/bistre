@@ -5,49 +5,75 @@ use crate::StorageHandle;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn seed_breakdown_ledger(storage: &StorageHandle) -> TestResult {
-    storage.record_wallet_entry_with_usage(
-        None,
-        "prov-alpha".to_owned(),
-        "test-chat-model".to_owned(),
-        MoneyMicros::from_micros(1_200),
-        100,
-        50,
+fn record_settled(
+    s: &StorageHandle,
+    tid: Option<&str>,
+    prov: &str,
+    model: &str,
+    micros: i64,
+    in_tok: u64,
+    out_tok: u64,
+    purpose: SpendPurpose,
+) -> TestResult {
+    s.record_wallet_entry_with_usage(
+        tid.map(str::to_owned),
+        prov.to_owned(),
+        model.to_owned(),
+        MoneyMicros::from_micros(micros),
+        in_tok,
+        out_tok,
         "settled".to_owned(),
-        SpendPurpose::Chat,
+        purpose,
     )?;
-    storage.record_wallet_entry_with_usage(
-        None,
-        "prov-beta".to_owned(),
-        "test-reasoning-model".to_owned(),
-        MoneyMicros::from_micros(4_500),
-        300,
-        200,
-        "settled".to_owned(),
-        SpendPurpose::Helper,
-    )?;
-    storage.record_wallet_entry_with_usage(
-        None,
-        "prov-alpha".to_owned(),
-        "test-chat-model".to_owned(),
-        MoneyMicros::from_micros(800),
-        60,
-        40,
-        "settled".to_owned(),
-        SpendPurpose::Title,
-    )?;
-    // Open reservation must be excluded from breakdown totals and every grouping.
-    let _open = storage.reserve_wallet_spend_with_chat_cap(
-        None,
-        "prov-gamma".to_owned(),
+    Ok(())
+}
+
+fn reserve_open(s: &StorageHandle, tid: Option<&str>, prov: &str, p: SpendPurpose) -> TestResult {
+    let _open = s.reserve_wallet_spend_with_chat_cap(
+        tid.map(str::to_owned),
+        prov.to_owned(),
         "test-local-model".to_owned(),
         MoneyMicros::from_micros(99_000),
         None,
         0,
         None,
-        SpendPurpose::Summary,
+        p,
     )?;
     Ok(())
+}
+
+fn seed_breakdown_ledger(s: &StorageHandle) -> TestResult {
+    record_settled(
+        s,
+        None,
+        "prov-alpha",
+        "test-chat-model",
+        1_200,
+        100,
+        50,
+        SpendPurpose::Chat,
+    )?;
+    record_settled(
+        s,
+        None,
+        "prov-beta",
+        "test-reasoning-model",
+        4_500,
+        300,
+        200,
+        SpendPurpose::Helper,
+    )?;
+    record_settled(
+        s,
+        None,
+        "prov-alpha",
+        "test-chat-model",
+        800,
+        60,
+        40,
+        SpendPurpose::Title,
+    )?;
+    reserve_open(s, None, "prov-gamma", SpendPurpose::Summary)
 }
 
 #[test]
@@ -79,7 +105,7 @@ fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestR
         models,
         vec![
             ("test-reasoning-model", 1, 300, 200, 4_500),
-            ("test-chat-model", 2, 160, 90, 2_000),
+            ("test-chat-model", 2, 160, 90, 2_000)
         ]
     );
 
@@ -103,11 +129,10 @@ fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestR
         vec![
             (SpendPurpose::Helper, 1, 4_500),
             (SpendPurpose::Chat, 1, 1_200),
-            (SpendPurpose::Title, 1, 800),
+            (SpendPurpose::Title, 1, 800)
         ]
     );
 
-    // Future window yields empty breakdown.
     let empty = storage.wallet_spend_breakdown(i64::MAX)?;
     assert_eq!(empty.total_requests, 0);
     assert_eq!(empty.total_cost, MoneyMicros::ZERO);
@@ -121,23 +146,14 @@ fn wallet_spend_breakdown_groups_sorts_and_excludes_open_reservations() -> TestR
 fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("breakdown_ties.db"))?;
-    let record = |purpose: SpendPurpose, micros: i64| {
-        storage.record_wallet_entry_with_usage(
-            None,
-            "prov-alpha".to_owned(),
-            "test-chat-model".to_owned(),
-            MoneyMicros::from_micros(micros),
-            10,
-            5,
-            "settled".to_owned(),
-            purpose,
-        )
-    };
-    // Insert in reverse canonical order so SQLite row order cannot accidentally match SpendPurpose::ALL.
-    record(SpendPurpose::Voice, 1_000)?;
-    record(SpendPurpose::Title, 500)?;
-    record(SpendPurpose::Title, 500)?;
-    record(SpendPurpose::Chat, 1_000)?;
+    for (p, m) in [
+        (SpendPurpose::Voice, 1_000),
+        (SpendPurpose::Title, 500),
+        (SpendPurpose::Title, 500),
+        (SpendPurpose::Chat, 1_000),
+    ] {
+        record_settled(&storage, None, "prov-alpha", "test-chat-model", m, 10, 5, p)?;
+    }
 
     let b = storage.wallet_spend_breakdown(0)?;
     let purposes: Vec<_> = b
@@ -150,7 +166,7 @@ fn wallet_spend_breakdown_breaks_purpose_ties_by_requests_then_canonical_order()
         vec![
             (SpendPurpose::Title, 2, 1_000),
             (SpendPurpose::Chat, 1, 1_000),
-            (SpendPurpose::Voice, 1, 1_000),
+            (SpendPurpose::Voice, 1, 1_000)
         ]
     );
     Ok(())
@@ -163,22 +179,24 @@ fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestR
     let storage = StorageHandle::open(db_path.clone())?;
     seed_breakdown_ledger(&storage)?;
 
-    // Place the three settled rows across two distinct UTC days and keep the open reservation on day 1.
     let conn = rusqlite::Connection::open(&db_path)?;
-    let day1_ms: i64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
-    let day2_ms: i64 = 1_767_312_000_000; // 2026-01-02T00:00:00Z
-    conn.execute(
-        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose IN ('chat', 'title')",
-        [day1_ms],
-    )?;
-    conn.execute(
-        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose = 'helper'",
-        [day2_ms],
-    )?;
-    conn.execute(
-        "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE status = 'reserved'",
-        [day1_ms],
-    )?;
+    let (day1_ms, day2_ms) = (1_767_225_600_000_i64, 1_767_312_000_000_i64);
+    for (sql, ts) in [
+        (
+            "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose IN ('chat', 'title')",
+            day1_ms,
+        ),
+        (
+            "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE purpose = 'helper'",
+            day2_ms,
+        ),
+        (
+            "UPDATE wallet_ledger SET created_at_ms = ?1 WHERE status = 'reserved'",
+            day1_ms,
+        ),
+    ] {
+        conn.execute(sql, [ts])?;
+    }
 
     let b = storage.wallet_spend_breakdown(day1_ms)?;
     let days: Vec<_> = b
@@ -198,7 +216,7 @@ fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestR
         days,
         vec![
             ("2026-01-01", 2, 160, 90, 2_000),
-            ("2026-01-02", 1, 300, 200, 4_500),
+            ("2026-01-02", 1, 300, 200, 4_500)
         ]
     );
 
@@ -211,25 +229,20 @@ fn wallet_spend_breakdown_buckets_by_utc_day_and_handles_empty_ranges() -> TestR
 fn export_wallet_ledger_supports_csv_and_json_and_excludes_reserved() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("export.db"))?;
-    // Include commas and quotes in provider/model names to verify RFC-4180 CSV escaping.
-    storage.record_wallet_entry_with_usage(
-        Some("thread-1".to_owned()),
-        "prov, \"quoted\"".to_owned(),
-        "test-chat-model".to_owned(),
-        MoneyMicros::from_micros(2_500),
+    record_settled(
+        &storage,
+        Some("thread-1"),
+        "prov, \"quoted\"",
+        "test-chat-model",
+        2_500,
         120,
         80,
-        "settled".to_owned(),
         SpendPurpose::Chat,
     )?;
-    let _reserved = storage.reserve_wallet_spend_with_chat_cap(
-        Some("thread-1".to_owned()),
-        "prov-reserved".to_owned(),
-        "test-local-model".to_owned(),
-        MoneyMicros::from_micros(99_000),
-        None,
-        0,
-        None,
+    reserve_open(
+        &storage,
+        Some("thread-1"),
+        "prov-reserved",
         SpendPurpose::Helper,
     )?;
 

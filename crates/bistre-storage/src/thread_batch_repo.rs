@@ -48,6 +48,11 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
         [thread_id],
     )?;
+    exec_cached(
+        tx,
+        "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
+        [thread_id],
+    )?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(false);
     }

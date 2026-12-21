@@ -184,6 +184,9 @@ impl InProcessEngine {
             unpriced_allowed: Arc::clone(&self.unpriced_allowed),
             host_actions: Arc::clone(&self.host_actions),
             bg_tasks: Arc::clone(&self.bg_tasks),
+            subagent_registry: self.subagent_registry.clone(),
+            subagent_scheduler: self.subagent_scheduler.clone(),
+            workspace_env: self.workspace_env.clone(),
         })
     }
 

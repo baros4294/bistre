@@ -227,16 +227,16 @@ class EngineContextBreakdown {
     this.mcp = const <EngineMcpServerUsage>[],
     this.mcpTruncated = false,
     this.estimatedRequestCostMicros,
+    this.promptCacheHitPct,
   });
 
   static const EngineContextBreakdown empty = EngineContextBreakdown();
 
   final List<EngineContextCategory> categories;
   final int totalSent, reserveTokens;
-  final int? limitTokens;
+  final int? limitTokens, promptCacheHitPct, estimatedRequestCostMicros;
   final List<EngineMcpServerUsage> mcp;
   final bool mcpTruncated;
-  final int? estimatedRequestCostMicros;
 
   int tokensOf(String kind) =>
       categories.where((c) => c.kind == kind).firstOrNull?.tokens ?? 0;
@@ -257,6 +257,7 @@ class EngineContextBreakdown {
         m,
         'estimated_request_cost_micros',
       ),
+      promptCacheHitPct: jsonOptInt(m, 'prompt_cache_hit_pct'),
     );
   }
 
@@ -268,6 +269,7 @@ class EngineContextBreakdown {
       other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
       other.estimatedRequestCostMicros == estimatedRequestCostMicros &&
+      other.promptCacheHitPct == promptCacheHitPct &&
       listEquals(other.mcp, mcp) &&
       listEquals(other.categories, categories);
 
@@ -278,6 +280,7 @@ class EngineContextBreakdown {
     reserveTokens,
     mcpTruncated,
     estimatedRequestCostMicros,
+    promptCacheHitPct,
     Object.hashAll(mcp),
     Object.hashAll(categories),
   );

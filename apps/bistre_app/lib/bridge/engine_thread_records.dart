@@ -238,14 +238,20 @@ class EngineAgentRun {
     this.errorKey,
     this.partialTextBuffer = '',
     this.partialThinkingBuffer = '',
+    this.spawnDepth = 0,
+    this.subRunId,
+    this.worktreeOwner,
+    this.heldBy,
+    this.stopReason,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
 
   final String id, threadId, mode, status, unattendedPolicy;
   final String? parentRunId, rootNodeId, worktreePath, errorKey;
+  final String? subRunId, worktreeOwner, heldBy, stopReason;
   final String partialTextBuffer, partialThinkingBuffer;
-  final int stepIndex, maxSteps, lastHeartbeatMs, costMicros;
+  final int stepIndex, maxSteps, lastHeartbeatMs, costMicros, spawnDepth;
   final int createdAtMs, updatedAtMs;
   final int? retryAfterMs;
 
@@ -257,6 +263,7 @@ class EngineAgentRun {
       status == 'sleep_paused';
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
   bool get isIndeterminateHalt => status == 'indeterminate_halt';
+  bool get isConflictPreserved => status == 'conflict_preserved';
 
   static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
     id: jsonStr(m, 'id'),
@@ -275,6 +282,11 @@ class EngineAgentRun {
     errorKey: m['error_key'] as String?,
     partialTextBuffer: jsonStr(m, 'partial_text_buffer'),
     partialThinkingBuffer: jsonStr(m, 'partial_thinking_buffer'),
+    spawnDepth: jsonInt(m, 'spawn_depth'),
+    subRunId: m['sub_run_id'] as String?,
+    worktreeOwner: m['worktree_owner'] as String?,
+    heldBy: m['held_by'] as String?,
+    stopReason: m['stop_reason'] as String?,
     createdAtMs: jsonInt(m, 'created_at_ms'),
     updatedAtMs: jsonInt(m, 'updated_at_ms'),
   );

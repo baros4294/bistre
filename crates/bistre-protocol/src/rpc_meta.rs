@@ -92,6 +92,10 @@ fn is_work_rpc(method: &str) -> bool {
             | "generate_thread_title"
             | "translate_node"
             | "synthesize_speech"
+            | "manage_subagent_worktree"
+            | "apply_subagent_worktree"
+            | "discard_subagent_worktree"
+            | "gc_subagent_worktrees"
             | "_host_linux_call"
     )
 }
@@ -166,6 +170,8 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "list_tree_outline"
             | "list_unread_done_summary"
             | "thread_history_rev"
+            | "list_subagent_transcript"
+            | "list_skills_state"
             | "_host_linux_clipboard"
     )
 }
