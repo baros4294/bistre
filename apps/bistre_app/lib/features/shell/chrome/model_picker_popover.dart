@@ -9,10 +9,12 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../controller/folio_controller.dart';
 import 'inline_title_editor.dart' show ManageProvidersRow;
 
@@ -357,19 +359,18 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
           ],
           // Bounded scrollable model list.
           if (filtered.isEmpty)
-            Padding(
+            BistreLiveStatus.text(
+              _queryCtrl.text.trim().isEmpty
+                  ? l10n.t(L10nKey.providerStatusNotConnected)
+                  : l10n.t(L10nKey.chatModelNoMatches, {
+                      'query': _queryCtrl.text.trim(),
+                    }),
+              role: InkTextRole.bodyCompact,
+              color: theme.inkMuted,
               padding: const EdgeInsetsDirectional.symmetric(
                 vertical: BistreSpacing.s12,
               ),
-              child: InkText(
-                _queryCtrl.text.trim().isEmpty
-                    ? l10n.t(L10nKey.providerStatusNotConnected)
-                    : l10n.t(L10nKey.chatModelNoMatches, <String, Object?>{
-                        'query': _queryCtrl.text.trim(),
-                      }),
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-              ),
+              debounce: BistreLiveStatus.defaultDebounce,
             )
           else
             Flexible(
@@ -476,14 +477,7 @@ class _ModelOptionRow extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsetsDirectional.only(top: hasBadges ? 2.5 : 0),
-                child: LabIcon(
-                  iconSlug: p.iconSlug,
-                  customIconPath: p.customIconPath,
-                  dialect: p.dialect,
-                  providerName: p.name,
-                  modelId: option.modelId,
-                  size: 15,
-                ),
+                child: providerLabIcon(p, modelId: option.modelId, size: 15),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -530,11 +524,7 @@ class _ModelOptionRow extends StatelessWidget {
                 const SizedBox(width: 6),
                 Padding(
                   padding: EdgeInsetsDirectional.only(top: hasBadges ? 3.5 : 0),
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  child: const BistreIcon.accent(BistreUiIcon.check, size: 13),
                 ),
               ],
             ],

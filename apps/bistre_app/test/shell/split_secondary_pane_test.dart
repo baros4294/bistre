@@ -5,9 +5,12 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/overlays/bistre_selection_controls.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
+import 'package:bistre_app/features/shell/chrome/inline_editor_dialog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -17,9 +20,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
+import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+
+Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
   await tester.runAsync(() async {
@@ -320,6 +327,133 @@ void main() {
           findsOneWidget,
         );
         expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Sidebar assistant buttons open inline modal over chat, save, and link to Settings',
+    (t) async {
+      final (gw, _) = wireLibraryActionGateway();
+      gw.on<EngineAssistant>('updateAssistant', (c) {
+        final id = c.named['assistantId']! as String;
+        final idx = gw.assistants.indexWhere((a) => a.id == id);
+        final prev = gw.assistants[idx];
+        final next = EngineAssistant(
+          id: prev.id,
+          name: (c.named['name'] as String?) ?? prev.name,
+          roleSubtitle:
+              (c.named['roleSubtitle'] as String?) ?? prev.roleSubtitle,
+          systemPrompt:
+              (c.named['systemPrompt'] as String?) ?? prev.systemPrompt,
+          defaultMode: prev.defaultMode,
+          badgeCode: prev.badgeCode,
+          isBuiltin: prev.isBuiltin,
+          createdAtMs: prev.createdAtMs,
+          defaultProviderId:
+              (c.named['defaultProviderId'] as String?) ??
+              prev.defaultProviderId,
+          defaultModelId:
+              (c.named['defaultModelId'] as String?) ?? prev.defaultModelId,
+        );
+        gw.assistants[idx] = next;
+        return next;
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final sb = find.byType(FolioSidebar);
+        await tapSettled(
+          t,
+          _in(sb, find.text(s.t(L10nKey.sidebarTabAssistant))),
+        );
+        await tapSettled(t, _in(sb, _btn(s.t(L10nKey.sidebarAssistantNew))));
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistantEditorOpen, isTrue);
+        final modal = find.byType(InlineAssistantEditorModal);
+        expect(modal, findsOneWidget);
+
+        final fields = _in(modal, find.byType(EditableText));
+        await t.enterText(fields.at(0), 'Editor Helper');
+        await t.enterText(fields.at(1), 'Concise reviewer');
+        await t.enterText(fields.at(2), 'Be brief.');
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsCreateAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isFalse);
+        expect(c.assistants.any((a) => a.name == 'Editor Helper'), isTrue);
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(modal, findsOneWidget);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Renamed Assistant',
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsAssistantsSaveAction))),
+        );
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.assistants.first.name, 'Renamed Assistant');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        await tapSettled(t, _in(modal, _btn(s.t(L10nKey.shortcutSettings))));
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.settingsOpen, isTrue);
+        expect(c.settingsTab, SettingsTab.assistants);
+        expect(find.byType(AssistantsSettingsView), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'Unsaved changes guard warns on close, Discard closes, and Escape/Back dismiss modals',
+    (t) async {
+      final (gw, _) = seedProjectGateway(folderPath: '/books/novel');
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final activeId = c.activeThread?.id;
+
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        expect(find.byType(InlineProjectEditorModal), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
+
+        c.openProjectEditor('p1');
+        await t.pumpAndSettle();
+        final modal = find.byType(InlineProjectEditorModal);
+        await t.enterText(
+          _in(modal, find.byType(EditableText)).first,
+          'Edited',
+        );
+        await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.projectEditorOpen, isTrue);
+        expect(
+          _in(modal, find.text(s.t(L10nKey.settingsUnsavedChanges))),
+          findsOneWidget,
+        );
+        await tapSettled(
+          t,
+          _in(modal, _btn(s.t(L10nKey.settingsDiscardChanges))),
+        );
+        expect(c.projectEditorOpen, isFalse);
+        expect(c.projects.first.name, 'Novel');
+
+        c.openAssistantEditor(c.assistants.first.id);
+        await t.pumpAndSettle();
+        expect(find.byType(InlineAssistantEditorModal), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(c.assistantEditorOpen, isFalse);
+        expect(c.activeThread?.id, activeId);
       });
     },
   );

@@ -618,12 +618,14 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.expand = false,
+    this.semanticsLabel,
   });
 
   final List<BistreSegmentedOption<T>> options;
   final T selected;
   final ValueChanged<T> onSelected;
   final bool expand;
+  final String? semanticsLabel;
 
   static const double _tilePadH = 9.0;
   static const double _tileGap = 2.0;
@@ -678,60 +680,64 @@ class BistreSegmentedControl<T> extends StatelessWidget {
         (options.length > 1 ? (options.length - 1) * _tileGap : 0.0) +
         8.0;
 
-    return _IntrinsicHintBox(
-      intrinsicSize: Size(totalNeeded, 38.0),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final avail = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : double.infinity;
-          final fitsSingleRow = totalNeeded <= avail;
+    return Semantics(
+      container: true,
+      label: semanticsLabel,
+      child: _IntrinsicHintBox(
+        intrinsicSize: Size(totalNeeded, 38.0),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final avail = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : double.infinity;
+            final fitsSingleRow = totalNeeded <= avail;
 
-          Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
-            option: opt,
-            selected: opt.value == selected,
-            onTap: () => onSelected(opt.value),
-          );
-          Widget row({required bool expanded}) => Row(
-            mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
-            children: [
-              for (var i = 0; i < options.length; i++) ...[
-                if (i > 0) const SizedBox(width: _tileGap),
-                if (expanded)
-                  Expanded(
-                    flex: naturalWidths[i].ceil().clamp(1, 10000),
-                    child: tile(options[i]),
-                  )
-                else
-                  tile(options[i]),
+            Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
+              option: opt,
+              selected: opt.value == selected,
+              onTap: () => onSelected(opt.value),
+            );
+            Widget row(bool useExpand) => Row(
+              mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                for (var i = 0; i < options.length; i++) ...[
+                  if (i > 0) const SizedBox(width: _tileGap),
+                  if (useExpand)
+                    Expanded(
+                      flex: naturalWidths[i].ceil().clamp(1, 10000),
+                      child: tile(options[i]),
+                    )
+                  else
+                    tile(options[i]),
+                ],
               ],
-            ],
-          );
-          final Widget content = fitsSingleRow
-              ? row(expanded: expand)
-              : options.length <= 4
-              ? Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [for (final opt in options) tile(opt)],
-                )
-              : ScrollEdgeFade.singleChild(
-                  axis: Axis.horizontal,
-                  child: row(expanded: false),
-                );
+            );
+            final content = fitsSingleRow
+                ? row(expand)
+                : options.length <= 4
+                ? Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [for (final opt in options) tile(opt)],
+                  )
+                : ScrollEdgeFade.singleChild(
+                    axis: Axis.horizontal,
+                    child: row(false),
+                  );
 
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.bgSurface,
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: theme.borderControl),
-            ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(3),
-              child: content,
-            ),
-          );
-        },
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgSurface,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: theme.borderControl),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(3),
+                child: content,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

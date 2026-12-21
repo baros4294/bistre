@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -247,13 +248,11 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       children: [
         _buildFilters(l10n, totalCostLabel),
         if (rows.isEmpty)
-          Padding(
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
+            color: theme.inkSecondary,
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 14),
-            child: InkText(
-              l10n.t(L10nKey.settingsBudgetBreakdownEmpty),
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
+            debounce: BistreLiveStatus.defaultDebounce,
           )
         else
           for (final row in rows)
@@ -317,11 +316,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.shield,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.shield),
                   const SizedBox(width: 8),
                   Flexible(
                     child: InkText(
