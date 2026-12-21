@@ -268,7 +268,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
     savedToastKey: toast,
   );
 
-  Future<void> _persistMcpServers({L10nKey? toast}) async {
+  @override
+  Future<void> persistMcpServers({L10nKey? toast}) async {
     if (await _persistMcpList(catalog.mcpServers, toast: toast)) {
       notify(StoreMask.catalog);
     }
@@ -291,15 +292,11 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.mcpServers = catalog.mcpServers
         .map((s) => s.id == serverId ? s.copyWith(enabled: enabled) : s)
         .toList(growable: false);
-    return _persistMcpServers();
+    return persistMcpServers();
   }
 
-  Future<void> removeMcpServer(String serverId) {
-    catalog.mcpServers = catalog.mcpServers
-        .where((s) => s.id != serverId)
-        .toList(growable: false);
-    return _persistMcpServers(toast: L10nKey.toastDeleted);
-  }
+  Future<void> removeMcpServer(String serverId) async =>
+      catalog.pendingDeletes.removeMcpServer(this, serverId);
 
   /// One page of MCP Registry results; `null` when the registry could not be reached.
   Future<EngineMcpRegistryPage?> searchMcpRegistry(

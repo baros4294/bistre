@@ -57,6 +57,7 @@ object SafWorkspaceMirror {
     )
 
     private val FORBIDDEN_SECRET_DIRS: Set<String> = setOf(
+        ".git",
         ".ssh",
         ".gnupg",
         ".aws",
@@ -235,12 +236,6 @@ object SafWorkspaceMirror {
             cleanSegments.add(winClean)
         }
         if (cleanSegments.isEmpty()) return false
-        for (i in cleanSegments.indices) {
-            if (cleanSegments[i] == ".git") {
-                val next = cleanSegments.getOrNull(i + 1)
-                if (next == "hooks" || next == "config") return true
-            }
-        }
         return cleanSegments.any { isForbiddenFilename(it) }
     }
 

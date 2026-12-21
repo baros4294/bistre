@@ -27,7 +27,8 @@ pub(crate) fn unix_now_ms() -> i64 {
 /// Why the housekeeping loop woke up.
 enum Wake {
     Deadline,
-    Event,
+    CronSchedule,
+    Lifecycle,
     Closed,
 }
 
@@ -50,21 +51,6 @@ pub(crate) const fn wakes_housekeeping(event: &EngineEvent) -> bool {
             | EngineEvent::RunFinished { .. }
             | EngineEvent::RunStateChanged { .. }
     )
-}
-
-/// Earliest `next_run_ms` among enabled cron jobs.
-fn next_cron_due_ms(engine: &InProcessEngine) -> Option<i64> {
-    match engine.storage().list_cron_jobs() {
-        Ok(jobs) => jobs
-            .iter()
-            .filter(|j| j.enabled)
-            .map(|j| j.next_run_ms)
-            .min(),
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "reading cron schedules failed");
-            None
-        }
-    }
 }
 
 /// Whether an active-scoped daemon has nothing to stay for: no app is attached, no Linux tray icon
@@ -94,62 +80,33 @@ pub(crate) fn is_idle(
     }
 }
 
-async fn next_cron_due_ms_async(engine: &Arc<InProcessEngine>) -> Option<i64> {
-    let eng = Arc::clone(engine);
-    match tokio::task::spawn_blocking(move || next_cron_due_ms(&eng)).await {
-        Ok(due) => due,
-        Err(err) => {
-            tracing::warn!(error = %err, "cron schedule blocking read failed");
-            None
-        }
-    }
-}
-
-async fn is_idle_async(
+async fn run_due_cron_jobs(
     engine: &Arc<InProcessEngine>,
-    apps: &Arc<AttachedApps>,
-    active_scoped: bool,
-    tray_active: bool,
-) -> bool {
-    if !active_scoped || apps.any() || tray_active {
-        return false;
-    }
-    if engine.active_work_count() == 0 {
-        return true;
-    }
-    let eng = Arc::clone(engine);
-    let apps_c = Arc::clone(apps);
-    match tokio::task::spawn_blocking(move || is_idle(&eng, &apps_c, active_scoped, tray_active))
-        .await
-    {
-        Ok(idle) => idle,
-        Err(err) => {
-            tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
-            false
-        }
-    }
-}
-
-async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, data_dir: &Path, now_ms: i64) {
+    data_dir: &Path,
+    now_ms: i64,
+) -> Option<i64> {
     let storage = engine.storage();
     let polled = tokio::task::spawn_blocking(move || {
-        bistre_core::cron::poll_due_cron_jobs(&storage, now_ms)
+        bistre_core::cron::poll_due_cron_jobs_with_next_due(&storage, now_ms)
     })
     .await;
-    let due = match polled {
-        Ok(Ok(due)) => due,
+    let outcome = match polled {
+        Ok(Ok(outcome)) => outcome,
         Ok(Err(err)) => {
             tracing::warn!(key = err.key.as_key(), "cron poll failed");
-            return;
+            return None;
         }
         Err(err) => {
             tracing::warn!(error = %err, "cron poll blocking task failed");
-            return;
+            return None;
         }
     };
-    if !due.is_empty() {
-        tracing::info!(count = due.len(), "daemon triggered scheduled cron jobs");
-        for job in due {
+    if !outcome.due_jobs.is_empty() {
+        tracing::info!(
+            count = outcome.due_jobs.len(),
+            "daemon triggered scheduled cron jobs"
+        );
+        for job in outcome.due_jobs {
             // `start_scheduled_run` persists `"started"` or `"failed:<key>"` atomically and spawns
             // a completion watcher, so housekeeping never overwrites settled terminal states.
             if let Err(err) = engine.start_scheduled_run(job).await {
@@ -167,6 +124,91 @@ async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, data_dir: &Path, now_m
     {
         tracing::warn!(key = err.key.as_key(), "cron worktree pruning failed");
     }
+    outcome.next_due_ms
+}
+
+struct HousekeepingLoop {
+    engine: Arc<InProcessEngine>,
+    data_dir: PathBuf,
+    shutdown: Arc<Notify>,
+    apps: Arc<AttachedApps>,
+    active_scoped: bool,
+    tray_active: Arc<AtomicBool>,
+    events: tokio::sync::broadcast::Receiver<EngineEvent>,
+    cron_wake: Arc<Notify>,
+    cron_epoch: fn() -> u64,
+    initial_delay: Duration,
+}
+
+impl HousekeepingLoop {
+    async fn is_idle_async(&self) -> bool {
+        let tray = self.tray_active.load(Ordering::Relaxed);
+        if !self.active_scoped || self.apps.any() || tray {
+            return false;
+        }
+        if self.engine.active_work_count() == 0 {
+            return true;
+        }
+        let (eng, apps, scoped) = (
+            Arc::clone(&self.engine),
+            Arc::clone(&self.apps),
+            self.active_scoped,
+        );
+        match tokio::task::spawn_blocking(move || is_idle(&eng, &apps, scoped, tray)).await {
+            Ok(idle) => idle,
+            Err(err) => {
+                tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
+                false
+            }
+        }
+    }
+}
+
+async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
+    let tray_changed = ctx.engine.tray_config_changed();
+    if !ctx.initial_delay.is_zero() {
+        // Defer first cron/worktree sweep briefly past IPC bind so cold boot never contends.
+        tokio::time::sleep(ctx.initial_delay).await;
+    }
+    let mut cached_next_cron_ms: Option<i64> = None;
+    let mut needs_cron_poll = true;
+    let mut wake_epoch = (ctx.cron_epoch)();
+    let mut last_cron_poll = tokio::time::Instant::now();
+    loop {
+        let now_ms = unix_now_ms();
+        if needs_cron_poll {
+            wake_epoch = (ctx.cron_epoch)();
+            cached_next_cron_ms = run_due_cron_jobs(&ctx.engine, &ctx.data_dir, now_ms).await;
+            last_cron_poll = tokio::time::Instant::now();
+            needs_cron_poll = false;
+        }
+        let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
+            Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
+        });
+        let idle = ctx.is_idle_async().await;
+        let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
+        match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
+            Wake::Closed => break,
+            Wake::Deadline => {
+                if idle && ctx.is_idle_async().await {
+                    tracing::info!(
+                        "active-scoped daemon idle after window close; shutting down cleanly"
+                    );
+                    ctx.shutdown.notify_waiters();
+                    break;
+                }
+                needs_cron_poll = cached_next_cron_ms.is_some_and(|due| unix_now_ms() >= due)
+                    || last_cron_poll.elapsed() >= MAX_SCHEDULE_SLEEP;
+            }
+            Wake::CronSchedule => needs_cron_poll = true,
+            Wake::Lifecycle if ctx.engine.update_handed_over() && !ctx.apps.any() => {
+                tracing::info!("update handed over and the app left; shutting down");
+                ctx.shutdown.notify_waiters();
+                break;
+            }
+            Wake::Lifecycle => {}
+        }
+    }
 }
 
 /// Event-driven housekeeping: fires due cron jobs and exits an idle active-scoped daemon.
@@ -180,93 +222,44 @@ pub(crate) fn spawn_idle_and_cron_task(
     active_scoped: bool,
     tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut events = engine.subscribe_events();
-        let tray_changed = engine.tray_config_changed();
-        let cron_wake = bistre_core::cron::cron_wake_notify();
-        // Defer first cron/worktree sweep briefly past IPC bind so cold boot never contends.
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        loop {
-            let wake_epoch = bistre_core::cron::cron_wake_epoch();
-            let now_ms = unix_now_ms();
-            run_due_cron_jobs(&engine, &data_dir, now_ms).await;
-            let until_cron = next_cron_due_ms_async(&engine)
-                .await
-                .map_or(MAX_SCHEDULE_SLEEP, |due| {
-                    Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
-                });
-            let idle = is_idle_async(
-                &engine,
-                &apps,
-                active_scoped,
-                tray_active.load(Ordering::Relaxed),
-            )
-            .await;
-            let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
-            let woke = wait_housekeeping_wake(
-                deadline,
-                &mut events,
-                &apps,
-                &tray_changed,
-                &cron_wake,
-                wake_epoch,
-            )
-            .await;
-            match woke {
-                Wake::Closed => break,
-                Wake::Deadline => {
-                    if idle
-                        && is_idle_async(
-                            &engine,
-                            &apps,
-                            active_scoped,
-                            tray_active.load(Ordering::Relaxed),
-                        )
-                        .await
-                    {
-                        tracing::info!(
-                            "active-scoped daemon idle after window close; shutting down cleanly"
-                        );
-                        shutdown.notify_waiters();
-                        break;
-                    }
-                }
-                Wake::Event if engine.update_handed_over() && !apps.any() => {
-                    tracing::info!("update handed over and the app left; shutting down");
-                    shutdown.notify_waiters();
-                    break;
-                }
-                Wake::Event => {}
-            }
-        }
-    })
+    let events = engine.subscribe_events();
+    tokio::spawn(run_housekeeping_loop(HousekeepingLoop {
+        engine,
+        data_dir,
+        shutdown,
+        apps,
+        active_scoped,
+        tray_active,
+        events,
+        cron_wake: bistre_core::cron::cron_wake_notify(),
+        cron_epoch: bistre_core::cron::cron_wake_epoch,
+        initial_delay: Duration::from_millis(500),
+    }))
 }
 
 async fn wait_housekeeping_wake(
     deadline: tokio::time::Instant,
-    events: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
-    apps: &AttachedApps,
+    ctx: &mut HousekeepingLoop,
     tray_changed: &Notify,
-    cron_wake: &Notify,
     wake_epoch: u64,
 ) -> Wake {
-    let cron_notified = cron_wake.notified();
+    let cron_notified = ctx.cron_wake.notified();
     tokio::pin!(cron_notified);
     cron_notified.as_mut().enable();
-    if bistre_core::cron::cron_wake_epoch() != wake_epoch {
-        return Wake::Event;
+    if (ctx.cron_epoch)() != wake_epoch {
+        return Wake::CronSchedule;
     }
     loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => return Wake::Deadline,
-            recv = events.recv() => match recv {
+            recv = ctx.events.recv() => match recv {
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return Wake::Closed,
                 Ok(ev) if !wakes_housekeeping(&ev) => {}
-                _ => return Wake::Event,
+                _ => return Wake::Lifecycle,
             },
-            () = apps.changed().notified() => return Wake::Event,
-            () = tray_changed.notified() => return Wake::Event,
-            () = &mut cron_notified => return Wake::Event,
+            () = ctx.apps.changed().notified() => return Wake::Lifecycle,
+            () = tray_changed.notified() => return Wake::Lifecycle,
+            () = &mut cron_notified => return Wake::CronSchedule,
         }
     }
 }
@@ -345,6 +338,141 @@ mod tests {
         assert_eq!(first, SystemPowerEvent::DidResume);
         engine.reconcile_power_event(first)?;
         assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    async fn flush_housekeeping_event_bus(
+        tx: &tokio::sync::broadcast::Sender<EngineEvent>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        tx.send(EngineEvent::DeltaBatch {
+            thread_id: "flush".to_owned(),
+            chunks: Vec::new(),
+        })?;
+        for _ in 0..400 {
+            if tx.is_empty() {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        Err("housekeeping loop did not drain event bus".into())
+    }
+
+    fn seed_due_job_and_excess_worktrees(
+        engine: &InProcessEngine,
+        data_dir: &Path,
+    ) -> Result<(String, PathBuf), Box<dyn std::error::Error>> {
+        let storage = engine.storage();
+        let job = storage.upsert_cron_job(CronJobRecord {
+            id: String::new(),
+            name: "Lifecycle Skip".to_owned(),
+            workspace_id: "default".to_owned(),
+            assistant_id: "default_assistant".to_owned(),
+            schedule_expr: "every 5m".to_owned(),
+            prompt: "ping".to_owned(),
+            mode: ThreadMode::Act,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            use_worktree: false,
+            enabled: true,
+            next_run_ms: unix_now_ms() - 60_000,
+            last_run_id: None,
+            last_status: "idle".to_owned(),
+        })?;
+        let cron_root = bistre_core::cron::cron_worktrees_root(data_dir);
+        std::fs::create_dir_all(&cron_root)?;
+        let excess_count = bistre_core::cron::MAX_SCHEDULED_WORKTREES + 1;
+        let mut entries = Vec::with_capacity(excess_count);
+        for idx in 0..excess_count {
+            let wt = cron_root.join(format!("bistre-cron-test-{idx}"));
+            std::fs::create_dir_all(&wt)?;
+            entries.push(bistre_core::cron::RegisteredCronWorktree {
+                path: wt.display().to_string(),
+                source_root: data_dir.display().to_string(),
+                job_id: job.id.clone(),
+                thread_id: format!("t-done-{idx}"),
+                used_git_worktree: false,
+                created_at_ms: 1_000 + i64::try_from(idx).unwrap_or(0),
+            });
+        }
+        bistre_core::cron::save_registered_cron_worktrees(&storage, &entries)?;
+        let oldest_wt = PathBuf::from(&entries.first().ok_or("missing seeded worktree")?.path);
+        Ok((job.id, oldest_wt))
+    }
+
+    #[tokio::test]
+    async fn lifecycle_wakes_skip_cron_polling_and_worktree_pruning()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let engine = Arc::new(InProcessEngine::open(
+            dir.path(),
+            Some(bistre_core::VaultKey::generate()?),
+        )?);
+        let apps = Arc::new(AttachedApps::default());
+        let shutdown = Arc::new(Notify::new());
+        let tray_active = Arc::new(AtomicBool::new(false));
+        let cron_wake = Arc::new(Notify::new());
+        let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);
+
+        let handle = tokio::spawn(run_housekeeping_loop(HousekeepingLoop {
+            engine: Arc::clone(&engine),
+            data_dir: dir.path().to_path_buf(),
+            shutdown: Arc::clone(&shutdown),
+            apps: Arc::clone(&apps),
+            active_scoped: true,
+            tray_active: Arc::clone(&tray_active),
+            events: rx,
+            cron_wake: Arc::clone(&cron_wake),
+            cron_epoch: || 0,
+            initial_delay: Duration::ZERO,
+        }));
+        flush_housekeeping_event_bus(&tx).await?;
+
+        // Seed a due cron job and excess completed worktrees directly in storage without
+        // notifying the cron scheduler, so only a cron poll would claim or prune them.
+        let storage = engine.storage();
+        let (job_id, oldest_wt) = seed_due_job_and_excess_worktrees(&engine, dir.path())?;
+
+        // Trigger Wake::Lifecycle via both apps.changed() and EngineEvent::RunFinished.
+        apps.touch_activity();
+        tx.send(EngineEvent::RunFinished {
+            thread_id: "t-live".to_owned(),
+            node_id: "n-live".to_owned(),
+            cancelled: false,
+        })?;
+        flush_housekeeping_event_bus(&tx).await?;
+
+        let after_lifecycle = storage
+            .list_cron_jobs()?
+            .into_iter()
+            .find(|j| j.id == job_id)
+            .ok_or("seeded cron job missing")?;
+        assert_eq!(after_lifecycle.last_status, "idle");
+        assert!(
+            std::fs::symlink_metadata(&oldest_wt).is_ok(),
+            "Wake::Lifecycle must not prune cron worktrees"
+        );
+
+        // Now send Wake::CronSchedule and confirm both polling and pruning run.
+        cron_wake.notify_one();
+        let mut cron_ran = false;
+        for _ in 0..400 {
+            let current = storage
+                .list_cron_jobs()?
+                .into_iter()
+                .find(|j| j.id == job_id)
+                .ok_or("seeded cron job missing after cron wake")?;
+            if current.last_status != "idle" && std::fs::symlink_metadata(&oldest_wt).is_err() {
+                cron_ran = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(
+            cron_ran,
+            "Wake::CronSchedule must poll due cron jobs and prune excess completed worktrees"
+        );
+
+        drop(tx);
+        handle.await?;
         Ok(())
     }
 }

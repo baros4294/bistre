@@ -1,11 +1,10 @@
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/library/projects_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
@@ -488,129 +487,165 @@ void main() {
   });
 
   testWidgets(
-    'Desktop SettingsErrorBanner renders, copies redacted details, dismisses, and preserves chat diagnostic',
-    (t) async {
-      final copied = mockClipboard(t);
-      final sem = t.ensureSemantics();
-      try {
-        await withShell(t, (s) async {
-          final ctrl = s.controller;
-          ctrl.fail(StateError('diag.provider.rate_limited'));
-          expect(ComposerNotice.shows(ctrl), isTrue);
+    'Shared input wrappers bind inline errorText, liveRegion, and top-aligned action bar',
+    (tester) async {
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
+        }
+      });
+      var changed = '';
+      const errs = ['Field one invalid.', 'Cap invalid.', 'Payload invalid.'];
+      Widget buildWrappers() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsLabeledInput(
+            label: 'Field one',
+            controller: ctrls[0],
+            focusNode: nodes[0],
+            placeholder: 'Enter',
+            errorText: errs[0],
+            onSubmitted: () {},
+          ),
+          SettingsInputActionBar(
+            controller: ctrls[1],
+            focusNode: nodes[1],
+            placeholder: '5.00',
+            semanticsLabel: 'Daily cap',
+            actionLabel: 'Save',
+            errorText: errs[1],
+            onSubmit: () {},
+          ),
+          ProviderFieldRow(
+            label: 'Share payload',
+            ctrl: ctrls[2],
+            focus: nodes[2],
+            placeholder: 'bistre://...',
+            errorText: errs[2],
+            onChanged: (v) => changed = v,
+          ),
+        ],
+      );
 
-          ctrl.openSettings(SettingsTab.providers);
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(find.byType(SettingsErrorBanner), findsNothing);
-
-          final pid = ctrl.providers.first.id;
-          s.gateway.on<EngineProvider>(
-            'setProviderApiKey',
-            (_) => throw StateError(
-              'diag.storage.io_error: token=sk-live1234567890abcdef123456;reason=Storage I/O error',
+      await pumpFresh(
+        tester,
+        buildWrappers(),
+        size: const Size(480, 720),
+        settle: true,
+      );
+      final theme = BistreTheme.of(
+        tester.element(find.byType(QuillInput).first),
+      );
+      for (final err in errs) {
+        final tf = find.text(err);
+        expect(tf, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: tf,
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.liveRegion == true,
             ),
-          );
-          expect(
-            await ctrl.saveProviderApiKey(pid, 'sk-live1234567890abcdef123456'),
-            isFalse,
-          );
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-
-          final banner = find.byType(SettingsErrorBanner);
-          final msgFinder = find.descendant(
-            of: banner,
-            matching: find.text(s.t(L10nKey.diagStorageIoError)),
-          );
-          expect(banner, findsOneWidget);
-          expect(msgFinder, findsOneWidget);
-          expect(
-            t
-                .getSemantics(msgFinder)
-                .getSemanticsData()
-                .flagsCollection
-                .isLiveRegion,
-            isTrue,
-          );
-
-          await t.tap(find.byKey(const Key('settings.error_banner.copy')));
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(copied, hasLength(1));
-          expect(copied.single, contains('diagnostic=diag.storage.io_error'));
-          expect(
-            copied.single,
-            isNot(contains('sk-live1234567890abcdef123456')),
-          );
-          expect(ctrl.toastKey, L10nKey.toastCopied);
-
-          await t.tap(find.byKey(const Key('settings.error_banner.dismiss')));
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(find.byType(SettingsErrorBanner), findsNothing);
-
-          ctrl.closeSettings();
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
-          expect(ComposerNotice.shows(ctrl), isTrue);
-        });
-      } finally {
-        sem.dispose();
+          ),
+          findsWidgets,
+        );
       }
+      final errBorders = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(QuillInput),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .where((c) {
+            final d = c.decoration;
+            return d is BoxDecoration &&
+                d.border is Border &&
+                (d.border! as Border).top.color == theme.statusErr;
+          });
+      expect(errBorders, hasLength(3));
+
+      final bar = find.byType(SettingsInputActionBar);
+      final inputTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(DecoratedBox)).first,
+          )
+          .dy;
+      final btnTop = tester
+          .getTopLeft(
+            find.descendant(of: bar, matching: find.byType(EngravedButton)),
+          )
+          .dy;
+      expect((btnTop - inputTop).abs(), lessThanOrEqualTo(6));
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(ProviderFieldRow),
+          matching: find.byType(EditableText),
+        ),
+        'ok',
+      );
+      expect(changed, 'ok');
     },
   );
 
   testWidgets(
-    'Mobile SettingsErrorBanner renders with live region and clears on subsequent success',
-    (t) async {
-      final sem = t.ensureSemantics();
-      try {
-        await withShell(t, layout: ShellLayout.phone, (s) async {
-          final ctrl = s.controller;
-          ctrl.openSettings(SettingsTab.providers);
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          final pid = ctrl.providers.first.id;
-          var shouldFail = true;
-          s.gateway.on<EngineProvider>('setProviderApiKey', (_) {
-            if (shouldFail) {
-              throw StateError(
-                'diag.storage.io_error: reason=vault_write_failed',
-              );
-            }
-            return ctrl.providers.first;
-          });
-
-          expect(
-            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
-            isFalse,
-          );
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          final banner = find.byType(SettingsErrorBanner);
-          final msgFinder = find.descendant(
-            of: banner,
-            matching: find.text(s.t(L10nKey.diagStorageIoError)),
-          );
-          expect(banner, findsOneWidget);
-          expect(
-            t
-                .getSemantics(msgFinder)
-                .getSemanticsData()
-                .flagsCollection
-                .isLiveRegion,
-            isTrue,
-          );
-
-          shouldFail = false;
-          expect(
-            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
-            isTrue,
-          );
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(find.byType(SettingsErrorBanner), findsNothing);
-          expect(
-            (ctrl.settingsDiagnostic, ctrl.lastDiagnosticKey),
-            (null, null),
-          );
-        });
-      } finally {
-        sem.dispose();
-      }
+    'Shared input wrappers with inline errors render without overflow at 320px/RTL/200%',
+    (tester) async {
+      final ctrls = List.generate(3, (_) => TextEditingController());
+      final nodes = List.generate(3, (_) => FocusNode());
+      addTearDown(() {
+        for (final n in [...ctrls, ...nodes]) {
+          n.dispose();
+        }
+      });
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 800),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsLabeledInput(
+                    label: 'Field',
+                    controller: ctrls[0],
+                    focusNode: nodes[0],
+                    placeholder: 'Enter',
+                    errorText: 'Validation message that wraps cleanly.',
+                    onSubmitted: () {},
+                  ),
+                  SettingsInputActionBar(
+                    controller: ctrls[1],
+                    focusNode: nodes[1],
+                    placeholder: '5.00',
+                    semanticsLabel: 'Cap',
+                    actionLabel: 'Save',
+                    errorText: 'Must be greater than zero.',
+                    onSubmit: () {},
+                  ),
+                  ProviderFieldRow(
+                    label: 'Share',
+                    ctrl: ctrls[2],
+                    focus: nodes[2],
+                    placeholder: 'bistre://...',
+                    errorText: 'Invalid share string.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        size: const Size(320, 800),
+        settle: true,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }
