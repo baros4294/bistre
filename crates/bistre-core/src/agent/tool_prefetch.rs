@@ -182,25 +182,28 @@ mod tests {
     }
 
     #[test]
-    fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let client = crate::http_clients::provider_client().expect("provider client");
-        let engine = crate::InProcessEngine::open_for_test(dir.path(), client).expect("engine");
+    fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
         let wake = Arc::new(tokio::sync::Notify::new());
-        let services = engine.stream_services(&wake).expect("stream services");
-        let mut catalog = ActiveToolCatalog::default();
-        catalog.trust_preset = TrustPreset::GuidedCraft;
-        catalog.workspace_roots = vec![PathBuf::from(dir.path())];
+        let services = engine.stream_services(&wake)?;
+        let catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_roots: vec![PathBuf::from(dir.path())],
+            ..ActiveToolCatalog::default()
+        };
         let policy = RunApprovalPolicy::load(&engine.storage, "r1");
 
         let web_calls = vec![
             test_call("c1", "web_fetch", r#"{"url":"https://example.com/a"}"#),
             test_call("c2", "web_search", r#"{"query":"bistre"}"#),
         ];
-        let web_ready =
+        let web_candidates =
             collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &web_calls);
         assert!(
-            web_ready.is_empty(),
+            web_candidates.is_empty(),
             "web_fetch/web_search must never prefetch before intent persistence"
         );
 
@@ -208,8 +211,9 @@ mod tests {
             test_call("c3", "read", r#"{"path":"a.txt"}"#),
             test_call("c4", "glob", r#"{"pattern":"*.txt"}"#),
         ];
-        let local_ready =
+        let local_candidates =
             collect_prefetch_candidates(&services, &catalog, "t1", "r1", &policy, &local_reads);
-        assert_eq!(local_ready.len(), 2);
+        assert_eq!(local_candidates.len(), 2);
+        Ok(())
     }
 }

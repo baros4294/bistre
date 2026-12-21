@@ -464,7 +464,7 @@ fn validate_tts_payload(bytes: &[u8], wire_fmt: &str, require_pcm_wav: bool) -> 
         ));
     }
     if require_pcm_wav && wire_fmt == "wav" {
-        let valid_wav = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE";
+        let valid_wav = bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice());
         if !valid_wav {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ProviderRequestFailed,

@@ -523,7 +523,7 @@ async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> Test
         "tts_non_audio_payload",
         "tts_invalid_wav",
     ] {
-        let err = synthesize_speech_with_privacy(
+        let Err(err) = synthesize_speech_with_privacy(
             &http,
             &prof,
             &keys(&["sk-test"]),
@@ -532,7 +532,9 @@ async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> Test
             &opts,
         )
         .await
-        .expect_err("invalid TTS payload must fail");
+        else {
+            return Err("invalid TTS payload must fail".into());
+        };
         assert_eq!(err.key, DiagnosticKey::ProviderRequestFailed);
         assert_eq!(err.detail_code.as_deref(), Some(expected_detail));
     }

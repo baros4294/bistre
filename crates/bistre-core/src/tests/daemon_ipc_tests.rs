@@ -375,20 +375,23 @@ async fn transcribe_dictation_audio_uses_base64_under_frame_cap() -> TestResult 
     );
 
     // Base64 IPC call reaches engine transcription (fails with ProviderNotConfigured, not rpc_params/frame_too_large).
-    let err = ipc
-        .transcribe_dictation_audio(wav_30s)
-        .await
-        .expect_err("without configured dictation provider, engine returns ProviderNotConfigured");
+    let Err(err) = ipc.transcribe_dictation_audio(wav_30s).await else {
+        return Err(
+            "without configured dictation provider, engine returns ProviderNotConfigured".into(),
+        );
+    };
     assert_eq!(err.key, DiagnosticKey::ProviderNotConfigured);
 
     // Legacy JSON integer-array payload still decodes cleanly via dispatch_engine_rpc.
-    let legacy_err = dispatch_engine_rpc(
+    let Err(legacy_err) = dispatch_engine_rpc(
         engine.as_ref(),
         "transcribe_dictation_audio",
         serde_json::json!([[82, 73, 70, 70]]),
     )
     .await
-    .expect_err("legacy byte array should reach engine transcription");
+    else {
+        return Err("legacy byte array should reach engine transcription".into());
+    };
     assert_eq!(legacy_err.key, DiagnosticKey::ProviderNotConfigured);
 
     ipc.shutdown().await?;
