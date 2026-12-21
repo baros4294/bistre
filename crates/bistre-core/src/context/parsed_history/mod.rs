@@ -37,7 +37,7 @@ pub(crate) fn parse_turn_wire_meta_count() -> usize {
     PARSE_TURN_WIRE_META_CALLS.with(std::cell::Cell::get)
 }
 
-fn next_decoded<'de, A: MapAccess<'de>, T: DeserializeOwned>(
+pub(crate) fn next_decoded<'de, A: MapAccess<'de>, T: DeserializeOwned>(
     map: &mut A,
 ) -> Result<Option<T>, A::Error> {
     let raw: &'de RawValue = map.next_value()?;

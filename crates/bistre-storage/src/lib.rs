@@ -13,6 +13,7 @@ mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
 mod fork_plan;
+mod grounding_queries;
 pub mod harness;
 mod harness_recovery;
 mod maintenance;

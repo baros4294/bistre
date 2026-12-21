@@ -401,6 +401,15 @@ impl StorageHandle {
         )
     }
 
+    /// Nodes of `thread_id` needed for web-grounding aggregation, in `rowid ASC` order:
+    /// returns empty immediately (zero `content` reads) when no grounding or web-tool metadata
+    /// exists; otherwise returns grounding-bearing assistant nodes plus full turn spans (with
+    /// lightweight turn boundaries) for turns containing `web_fetch`/`web_search` tool nodes.
+    pub fn list_grounding_candidate_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
+        let conn = self.open_reader()?;
+        crate::grounding_queries::list_grounding_candidate_nodes_on(&conn, thread_id)
+    }
+
     /// A page of `thread_id`'s nodes, oldest first: the newest `limit` (1..=500) written before
     /// the node `before_node_id`, or the newest overall without it. Paging by write order never
     /// skips nodes that share a timestamp. A `before_node_id` that is not in the thread is

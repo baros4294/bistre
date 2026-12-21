@@ -337,33 +337,10 @@ pub(crate) fn grounding_meta(sources: &[GroundingSource]) -> Value {
 }
 
 /// Reads the sources stored with a node; another format version reads as none.
+#[cfg(test)]
 pub(crate) fn parse_grounding_meta(provider_meta_json: Option<&str>) -> Vec<GroundingSource> {
-    let Some(raw) = provider_meta_json else {
-        return Vec::new();
-    };
-    let Ok(meta) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
-    };
-    let Some(g) = meta.get("grounding") else {
-        return Vec::new();
-    };
-    if g.get("v").and_then(Value::as_u64) != Some(GROUNDING_META_VERSION) {
-        return Vec::new();
-    }
-    let Some(items) = g.get("sources").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|item| {
-            GroundingSource::parse(
-                item.get("url").and_then(Value::as_str).unwrap_or(""),
-                item.get("title").and_then(Value::as_str).unwrap_or(""),
-                item.get("cited_text").and_then(Value::as_str),
-            )
-        })
-        .take(MAX_SOURCES_PER_TURN)
-        .collect()
+    crate::engine::engine_grounding::parse_grounding_node_meta_with_hook(provider_meta_json, || {})
+        .grounding
 }
 
 #[cfg(test)]

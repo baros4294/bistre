@@ -546,3 +546,148 @@ fn attachment_and_metadata_projections_skip_non_attachment_rows() -> TestResult 
     assert_eq!(full_snap.steering_attachments_jsons.len(), 1);
     Ok(())
 }
+
+fn seed_grounding_corpus(
+    storage: &StorageHandle,
+    thread_id: &str,
+    total_nodes: usize,
+    grounded_indices: &[usize],
+) -> TestResult {
+    let mut conn = Connection::open(storage.db_path())?;
+    conn.execute_batch("PRAGMA synchronous = OFF;")?;
+    let tx = conn.transaction()?;
+    {
+        tx.execute(
+            "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, 'Grounding Bench', 'act', 'general', ?3, 0, NULL, 1700000000000, 1700000000000)",
+            params![thread_id, DEFAULT_WORKSPACE_ID, DEFAULT_ASSISTANT_ID],
+        )?;
+        let mut ins = tx.prepare(
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        let body = "A".repeat(4096);
+        let plain_meta = r#"{"origin":{"dialect":"openai_compatible","provider_id":"p","model_id":"test-chat-model","system_hash":"s","tools_hash":"t"},"usage":{"input_tokens":10,"output_tokens":20}}"#;
+        let grounded_meta = r#"{"origin":{"dialect":"openai_compatible","provider_id":"p","model_id":"test-chat-model","system_hash":"s","tools_hash":"t"},"grounding":{"v":1,"sources":[{"url":"https://docs.example/ref","title":"Ref"}]}}"#;
+        let mut parent: Option<String> = None;
+        for i in 0..total_nodes {
+            let nid = format!("{thread_id}-n-{i:04}");
+            let is_assistant = i % 2 == 1;
+            let role = if is_assistant { "assistant" } else { "user" };
+            let meta = if is_assistant && grounded_indices.contains(&i) {
+                Some(grounded_meta)
+            } else if is_assistant {
+                Some(plain_meta)
+            } else {
+                None
+            };
+            ins.execute(params![
+                &nid,
+                thread_id,
+                parent.as_deref(),
+                role,
+                &body,
+                meta,
+                1_700_000_000_000_i64 + i64::try_from(i).unwrap_or(0)
+            ])?;
+            parent = Some(nid);
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn assert_grounding_plans_indexed(conn: &Connection) -> TestResult {
+    for (label, sql, has_bounds) in [
+        ("candidates", grounding_queries::GROUNDING_CANDIDATES_SQL, 0),
+        (
+            "prev_boundary",
+            grounding_queries::GROUNDING_PREV_BOUNDARY_SQL,
+            1,
+        ),
+        (
+            "next_boundary",
+            grounding_queries::GROUNDING_NEXT_BOUNDARY_SQL,
+            1,
+        ),
+        ("turn_span", grounding_queries::GROUNDING_TURN_SPAN_SQL, 2),
+    ] {
+        let plan = match has_bounds {
+            0 => explain_plan(conn, sql, params!["t-ground-500"])?,
+            1 => explain_plan(conn, sql, params!["t-ground-500", 250_i64])?,
+            _ => explain_plan(conn, sql, params!["t-ground-500", 240_i64, 260_i64])?,
+        };
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("idx_nodes_thread_rowid")),
+            "{label} missed idx_nodes_thread_rowid: {plan:?}"
+        );
+        assert!(
+            !has_full_table_scan(&plan, "nodes"),
+            "{label} scanned nodes: {plan:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn grounding_candidate_queries_use_thread_rowid_index_with_zero_sort_and_bounded_vm_steps()
+-> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("grounding_plans.sqlite"))?;
+    seed_grounding_corpus(&storage, "t-ground-500", 500, &[49, 149, 249, 349, 449])?;
+    seed_grounding_corpus(&storage, "t-plain-100", 100, &[])?;
+    let conn = storage.open_reader()?;
+    assert_grounding_plans_indexed(&conn)?;
+
+    let mut full_stmt = conn.prepare(
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+         FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+    )?;
+    let full_count = full_stmt
+        .query_map(["t-ground-500"], thread_repo::map_node_row)?
+        .count();
+    let full_vm_steps = full_stmt.get_status(StatementStatus::VmStep);
+    assert_eq!(full_count, 500);
+
+    let mut cand_stmt = conn.prepare(grounding_queries::GROUNDING_CANDIDATES_SQL)?;
+    let cand_count = cand_stmt
+        .query_map(["t-ground-500"], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .count();
+    let cand_vm_steps = cand_stmt.get_status(StatementStatus::VmStep);
+    assert_eq!(cand_count, 5);
+    assert_eq!(cand_stmt.get_status(StatementStatus::FullscanStep), 0);
+    assert_eq!(cand_stmt.get_status(StatementStatus::Sort), 0);
+    let mut out = std::io::stdout().lock();
+    if std::io::Write::write_fmt(
+        &mut out,
+        format_args!(
+            "[GROUNDING_VM_STEPS] 500 nodes (4 KiB body, 5 grounded): full_scan={full_vm_steps} candidate_probe={cand_vm_steps}\n"
+        ),
+    )
+    .is_err()
+    {
+        tracing::debug!("query_plan_tests stdout closed");
+    }
+    assert!(
+        cand_vm_steps < full_vm_steps,
+        "expected candidate vm_steps ({cand_vm_steps}) < full scan ({full_vm_steps})"
+    );
+    assert!(
+        cand_vm_steps < 6_000,
+        "grounding candidate vm_steps={cand_vm_steps}"
+    );
+    assert_eq!(
+        storage.list_grounding_candidate_nodes("t-plain-100")?.len(),
+        0
+    );
+    assert_eq!(
+        storage
+            .list_grounding_candidate_nodes("t-ground-500")?
+            .len(),
+        5
+    );
+    Ok(())
+}
