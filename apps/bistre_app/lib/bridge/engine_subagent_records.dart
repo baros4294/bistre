@@ -95,11 +95,10 @@ mixin FrbSubagentRpcMixin {
 
   Future<List<EngineSkillStateEntry>> listSkillsState({
     String? threadId,
-  }) async => [
-    for (final e
-        in (await _subRaw('list_skills_state', [threadId]))! as List<Object?>)
-      EngineSkillStateEntry.fromJson(e! as Map<String, Object?>),
-  ];
+  }) async => jsonMapList(
+    await _subRaw('list_skills_state', [threadId]),
+    EngineSkillStateEntry.fromJson,
+  );
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
@@ -188,21 +187,18 @@ class EngineSubagentTranscriptSlice {
   final List<EngineSubagentTranscriptIndexRow> indexRows;
   final List<EngineSubagentTranscriptEntry> entries;
 
-  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) =>
-      EngineSubagentTranscriptSlice(
-        subRunId: jsonStr(m, 'sub_run_id'),
-        mode: jsonStr(m, 'mode', 'index'),
-        totalEntries: jsonInt(m, 'total_entries'),
-        nextCursor: jsonOptInt(m, 'next_cursor'),
-        indexRows: _decodeList(
-          m['index_rows'],
-          EngineSubagentTranscriptIndexRow.fromJson,
-        ),
-        entries: _decodeList(
-          m['entries'],
-          EngineSubagentTranscriptEntry.fromJson,
-        ),
-      );
+  static EngineSubagentTranscriptSlice fromJson(Map<String, Object?> m) {
+    const idx = EngineSubagentTranscriptIndexRow.fromJson;
+    const ent = EngineSubagentTranscriptEntry.fromJson;
+    return EngineSubagentTranscriptSlice(
+      subRunId: jsonStr(m, 'sub_run_id'),
+      mode: jsonStr(m, 'mode', 'index'),
+      totalEntries: jsonInt(m, 'total_entries'),
+      nextCursor: jsonOptInt(m, 'next_cursor'),
+      indexRows: jsonMapList(m['index_rows'], idx),
+      entries: jsonMapList(m['entries'], ent),
+    );
+  }
 }
 
 /// Dual-actor control request (`stop`, `continue`, `steer`, `inspect`).
@@ -229,9 +225,7 @@ class EngineSubagentControlRequest {
     'message': message,
     'interrupt': interrupt,
     'mode': mode,
-    'step_range': stepRange == null
-        ? null
-        : <int>[stepRange!.$1, stepRange!.$2],
+    'step_range': stepRange == null ? null : [stepRange!.$1, stepRange!.$2],
     'max_chars': maxChars,
   };
 }
@@ -340,8 +334,3 @@ class EngineSkillStateEntry {
         disableModelInvocation: jsonBool(m, 'disable_model_invocation'),
       );
 }
-
-List<T> _decodeList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
-    raw is List<Object?>
-    ? <T>[for (final e in raw.whereType<Map<String, Object?>>()) fn(e)]
-    : List<T>.empty();

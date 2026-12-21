@@ -486,26 +486,25 @@ class FolioController extends FolioControllerBase
       return false;
     threadStore.loadingEarlierNodes = true;
     try {
-      final page = await gateway.listNodesWindow(
-        threadId: thread,
-        beforeNodeId: anchor,
-        limit: kFeedPage + 1,
-      );
-      if (threadStore.activeThread?.id != thread ||
-          threadStore.nodes.firstOrNull?.id != anchor)
-        return false;
-      final more = page.length > kFeedPage;
-      threadStore
-        ..nodes = [...(more ? page.sublist(1) : page), ...threadStore.nodes]
-        ..hasEarlierNodes = more
-        ..selectedChildIndex.remove('__root__')
-        ..branchSelectionVersion += 1;
-      if (!more) threadStore.partialThreadSpendMicros = null;
-      notify(StoreMask.thread);
-      return page.isNotEmpty;
-    } catch (e) {
-      fail(e);
-      return false;
+      return await guardOr<bool>(false, () async {
+        final page = await gateway.listNodesWindow(
+          threadId: thread,
+          beforeNodeId: anchor,
+          limit: kFeedPage + 1,
+        );
+        if (threadStore.activeThread?.id != thread ||
+            threadStore.nodes.firstOrNull?.id != anchor)
+          return false;
+        final more = page.length > kFeedPage;
+        threadStore
+          ..nodes = [...(more ? page.sublist(1) : page), ...threadStore.nodes]
+          ..hasEarlierNodes = more
+          ..selectedChildIndex.remove('__root__')
+          ..branchSelectionVersion += 1;
+        if (!more) threadStore.partialThreadSpendMicros = null;
+        notify(StoreMask.thread);
+        return page.isNotEmpty;
+      });
     } finally {
       threadStore.loadingEarlierNodes = false;
     }

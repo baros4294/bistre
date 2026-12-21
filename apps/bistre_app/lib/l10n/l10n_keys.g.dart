@@ -139,6 +139,7 @@ enum L10nKey {
   chatContextCatWorkspaceInstructions(
     'chat.context.cat.workspace_instructions',
   ),
+  chatContextEstRequestCost('chat.context.est_request_cost'),
   chatContextFiles('chat.context.files'),
   chatContextMcpPageTitle('chat.context.mcp_page_title'),
   chatContextMcpTruncated('chat.context.mcp_truncated'),
@@ -920,6 +921,12 @@ enum L10nKey {
   settingsBack('settings.back'),
   settingsBackToChat('settings.back_to_chat'),
   settingsBudgetApplyAmount('settings.budget.apply_amount'),
+  settingsBudgetBreakdownDailyBarSemantics(
+    'settings.budget.breakdown_daily_bar_semantics',
+  ),
+  settingsBudgetBreakdownDailyHeading(
+    'settings.budget.breakdown_daily_heading',
+  ),
   settingsBudgetBreakdownEmpty('settings.budget.breakdown_empty'),
   settingsBudgetBreakdownGroupHint('settings.budget.breakdown_group_hint'),
   settingsBudgetBreakdownGroupModel('settings.budget.breakdown_group_model'),
@@ -938,6 +945,11 @@ enum L10nKey {
   settingsBudgetBreakdownRowMeta('settings.budget.breakdown_row_meta'),
   settingsBudgetChatLimit('settings.budget.chat_limit'),
   settingsBudgetCustomAmount('settings.budget.custom_amount'),
+  settingsBudgetExportCsv('settings.budget.export_csv'),
+  settingsBudgetExportDialogTitle('settings.budget.export_dialog_title'),
+  settingsBudgetExportFilterCsv('settings.budget.export_filter_csv'),
+  settingsBudgetExportFilterJson('settings.budget.export_filter_json'),
+  settingsBudgetExportJson('settings.budget.export_json'),
   settingsBudgetInvalidAmount('settings.budget.invalid_amount'),
   settingsBudgetQuickCapHint('settings.budget.quick_cap_hint'),
   settingsBudgetTodaySpend('settings.budget.today_spend'),

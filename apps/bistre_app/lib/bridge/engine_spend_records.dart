@@ -11,66 +11,68 @@ class EngineSpendBreakdownRow {
     required this.costMicros,
   });
 
+  EngineSpendBreakdownRow.fromJson(
+    Map<String, Object?> m, [
+    String keyField = 'key',
+  ]) : key = jsonStr(m, keyField),
+       requests = jsonInt(m, 'requests'),
+       inputTokens = jsonInt(m, 'input_tokens'),
+       outputTokens = jsonInt(m, 'output_tokens'),
+       costMicros = jsonInt(m, 'cost');
+
   final String key;
   final int requests, inputTokens, outputTokens, costMicros;
 
   int get totalTokens => inputTokens + outputTokens;
-
-  static EngineSpendBreakdownRow fromJson(Map<String, Object?> m) =>
-      EngineSpendBreakdownRow(
-        key: jsonStr(m, 'key'),
-        requests: jsonInt(m, 'requests'),
-        inputTokens: jsonInt(m, 'input_tokens'),
-        outputTokens: jsonInt(m, 'output_tokens'),
-        costMicros: jsonInt(m, 'cost'),
-      );
 }
 
-/// Unified settled spend breakdown across models, providers, and purposes.
+/// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
+class EngineDailySpendRow extends EngineSpendBreakdownRow {
+  const EngineDailySpendRow({
+    required String dayUtc,
+    required super.requests,
+    required super.inputTokens,
+    required super.outputTokens,
+    required super.costMicros,
+  }) : super(key: dayUtc);
+
+  EngineDailySpendRow.fromJson(Map<String, Object?> m)
+    : super.fromJson(m, 'day_utc');
+
+  String get dayUtc => key;
+}
+
+/// Unified settled spend breakdown across models, providers, purposes, and UTC days.
 class EngineWalletSpendBreakdown {
   const EngineWalletSpendBreakdown({
-    required this.totalRequests,
-    required this.totalInputTokens,
-    required this.totalOutputTokens,
-    required this.totalCostMicros,
-    required this.byModel,
-    required this.byProvider,
-    required this.byPurpose,
+    this.totalRequests = 0,
+    this.totalInputTokens = 0,
+    this.totalOutputTokens = 0,
+    this.totalCostMicros = 0,
+    this.byModel = const [],
+    this.byProvider = const [],
+    this.byPurpose = const [],
+    this.byDay = const [],
   });
 
-  static const EngineWalletSpendBreakdown empty = EngineWalletSpendBreakdown(
-    totalRequests: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalCostMicros: 0,
-    byModel: <EngineSpendBreakdownRow>[],
-    byProvider: <EngineSpendBreakdownRow>[],
-    byPurpose: <EnginePurposeUsage>[],
-  );
+  static const empty = EngineWalletSpendBreakdown();
 
   final int totalRequests, totalInputTokens, totalOutputTokens, totalCostMicros;
-  final List<EngineSpendBreakdownRow> byModel;
-  final List<EngineSpendBreakdownRow> byProvider;
+  final List<EngineSpendBreakdownRow> byModel, byProvider;
   final List<EnginePurposeUsage> byPurpose;
+  final List<EngineDailySpendRow> byDay;
 
   static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) {
-    List<T> parseList<T>(String field, T Function(Map<String, Object?>) from) {
-      final raw = m[field];
-      if (raw is! List) return [];
-      return raw
-          .whereType<Map<Object?, Object?>>()
-          .map((e) => from(e.cast<String, Object?>()))
-          .toList(growable: false);
-    }
-
+    const row = EngineSpendBreakdownRow.fromJson;
     return EngineWalletSpendBreakdown(
       totalRequests: jsonInt(m, 'total_requests'),
       totalInputTokens: jsonInt(m, 'total_input_tokens'),
       totalOutputTokens: jsonInt(m, 'total_output_tokens'),
       totalCostMicros: jsonInt(m, 'total_cost'),
-      byModel: parseList('by_model', EngineSpendBreakdownRow.fromJson),
-      byProvider: parseList('by_provider', EngineSpendBreakdownRow.fromJson),
-      byPurpose: parseList('by_purpose', EnginePurposeUsage.fromJson),
+      byModel: jsonMapList(m['by_model'], row),
+      byProvider: jsonMapList(m['by_provider'], row),
+      byPurpose: jsonMapList(m['by_purpose'], EnginePurposeUsage.fromJson),
+      byDay: jsonMapList(m['by_day'], EngineDailySpendRow.fromJson),
     );
   }
 }

@@ -194,9 +194,7 @@ impl InProcessEngine {
         Box::pin(async move {
             // Several keys may be pasted at once (one per line); each is sanitized of
             // control/zero-width characters and they rotate round-robin per request.
-            self.storage
-                .get_provider(&provider_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            self.require_hydrated_provider(&provider_id)?;
             let updated = self
                 .store_provider_keys(&provider_id, &api_key, true)?
                 .ok_or_else(|| {
@@ -274,12 +272,9 @@ impl InProcessEngine {
         provider_id: String,
     ) -> BoxFuture<'_, BistreResult<Vec<ProviderModelInfo>>> {
         Box::pin(async move {
-            let raw = self
-                .storage
-                .get_provider(&provider_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let hydrated = self.require_hydrated_provider(&provider_id)?;
             let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
-            let profile = adv.speaking(&self.hydrate_provider(raw));
+            let profile = adv.speaking(&hydrated);
             let keys = self.load_key_ring(&provider_id)?;
             let http = self.http_client()?;
             fetch_models_with_auth(

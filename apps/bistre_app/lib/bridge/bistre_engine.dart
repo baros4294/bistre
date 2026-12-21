@@ -572,6 +572,11 @@ class FrbBistreEngineGateway
         s?.toUtc().millisecondsSinceEpoch ?? 0,
       ]);
   @override
+  Future<String> exportWalletLedger(DateTime? s, String format) => _str(
+    'export_wallet_ledger',
+    [s?.toUtc().millisecondsSinceEpoch ?? 0, format],
+  );
+  @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       _obj('check_for_updates', EngineUpdateCheck.fromJson, [feedUrlOverride]);
   @override

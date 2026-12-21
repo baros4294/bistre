@@ -74,15 +74,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
       notify(StoreMask.thread);
       return;
     }
-    var mask = StoreMask.thread;
-    try {
-      threadStore.workspaceHooks = await gateway.workspaceHooksStatus(root);
-    } catch (e) {
-      threadStore.workspaceHooks = null;
-      session.lastDiagnosticKey = FolioControllerBase.extractDiagKey(e);
-      mask |= StoreMask.sessionComposer;
-    }
-    notify(mask);
+    threadStore.workspaceHooks = await guardNullable(
+      () => gateway.workspaceHooksStatus(root),
+    );
+    notify(StoreMask.thread);
   }
 
   /// Approves the hooks file exactly as shown; a file changed meanwhile is refused by core.

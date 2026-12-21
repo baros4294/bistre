@@ -1,3 +1,5 @@
+import 'dart:ui' show TextDirection;
+
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../controls/bistre_dropdown.dart';
@@ -40,6 +42,17 @@ String formatMicrosUsd(
   }
   return isolateLtr ? bidiIsolateLtr(formatted) : formatted;
 }
+
+/// Formats micro-USD with sub-cent precision and RTL LTR-isolation derived from [l10n].
+String formatLocalizedUsd(
+  BistreLocalizationController l10n,
+  int micros, {
+  bool showSubCent = true,
+}) => formatMicrosUsd(
+  micros,
+  showSubCent: showSubCent,
+  isolateLtr: l10n.textDirection == TextDirection.rtl,
+);
 
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
 String normalizeTrustPreset(String raw) => switch (raw) {

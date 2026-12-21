@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -67,6 +68,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   final LayerLink _link = LayerLink();
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
+
+  @override
+  void didUpdateWidget(covariant ContextGaugeRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.usage != widget.usage) _withDraft = null;
+  }
 
   void _hidePopover() => _popover.hide();
 
@@ -159,6 +166,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             'limit': limitStr,
             'percent': contextPercent(used, limit),
           });
+    final estCost = widget.usage.estimatedRequestCostMicros;
+    final costLabel = estCost == null
+        ? null
+        : formatLocalizedUsd(l10n, estCost);
+    final displayLabel = shortLabel != null && costLabel != null
+        ? l10n.joinMeta(<String>[shortLabel, costLabel])
+        : shortLabel ?? costLabel;
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
@@ -183,9 +197,9 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                 spacing: 6,
                 children: [
                   ring,
-                  if (widget.showLabel && shortLabel != null)
+                  if (widget.showLabel && displayLabel != null)
                     InkText.caption(
-                      shortLabel,
+                      displayLabel,
                       color: hovered ? theme.inkSecondary : theme.inkMuted,
                     ),
                 ],

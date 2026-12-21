@@ -8,7 +8,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'spend_breakdown_section.dart' show spendPurposeLabel;
 
 /// What paid requests were for over the last 30 days, so background work (chat names,
 /// shortening, translations, helpers, voice) can be seen beside chats. Shows nothing until
@@ -21,6 +20,17 @@ class UsageByPurposeSection extends StatefulWidget {
   @override
   State<UsageByPurposeSection> createState() => _UsageByPurposeSectionState();
 }
+
+/// Maps a spend purpose enum value to its localized label key.
+L10nKey spendPurposeLabel(EngineSpendPurpose purpose) => switch (purpose) {
+  EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
+  EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
+  EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
+  EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
+  EngineSpendPurpose.translation =>
+    L10nKey.settingsDefaultModelsUsageTranslation,
+  EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
+};
 
 class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
   late final Future<List<EnginePurposeUsage>?> _usage = widget.controller
@@ -45,11 +55,7 @@ class _UsageByPurposeSectionState extends State<UsageByPurposeSection> {
                   trailing: InkText.caption(
                     l10n.t(L10nKey.settingsDefaultModelsUsageValue, {
                       'requests': u.requests,
-                      'cost': formatMicrosUsd(
-                        u.costMicros,
-                        showSubCent: true,
-                        isolateLtr: l10n.textDirection == TextDirection.rtl,
-                      ),
+                      'cost': formatLocalizedUsd(l10n, u.costMicros),
                     }),
                     color: theme.inkSecondary,
                   ),

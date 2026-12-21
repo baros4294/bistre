@@ -5,7 +5,7 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
-use bistre_protocol::{BistreResult, NodeRecord};
+use bistre_protocol::{BistreResult, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,6 +94,9 @@ pub struct ContextBreakdown {
     pub mcp: Vec<McpServerUsage>,
     /// More servers or tools existed than the lists hold.
     pub mcp_truncated: bool,
+    /// Estimated pre-send cost of the next request in micro-USD, when model rates are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_request_cost_micros: Option<MoneyMicros>,
     /// Prompt cache hit percentage (`0..=100`) observed on the most recent assistant turn.
     #[serde(default)]
     pub prompt_cache_hit_pct: Option<u8>,
@@ -106,7 +109,7 @@ impl ContextBreakdown {
         self.categories
             .iter()
             .filter(|c| c.sent)
-            .fold(0_u64, |acc, c| acc.saturating_add(c.tokens))
+            .fold(0_u64, |a, c| a.saturating_add(c.tokens))
     }
 
     /// Tokens of one category (0 when the row is absent).
@@ -128,26 +131,13 @@ fn schema_name(schema: &Value) -> &str {
     schema.get("name").and_then(Value::as_str).unwrap_or("")
 }
 
-fn non_empty_trimmed(opt: Option<&str>) -> Option<String> {
-    opt.map(str::trim)
-        .filter(|s| !s.is_empty())
+fn first_non_empty(candidates: [Option<&str>; 4]) -> Option<String> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|s| !s.is_empty())
         .map(str::to_owned)
-}
-
-fn resolve_four_tier(
-    thread_override: Option<&str>,
-    assistant_default: Option<&str>,
-    global_default: &str,
-    active_fallback: &str,
-) -> Option<String> {
-    [
-        thread_override,
-        assistant_default,
-        Some(global_default),
-        Some(active_fallback),
-    ]
-    .into_iter()
-    .find_map(non_empty_trimmed)
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -164,144 +154,107 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     totals
 }
 
-/// The model's context window: the provider's per-model override, else `limit_for`.
-fn context_limit(
-    storage: &StorageHandle,
-    provider_id: Option<&str>,
-    model: &str,
-    limit_for: &dyn Fn(&str) -> Option<u64>,
-) -> Option<u64> {
-    provider_id
-        .and_then(|pid| {
-            crate::provider_prefs::load_provider_advanced(storage, pid)
-                .model_overrides
-                .get(model)
-                .and_then(|ov| ov.context_tokens)
-                .map(u64::from)
-        })
-        .or_else(|| limit_for(model))
+fn assemble_categories(
+    history: &[NodeRecord],
+    model_ref: Option<&str>,
+    prompts: (u64, u64, u64),
+    tools: &ToolRows,
+    att: (u64, u32),
+    draft: &str,
+) -> Vec<ContextCategory> {
+    use ContextCategoryKind as K;
+    let msgs = compaction::estimate_branch_tokens_for_model("", history, model_ref);
+    let turns = u32::try_from(history.len()).unwrap_or(u32::MAX);
+    let draft_t = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
+    let (bi, ms, df) = (tools.built_in, tools.mcp_sent, tools.deferred);
+    crate::context::cost::build_categories(&[
+        (K::Messages, msgs, Some(turns), true),
+        (K::BuiltInTools, bi.0, Some(bi.1), true),
+        (K::McpTools, ms.0, Some(ms.1), true),
+        (K::SystemPrompt, prompts.0, None, true),
+        (K::ProjectInstructions, prompts.1, None, true),
+        (K::WorkspaceInstructions, prompts.2, None, true),
+        (K::Attachments, att.0, Some(att.1), true),
+        (K::Draft, draft_t, None, true),
+        (K::DeferredMcpTools, df.0, Some(df.1), false),
+    ])
 }
 
-/// Builds the breakdown for the branch ending at `leaf_id`. `limit_for` resolves the model's
-/// context window (core's price registry).
+/// Builds the breakdown for the branch ending at `leaf_id`. `rates_for` resolves the model's
+/// pricing and context window from core's price registry.
 pub(crate) fn branch_context_breakdown(
     storage: &StorageHandle,
     data_dir: Option<&std::path::Path>,
     thread_id: &str,
     leaf_id: &str,
     draft: &str,
-    limit_for: &dyn Fn(&str) -> Option<u64>,
+    rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
     let (thread, assistant) =
         crate::engine::engine_queries::get_thread_and_assistant(storage, thread_id)?;
     let settings = storage.load_settings()?;
-    let base_prompt = match thread.system_prompt_override.clone() {
-        Some(prompt) => prompt,
-        None => assistant
-            .as_ref()
-            .map_or_else(String::new, |a| a.system_prompt.clone()),
-    };
+    let asst = assistant.as_ref();
+    let base_prompt = thread
+        .system_prompt_override
+        .clone()
+        .unwrap_or_else(|| asst.map_or_else(String::new, |a| a.system_prompt.clone()));
     let defaults = crate::provider_prefs::load_default_models(storage);
-    let provider_id = resolve_four_tier(
+    let provider_id = first_non_empty([
         thread.provider_id_override.as_deref(),
-        assistant.as_ref().map(|a| a.default_provider_id.as_str()),
-        &defaults.global_provider_id,
-        &settings.active_provider_id,
-    );
-    let model = resolve_four_tier(
+        asst.map(|a| a.default_provider_id.as_str()),
+        Some(&defaults.global_provider_id),
+        Some(&settings.active_provider_id),
+    ]);
+    let model = first_non_empty([
         thread.model_id_override.as_deref(),
-        assistant.as_ref().map(|a| a.default_model_id.as_str()),
-        &defaults.global_model_id,
-        &settings.active_model_id,
-    );
-    let model_ref = model.as_deref();
+        asst.map(|a| a.default_model_id.as_str()),
+        Some(&defaults.global_model_id),
+        Some(&settings.active_model_id),
+    ]);
+    let (m_ref, pid) = (model.as_deref(), provider_id.as_deref());
+    let rates = m_ref.and_then(rates_for);
     let limit_tokens =
-        model_ref.and_then(|m| context_limit(storage, provider_id.as_deref(), m, limit_for));
+        m_ref.and_then(|m| crate::context::cost::context_limit(storage, pid, m, rates.as_ref()));
     let base_prompt =
         crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
-    // The same builder the run uses: projected history and the effective system prompt.
     let (history, _mode, effective_prompt) =
         crate::engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
-    let system_tokens = compaction::estimate_tokens_for_model(&base_prompt, model_ref);
-    let project_tokens = crate::projects::project_instructions(storage, thread_id)?
-        .map_or(0, |block| {
-            compaction::estimate_tokens_for_model(&block, model_ref)
-        });
-    let workspace_tokens = compaction::estimate_tokens_for_model(&effective_prompt, model_ref)
-        .saturating_sub(system_tokens)
-        .saturating_sub(project_tokens);
-
-    let tools = tool_rows(storage, &thread, &history, model_ref)?;
-    let (built_in, mcp_sent, deferred) = (tools.built_in, tools.mcp_sent, tools.deferred);
-
-    let attachments = attachment_totals(&history, data_dir);
-    let messages = compaction::estimate_branch_tokens_for_model("", &history, model_ref);
-    let turns = u32::try_from(history.len()).unwrap_or(u32::MAX);
-    let draft_tokens = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
-
-    let rows = [
-        (ContextCategoryKind::Messages, messages, Some(turns), true),
-        (
-            ContextCategoryKind::BuiltInTools,
-            built_in.0,
-            Some(built_in.1),
-            true,
-        ),
-        (
-            ContextCategoryKind::McpTools,
-            mcp_sent.0,
-            Some(mcp_sent.1),
-            true,
-        ),
-        (ContextCategoryKind::SystemPrompt, system_tokens, None, true),
-        (
-            ContextCategoryKind::ProjectInstructions,
-            project_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::WorkspaceInstructions,
-            workspace_tokens,
-            None,
-            true,
-        ),
-        (
-            ContextCategoryKind::Attachments,
-            attachments.0,
-            Some(attachments.1),
-            true,
-        ),
-        (ContextCategoryKind::Draft, draft_tokens, None, true),
-        (
-            ContextCategoryKind::DeferredMcpTools,
-            deferred.0,
-            Some(deferred.1),
-            false,
-        ),
-    ];
-    let categories = rows
-        .into_iter()
-        .filter(|(_, tokens, _, _)| *tokens > 0)
-        .map(|(kind, tokens, count, sent)| ContextCategory {
-            kind,
-            tokens,
-            count,
-            sent,
-        })
-        .collect();
-    let reserve_tokens = limit_tokens.map_or(0, |limit| {
-        let reserve = compaction::auto_compact_reserve_percent(settings.auto_compact_at_percent);
-        limit.saturating_mul(u64::from(reserve)) / 100
-    });
-    let prompt_cache_hit_pct = latest_prompt_cache_hit_pct(&history);
+    let sys_t = compaction::estimate_tokens_for_model(&base_prompt, m_ref);
+    let proj_t = crate::projects::project_instructions(storage, thread_id)?
+        .map_or(0, |b| compaction::estimate_tokens_for_model(&b, m_ref));
+    let ws_t = compaction::estimate_tokens_for_model(&effective_prompt, m_ref)
+        .saturating_sub(sys_t)
+        .saturating_sub(proj_t);
+    let tools = tool_rows(storage, &thread, &history, m_ref)?;
+    let categories = assemble_categories(
+        &history,
+        m_ref,
+        (sys_t, proj_t, ws_t),
+        &tools,
+        attachment_totals(&history, data_dir),
+        draft,
+    );
+    let res = u64::from(compaction::auto_compact_reserve_percent(
+        settings.auto_compact_at_percent,
+    ));
+    let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
+    let total_sent = categories.iter().filter(|c| c.sent).map(|c| c.tokens).sum();
+    let est = crate::context::cost::estimate_request_cost(
+        storage,
+        thread_id,
+        pid,
+        rates.as_ref(),
+        total_sent,
+        tools.tools_enabled,
+    )?;
     Ok(ContextBreakdown {
+        estimated_request_cost_micros: est,
         categories,
         limit_tokens,
         reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
-        prompt_cache_hit_pct,
+        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
     })
 }
 
@@ -340,6 +293,7 @@ struct ToolRows {
     deferred: (u64, u32),
     servers: Vec<McpServerUsage>,
     truncated: bool,
+    tools_enabled: bool,
 }
 
 /// Tools, schema by schema, exactly as the catalog sends them; deferred MCP schemas apart.
@@ -358,6 +312,7 @@ fn tool_rows(
         deferred: (0, 0),
         servers: Vec::new(),
         truncated: false,
+        tools_enabled: catalog.trust_preset != bistre_protocol::TrustPreset::Off,
     };
     let mut sink = crate::mcp::agent_dispatch::McpUsageSink {
         servers: &mut rows.servers,
@@ -638,6 +593,7 @@ mod tests {
                 .schema_tokens(None)
         );
         assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");
+        assert_eq!(b.estimated_request_cost_micros, None);
         Ok(())
     }
 }

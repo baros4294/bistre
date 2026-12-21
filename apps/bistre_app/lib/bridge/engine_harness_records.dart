@@ -21,17 +21,16 @@ class EngineCheckpoint {
   final String? runId, nodeId;
   final int createdAtMs, preImageBytes;
 
-  static EngineCheckpoint fromJson(Map<String, Object?> m) => EngineCheckpoint(
-    id: jsonStr(m, 'id'),
-    threadId: jsonStr(m, 'thread_id'),
-    filePath: jsonStr(m, 'file_path'),
-    preHashBlake3: jsonStr(m, 'before_blake3'),
-    postHashBlake3: jsonStr(m, 'after_blake3'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-    preImageBytes: jsonInt(m, 'pre_image_bytes'),
-    runId: m['run_id'] as String?,
-    nodeId: m['node_id'] as String?,
-  );
+  EngineCheckpoint.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      filePath = jsonStr(m, 'file_path'),
+      preHashBlake3 = jsonStr(m, 'before_blake3'),
+      postHashBlake3 = jsonStr(m, 'after_blake3'),
+      createdAtMs = jsonInt(m, 'created_at_ms'),
+      preImageBytes = jsonInt(m, 'pre_image_bytes'),
+      runId = m['run_id'] as String?,
+      nodeId = m['node_id'] as String?;
 }
 
 class EngineMcpServerConfig {
@@ -128,14 +127,9 @@ class EngineMcpRegistryPage {
   final List<EngineMcpRegistryEntry> entries;
   final String? nextCursor;
 
-  static EngineMcpRegistryPage fromJson(Map<String, Object?> m) =>
-      EngineMcpRegistryPage(
-        entries: [
-          for (final e in m['entries']! as List<Object?>)
-            EngineMcpRegistryEntry.fromJson(e! as Map<String, Object?>),
-        ],
-        nextCursor: m['next_cursor'] as String?,
-      );
+  EngineMcpRegistryPage.fromJson(Map<String, Object?> m)
+    : entries = jsonMapList(m['entries'], EngineMcpRegistryEntry.fromJson),
+      nextCursor = m['next_cursor'] as String?;
 }
 
 class EngineMcpRegistryEntry {
@@ -149,14 +143,12 @@ class EngineMcpRegistryEntry {
   final String name, description, version;
   final EngineMcpServerConfig server;
 
-  static EngineMcpRegistryEntry fromJson(Map<String, Object?> m) =>
-      EngineMcpRegistryEntry(
-        name: m['name']! as String,
-        description: m['description']! as String,
-        version: m['version']! as String,
-        server: EngineMcpServerConfig.fromJson(
-          m['server']! as Map<String, Object?>,
-        ),
+  EngineMcpRegistryEntry.fromJson(Map<String, Object?> m)
+    : name = m['name']! as String,
+      description = m['description']! as String,
+      version = m['version']! as String,
+      server = EngineMcpServerConfig.fromJson(
+        m['server']! as Map<String, Object?>,
       );
 }
 
@@ -198,16 +190,14 @@ class EngineMemoryEntry {
   final bool pinned;
   final int updatedAtMs;
 
-  static EngineMemoryEntry fromJson(Map<String, Object?> m) =>
-      EngineMemoryEntry(
-        id: jsonStr(m, 'id'),
-        scope: jsonStr(m, 'scope'),
-        scopeId: jsonStr(m, 'scope_id'),
-        key: jsonStr(m, 'key'),
-        content: jsonStr(m, 'content'),
-        pinned: jsonBool(m, 'pinned'),
-        updatedAtMs: jsonInt(m, 'updated_at_ms'),
-      );
+  EngineMemoryEntry.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      scope = jsonStr(m, 'scope'),
+      scopeId = jsonStr(m, 'scope_id'),
+      key = jsonStr(m, 'key'),
+      content = jsonStr(m, 'content'),
+      pinned = jsonBool(m, 'pinned'),
+      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineSkillIndex {
@@ -219,11 +209,10 @@ class EngineSkillIndex {
 
   final String name, description, path;
 
-  static EngineSkillIndex fromJson(Map<String, Object?> m) => EngineSkillIndex(
-    name: jsonStr(m, 'name'),
-    description: jsonStr(m, 'description'),
-    path: jsonStr(m, 'path'),
-  );
+  EngineSkillIndex.fromJson(Map<String, Object?> m)
+    : name = jsonStr(m, 'name'),
+      description = jsonStr(m, 'description'),
+      path = jsonStr(m, 'path');
 }
 
 class EngineCronJob {
@@ -265,21 +254,20 @@ class EngineCronJob {
     'last_status': lastStatus,
   };
 
-  static EngineCronJob fromJson(Map<String, Object?> m) => EngineCronJob(
-    id: jsonStr(m, 'id'),
-    name: jsonStr(m, 'name'),
-    workspaceId: jsonStr(m, 'workspace_id', 'default'),
-    assistantId: jsonStr(m, 'assistant_id', 'default_assistant'),
-    scheduleExpr: jsonStr(m, 'schedule_expr'),
-    prompt: jsonStr(m, 'prompt'),
-    mode: jsonStr(m, 'mode', 'act'),
-    unattendedPolicy: jsonStr(m, 'unattended_policy', 'pause_and_notify'),
-    useWorktree: jsonBool(m, 'use_worktree'),
-    enabled: jsonBool(m, 'enabled', true),
-    nextRunMs: jsonInt(m, 'next_run_ms'),
-    lastRunId: m['last_run_id'] as String?,
-    lastStatus: jsonStr(m, 'last_status', 'idle'),
-  );
+  EngineCronJob.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      name = jsonStr(m, 'name'),
+      workspaceId = jsonStr(m, 'workspace_id', 'default'),
+      assistantId = jsonStr(m, 'assistant_id', 'default_assistant'),
+      scheduleExpr = jsonStr(m, 'schedule_expr'),
+      prompt = jsonStr(m, 'prompt'),
+      mode = jsonStr(m, 'mode', 'act'),
+      unattendedPolicy = jsonStr(m, 'unattended_policy', 'pause_and_notify'),
+      useWorktree = jsonBool(m, 'use_worktree'),
+      enabled = jsonBool(m, 'enabled', true),
+      nextRunMs = jsonInt(m, 'next_run_ms'),
+      lastRunId = m['last_run_id'] as String?,
+      lastStatus = jsonStr(m, 'last_status', 'idle');
 }
 
 class EngineModelCatalogInfo {
@@ -423,13 +411,11 @@ class EngineUnreadDoneEntry {
   final int latestRev, lastViewedRev;
   final bool hasViewedRev;
 
-  static EngineUnreadDoneEntry fromJson(Map<String, Object?> m) =>
-      EngineUnreadDoneEntry(
-        threadId: jsonStr(m, 'thread_id'),
-        latestRev: jsonInt(m, 'latest_rev'),
-        lastViewedRev: jsonInt(m, 'last_viewed_rev'),
-        hasViewedRev: jsonBool(m, 'has_viewed_rev'),
-      );
+  EngineUnreadDoneEntry.fromJson(Map<String, Object?> m)
+    : threadId = jsonStr(m, 'thread_id'),
+      latestRev = jsonInt(m, 'latest_rev'),
+      lastViewedRev = jsonInt(m, 'last_viewed_rev'),
+      hasViewedRev = jsonBool(m, 'has_viewed_rev');
 }
 
 /// Lightweight thread counts, token usage, and settled spend (`A-076`).
@@ -450,18 +436,16 @@ class EngineThreadSummary {
   final int totalNodes, userTurns, assistantTurns, pinnedCount;
   final int totalInputTokens, totalOutputTokens, settledCostMicros, historyRev;
 
-  static EngineThreadSummary fromJson(Map<String, Object?> m) =>
-      EngineThreadSummary(
-        threadId: jsonStr(m, 'thread_id'),
-        totalNodes: jsonInt(m, 'total_nodes'),
-        userTurns: jsonInt(m, 'user_turns'),
-        assistantTurns: jsonInt(m, 'assistant_turns'),
-        pinnedCount: jsonInt(m, 'pinned_count'),
-        totalInputTokens: jsonInt(m, 'total_input_tokens'),
-        totalOutputTokens: jsonInt(m, 'total_output_tokens'),
-        settledCostMicros: jsonInt(m, 'settled_cost_micros'),
-        historyRev: jsonInt(m, 'history_rev'),
-      );
+  EngineThreadSummary.fromJson(Map<String, Object?> m)
+    : threadId = jsonStr(m, 'thread_id'),
+      totalNodes = jsonInt(m, 'total_nodes'),
+      userTurns = jsonInt(m, 'user_turns'),
+      assistantTurns = jsonInt(m, 'assistant_turns'),
+      pinnedCount = jsonInt(m, 'pinned_count'),
+      totalInputTokens = jsonInt(m, 'total_input_tokens'),
+      totalOutputTokens = jsonInt(m, 'total_output_tokens'),
+      settledCostMicros = jsonInt(m, 'settled_cost_micros'),
+      historyRev = jsonInt(m, 'history_rev');
 }
 
 /// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
@@ -478,12 +462,10 @@ class EngineTreeOutlineNode {
   final String? parentId;
   final int createdAtMs;
 
-  static EngineTreeOutlineNode fromJson(Map<String, Object?> m) =>
-      EngineTreeOutlineNode(
-        id: jsonStr(m, 'id'),
-        parentId: m['parent_id'] as String?,
-        role: jsonStr(m, 'role', 'user'),
-        preview: jsonStr(m, 'preview'),
-        createdAtMs: jsonInt(m, 'created_at_ms'),
-      );
+  EngineTreeOutlineNode.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      parentId = m['parent_id'] as String?,
+      role = jsonStr(m, 'role', 'user'),
+      preview = jsonStr(m, 'preview'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }

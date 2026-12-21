@@ -60,6 +60,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
+  'exportWalletLedger': _c('[]'),
   'getDiagnosticLog': _c(''),
   'loadSkillBody': _c(''),
   'installStagedUpdate': _c(''),

@@ -73,7 +73,17 @@ pub struct SpendBreakdownRow {
     pub cost: MoneyMicros,
 }
 
-/// Unified settled spend breakdown across models, providers, and purposes over a time window.
+/// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DailySpendRow {
+    pub day_utc: String,
+    pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost: MoneyMicros,
+}
+
+/// Unified settled spend breakdown across models, providers, purposes, and UTC days over a time window.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletSpendBreakdown {
     pub total_requests: u64,
@@ -83,6 +93,8 @@ pub struct WalletSpendBreakdown {
     pub by_model: Vec<SpendBreakdownRow>,
     pub by_provider: Vec<SpendBreakdownRow>,
     pub by_purpose: Vec<PurposeUsage>,
+    #[serde(default)]
+    pub by_day: Vec<DailySpendRow>,
 }
 
 #[cfg(test)]

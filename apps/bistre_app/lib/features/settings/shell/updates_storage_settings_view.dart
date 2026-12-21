@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
@@ -13,7 +12,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../../platform/file_transfer_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
@@ -128,23 +126,16 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     String filterSpec,
     Future<bool> Function(String path) writeToPath, {
     L10nKey successToast = L10nKey.toastExported,
-  }) async {
+  }) {
     final l10n = BistreLocalizations.of(context);
-    final outcome = await BistreFileTransferHost.saveFileWith(
+    return widget.controller.saveFileWithOutcome(
       title: l10n.t(titleKey),
       defaultName: defaultName,
       filterLabel: l10n.t(filterKey),
       filterSpec: filterSpec,
       writeToPath: writeToPath,
+      okKey: successToast,
     );
-    if (outcome == SaveFileResult.saved) {
-      widget.controller.showToast(successToast);
-    } else if (outcome == SaveFileResult.commitFailed) {
-      widget.controller.showToast(
-        L10nKey.diagStorageIoError,
-        tone: ToastTone.error,
-      );
-    }
   }
 
   Widget _buildOtaProgressPanel(UpdateDownloadProgress? progress) {

@@ -133,19 +133,14 @@ impl InProcessEngine {
         let dir = self.data_dir.clone();
         let prices = self.pricing.snapshot();
         Box::pin(off_worker(&self.storage, move |s| {
-            let limit_for = |model: &str| {
-                prices
-                    .lookup(&crate::registry::CatalogScope::ANY, model)
-                    .and_then(|r| r.context_tokens)
-                    .map(u64::from)
-            };
+            let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
             crate::context_breakdown::branch_context_breakdown(
                 s,
                 Some(&dir),
                 &thread_id,
                 &leaf_node_id,
                 &draft,
-                &limit_for,
+                &rates_for,
             )
         }))
     }

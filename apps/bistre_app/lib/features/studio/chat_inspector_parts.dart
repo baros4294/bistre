@@ -204,11 +204,7 @@ class InspectorUsageSpendSection extends StatelessWidget {
         ),
         if (totalCostMicros > 0)
           InkText.label(
-            formatMicrosUsd(
-              totalCostMicros,
-              showSubCent: true,
-              isolateLtr: l10n.textDirection == TextDirection.rtl,
-            ),
+            formatLocalizedUsd(l10n, totalCostMicros),
             color: theme.accentBrass,
           ),
       ],

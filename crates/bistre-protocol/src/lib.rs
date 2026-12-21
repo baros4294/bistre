@@ -56,7 +56,9 @@ pub use rewind::{
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
 pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
-pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
+pub use spend::{
+    DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
+};
 pub use subagent::{
     SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
     SubagentInspectMode, SubagentTranscriptEntry, SubagentTranscriptIndexRow,

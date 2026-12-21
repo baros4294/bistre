@@ -78,8 +78,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
 
   @override
   void dispose() {
-    _endpointCtrl.dispose();
-    _endpointFocus.dispose();
+    disposeNotifiers([_endpointCtrl, _endpointFocus]);
     super.dispose();
   }
 

@@ -512,7 +512,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
     final ext = _extensionOf(attachment.name);
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: title,
       defaultName: attachment.name,
       filterLabel: ext.isEmpty ? attachment.name : ext.toUpperCase(),
@@ -565,13 +565,14 @@ mixin FolioCatalogMixin on FolioControllerBase {
         notifySuccess ? L10nKey.toastBackupSaved : null,
       );
 
-  Future<void> _saveFileWithOutcome({
+  Future<void> saveFileWithOutcome({
     required String title,
     required String defaultName,
     required String filterLabel,
     required String filterSpec,
-    required String op,
-    required Future<Object?> Function(String path) write,
+    String? op,
+    Future<void> Function(String path)? write,
+    Future<bool> Function(String path)? writeToPath,
     required L10nKey okKey,
     ToastTone okTone = ToastTone.info,
     String? failDiag,
@@ -581,26 +582,20 @@ mixin FolioCatalogMixin on FolioControllerBase {
       defaultName: defaultName,
       filterLabel: filterLabel,
       filterSpec: filterSpec,
-      writeToPath: (path) async {
-        try {
-          await write(path);
-          return true;
-        } on FileSystemException catch (e) {
-          noteNonFatal(op, e);
-          return false;
-        }
-      },
+      writeToPath:
+          writeToPath ??
+          (path) => runNonFatal(op!, () async {
+            await write!(path);
+            return true;
+          }, false),
     );
-    switch (outcome) {
-      case SaveFileResult.saved:
-        showToast(okKey, tone: okTone);
-      case SaveFileResult.writeFailed:
-      case SaveFileResult.commitFailed:
-        if (failDiag != null) session.lastDiagnosticKey = failDiag;
-        showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-        if (failDiag != null) notify(StoreMask.session);
-      case SaveFileResult.cancelled:
-        break;
+    if (outcome == SaveFileResult.saved) {
+      showToast(okKey, tone: okTone);
+    } else if (outcome == SaveFileResult.commitFailed ||
+        (outcome == SaveFileResult.writeFailed && writeToPath == null)) {
+      if (failDiag != null) session.lastDiagnosticKey = failDiag;
+      showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+      if (failDiag != null) notify(StoreMask.session);
     }
   }
 
@@ -613,7 +608,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     final lang = language.trim().toLowerCase();
     final ext = RegExp(r'^[a-z0-9]{1,8}$').hasMatch(lang) ? lang : 'txt';
     if (!BistreDesktopHost.canSaveFiles) return copyText(code);
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: saveTitle,
       defaultName: 'snippet.$ext',
       filterLabel: saveTitle,
@@ -658,7 +653,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     if (!BistreDesktopHost.canSaveFiles) {
       return copyExportedThreadToClipboard(content, format);
     }
-    await _saveFileWithOutcome(
+    await saveFileWithOutcome(
       title: saveTitle,
       defaultName: defaultExportFileName(
         threadStore.activeThread?.title,

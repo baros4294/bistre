@@ -316,6 +316,17 @@ impl InProcessEngine {
         Box::pin(blocking(move || bg_tasks.read_task_output(&task_id)))
     }
 
+    /// Exports settled wallet ledger rows since `since_unix_ms` in CSV or JSON format.
+    pub fn export_wallet_ledger(
+        &self,
+        since_unix_ms: i64,
+        format: String,
+    ) -> BoxFuture<'_, BistreResult<String>> {
+        Box::pin(off_worker(&self.storage, move |s| {
+            s.export_wallet_ledger(since_unix_ms, &format)
+        }))
+    }
+
     /// Full-text searches canonical nodes with optional project, role, and date filters.
     pub fn search_nodes_filtered(
         &self,
