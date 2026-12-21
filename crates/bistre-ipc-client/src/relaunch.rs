@@ -122,12 +122,6 @@ impl RelaunchCoordinator {
         let Some(relaunch) = relaunch else {
             return Ok(false);
         };
-        if !self.try_consume_budget() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "relaunch_circuit_open",
-            ));
-        }
         let startup_lock = if let Some(dir) = data_dir {
             Some(StartupLock::acquire_async(dir.to_path_buf()).await?)
         } else {
@@ -137,6 +131,13 @@ impl RelaunchCoordinator {
             drop(startup_lock);
             return Ok(true);
         }
+        if !self.try_consume_budget() {
+            drop(startup_lock);
+            return Err(BistreError::with_detail(
+                DiagnosticKey::DaemonUnavailable,
+                "relaunch_circuit_open",
+            ));
+        }
         if let Err(err) = relaunch() {
             drop(startup_lock);
             tracing::warn!(
@@ -145,8 +146,9 @@ impl RelaunchCoordinator {
             );
             return Err(err);
         }
+        let ready = poll_daemon_ready(endpoint, DAEMON_START_WAIT).await;
         drop(startup_lock);
-        Ok(poll_daemon_ready(endpoint, DAEMON_START_WAIT).await)
+        Ok(ready)
     }
 
     fn try_consume_budget(&self) -> bool {

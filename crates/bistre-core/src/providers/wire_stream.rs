@@ -383,7 +383,9 @@ impl StreamState {
     /// (`output_item.done` / `content_block_stop`), so `chat_calls_by_index` promotes ONLY on a
     /// clean terminal finish with valid JSON arguments; interrupted streams drop partial calls.
     pub fn finalize(&mut self, dialect: ProviderDialect) {
-        self.out.grounding = core::mem::take(&mut self.grounding).into_sources();
+        self.out
+            .grounding
+            .extend(core::mem::take(&mut self.grounding).into_sources());
         if dialect == ProviderDialect::Anthropic
             && self.anthropic_message_stop_seen
             && !self.anthropic_message_delta_seen
@@ -458,7 +460,7 @@ impl StreamState {
                 "reply media over the bound left out"
             );
         }
-        self.out.media = media.finish();
+        self.out.media.extend(media.finish());
         let details = core::mem::take(&mut self.reasoning_details).finish();
         if !details.is_empty() {
             self.out

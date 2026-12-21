@@ -45,7 +45,8 @@ fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
 
     storage.delete_thread(thread.id)?;
     storage.flush_forensic_scrub()?;
-    assert_eq!(storage.read_pool.counts(), (2, 0));
+    // EVO-01: idle readers stay warm across quiesce when `wal_checkpoint(TRUNCATE)` succeeds with `busy == 0`.
+    assert_eq!(storage.read_pool.counts(), (4, 0));
     let stats = storage.reclaim_storage()?;
     assert_eq!(stats.busy, 0);
     Ok(())

@@ -99,7 +99,7 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
     engine: &dyn EngineClient,
     mut stream: S,
     apps: &AttachedApps,
-    shutdown_trigger: Option<&Notify>,
+    shutdown_trigger: Option<&watch::Sender<bool>>,
     shutdown_rx: Option<watch::Receiver<bool>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -211,7 +211,7 @@ async fn serve_multiplexed_unary<S>(
     engine: &dyn EngineClient,
     stream: S,
     apps: &AttachedApps,
-    shutdown_trigger: Option<&Notify>,
+    shutdown_trigger: Option<&watch::Sender<bool>>,
     mut shutdown_rx: Option<watch::Receiver<bool>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send,
@@ -229,7 +229,9 @@ async fn serve_multiplexed_unary<S>(
         tokio::select! {
             done = poll_next_completed(&mut inflight), if !inflight.is_empty() => {
                 let (request_id, response) = done;
-                write_unary_response(&mut writer, request_id, response).await;
+                if !write_unary_response(&mut writer, request_id, response).await {
+                    break;
+                }
             }
             next = frame_reader.read_next::<_, DaemonRpcRequest>(&mut reader), if can_read => {
                 match next {
@@ -242,7 +244,9 @@ async fn serve_multiplexed_unary<S>(
                             reader_eof = true;
                         } else if req.method == SUBSCRIBE_EVENTS {
                             let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "subscribe_on_unary_conn");
-                            write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await;
+                            if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await {
+                                break;
+                            }
                             reader_eof = true;
                         } else {
                             inflight.push(spawn_unary_future(engine, req, apps));
@@ -266,13 +270,15 @@ async fn handle_shutdown_rpc<S>(
     stream: &mut S,
     request_id: u64,
     apps: &AttachedApps,
-    shutdown_trigger: Option<&Notify>,
+    shutdown_trigger: Option<&watch::Sender<bool>>,
 ) where
     S: AsyncWrite + Unpin + Send,
 {
     apps.touch_activity();
-    if let Some(notify) = shutdown_trigger {
-        notify.notify_waiters();
+    if let Some(tx) = shutdown_trigger
+        && let Err(err) = tx.send(true)
+    {
+        tracing::debug!(%err, "daemon shutdown receiver already dropped");
     }
     let resp = DaemonRpcResponse {
         protocol_version: IPC_PROTOCOL_VERSION,
@@ -332,7 +338,11 @@ async fn handle_subscribe_rpc<S>(
     }
 }
 
-async fn write_unary_response<S>(stream: &mut S, request_id: u64, response: DaemonRpcResponse)
+async fn write_unary_response<S>(
+    stream: &mut S,
+    request_id: u64,
+    response: DaemonRpcResponse,
+) -> bool
 where
     S: AsyncWrite + Unpin + Send,
 {
@@ -345,8 +355,10 @@ where
         };
         if let Err(err) = answered {
             tracing::debug!(key = err.key.as_key(), "IPC client left before the reply");
+            return false;
         }
     }
+    true
 }
 
 fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
@@ -425,10 +437,32 @@ where
         tokio::select! {
             recv = rx.recv() => match recv {
                 Ok(event) => {
-                    if !is_streamed_only(&event) {
-                        cursor = cursor.max(engine.latest_event_cursor().await?);
+                    if is_streamed_only(&event) {
+                        send(&mut writer, cursor, Some(event)).await?;
+                    } else {
+                        // R2-E3: advance `cursor` strictly to each delivered event's own log
+                        // cursor instead of jumping to `engine.latest_event_cursor()`.
+                        let logged = engine.replay_events_after(cursor, REPLAY_PAGE).await?;
+                        if logged.is_empty() {
+                            send(&mut writer, cursor, Some(event)).await?;
+                        } else {
+                            let ev_json = serde_json::to_string(&event).ok();
+                            let mut matched = false;
+                            for record in logged {
+                                if !matched
+                                    && ev_json.is_some()
+                                    && serde_json::to_string(&record.event).ok() == ev_json
+                                {
+                                    matched = true;
+                                }
+                                cursor = record.cursor;
+                                send(&mut writer, cursor, Some(record.event)).await?;
+                            }
+                            if !matched {
+                                send(&mut writer, cursor, Some(event)).await?;
+                            }
+                        }
                     }
-                    send(&mut writer, cursor, Some(event)).await?;
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "event stream fell behind; replaying the log");

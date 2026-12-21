@@ -148,14 +148,23 @@ pub(crate) async fn resolve_turn_continuation(
     }
 
     // 2. Drain background completions that already finished while the turn was streaming.
-    let mut wakeups = services.bg_tasks.drain_wakeups(thread_id);
-    if !wakeups.is_empty() && *reactive_wakeups < MAX_REACTIVE_WAKEUPS {
-        *reactive_wakeups = reactive_wakeups.saturating_add(1);
-        crate::goal::update_live_status(storage, events_tx, thread_id, GoalStatus::Active, None);
-        let st = continue_with_bg_wakeups(
-            storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, &wakeups,
-        );
-        return (st, false);
+    // Check MAX_REACTIVE_WAKEUPS BEFORE draining so wakeups are not silently discarded at the cap.
+    if *reactive_wakeups < MAX_REACTIVE_WAKEUPS {
+        let wakeups = services.bg_tasks.drain_wakeups(thread_id);
+        if !wakeups.is_empty() {
+            *reactive_wakeups = reactive_wakeups.saturating_add(1);
+            crate::goal::update_live_status(
+                storage,
+                events_tx,
+                thread_id,
+                GoalStatus::Active,
+                None,
+            );
+            let st = continue_with_bg_wakeups(
+                storage, events_tx, thread_id, run_id, parent_id, step_index, total_cost, &wakeups,
+            );
+            return (st, false);
+        }
     }
 
     // 3. Suspend reactively with 0 polling and 0 tokens while non-daemon background tasks run.
@@ -186,6 +195,7 @@ pub(crate) async fn resolve_turn_continuation(
             None,
         );
         let notifier = services.bg_tasks.wakeup_notifier(thread_id);
+        let mut wakeups = Vec::new();
         loop {
             if cancel_flag.load(Ordering::SeqCst) {
                 return (Steering::Done, true);

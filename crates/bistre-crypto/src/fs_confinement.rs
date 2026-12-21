@@ -275,9 +275,10 @@ mod win {
     use std::os::windows::io::AsRawHandle;
     use std::path::{Path, PathBuf};
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-        GetFileInformationByHandle, GetFinalPathNameByHandleW, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        VOLUME_NAME_DOS,
+        BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_NAME_NORMALIZED, FileDispositionInfo, GetFileInformationByHandle,
+        GetFinalPathNameByHandleW, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle,
+        VOLUME_NAME_DOS, WRITE_DAC,
     };
 
     pub(super) fn handle_info(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
@@ -336,14 +337,21 @@ mod win {
         match mode {
             ConfinedOpen::Read => open_file_nofollow(&full, false),
             ConfinedOpen::ReadWrite => open_file_nofollow(&full, true),
-            ConfinedOpen::CreateNew { .. } => {
-                let file = std::fs::OpenOptions::new()
-                    .write(true)
+            ConfinedOpen::CreateNew { private } => {
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true)
                     .create_new(true)
-                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-                    .open(&full)?;
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+                if private {
+                    opts.access_mode(windows_sys::Win32::Foundation::GENERIC_WRITE | WRITE_DAC);
+                }
+                let file = opts.open(&full)?;
                 if is_handle_reparse_point(&file)? {
                     return Err(denied("reparse_point_rejected"));
+                }
+                if private {
+                    crate::pipe_identity::restrict_handle_owner_only(file.as_raw_handle(), false)
+                        .map_err(|_| denied("acl_apply"))?;
                 }
                 Ok(file)
             }
@@ -353,13 +361,34 @@ mod win {
     pub(super) fn unlink_confined(canon_root: &Path, parts: &[OsString]) -> io::Result<()> {
         verify_ancestors(canon_root, parts)?;
         let full = join_parts(canon_root, parts);
-        let file = open_file_nofollow(&full, false)?;
+        let file = std::fs::OpenOptions::new()
+            .access_mode(DELETE | windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&full)?;
+        if is_handle_reparse_point(&file)? {
+            return Err(denied("reparse_point_rejected"));
+        }
         if !file.metadata()?.is_file() {
             return Err(invalid("not_a_regular_file"));
         }
         let _verified = strip_confined_prefix(canon_root, &final_path(&file)?)?;
-        drop(file);
-        std::fs::remove_file(&full)
+        let disp = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+        let size = u32::try_from(core::mem::size_of::<FILE_DISPOSITION_INFO>())
+            .map_err(|_| invalid("disposition_size"))?;
+        // SAFETY: `file.as_raw_handle()` is an open file handle with `DELETE` access and `disp`
+        // points to a valid `FILE_DISPOSITION_INFO` struct of `size` bytes.
+        let ok = unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                FileDispositionInfo,
+                (&raw const disp).cast(),
+                size,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub(super) fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {

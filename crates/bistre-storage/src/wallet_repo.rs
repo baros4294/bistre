@@ -9,7 +9,9 @@ use bistre_protocol::SpendPurpose;
 struct OpenReservationRow {
     id: String,
     thread_id: String,
+    job_id: Option<String>,
     provider_id: String,
+    model_id: String,
     created_at_ms: i64,
 }
 
@@ -23,6 +25,8 @@ struct CommittedMetaSpend {
 fn extract_committed_meta_spend(
     meta_json: &str,
     expected_provider: &str,
+    expected_model: &str,
+    expected_job_id: Option<&str>,
 ) -> Option<CommittedMetaSpend> {
     let val: serde_json::Value = match serde_json::from_str(meta_json) {
         Ok(parsed) => parsed,
@@ -35,9 +39,21 @@ fn extract_committed_meta_spend(
     if request_id.is_empty() {
         return None;
     }
+    if let Some(expected_jid) = expected_job_id.filter(|j| !j.trim().is_empty())
+        && request_id != expected_jid
+    {
+        return None;
+    }
     if let Some(prov) = val.get("provider_id").and_then(serde_json::Value::as_str)
         && !prov.is_empty()
         && prov != expected_provider
+    {
+        return None;
+    }
+    if let Some(model) = val.get("model_id").and_then(serde_json::Value::as_str)
+        && !model.is_empty()
+        && !expected_model.is_empty()
+        && model != expected_model
     {
         return None;
     }
@@ -66,7 +82,7 @@ fn extract_committed_meta_spend(
 fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<usize> {
     let open: Vec<OpenReservationRow> = crate::query_all(
         tx,
-        "SELECT id, thread_id, provider_id, created_at_ms
+        "SELECT id, thread_id, job_id, provider_id, model_id, created_at_ms
          FROM wallet_ledger
          WHERE status = 'reserved' AND thread_id IS NOT NULL
          ORDER BY created_at_ms ASC",
@@ -75,8 +91,10 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
             Ok(OpenReservationRow {
                 id: row.get(0)?,
                 thread_id: row.get(1)?,
-                provider_id: row.get(2)?,
-                created_at_ms: row.get(3)?,
+                job_id: row.get(2)?,
+                provider_id: row.get(3)?,
+                model_id: row.get(4)?,
+                created_at_ms: row.get(5)?,
             })
         },
     )?;
@@ -108,13 +126,15 @@ fn find_unsettled_node_spend(
     res: &OpenReservationRow,
 ) -> BistreResult<Option<CommittedMetaSpend>> {
     let min_ms = res.created_at_ms.saturating_sub(5_000);
+    let max_ms = res.created_at_ms.saturating_add(3_600_000);
     let metas: Vec<String> = crate::query_all(
         tx,
         "SELECT provider_meta_json FROM nodes
          WHERE thread_id = ?1 AND role = 'assistant'
-           AND created_at_ms >= ?2 AND provider_meta_json IS NOT NULL
+           AND created_at_ms >= ?2 AND created_at_ms <= ?3
+           AND provider_meta_json IS NOT NULL
          ORDER BY rowid ASC",
-        params![&res.thread_id, min_ms],
+        params![&res.thread_id, min_ms, max_ms],
         |row| row.get(0),
     )?;
     let mut check_settled = tx
@@ -123,7 +143,12 @@ fn find_unsettled_node_spend(
         )
         .map_err(map_sqlite_err)?;
     for meta in metas {
-        let Some(spend) = extract_committed_meta_spend(&meta, &res.provider_id) else {
+        let Some(spend) = extract_committed_meta_spend(
+            &meta,
+            &res.provider_id,
+            &res.model_id,
+            res.job_id.as_deref(),
+        ) else {
             continue;
         };
         let settled: bool = check_settled

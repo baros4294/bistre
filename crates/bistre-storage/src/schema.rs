@@ -7,52 +7,29 @@ use super::{
     durability, harness, map_sqlite_err, now_unix_ms, params,
 };
 
-/// Runs one migration step inside `BEGIN IMMEDIATE`, re-checking `user_version`, verifying DB
-/// integrity BEFORE bumping `user_version` and committing (`D3-01`, `D3-02`).
-pub(crate) fn run_tx_migration(
-    conn: &mut Connection,
-    db_path: &Path,
-    target: u32,
-    code: &'static str,
-    apply: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<()>,
-) -> BistreResult<()> {
-    let tx = durability::immediate_tx(conn)?;
-    let current: u32 = tx
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
-    if current >= target {
-        return Ok(());
-    }
-    apply(&tx).map_err(|err| match durability::classify_storage_error(&err) {
+fn map_migration_err(err: BistreError, code: &'static str) -> BistreError {
+    match durability::classify_storage_error(&err) {
         durability::StorageErrorKind::StorageDiskFull
         | durability::StorageErrorKind::StorageReadOnly
         | durability::StorageErrorKind::StorageCorrupt => err,
         _ => BistreError::with_detail(DiagnosticKey::StorageMigrationFailed, code),
-    })?;
-    // Verify integrity BEFORE persisting the bumped `user_version` (`D3-02`).
-    durability::verify_db_integrity(&tx, db_path)?;
-    tx.pragma_update(None, "user_version", target)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)
+    }
 }
 
-fn apply_batch_step(
-    conn: &mut Connection,
-    db_path: &Path,
-    target: u32,
+fn apply_batch_tx(
+    tx: &rusqlite::Transaction<'_>,
     code: &'static str,
     sql: &str,
 ) -> BistreResult<()> {
-    run_tx_migration(conn, db_path, target, code, |tx| {
-        tx.execute_batch(sql).map_err(|err| {
-            tracing::error!(error = %err, migration = code, "sqlite migration failed");
-            map_sqlite_err(err)
-        })
+    tx.execute_batch(sql).map_err(|err| {
+        tracing::error!(error = %err, migration = code, "sqlite migration failed");
+        map_migration_err(map_sqlite_err(err), code)
     })
 }
 
 /// Runs Expand-Contract migrations from the current `PRAGMA user_version` up to
-/// [`CURRENT_SCHEMA_VERSION`]. Returns `Ok(true)` if any migration ran, `Ok(false)` if already current.
+/// [`CURRENT_SCHEMA_VERSION`] in one atomic `BEGIN IMMEDIATE` transaction with a single
+/// `PRAGMA integrity_check` before committing `CURRENT_SCHEMA_VERSION` (`D3-01`, `D3-02`, `R2-S10`).
 pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
     let initial_v: u32 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -85,88 +62,95 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
     // Create pre-migration snapshot strictly OUTSIDE any SQLite transaction (`D3-01`).
     crate::backup::backup_before_migration_unlocked(conn, db_path, v)?;
 
-    apply_migrations_v1_to_v8(conn, db_path, v)?;
-    apply_migrations_v9_to_current(conn, db_path, v)?;
+    let tx = durability::immediate_tx(conn)?;
+    let tx_v: u32 = tx
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(map_sqlite_err)?;
+    if tx_v >= CURRENT_SCHEMA_VERSION {
+        return Ok(false);
+    }
+    apply_migrations_v1_to_v8(&tx, tx_v)?;
+    apply_migrations_v9_to_current(&tx, tx_v)?;
+    // Verify integrity once per migration batch BEFORE committing `CURRENT_SCHEMA_VERSION` (`R2-S10`).
+    durability::verify_db_integrity(&tx, db_path)?;
+    tx.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)
+        .map_err(map_sqlite_err)?;
+    tx.commit().map_err(map_sqlite_err)?;
 
     // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
     crate::backup::prune_pre_migration_backups(db_path, 1);
     Ok(true)
 }
 
-fn apply_migrations_v1_to_v8(conn: &mut Connection, db_path: &Path, v: u32) -> BistreResult<()> {
+fn apply_migrations_v1_to_v8(tx: &rusqlite::Transaction<'_>, v: u32) -> BistreResult<()> {
     if v < 1 {
-        apply_batch_step(conn, db_path, 1, "v0_to_v1", SCHEMA_V1_SQL)?;
+        apply_batch_tx(tx, "v0_to_v1", SCHEMA_V1_SQL)?;
     }
     if v < 2 {
-        run_tx_migration(conn, db_path, 2, "v1_to_v2", apply_v2_expand_tx)?;
+        apply_v2_expand_tx(tx).map_err(|e| map_migration_err(e, "v1_to_v2"))?;
     }
     if v < 3 {
-        apply_batch_step(conn, db_path, 3, "v2_to_v3", SCHEMA_V3_EXPAND_SQL)?;
+        apply_batch_tx(tx, "v2_to_v3", SCHEMA_V3_EXPAND_SQL)?;
     }
     if v < 4 {
-        run_tx_migration(conn, db_path, 4, "v3_to_v4", apply_v4_cleanup_tx)?;
+        apply_v4_cleanup_tx(tx).map_err(|e| map_migration_err(e, "v3_to_v4"))?;
     }
     if v < 5 {
-        run_tx_migration(conn, db_path, 5, "v4_to_v5", apply_v5_expand_tx)?;
+        apply_v5_expand_tx(tx).map_err(|e| map_migration_err(e, "v4_to_v5"))?;
     }
     if v < 6 {
-        apply_batch_step(conn, db_path, 6, "v5_to_v6", harness::SCHEMA_V6_EXPAND_SQL)?;
+        apply_batch_tx(tx, "v5_to_v6", harness::SCHEMA_V6_EXPAND_SQL)?;
     }
     // v6 -> v7 (Story Studio) was retired in v19; fresh and v6 DBs advance directly to v8.
     if v < 8 {
-        run_tx_migration(conn, db_path, 8, "v7_to_v8", apply_v8_expand_tx)?;
+        apply_v8_expand_tx(tx).map_err(|e| map_migration_err(e, "v7_to_v8"))?;
     }
     Ok(())
 }
 
-fn apply_migrations_v9_to_current(
-    conn: &mut Connection,
-    db_path: &Path,
-    v: u32,
-) -> BistreResult<()> {
+fn apply_migrations_v9_to_current(tx: &rusqlite::Transaction<'_>, v: u32) -> BistreResult<()> {
     if v < 9 {
-        apply_batch_step(conn, db_path, 9, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL)?;
+        apply_batch_tx(tx, "v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL)?;
     }
     if v < 10 {
-        apply_batch_step(
-            conn,
-            db_path,
-            10,
-            "v9_to_v10",
-            SCHEMA_V10_PRIVACY_AND_PARENT_SQL,
-        )?;
+        apply_batch_tx(tx, "v9_to_v10", SCHEMA_V10_PRIVACY_AND_PARENT_SQL)?;
     }
     if v < 11 {
-        apply_batch_step(conn, db_path, 11, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL)?;
+        apply_batch_tx(tx, "v10_to_v11", SCHEMA_V11_TRIGRAM_SQL)?;
     }
     if v < 12 {
-        run_tx_migration(conn, db_path, 12, "v11_to_v12", apply_v12_project_tx)?;
+        apply_v12_project_tx(tx).map_err(|e| map_migration_err(e, "v11_to_v12"))?;
     }
     if v < 13 {
-        run_tx_migration(conn, db_path, 13, "v12_to_v13", apply_v13_wallet_repair_tx)?;
+        apply_v13_wallet_repair_tx(tx).map_err(|e| map_migration_err(e, "v12_to_v13"))?;
     }
     if v < 14 {
-        apply_batch_step(
-            conn,
-            db_path,
-            14,
-            "v13_to_v14",
-            crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL,
-        )?;
+        apply_batch_tx(tx, "v13_to_v14", crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL)?;
     }
     if v < 15 {
-        apply_batch_step(
-            conn,
-            db_path,
-            15,
+        apply_batch_tx(
+            tx,
             "v14_to_v15",
             crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
         )?;
     }
-    crate::schema_v16::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v17::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v18::apply_if_needed(conn, db_path, v)?;
-    crate::schema_v19::apply_if_needed(conn, db_path)
+    if v < 16 {
+        crate::schema_v16::apply_v15_to_v16_tx(tx)
+            .map_err(|e| map_migration_err(e, "v15_to_v16"))?;
+    }
+    if v < 17 {
+        crate::schema_v17::apply_v16_to_v17_tx(tx)
+            .map_err(|e| map_migration_err(e, "v16_to_v17"))?;
+    }
+    if v < 18 {
+        crate::schema_v18::apply_v17_to_v18_tx(tx)
+            .map_err(|e| map_migration_err(e, "v17_to_v18"))?;
+    }
+    if v < 19 {
+        crate::schema_v19::apply_v18_to_v19_tx(tx)
+            .map_err(|e| map_migration_err(e, "v18_to_v19"))?;
+    }
+    Ok(())
 }
 
 fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {

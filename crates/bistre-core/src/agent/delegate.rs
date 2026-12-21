@@ -159,6 +159,7 @@ pub(crate) async fn run_helpers(
                     thread_id,
                     run_id,
                     sub_run_id: sub_rid.as_deref(),
+                    helper_run_id: Uuid::now_v7().to_string(),
                     index: index + 1,
                 };
                 let res = helper.run(task).await;
@@ -220,9 +221,10 @@ fn launch_background_helpers(
 ) -> ToolExecutionOutput {
     let mut lines = Vec::with_capacity(tasks.len());
     for (index, task) in tasks.into_iter().enumerate() {
+        // R2-S3 + A-037: register notifier & RAII active_subagents guard BEFORE persisting or spawning.
+        let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
         let sub_run_id = start_helper_run_record(storage, events_tx, thread_id, run_id, &task);
         let title: String = task.chars().take(72).collect();
-        services.bg_tasks.track_async_subagent_start(thread_id);
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let events_c = events_tx.clone();
@@ -252,6 +254,7 @@ fn launch_background_helpers(
                 thread_id: &tid_c,
                 run_id: &parent_rid,
                 sub_run_id: sub_rid.as_deref(),
+                helper_run_id: Uuid::now_v7().to_string(),
                 index: index + 1,
             };
             let res = helper.run(&task).await;
@@ -262,19 +265,16 @@ fn launch_background_helpers(
                 &res,
                 cancel_c.load(Ordering::SeqCst),
             );
-            services_c.bg_tasks.record_async_subagent_done(
-                &tid_c,
-                CompletedWakeup {
-                    kind: WakeupKind::Subagent,
-                    id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
-                    label: label_c,
-                    status,
-                    exit_code: None,
-                    duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
-                    output_tail: summary_text,
-                    overflow_path: None,
-                },
-            );
+            subagent_guard.finish_with_wakeup(CompletedWakeup {
+                kind: WakeupKind::Subagent,
+                id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
+                label: label_c,
+                status,
+                exit_code: None,
+                duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                output_tail: summary_text,
+                overflow_path: None,
+            });
         });
         lines.push(format!(
             "- {} ({title})",
@@ -423,6 +423,7 @@ struct Helper<'a> {
     thread_id: &'a str,
     run_id: &'a str,
     sub_run_id: Option<&'a str>,
+    helper_run_id: String,
     index: usize,
 }
 
@@ -469,8 +470,9 @@ impl Helper<'_> {
         } else {
             "settled"
         };
+        let helper_scope = self.sub_run_id.unwrap_or(&self.helper_run_id);
         reservation.settle_for_request(
-            Some(format!("{}:helper{}:{step}", self.run_id, self.index)),
+            Some(format!("{helper_scope}:step:{step}")),
             cost,
             usage.input_tokens,
             usage.output_tokens,

@@ -139,11 +139,13 @@ impl StorageHandle {
         if ids.is_empty() {
             return Ok(0);
         }
-        let (db_path, purge_ids, fts_secure_delete) =
-            (self.db_path.clone(), ids.clone(), self.fts_secure_delete);
-        // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
-        // completes once for the whole batch.
-        let _quiesce = self.quiesce_read_pool();
+        let (db_path, read_pool, event_ring, has_pre_mig, fts_secure_delete) = (
+            self.db_path.clone(),
+            self.read_pool.clone(),
+            std::sync::Arc::clone(&self.event_ring),
+            std::sync::Arc::clone(&self.has_pre_migration_backups),
+            self.fts_secure_delete,
+        );
         let deleted = self.write_node_change(move |conn| {
             let tx = immediate_tx(conn)?;
             let mut count = 0u32;
@@ -158,12 +160,18 @@ impl StorageHandle {
             }
             crate::forensic_scrub::scrub_fts5_for_forensic_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)?;
+            for id in &ids {
+                event_ring.purge_thread(id);
+            }
+            let _quiesce = read_pool.quiesce();
+            crate::durability::finalize_forensic_delete(
+                conn,
+                &db_path,
+                Some(&read_pool),
+                Some(&has_pre_mig),
+            )?;
             Ok(count)
         })?;
-        for id in &purge_ids {
-            self.event_ring.purge_thread(id);
-        }
         Ok(deleted)
     }
 }

@@ -62,6 +62,9 @@ fn extract_atom_features(text: &str) -> Vec<u64> {
     out
 }
 
+/// Upper bound on distinct normalized template keys tracked per compaction pass (`R2-E13`).
+const MAX_TEMPLATE_KEYS: usize = 4_096;
+
 fn collect_template_frequencies(nodes: &[&NodeRecord]) -> HashMap<String, TemplateWindow> {
     let mut freq: HashMap<String, TemplateWindow> = HashMap::new();
     for (t_idx, node) in nodes.iter().enumerate() {
@@ -74,16 +77,19 @@ fn collect_template_frequencies(nodes: &[&NodeRecord]) -> HashMap<String, Templa
             if key.is_empty() {
                 continue;
             }
-            freq.entry(key)
-                .and_modify(|w| {
-                    w.count = w.count.saturating_add(1);
-                    w.last = (t_idx, l_idx);
-                })
-                .or_insert(TemplateWindow {
-                    count: 1,
-                    first: (t_idx, l_idx),
-                    last: (t_idx, l_idx),
-                });
+            if let Some(w) = freq.get_mut(&key) {
+                w.count = w.count.saturating_add(1);
+                w.last = (t_idx, l_idx);
+            } else if freq.len() < MAX_TEMPLATE_KEYS {
+                freq.insert(
+                    key,
+                    TemplateWindow {
+                        count: 1,
+                        first: (t_idx, l_idx),
+                        last: (t_idx, l_idx),
+                    },
+                );
+            }
         }
     }
     freq
@@ -346,5 +352,37 @@ pub(crate) fn synthesize_local_summary_evolved(nodes: &[&NodeRecord], max_chars:
         out
     } else {
         out.chars().take(max_chars).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bistre_protocol::NodeRole;
+
+    #[test]
+    fn collect_template_frequencies_bounds_cardinality() {
+        let mut lines = String::new();
+        for i in 0..(MAX_TEMPLATE_KEYS + 500) {
+            let mut n = i;
+            let mut suffix = String::with_capacity(5);
+            for _ in 0..5 {
+                let ch = char::from(b'a' + u8::try_from(n % 26).unwrap_or(0));
+                suffix.push(ch);
+                n /= 26;
+            }
+            lines.push_str(&format!("unique-log-template-alpha-{suffix}-omega\n"));
+        }
+        let node = NodeRecord {
+            id: "n1".to_owned(),
+            thread_id: "t1".to_owned(),
+            parent_id: None,
+            role: NodeRole::Tool,
+            content: lines,
+            provider_meta_json: None,
+            created_at_ms: 0,
+        };
+        let freq = collect_template_frequencies(&[&node]);
+        assert_eq!(freq.len(), MAX_TEMPLATE_KEYS);
     }
 }

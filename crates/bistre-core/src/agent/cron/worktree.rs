@@ -100,11 +100,14 @@ pub fn save_registered_cron_worktrees(
     storage.set_kv_meta(CRON_WORKTREES_META_KEY.to_owned(), encoded)
 }
 
+static CRON_WORKTREES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Appends one newly created cron worktree to SQLite `kv_meta["cron.worktrees"]`.
 pub fn register_cron_worktree(
     storage: &StorageHandle,
     entry: RegisteredCronWorktree,
 ) -> BistreResult<()> {
+    let _guard = bistre_protocol::lock_or_recover(&CRON_WORKTREES_LOCK, "cron_worktrees_register");
     let mut entries = load_registered_cron_worktrees(storage)?;
     entries.retain(|existing| existing.path != entry.path);
     entries.push(entry);
@@ -260,16 +263,13 @@ pub async fn prune_completed_cron_worktrees(
         .collect();
     let cron_root = cron_worktrees_root(data_dir);
 
-    let mut protected = Vec::new();
     let mut eligible = Vec::new();
     for entry in entries {
         let path = PathBuf::from(&entry.path);
         let is_active =
             active_threads.contains(&entry.thread_id) || active_paths.contains(&entry.path);
         let positive_match = is_positive_cron_worktree_path(&path, &cron_root);
-        if is_active || !positive_match {
-            protected.push(entry);
-        } else {
+        if !is_active && positive_match {
             eligible.push(entry);
         }
     }
@@ -280,12 +280,11 @@ pub async fn prune_completed_cron_worktrees(
             .then_with(|| a.path.cmp(&b.path))
     });
     let excess = eligible.len().saturating_sub(keep);
-    let mut retained = protected;
+    let mut removed_paths = HashSet::new();
     let mut removed = 0_usize;
 
     for (idx, entry) in eligible.into_iter().enumerate() {
         if idx >= excess {
-            retained.push(entry);
             continue;
         }
         let sandbox = SubagentSandbox {
@@ -299,13 +298,18 @@ pub async fn prune_completed_cron_worktrees(
                 key = err.key.as_key(),
                 "completed cron worktree not removed"
             );
-            retained.push(entry);
         } else {
+            removed_paths.insert(entry.path);
             removed += 1;
         }
     }
 
-    save_registered_cron_worktrees(storage, &retained)?;
+    if !removed_paths.is_empty() {
+        let _guard = bistre_protocol::lock_or_recover(&CRON_WORKTREES_LOCK, "cron_worktrees_prune");
+        let mut current = load_registered_cron_worktrees(storage)?;
+        current.retain(|e| !removed_paths.contains(&e.path));
+        save_registered_cron_worktrees(storage, &current)?;
+    }
     Ok(removed)
 }
 

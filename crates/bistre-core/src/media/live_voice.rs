@@ -687,6 +687,11 @@ where
                 ).await {
                     break done;
                 }
+                if let Some(b) = billing.as_deref()
+                    && let Err(err) = b.check_daily_ceiling()
+                {
+                    break Err(err);
+                }
             }
             outbound = rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
@@ -695,6 +700,11 @@ where
                     Ok(true) => {}
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),
+                }
+                if let Some(b) = billing.as_deref()
+                    && let Err(err) = b.check_daily_ceiling()
+                {
+                    break Err(err);
                 }
             }
             () = tokio::time::sleep_until(idle_deadline) => {

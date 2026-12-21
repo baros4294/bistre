@@ -179,7 +179,7 @@ fn find_exposed_by_server_and_tool<'a>(
     matches.first().copied()
 }
 
-fn resolve_mcp_call_target<'a>(
+pub(crate) fn resolve_mcp_call_target<'a>(
     catalog: &'a ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<(&'a str, &'a McpServerConfig, &'a str)> {

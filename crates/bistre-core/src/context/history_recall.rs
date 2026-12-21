@@ -6,7 +6,7 @@
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ToolRiskTier, TrustPreset,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{ScopedHistoryQuery, StorageHandle};
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
@@ -50,11 +50,12 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
 fn search_schema() -> Value {
     json!({
         "name": SEARCH,
-        "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Every word of the query must appear (any case). Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
+        "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
         "parameters": {
             "type": "object",
             "properties": {
-                "query": { "type": "string", "description": "Words to find." }
+                "query": { "type": "string", "description": "Words to find." },
+                "cross_thread": { "type": "boolean", "description": "Optional explicit opt-in to search other non-private chats in the same workspace (default false)." }
             },
             "required": ["query"]
         }
@@ -173,13 +174,39 @@ fn score_recalled_candidate(
     recall_signal_density(rel, salience, tokens + (len_hint / 128.0))
 }
 
+fn bounded_searchable_text(node: &NodeRecord) -> String {
+    // Index/recall strictly bounded tool names, file paths, and summaries; never raw write/edit bodies.
+    if node.role == NodeRole::Tool
+        && let Some(meta) = node
+            .provider_meta_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        && let Some(name) = meta.pointer("/tool_result/name").and_then(Value::as_str)
+        && matches!(name, "write" | "edit" | "write_file" | "edit_file")
+    {
+        let first_line = node
+            .content
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("file updated");
+        return format!(
+            "[{name}] {}",
+            first_line.chars().take(SNIPPET_CHARS).collect::<String>()
+        );
+    }
+    node.content.clone()
+}
+
 fn collect_ranked_matches<'a>(
     storage: &StorageHandle,
     thread_id: &str,
     condensed: &'a [NodeRecord],
     query: &str,
     words: &[String],
-) -> Vec<(f64, usize, &'a NodeRecord, String)> {
+    allow_cross_thread: bool,
+    workspace_root: Option<&str>,
+) -> Vec<(f64, usize, Value)> {
     let query_lower = query.trim().to_lowercase();
     let first_word = words.first().map_or("", String::as_str);
     let by_id: std::collections::HashMap<&str, (usize, &NodeRecord)> = condensed
@@ -190,28 +217,51 @@ fn collect_ranked_matches<'a>(
     let mut ranked = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let fts_limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
-    match storage.search_nodes(query.trim(), Some(thread_id), fts_limit) {
+    let scope = ScopedHistoryQuery {
+        thread_id,
+        allow_cross_thread,
+        workspace_root,
+    };
+    match storage.search_nodes_scoped(query.trim(), &scope, fts_limit) {
         Ok(fts_hits) => {
-            for hit in fts_hits {
-                let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) else {
-                    continue;
-                };
-                let lower = node.content.to_lowercase();
-                if words.iter().all(|w| lower.contains(w.as_str())) && seen.insert(node.id.as_str())
+            for (hit_idx, hit) in fts_hits.into_iter().enumerate() {
+                if let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) {
+                    let text = bounded_searchable_text(node);
+                    let lower = text.to_lowercase();
+                    if words.iter().any(|w| lower.contains(w.as_str()))
+                        && seen.insert(node.id.clone())
+                    {
+                        let snip = if text.len() != node.content.len() {
+                            text
+                        } else {
+                            hit.snippet
+                        };
+                        let score =
+                            score_recalled_candidate(node, &snip, &query_lower, words, true);
+                        ranked.push((score, pos, match_row(node, &snip, None)));
+                    }
+                } else if allow_cross_thread
+                    && hit.thread_id != thread_id
+                    && seen.insert(hit.node_id.clone())
                 {
-                    let score =
-                        score_recalled_candidate(node, &hit.snippet, &query_lower, words, true);
-                    ranked.push((score, pos, node, hit.snippet));
+                    let row = json!({
+                        "id": hit.node_id,
+                        "thread_id": hit.thread_id,
+                        "role": hit.role.as_str(),
+                        "text": hit.snippet,
+                    });
+                    ranked.push((1.0 / (1.0 + hit_idx as f64), 0, row));
                 }
             }
         }
         Err(err) => tracing::warn!(
             key = err.key.as_key(),
-            "history_search FTS lookup failed; scanning branch"
+            "history_search scoped FTS lookup failed; scanning branch"
         ),
     }
     for (pos, node) in condensed.iter().enumerate() {
-        let lower = node.content.to_lowercase();
+        let text = bounded_searchable_text(node);
+        let lower = text.to_lowercase();
         if seen.contains(node.id.as_str()) || !words.iter().all(|w| lower.contains(w.as_str())) {
             continue;
         }
@@ -219,9 +269,9 @@ fn collect_ranked_matches<'a>(
             .find(first_word)
             .and_then(|byte| lower.get(..byte))
             .map_or(0, |prefix| prefix.chars().count());
-        let snip = snippet(&node.content, at);
+        let snip = snippet(&text, at);
         let score = score_recalled_candidate(node, &snip, &query_lower, words, false);
-        ranked.push((score, pos, node, snip));
+        ranked.push((score, pos, match_row(node, &snip, None)));
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     ranked
@@ -241,6 +291,10 @@ fn search(
         .chars()
         .take(MAX_QUERY_CHARS)
         .collect();
+    let allow_cross_thread = args
+        .get("cross_thread")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let words: Vec<String> = query
         .trim()
         .to_lowercase()
@@ -253,18 +307,41 @@ fn search(
             "empty_query",
         ));
     }
+    let workspace_root = if allow_cross_thread {
+        crate::projects::workspace_roots_for(storage, Some(thread_id))?
+            .into_iter()
+            .next()
+            .map(|p| p.to_string_lossy().into_owned())
+    } else {
+        None
+    };
     let condensed = crate::compaction::condensed_messages(branch, pin);
     let latest_summary_id = branch
         .iter()
         .rev()
         .find(|n| n.role == NodeRole::CompactionSummary)
         .map(|n| n.id.as_str());
-    let ranked = collect_ranked_matches(storage, thread_id, &condensed, &query, &words);
+    let ranked = collect_ranked_matches(
+        storage,
+        thread_id,
+        &condensed,
+        &query,
+        &words,
+        allow_cross_thread,
+        workspace_root.as_deref(),
+    );
     let more = ranked.len() > MAX_MATCHES;
     let matches: Vec<Value> = ranked
         .into_iter()
         .take(MAX_MATCHES)
-        .map(|(_, _, node, snip)| match_row(node, &snip, latest_summary_id))
+        .map(|(_, _, mut row)| {
+            if let (Some(sid), Some(obj)) = (latest_summary_id, row.as_object_mut())
+                && !obj.contains_key("thread_id")
+            {
+                obj.insert("summary_id".to_owned(), json!(sid));
+            }
+            row
+        })
         .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((

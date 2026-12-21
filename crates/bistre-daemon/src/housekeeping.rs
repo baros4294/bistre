@@ -9,7 +9,7 @@ use std::time::Duration;
 use bistre_core::InProcessEngine;
 use bistre_core::daemon_serve::AttachedApps;
 use bistre_protocol::EngineEvent;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 /// Longest the daemon sleeps before re-reading cron schedules (the app process may edit them).
 pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_secs(300);
@@ -175,7 +175,7 @@ async fn run_due_cron_jobs(engine: &Arc<InProcessEngine>, data_dir: &Path, now_m
 pub(crate) fn spawn_idle_and_cron_task(
     engine: Arc<InProcessEngine>,
     data_dir: PathBuf,
-    shutdown: Arc<Notify>,
+    shutdown: Arc<watch::Sender<bool>>,
     apps: Arc<AttachedApps>,
     active_scoped: bool,
     tray_active: Arc<AtomicBool>,
@@ -227,13 +227,17 @@ pub(crate) fn spawn_idle_and_cron_task(
                         tracing::info!(
                             "active-scoped daemon idle after window close; shutting down cleanly"
                         );
-                        shutdown.notify_waiters();
+                        if shutdown.send(true).is_err() {
+                            tracing::debug!("shutdown receiver already dropped");
+                        }
                         break;
                     }
                 }
                 Wake::Event if engine.update_handed_over() && !apps.any() => {
                     tracing::info!("update handed over and the app left; shutting down");
-                    shutdown.notify_waiters();
+                    if shutdown.send(true).is_err() {
+                        tracing::debug!("shutdown receiver already dropped");
+                    }
                     break;
                 }
                 Wake::Event => {}

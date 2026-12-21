@@ -304,6 +304,9 @@ impl Drop for SttReservation<'_> {
 #[derive(Debug)]
 pub(crate) struct LiveVoiceBilling {
     reservation: Option<SpendReservation>,
+    storage: Option<Arc<StorageHandle>>,
+    daily_ceiling: Option<MoneyMicros>,
+    reserved_estimate: MoneyMicros,
     session_id: String,
     dialect: ProviderDialect,
     rates: Option<ModelRates>,
@@ -323,6 +326,9 @@ impl LiveVoiceBilling {
     ) -> Self {
         Self {
             reservation: Some(reservation),
+            storage: None,
+            daily_ceiling: None,
+            reserved_estimate: MoneyMicros::ZERO,
             session_id: String::new(),
             dialect,
             rates,
@@ -332,6 +338,49 @@ impl LiveVoiceBilling {
             reported_usage: UsageMetrics::default(),
             connected: false,
         }
+    }
+
+    pub(crate) fn with_daily_ceiling(
+        mut self,
+        storage: Arc<StorageHandle>,
+        daily_ceiling: Option<MoneyMicros>,
+        reserved_estimate: MoneyMicros,
+    ) -> Self {
+        self.storage = Some(storage);
+        self.daily_ceiling = daily_ceiling;
+        self.reserved_estimate = reserved_estimate;
+        self
+    }
+
+    /// Incrementally enforces `wallet_daily_ceiling_micros` as PCM/usage accumulates during a
+    /// live voice session (`R2-E9`).
+    pub(crate) fn check_daily_ceiling(&self) -> BistreResult<()> {
+        let Some(ceiling) = self.daily_ceiling else {
+            return Ok(());
+        };
+        let (_, current_cost, _) = self.final_settlement();
+        if current_cost <= self.reserved_estimate {
+            return Ok(());
+        }
+        let extra_micros = current_cost
+            .as_micros()
+            .saturating_sub(self.reserved_estimate.as_micros());
+        let spent_today = match self.storage.as_ref() {
+            Some(s) => s
+                .sum_wallet_spend_since_micros(crate::engine_runs::utc_day_start_unix_ms())?
+                .as_micros(),
+            None => 0,
+        };
+        let projected = spent_today
+            .saturating_add(self.reserved_estimate.as_micros())
+            .saturating_add(extra_micros);
+        if projected > ceiling.as_micros() {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::WalletCeilingExceeded,
+                "daily_ceiling_exceeded",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn set_session_id(&mut self, session_id: &str) {
@@ -487,15 +536,18 @@ pub(crate) fn reserve_live_voice_billing(
     let estimate = rates
         .as_ref()
         .and_then(|r| r.cost_for_dialect(profile.dialect, &init_usage));
-    let Some((reservation, _)) = reserve_voice_spend(storage, profile, model_id, estimate)? else {
+    let Some((reservation, reserved)) = reserve_voice_spend(storage, profile, model_id, estimate)?
+    else {
         return Ok(None);
     };
-    Ok(Some(LiveVoiceBilling::new(
-        reservation,
-        profile.dialect,
-        rates,
-        sys_tokens,
-    )))
+    let daily_ceiling = load_wallet_settings(storage)?.wallet_daily_ceiling_micros;
+    Ok(Some(
+        LiveVoiceBilling::new(reservation, profile.dialect, rates, sys_tokens).with_daily_ceiling(
+            Arc::clone(storage),
+            daily_ceiling,
+            reserved,
+        ),
+    ))
 }
 
 /// Reserves Wallet Shield budget for Read Aloud TTS using audio-character/duration rates.

@@ -304,7 +304,7 @@ async fn spawn_resident_tasks(
     cli: &DaemonCli,
     engine: &Arc<InProcessEngine>,
     endpoint: &str,
-    shutdown_notify: &Arc<Notify>,
+    shutdown_tx: &Arc<watch::Sender<bool>>,
 ) -> ResidentTasks {
     let apps = Arc::new(AttachedApps::default());
     // Bind local IPC FIRST so cold-starting apps connect immediately before background tasks run.
@@ -312,7 +312,7 @@ async fn spawn_resident_tasks(
         Arc::clone(engine),
         endpoint.to_owned(),
         Arc::clone(&apps),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
     );
     if ipc_ready_rx.await.is_err() {
         tracing::debug!("IPC listener exited before signaling readiness");
@@ -332,14 +332,14 @@ async fn spawn_resident_tasks(
         bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
         Arc::clone(engine),
         Arc::clone(&apps),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
         Arc::clone(&tray_stop),
         Arc::clone(&tray_active),
     );
     let idle_task = spawn_idle_and_cron_task(
         Arc::clone(engine),
         cli.data_dir.clone(),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
         apps,
         cli.active_scoped,
         tray_active,
@@ -366,14 +366,17 @@ async fn run_resident_daemon(
     lock: WriterLock,
     engine: Arc<InProcessEngine>,
 ) -> ExitCode {
-    let shutdown_notify = Arc::new(Notify::new());
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_notify).await;
+    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await;
     #[cfg(windows)]
     let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
     #[cfg(windows)]
+    let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    #[cfg(windows)]
     let _win32_session =
-        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_notify));
+        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_tx), drain_done_rx);
 
     tracing::info!(
         data_dir = %cli.data_dir.display(),
@@ -382,11 +385,18 @@ async fn run_resident_daemon(
         "bistre-daemon ready"
     );
 
+    let latched_shutdown = async {
+        while !*shutdown_rx.borrow_and_update() {
+            if shutdown_rx.changed().await.is_err() {
+                break;
+            }
+        }
+    };
     tokio::select! {
         () = wait_for_os_shutdown_signal() => {
             tracing::info!("shutdown signal received; draining IPC, engine, and WAL");
         }
-        () = shutdown_notify.notified() => {
+        () = latched_shutdown => {
             tracing::info!("graceful daemon shutdown requested");
         }
     }
@@ -399,6 +409,10 @@ async fn run_resident_daemon(
         tasks,
     )
     .await;
+    #[cfg(windows)]
+    if drain_done_tx.try_send(()).is_err() {
+        tracing::debug!("win32 session watcher already exited before drain ack");
+    }
     ExitCode::SUCCESS
 }
 

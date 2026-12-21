@@ -261,6 +261,7 @@ fn fail_all_pending(pending: &PendingMap, key: DiagnosticKey) {
 pub struct IpcMuxPool {
     endpoint: String,
     conn: tokio::sync::Mutex<Option<Arc<MuxConnection>>>,
+    active_conn: Mutex<Option<Arc<MuxConnection>>>,
     mux_unsupported: AtomicBool,
 }
 
@@ -278,6 +279,7 @@ impl IpcMuxPool {
         Self {
             endpoint,
             conn: tokio::sync::Mutex::new(None),
+            active_conn: Mutex::new(None),
             mux_unsupported: AtomicBool::new(false),
         }
     }
@@ -292,19 +294,44 @@ impl IpcMuxPool {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        let conn = loop {
+        // R2-E4/R2-F4: validate frame size locally before sending so an oversized request never
+        // tears down a healthy shared multiplexed connection.
+        let encoded_len = serde_json::to_vec(&request)
+            .map_err(|_| {
+                MuxCallError::NotSent(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    "ipc_encode",
+                ))
+            })?
+            .len();
+        if encoded_len > MAX_IPC_FRAME_BYTES {
+            return Err(MuxCallError::NotSent(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "ipc_frame_too_large",
+            )));
+        }
+        let (conn, resp_rx) = loop {
             match self.get_or_connect(coordinator, data_dir, relaunch).await? {
                 ConnectOutcome::SingleShot => {
                     return self
                         .call_single_shot(request, limit, coordinator, data_dir, relaunch)
                         .await;
                 }
-                ConnectOutcome::Mux(c) if c.is_alive() => break c,
-                ConnectOutcome::Mux(c) => self.evict_if_same(&c).await,
+                ConnectOutcome::Mux(c) => {
+                    // R2-F4: re-check `alive` under `pending.lock()` before inserting so a waiter
+                    // is never parked on a connection whose reader/writer already drained `pending`.
+                    let mut pending = c.pending.lock();
+                    if c.is_alive() {
+                        let (resp_tx, resp_rx) = oneshot::channel();
+                        pending.insert(request.request_id, resp_tx);
+                        drop(pending);
+                        break (c, resp_rx);
+                    }
+                    drop(pending);
+                    self.evict_if_same(&c).await;
+                }
             }
         };
-        let (resp_tx, resp_rx) = oneshot::channel();
-        conn.pending.lock().insert(request.request_id, resp_tx);
         self.write_and_await(conn, request, resp_rx, limit).await
     }
 
@@ -337,23 +364,49 @@ impl IpcMuxPool {
         limit: Duration,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
         let request_id = request.request_id;
+        let deadline = tokio::time::Instant::now() + limit;
         let unavailable = || BistreError::new(DiagnosticKey::DaemonUnavailable);
+        let timeout_err =
+            || BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout");
         let (written_tx, written_rx) = oneshot::channel();
         let frame = OutboundFrame {
             request,
             written_tx,
         };
-        if conn.outbound_tx.send(frame).await.is_err() {
-            conn.pending.lock().remove(&request_id);
-            self.evict_if_same(&conn).await;
-            return Err(MuxCallError::NotSent(unavailable()));
+        // R2-F4: wrap both channel enqueue and frame write completion inside `deadline` so a
+        // stalled peer never hangs a caller past `limit`.
+        match tokio::time::timeout_at(deadline, conn.outbound_tx.send(frame)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::NotSent(unavailable()));
+            }
+            Err(_) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::NotSent(timeout_err()));
+            }
         }
-        if let Err(err) = written_rx.await.unwrap_or_else(|_| Err(unavailable())) {
-            conn.pending.lock().remove(&request_id);
-            self.evict_if_same(&conn).await;
-            return Err(MuxCallError::Transport(err));
+        match tokio::time::timeout_at(deadline, written_rx).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(err))) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(err));
+            }
+            Ok(Err(_)) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(unavailable()));
+            }
+            Err(_) => {
+                conn.pending.lock().remove(&request_id);
+                self.evict_if_same(&conn).await;
+                return Err(MuxCallError::Transport(timeout_err()));
+            }
         }
-        let response = match tokio::time::timeout(limit, resp_rx).await {
+        let response = match tokio::time::timeout_at(deadline, resp_rx).await {
             Ok(Ok(Ok(resp))) => resp,
             Ok(Ok(Err(err))) => {
                 self.evict_if_same(&conn).await;
@@ -365,10 +418,7 @@ impl IpcMuxPool {
             }
             Err(_) => {
                 conn.pending.lock().remove(&request_id);
-                return Err(MuxCallError::Transport(BistreError::with_detail(
-                    DiagnosticKey::DaemonUnavailable,
-                    "ipc_timeout",
-                )));
+                return Err(MuxCallError::Transport(timeout_err()));
             }
         };
         validate_response(response, request_id)
@@ -445,6 +495,7 @@ impl IpcMuxPool {
         }
         let mux = MuxConnection::spawn(stream);
         *slot = Some(Arc::clone(&mux));
+        *self.active_conn.lock() = Some(Arc::clone(&mux));
         Ok(ConnectOutcome::Mux(mux))
     }
 
@@ -455,10 +506,18 @@ impl IpcMuxPool {
         {
             old.close();
         }
+        let mut active = self.active_conn.lock();
+        if active.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, dead)) {
+            *active = None;
+        }
     }
 
-    /// Closes any open persistent connection cleanly on engine shutdown or drop.
+    /// Closes any open persistent connection cleanly on engine shutdown or drop,
+    /// even if `self.conn` is contended by an in-flight connect (`R2-F4`).
     pub fn close_now(&self) {
+        if let Some(conn) = self.active_conn.lock().take() {
+            conn.close();
+        }
         if let Ok(mut slot) = self.conn.try_lock()
             && let Some(conn) = slot.take()
         {
@@ -488,3 +547,7 @@ fn validate_response(
     }
     Ok(response)
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;
