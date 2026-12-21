@@ -603,6 +603,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
+    def test_windows_flutter_sdk_jobs_always_install_unzip_shim(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        for wf_name in ("ci.yml", "release.yml"):
+            text = (workflows_dir / wf_name).read_text(encoding="utf-8")
+            lines = text.splitlines()
+            for idx, line in enumerate(lines):
+                if "ensure-windows-unzip.sh" not in line:
+                    continue
+                window = "\n".join(lines[max(0, idx - 3) : idx + 6])
+                self.assertIn("if: runner.os == 'Windows'\n", window, f"{wf_name}:{idx + 1} must not gate unzip shim beyond Windows")
+                self.assertIn("subosito/flutter-action@", window, f"{wf_name}:{idx + 1} must precede subosito/flutter-action")
+
 
 if __name__ == "__main__":
     unittest.main()
