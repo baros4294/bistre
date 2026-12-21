@@ -178,17 +178,15 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: 6),
             BistreSegmentedControl<String>(
               expand: true,
+              semanticsLabel: l10n.t(L10nKey.chatModeHeading),
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
-              options: <BistreSegmentedOption<String>>[
-                BistreSegmentedOption<String>(
-                  value: 'act',
-                  label: l10n.t(L10nKey.modeAct),
-                ),
-                BistreSegmentedOption<String>(
-                  value: 'plan',
-                  label: l10n.t(L10nKey.modePlan),
-                ),
+              options: [
+                for (final (v, k) in const [
+                  ('act', L10nKey.modeAct),
+                  ('plan', L10nKey.modePlan),
+                ])
+                  BistreSegmentedOption<String>(value: v, label: l10n.t(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),

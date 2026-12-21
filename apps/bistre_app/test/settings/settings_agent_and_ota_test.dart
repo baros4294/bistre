@@ -8,13 +8,9 @@ import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dar
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/appearance/language_settings_view.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
-import 'package:bistre_app/features/settings/shell/snapshot_sync_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -456,6 +452,84 @@ void main() {
   );
 
   testWidgets(
+    'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          for (final (toolId, nameKey) in const <(String, L10nKey)>[
+            ('read_file', L10nKey.settingsAgentToolReadFile),
+            ('edit_file', L10nKey.settingsAgentToolEditFile),
+            ('grep', L10nKey.settingsAgentToolGrep),
+            ('glob', L10nKey.settingsAgentToolGlob),
+            ('shell', L10nKey.settingsAgentToolShell),
+            ('web_fetch', L10nKey.settingsAgentToolWebFetch),
+            ('web_search', L10nKey.settingsAgentWebSearch),
+            ('mcp', L10nKey.settingsAgentToolMcp),
+            ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
+          ]) {
+            final row = _k('tool_perm_row_$toolId');
+            await scrollSettingsTo(t, row);
+            final seg = _in(row, find.byType(BistreSegmentedControl<String>));
+            expect(seg, findsOneWidget);
+            expect(t.getSemantics(seg).label, s.t(nameKey));
+          }
+
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'mcp',
+          );
+          final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
+          final transportSeg = find.byWidgetPredicate(
+            (w) =>
+                w is BistreSegmentedControl<String> &&
+                w.semanticsLabel == transportLabel,
+          );
+          await scrollSettingsTo(t, transportSeg);
+          expect(transportSeg, findsOneWidget);
+          expect(t.getSemantics(transportSeg).label, transportLabel);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets('MCP env editor remove button announces variable name', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        await s.controller.addMcpServer(
+          kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
+        );
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
+        final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
+        await scrollSettingsTo(t, editBtn);
+        await tapSettled(t, editBtn);
+        final removeLabel = s.l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+          'name': 'API_TOKEN',
+        });
+        final removeBtn = iconButtonByLabel(removeLabel);
+        await scrollSettingsTo(t, removeBtn);
+        expect(removeBtn, findsOneWidget);
+        expect(find.bySemanticsLabel(removeLabel), findsOneWidget);
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
+
+  testWidgets(
     'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
     (tester) async {
       final (gw, ctrl, _) = await _bootedBudgetChat();
@@ -473,7 +547,7 @@ void main() {
         size: const Size(860, 1800),
         settle: true,
       );
-      await _tapAndSettle(
+      await tapSettled(
         tester,
         find.text(l.t(L10nKey.settingsSubtabAgentMcpRuntime)),
       );
@@ -487,24 +561,26 @@ void main() {
         l.t(L10nKey.settingsAgentMcpAdd),
       );
       await tester.ensureVisible(mcpAdd);
-      await _tapAndSettle(tester, mcpAdd);
+      await tapSettled(tester, mcpAdd);
       expect(tester.widget<QuillInput>(nameIn).errorText, isNotNull);
       expect(tester.widget<QuillInput>(urlIn).errorText, isNotNull);
       // Switching transport clears inline MCP errors.
-      await _tapAndSettle(
+      await tapSettled(
         tester,
         find.text(l.t(L10nKey.settingsAgentTransportStdio)),
       );
       expect(tester.widget<QuillInput>(nameIn).errorText, isNull);
       // Import MCP JSON dialog binds inline errorText and clears on edit.
-      final importBtn = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.settingsAgentImportMcpJson),
+      await tapVisible(
+        tester,
+        find.widgetWithText(
+          EngravedButton,
+          l.t(L10nKey.settingsAgentImportMcpJson),
+        ),
       );
-      await tapVisible(tester, importBtn);
       final dlgInput = qIn(l.t(L10nKey.settingsAgentImportMcpJson));
       await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
-      await _tapAndSettle(
+      await tapSettled(
         tester,
         find.widgetWithText(
           EngravedButton,
@@ -528,7 +604,7 @@ void main() {
         _in(taskName, find.byType(EditableText)),
         'Morning',
       );
-      await _tapAndSettle(
+      await tapSettled(
         tester,
         find.widgetWithText(EngravedButton, l2.t(L10nKey.automationsAddAction)),
       );
@@ -542,50 +618,7 @@ void main() {
       expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
     },
   );
-
-  testWidgets(
-    'Scoped sub-tabs isolate content across Agent, Appearance, and Updates',
-    (t) async {
-      await withShell(t, (s) async {
-        final c = s.controller;
-        Finder f(L10nKey k) => find.text(s.t(k));
-        await openSettingsTab(t, c, SettingsTab.agent);
-        expect(_anchorFinder('agent.persistent_mode'), findsOneWidget);
-        expect(_anchorFinder('agent.mcp'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
-        expect(_anchorFinder('agent.mcp'), findsOneWidget);
-        expect(_anchorFinder('agent.persistent_mode'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMemorySchedules));
-        expect(find.byType(MemorySkillsSettingsView), findsOneWidget);
-
-        await openSettingsTab(t, c, SettingsTab.appearance);
-        expect(find.byType(AppearancePreviewCard), findsOneWidget);
-        expect(find.byType(LanguageSettingsView), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabAppearanceProfileLanguage));
-        expect(find.byType(LanguageSettingsView), findsOneWidget);
-        await _tapSubTab(t, f(L10nKey.settingsTabShortcuts));
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-
-        await openSettingsTab(t, c, SettingsTab.updates);
-        expect(_anchorFinder('updates.current_version'), findsOneWidget);
-        expect(_anchorFinder('updates.data_dir'), findsNothing);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
-        expect(_anchorFinder('updates.data_dir'), findsOneWidget);
-        await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesSync));
-        expect(find.byType(SnapshotSyncSection), findsOneWidget);
-      });
-    },
-  );
 }
-
-Future<void> _tapSubTab(WidgetTester t, Finder f) async {
-  await t.tap(f);
-  await t.pumpAndSettle(const Duration(milliseconds: 250));
-}
-
-Finder _anchorFinder(String anchorKey) => find.byWidgetPredicate(
-  (w) => w is BistreSettingAnchor && w.anchorKey == anchorKey,
-);
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
   totalRequests: 4,

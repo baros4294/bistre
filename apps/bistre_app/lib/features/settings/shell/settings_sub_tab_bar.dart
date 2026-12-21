@@ -135,10 +135,9 @@ mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
   }
 
   void syncSubTabTarget({bool fromInit = false}) {
-    final c = subTabController;
-    final seq = c.prefs.settingsNavigationSeq;
-    final sec = c.pendingSettingsSectionKey;
-    final anc = c.prefs.pendingSettingsAnchorKey;
+    final c = subTabController, p = c.prefs;
+    final seq = p.settingsNavigationSeq;
+    final sec = c.pendingSettingsSectionKey, anc = p.pendingSettingsAnchorKey;
     if (seq == _lastNavSeq && sec == null && anc == null) return;
     _lastNavSeq = seq;
     final next = resolveSubTab(sec, anc);
@@ -170,29 +169,27 @@ class SettingsSubTabBar<T> extends StatelessWidget {
     required this.semanticsLabel,
   });
 
-  final String keyPrefix;
+  final String keyPrefix, semanticsLabel;
   final List<(T, L10nKey)> options;
   final T selected;
   final ValueChanged<T> onSelected;
-  final String semanticsLabel;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final th = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final style = BistreTypography.captionMeta(
-      theme.inkPrimary,
-      config: theme.typography,
+    final st = BistreTypography.captionMeta(
+      th.inkPrimary,
+      config: th.typography,
     );
-    final needed = options.fold<double>(
+    final need = options.fold<double>(
       8.0 + (options.length - 1) * 2.0,
       (sum, o) =>
           sum +
           measureSingleLineWidth(
             l10n.t(o.$2),
-            style,
+            st,
             textDirection: dir,
             textScaler: scaler,
           ) +
@@ -204,7 +201,7 @@ class SettingsSubTabBar<T> extends StatelessWidget {
       child: LayoutBuilder(
         builder: (_, c) => Align(
           alignment: AlignmentDirectional.centerStart,
-          child: needed > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
+          child: need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
               ? BistreDropdown<T>(
                   key: ValueKey('${keyPrefix}_subtab_dropdown'),
                   alignStart: true,

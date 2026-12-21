@@ -217,35 +217,37 @@ void main() {
             url: 'https://docs.example/mcp',
           ),
         );
+        String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
+        const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final label in <String>[
-          s.l10n.t(L10nKey.providerKeyRemove, <String, Object?>{
-            'label': s.t(L10nKey.providerKeyPrimaryBadge),
-          }),
-          s.t(L10nKey.settingsProviderRemoveModel),
+        for (final label in [
+          lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
+          lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        for (final (section, k) in const [
-          ('agent', L10nKey.settingsAgentRemoveFolder),
-          ('mcp', L10nKey.settingsAgentMcpRemove),
-          ('memory', L10nKey.memoryPin),
-          ('memory', L10nKey.memoryUnpin),
-          ('memory', L10nKey.memoryDelete),
-          ('memory', L10nKey.automationsDelete),
+        for (final (sec, k, p, v) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          ('mcp', L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
+          ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: section);
-          final btn = iconButtonByLabel(s.t(k));
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
         await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
-          s.t(L10nKey.settingsStorageDeleteFile),
+          lbl(
+            L10nKey.settingsStorageDeleteFile,
+            'name',
+            'attachments/sample.txt',
+          ),
         );
         await scrollSettingsTo(t, delFile);
         expect(delFile, findsOneWidget);
