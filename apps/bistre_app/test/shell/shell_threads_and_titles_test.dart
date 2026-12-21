@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:bistre_app/app/app_appearance.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -12,6 +14,7 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart'
     show ProviderModelsList;
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
@@ -27,8 +30,19 @@ import '../support/settings_fixtures.dart'
     show seedProjectGateway, sendKeyChord;
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapVisible;
+import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+
+Finder _headerSem(String label) => find.descendant(
+  of: find.byType(ChatHeaderActions),
+  matching: find.bySemanticsLabel(label),
+);
+
+BistreIconButton _headerIconBtn(WidgetTester t, String label) => t.widget(
+  find
+      .ancestor(of: _headerSem(label), matching: find.byType(BistreIconButton))
+      .first,
+);
 
 Future<void> _drainMicrotasks() async {
   for (var i = 0; i < 8; i++) {
@@ -1129,6 +1143,183 @@ void main() {
         ),
       );
       expect(find.text('240'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Desktop header exposes search, inspector, split view, and shortcut tooltips',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
+        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        final splitLabel = s.t(L10nKey.paletteSplitView);
+        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+        final searchTooltip = formatHeaderTooltip(
+          s.l10n,
+          searchLabel,
+          c.shortcutFor('search'),
+        );
+        final actionsTooltip = formatHeaderTooltip(
+          s.l10n,
+          actionsLabel,
+          c.shortcutFor('palette'),
+        );
+
+        expect(_headerSem(searchLabel), findsOneWidget);
+        expect(_headerSem(inspectorLabel), findsOneWidget);
+        expect(_headerSem(splitLabel), findsOneWidget);
+        expect(_headerSem(actionsLabel), findsOneWidget);
+        expect(_headerIconBtn(t, searchLabel).tooltip, searchTooltip);
+        expect(searchTooltip, contains(c.shortcutFor('search')));
+        expect(
+          find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.byWidgetPredicate(
+              (w) => w is HoverHint && w.message == actionsTooltip,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(_headerIconBtn(t, searchLabel).active, isFalse);
+
+        await tapSettled(t, _headerSem(searchLabel));
+        expect(c.searchPanelOpen, isTrue);
+        expect(_headerIconBtn(t, searchLabel).active, isTrue);
+        await tapSettled(t, _headerSem(searchLabel));
+        expect(c.searchPanelOpen, isFalse);
+
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isTrue);
+        expect(_headerIconBtn(t, inspectorLabel).active, isTrue);
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isFalse);
+
+        await tapSettled(t, _headerSem(splitLabel));
+        expect(c.splitViewOpen, isTrue);
+        expect(_headerIconBtn(t, splitLabel).active, isTrue);
+        await tapSettled(t, _headerSem(splitLabel));
+        expect(c.splitViewOpen, isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'Narrow desktop (< 960 dp) hides split view while keeping search and inspector',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        t.view.physicalSize = const Size(840, 820);
+        if (c.sidebarOpen) c.toggleSidebar();
+        await t.pumpAndSettle();
+
+        final searchLabel = s.t(L10nKey.shellHeaderSearchMessages);
+        final inspectorLabel = s.t(L10nKey.chatInspectorTitle);
+        expect(_headerSem(s.t(L10nKey.paletteSplitView)), findsNothing);
+        expect(_headerSem(searchLabel), findsOneWidget);
+        expect(_headerSem(inspectorLabel), findsOneWidget);
+
+        await tapSettled(t, _headerSem(inspectorLabel));
+        expect(c.inspectorOpen, isTrue);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Phone header keeps compact controls and overflow menu triggers all chat actions',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+        final actions = find.byType(ChatHeaderActions);
+        expect(_headerSem(s.t(L10nKey.studioTitle)), findsNothing);
+        expect(_headerSem(s.t(L10nKey.sidebarSettings)), findsNothing);
+        expect(
+          find.descendant(of: actions, matching: find.byType(HoverHint)),
+          findsNWidgets(2),
+        );
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(
+          find.text(s.t(L10nKey.shellHeaderSearchMessages)),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsNothing);
+
+        await tapSettled(t, find.text(s.t(L10nKey.shortcutPalette)));
+        expect(c.commandPaletteOpen, isTrue);
+        await popRoute(t);
+        expect(c.commandPaletteOpen, isFalse);
+
+        await c.submitPassage('Hello from phone');
+        await t.pumpAndSettle();
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(find.text(s.t(L10nKey.threadPin)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.threadRegenerateTitle)), findsOneWidget);
+        await tapSettled(t, find.text(s.t(L10nKey.threadPin)));
+        expect(c.activeThread?.isPinned, isTrue);
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(find.text(s.t(L10nKey.threadUnpin)), findsOneWidget);
+        await tapSettled(t, find.text(s.t(L10nKey.chatInspectorTitle)));
+        expect(c.inspectorOpen, isTrue);
+      });
+    },
+  );
+
+  testWidgets(
+    'Escape and Android Back dismiss overflow popover before underlying panels',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        final c = s.controller;
+        final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+        await tapSettled(t, _headerSem(actionsLabel));
+        await tapSettled(t, find.text(s.t(L10nKey.shellHeaderSearchMessages)));
+        expect(c.searchPanelOpen, isTrue);
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
+
+        await popRoute(t);
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsNothing);
+        expect(c.searchPanelOpen, isTrue);
+
+        await tapSettled(t, _headerSem(actionsLabel));
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.shortcutPalette)), findsNothing);
+        expect(c.searchPanelOpen, isTrue);
+
+        await popRoute(t);
+        expect(c.searchPanelOpen, isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'Header actions and overflow popover render cleanly at 200% text scale in RTL',
+    (t) async {
+      for (final layout in const <ShellLayout>[
+        ShellLayout.desktop,
+        ShellLayout.phone,
+      ]) {
+        await withShell(t, layout: layout, locale: 'ar', scale: 2.0, (s) async {
+          final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
+          expect(_headerSem(actionsLabel), findsOneWidget);
+          await tapSettled(t, _headerSem(actionsLabel));
+          expect(
+            find.text(s.t(L10nKey.shellHeaderSearchMessages)),
+            findsOneWidget,
+          );
+          expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+          expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
+          expect(t.takeException(), isNull);
+        });
+      }
     },
   );
 }

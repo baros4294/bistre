@@ -126,10 +126,12 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final (i, e) in widget.entries.indexed)
-                            _MenuRow(
-                              entry: e,
+                            ContextMenuRow(
+                              icon: e.icon,
+                              label: e.label,
+                              destructive: e.destructive,
                               autofocus: i == 0,
-                              onChosen: () => _chooseEntry(e),
+                              onSelected: () => _chooseEntry(e),
                             ),
                         ],
                       ),
@@ -205,15 +207,25 @@ class _MenuAt extends SingleChildLayoutDelegate {
   bool shouldRelayout(_MenuAt oldDelegate) => oldDelegate.at != at;
 }
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({
-    required this.entry,
-    required this.onChosen,
-    required this.autofocus,
+/// Reusable keyboard-navigable menu row shared by context menus and anchored action popovers.
+class ContextMenuRow extends StatelessWidget {
+  const ContextMenuRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onSelected,
+    this.shortcut = '',
+    this.active = false,
+    this.destructive = false,
+    this.autofocus = false,
   });
 
-  final ContextMenuEntry entry;
-  final VoidCallback onChosen;
+  final BistreUiIcon icon;
+  final String label;
+  final VoidCallback? onSelected;
+  final String shortcut;
+  final bool active;
+  final bool destructive;
   final bool autofocus;
 
   static const Map<ShortcutActivator, Intent> _shortcuts =
@@ -227,19 +239,29 @@ class _MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final color = entry.destructive ? theme.statusErr : theme.inkPrimary;
+    final enabled = onSelected != null;
+    final base = destructive
+        ? theme.statusErr
+        : active
+        ? theme.accentBrass
+        : theme.inkPrimary;
+    final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
     return BistreInteractive(
-      onTap: onChosen,
+      onTap: onSelected,
+      enabled: enabled,
       autofocus: autofocus,
       excludeSemantics: true,
-      semanticsLabel: entry.label,
+      semanticsLabel: label,
       shortcuts: _shortcuts,
       builder: (_, hovered, focused) => EaseDecoration(
         decoration: BoxDecoration(
-          color: hovered || focused
+          color: enabled && (hovered || focused)
               ? theme.hoverTint
               : theme.hoverTint.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(6),
+          border: focused
+              ? Border.all(color: theme.accentBrass, width: 1.6)
+              : null,
         ),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minTapTarget),
@@ -250,17 +272,27 @@ class _MenuRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                BistreIcon(entry.icon, size: 14, color: color),
+                BistreIcon(icon, size: 14, color: color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: InkText(
-                    entry.label,
+                    label,
                     role: InkTextRole.bodyCompact,
                     color: color,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (shortcut.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  InkText(
+                    shortcut,
+                    role: InkTextRole.captionMeta,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ],
               ],
             ),
           ),

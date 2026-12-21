@@ -127,6 +127,7 @@ class BistreIconButton extends StatefulWidget {
     required this.icon,
     required this.semanticsLabel,
     required this.onPressed,
+    this.tooltip,
     this.size = 17,
     this.dimension = 34,
     this.color,
@@ -135,6 +136,7 @@ class BistreIconButton extends StatefulWidget {
 
   final BistreUiIcon icon;
   final String semanticsLabel;
+  final String? tooltip;
   final VoidCallback? onPressed;
   final double size;
   final double dimension;
@@ -185,7 +187,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
       child: SizedBox.square(
         dimension: widget.dimension * iconScaleOf(context),
         child: HoverHint(
-          message: widget.semanticsLabel,
+          message: widget.tooltip ?? widget.semanticsLabel,
           child: PressFeedback(
             enabled: enabled,
             child: Semantics(
@@ -597,21 +599,19 @@ class LabIcon extends StatelessWidget {
         providerName: providerName,
         modelId: modelId,
       );
-      if (entry != null) {
-        mark = EngravedIcon(
-          assetPath: entry.assetPath,
-          semanticsLabel: entry.displayName,
-          size: size,
-          // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
-          color: entry.isMonochromeBrand ? theme.inkPrimary : null,
-        );
-      } else {
-        mark = BistreIcon(
-          BistreUiIcon.server,
-          size: size,
-          color: theme.inkSecondary,
-        );
-      }
+      mark = entry != null
+          ? EngravedIcon(
+              assetPath: entry.assetPath,
+              semanticsLabel: entry.displayName,
+              size: size,
+              // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
+              color: entry.isMonochromeBrand ? theme.inkPrimary : null,
+            )
+          : BistreIcon(
+              BistreUiIcon.server,
+              size: size,
+              color: theme.inkSecondary,
+            );
     }
 
     if (!framed) return mark;
