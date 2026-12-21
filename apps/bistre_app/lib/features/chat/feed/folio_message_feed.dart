@@ -13,7 +13,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/code_wrap_scope.dart';
-import '../markdown/search_highlight_spans.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
 import '../timeline/committed_tool_steps.dart';
@@ -24,6 +23,7 @@ import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
 import 'plain_preview.dart';
+import 'search_highlight_spans.dart';
 
 export 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 export 'folio_passage_item.dart'

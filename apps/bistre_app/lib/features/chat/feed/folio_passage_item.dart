@@ -18,12 +18,12 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
-import '../markdown/search_highlight_spans.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 import 'cost_unavailable_button.dart';
 import 'folio_message_cards.dart';
+import 'search_highlight_spans.dart';
 import 'sent_picture_thumb.dart';
 import 'usage_details_pill.dart';
 

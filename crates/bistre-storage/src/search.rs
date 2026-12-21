@@ -12,47 +12,30 @@ use bistre_protocol::{
 
 use crate::{StorageHandle, schema};
 
-/// Full-text search within one thread: ?1 FTS query, ?2 thread id, ?3 limit.
-/// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
-pub(crate) const SEARCH_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
-            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
- FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
-       CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid
-       WHERE nodes_fts MATCH ?1 AND nf.thread_id = ?2
-       ORDER BY nodes_fts.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid
- LEFT JOIN threads t ON t.id = n.thread_id";
+macro_rules! search_sql {
+    ($fts:literal) => {
+        concat!(
+            "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ",
+            "FROM (SELECT ", $fts, ".rowid AS hit_rowid FROM ", $fts,
+            " WHERE ", $fts, " MATCH ?1 ORDER BY ", $fts, ".rank LIMIT ?2) h ",
+            "CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id"
+        )
+    };
+    ($fts:literal, thread) => {
+        concat!(
+            "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, '') ",
+            "FROM (SELECT ", $fts, ".rowid AS hit_rowid FROM ", $fts,
+            " CROSS JOIN nodes nf ON nf.rowid = ", $fts, ".rowid WHERE ", $fts,
+            " MATCH ?1 AND nf.thread_id = ?2 ORDER BY ", $fts, ".rank LIMIT ?3) h ",
+            "CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id"
+        )
+    };
+}
 
-/// Full-text search across every thread: ?1 FTS query, ?2 limit.
-/// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
-pub(crate) const SEARCH_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
-            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
- FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
-       WHERE nodes_fts MATCH ?1 ORDER BY nodes_fts.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid
- LEFT JOIN threads t ON t.id = n.thread_id";
-
-/// Trigram search (CJK and mid-word substrings), in one thread: ?1 quoted phrase, ?2 thread, ?3 limit.
-pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
-            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
- FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
-       CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
-       WHERE nodes_fts_tri MATCH ?1 AND nf.thread_id = ?2
-       ORDER BY nodes_fts_tri.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid
- LEFT JOIN threads t ON t.id = n.thread_id";
-
-/// Trigram search across every thread: ?1 quoted phrase, ?2 limit.
-pub(crate) const SEARCH_TRI_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
-            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
- FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
-       WHERE nodes_fts_tri MATCH ?1 ORDER BY nodes_fts_tri.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid
- LEFT JOIN threads t ON t.id = n.thread_id";
+pub(crate) const SEARCH_IN_THREAD_SQL: &str = search_sql!("nodes_fts", thread);
+pub(crate) const SEARCH_ALL_SQL: &str = search_sql!("nodes_fts");
+pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str = search_sql!("nodes_fts_tri", thread);
+pub(crate) const SEARCH_TRI_ALL_SQL: &str = search_sql!("nodes_fts_tri");
 
 const MAX_SEARCH_TERMS: usize = 16;
 
@@ -245,11 +228,6 @@ fn run_fts_query(
     crate::query_all(conn, &sql, params_from_iter(bind), mapper)
 }
 
-fn push_filter(sql: &mut String, bind: &mut Vec<Value>, alias: &str, col_op: &str, value: Value) {
-    bind.push(value);
-    sql.push_str(&format!(" AND {alias}.{col_op} ?{}", bind.len()));
-}
-
 fn append_like_terms<'a>(
     sql: &mut String,
     bind: &mut Vec<Value>,
@@ -268,55 +246,29 @@ fn append_like_terms<'a>(
 fn append_node_filters(
     sql: &mut String,
     bind: &mut Vec<Value>,
-    (node_alias, thread_alias): (&str, &str),
-    thread_id: Option<&str>,
-    filter: &SearchNodesFilter,
+    (n, t): (&str, &str),
+    tid: Option<&str>,
+    f: &SearchNodesFilter,
 ) {
-    if let Some(tid) = thread_id {
-        push_filter(
-            sql,
-            bind,
-            node_alias,
-            "thread_id =",
-            Value::Text(tid.to_owned()),
-        );
-    }
-    if let Some(wid) = filter.workspace_id.as_deref() {
-        push_filter(
-            sql,
-            bind,
-            thread_alias,
-            "workspace_id =",
-            Value::Text(wid.to_owned()),
-        );
-    }
-    if let Some(role) = filter.role {
-        push_filter(
-            sql,
-            bind,
-            node_alias,
-            "role =",
-            Value::Text(role.as_str().to_owned()),
-        );
-    }
-    if let Some(after_ms) = filter.created_after_ms {
-        push_filter(
-            sql,
-            bind,
-            node_alias,
-            "created_at_ms >=",
-            Value::Integer(after_ms),
-        );
-    }
-    if let Some(before_ms) = filter.created_before_ms {
-        push_filter(
-            sql,
-            bind,
-            node_alias,
-            "created_at_ms <=",
-            Value::Integer(before_ms),
-        );
-    }
+    let mut push = |a, op, val: Option<Value>| {
+        if let Some(v) = val {
+            bind.push(v);
+            sql.push_str(&format!(" AND {a}.{op} ?{}", bind.len()));
+        }
+    };
+    push(n, "thread_id =", tid.map(|s| Value::Text(s.to_owned())));
+    push(t, "workspace_id =", f.workspace_id.clone().map(Value::Text));
+    push(n, "role =", f.role.map(|r| Value::Text(r.as_str().into())));
+    push(
+        n,
+        "created_at_ms >=",
+        f.created_after_ms.map(Value::Integer),
+    );
+    push(
+        n,
+        "created_at_ms <=",
+        f.created_before_ms.map(Value::Integer),
+    );
 }
 
 pub(crate) fn escape_like_pattern(term: &str) -> String {
@@ -340,30 +292,23 @@ pub(crate) fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
-pub(crate) fn sanitize_fts_query(raw: &str) -> String {
+fn join_fts_tokens(raw: &str, sep: &str) -> String {
     strip_nul_bytes(raw)
         .split_whitespace()
         .take(MAX_SEARCH_TERMS)
-        .map(|token| {
-            let escaped = token.replace('"', "\"\"");
-            format!("\"{escaped}\"*")
-        })
+        .map(|token| format!("\"{}\"*", token.replace('"', "\"\"")))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(sep)
+}
+
+/// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
+pub(crate) fn sanitize_fts_query(raw: &str) -> String {
+    join_fts_tokens(raw, " ")
 }
 
 /// Quotes user terms as a ranked BM25 `OR` FTS5 query for fallback recall.
 pub(crate) fn sanitize_fts_or_query(raw: &str) -> String {
-    strip_nul_bytes(raw)
-        .split_whitespace()
-        .take(MAX_SEARCH_TERMS)
-        .map(|token| {
-            let escaped = token.replace('"', "\"\"");
-            format!("\"{escaped}\"*")
-        })
-        .collect::<Vec<_>>()
-        .join(" OR ")
+    join_fts_tokens(raw, " OR ")
 }
 
 /// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or all terms

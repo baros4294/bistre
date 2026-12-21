@@ -68,7 +68,24 @@ class PaletteModalFrame extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ...children,
-                      if (!isTouchPlatform) const _PaletteKeycapFooter(),
+                      if (!isTouchPlatform) ...[
+                        const FolioDivider(),
+                        ColoredBox(
+                          color: theme.bgSurface,
+                          child: Padding(
+                            padding: BistreSpacing.xy(14, 7),
+                            child: Row(
+                              children: [
+                                buildPaletteKeycaps(theme, '↑+↓'),
+                                const SizedBox(width: 10),
+                                buildPaletteKeycaps(theme, 'Enter'),
+                                const Spacer(),
+                                buildPaletteKeycaps(theme, 'Esc'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -112,37 +129,6 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
       ],
     ),
   );
-}
-
-/// Desktop keyboard shortcut footer shared by `CommandPalette` and `GlobalSearchModal`.
-class _PaletteKeycapFooter extends StatelessWidget {
-  const _PaletteKeycapFooter();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const FolioDivider(),
-        ColoredBox(
-          color: theme.bgSurface,
-          child: Padding(
-            padding: BistreSpacing.xy(14, 7),
-            child: Row(
-              children: [
-                buildPaletteKeycaps(theme, '↑+↓'),
-                const SizedBox(width: 10),
-                buildPaletteKeycaps(theme, 'Enter'),
-                const Spacer(),
-                buildPaletteKeycaps(theme, 'Esc'),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 /// Result card rendered inside `GlobalSearchModal` displaying the chat title,
@@ -196,7 +182,34 @@ class GlobalSearchHitCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeaderRow(theme, title, roleLabel, timestamp),
+                Row(
+                  children: [
+                    BistreIcon(
+                      BistreUiIcon.chat,
+                      size: 13,
+                      color: isSelected
+                          ? theme.accentBrass
+                          : theme.inkSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkText(
+                        title,
+                        role: isSelected
+                            ? InkTextRole.labelStrong
+                            : InkTextRole.bodyCompact,
+                        color: theme.inkPrimary,
+                        singleLine: true,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkText.caption(roleLabel, color: theme.accentBrass),
+                    if (timestamp.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      InkText.caption(timestamp, color: theme.inkMuted),
+                    ],
+                  ],
+                ),
                 const SizedBox(height: 4),
                 InkText.compact(
                   hit.snippet,
@@ -211,36 +224,6 @@ class GlobalSearchHitCard extends StatelessWidget {
       ),
     );
   }
-
-  Widget _buildHeaderRow(
-    BistreThemeData theme,
-    String title,
-    String roleLabel,
-    String timestamp,
-  ) => Row(
-    children: [
-      BistreIcon(
-        BistreUiIcon.chat,
-        size: 13,
-        color: isSelected ? theme.accentBrass : theme.inkSecondary,
-      ),
-      const SizedBox(width: 6),
-      Expanded(
-        child: InkText(
-          title,
-          role: isSelected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-          color: theme.inkPrimary,
-          singleLine: true,
-        ),
-      ),
-      const SizedBox(width: 8),
-      InkText.caption(roleLabel, color: theme.accentBrass),
-      if (timestamp.isNotEmpty) ...[
-        const SizedBox(width: 8),
-        InkText.caption(timestamp, color: theme.inkMuted),
-      ],
-    ],
-  );
 }
 
 String resolveGlobalSearchThreadTitle(
@@ -248,12 +231,12 @@ String resolveGlobalSearchThreadTitle(
   EngineSearchHit hit,
   BistreLocalizationController l10n,
 ) {
-  final fromHit = hit.threadTitle.trim();
-  if (fromHit.isNotEmpty) return fromHit;
-  for (final t in ctrl.threads) {
-    if (t.id == hit.threadId && t.title.trim().isNotEmpty) return t.title;
-  }
-  return l10n.t(L10nKey.shellThreadDefaultTitle);
+  if (hit.threadTitle.trim().isNotEmpty) return hit.threadTitle.trim();
+  return ctrl.threads
+          .where((t) => t.id == hit.threadId && t.title.trim().isNotEmpty)
+          .firstOrNull
+          ?.title ??
+      l10n.t(L10nKey.shellThreadDefaultTitle);
 }
 
 String formatGlobalSearchTimestamp(
@@ -263,9 +246,8 @@ String formatGlobalSearchTimestamp(
 }) {
   if (createdAtMs <= 0) return '';
   final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-  final mm = dt.month.toString().padLeft(2, '0');
-  final dd = dt.day.toString().padLeft(2, '0');
-  return '${dt.year}-$mm-$dd · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
+  String p(int v) => v.toString().padLeft(2, '0');
+  return '${dt.year}-${p(dt.month)}-${p(dt.day)} · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
 }
 
 /// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
@@ -302,17 +284,15 @@ void ensurePaletteItemVisible({
   required BuildContext Function() contextOf,
   required GlobalKey? itemKey,
   required bool reduceMotionOverride,
-}) {
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final ctx = itemKey?.currentContext;
-    if (ctx == null || !ctx.mounted) return;
-    Scrollable.ensureVisible(
-      ctx,
-      duration: BistreMotion.leaveDuration(
-        contextOf(),
-        reduceMotionOverride: reduceMotionOverride,
-      ),
-      alignment: 0.5,
-    );
-  });
-}
+}) => WidgetsBinding.instance.addPostFrameCallback((_) {
+  final ctx = itemKey?.currentContext;
+  if (ctx == null || !ctx.mounted) return;
+  Scrollable.ensureVisible(
+    ctx,
+    duration: BistreMotion.leaveDuration(
+      contextOf(),
+      reduceMotionOverride: reduceMotionOverride,
+    ),
+    alignment: 0.5,
+  );
+});

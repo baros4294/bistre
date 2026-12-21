@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../bridge/bistre_engine.dart';
-import '../features/chat/markdown/search_highlight_spans.dart'
+import '../features/chat/feed/search_highlight_spans.dart'
     show SearchHighlightSpec;
 import '../features/shell/chrome/shell_search_coordinator.dart'
     show InlineFindMatch;

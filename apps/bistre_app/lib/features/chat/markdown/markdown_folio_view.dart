@@ -10,6 +10,7 @@ import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/content_direction.dart';
+import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'markdown_block_parser.dart';
 import 'markdown_cards.dart';
@@ -18,7 +19,6 @@ import 'markdown_stream_cache.dart';
 import 'markdown_streaming.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
-import 'search_highlight_spans.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 export 'markdown_code_card.dart' show kCodeChunkLines;

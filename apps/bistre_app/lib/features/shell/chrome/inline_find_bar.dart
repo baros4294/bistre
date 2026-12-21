@@ -28,27 +28,18 @@ class InlineFindBar extends StatelessWidget {
   final VoidCallback onClose, onOpenGlobalSearch;
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent || isImeComposing(textController.value)) {
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-      final delta = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
-      unawaited(controller.stepInlineFind(delta));
+    if (event is KeyDownEvent &&
+        !isImeComposing(textController.value) &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+      unawaited(
+        controller.stepInlineFind(
+          HardwareKeyboard.instance.isShiftPressed ? -1 : 1,
+        ),
+      );
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
-  }
-
-  String _matchStatusText(BistreLocalizationController l10n) {
-    if (controller.searchQuery.isEmpty) return '';
-    final total = controller.searchMatches.length;
-    if (total == 0) return l10n.t(L10nKey.chatFindNoMatches);
-    final activeIdx = controller.activeSearchMatchIndex;
-    return l10n.t(L10nKey.chatFindMatchCount, {
-      'current': activeIdx >= 0 ? activeIdx + 1 : 1,
-      'total': total,
-    });
   }
 
   Widget _iconBtn(BistreUiIcon icon, String label, VoidCallback? onPressed) =>
@@ -68,8 +59,17 @@ class InlineFindBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller.search,
       builder: (context, _) {
-        final hasMatches = controller.searchMatches.isNotEmpty;
-        final statusText = _matchStatusText(l10n);
+        final total = controller.searchMatches.length;
+        final hasMatches = total > 0;
+        final activeIdx = controller.activeSearchMatchIndex;
+        final statusText = controller.searchQuery.isEmpty
+            ? ''
+            : total == 0
+            ? l10n.t(L10nKey.chatFindNoMatches)
+            : l10n.t(L10nKey.chatFindMatchCount, {
+                'current': activeIdx >= 0 ? activeIdx + 1 : 1,
+                'total': total,
+              });
         return Focus(
           onKeyEvent: (_, event) => _handleKeyEvent(event),
           child: Wrap(

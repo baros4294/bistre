@@ -52,15 +52,13 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   int _ttsEpoch = 0;
 
-  Future<List<String>?> _readProviderKeysOrFail(String providerId) async {
-    try {
-      return List<String>.of(await gateway.getProviderApiKeys(providerId));
-    } catch (e) {
+  Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
       // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      fail(e);
-      return null;
-    }
-  }
+      guardOr<List<String>?>(
+        null,
+        () async =>
+            List<String>.of(await gateway.getProviderApiKeys(providerId)),
+      );
 
   Future<bool> addProviderApiKey(String providerId, String rawInput) async {
     final clean = rawInput.trim();
@@ -450,17 +448,12 @@ mixin FolioMediaMixin on FolioControllerBase {
     await refreshStorageFiles();
   });
 
-  Future<int> cleanUnusedStorageFiles() async {
-    try {
-      final freed = await gateway.cleanUnusedStorageFiles();
-      await refreshStorageFiles();
-      showToast(L10nKey.toastStorageCleaned);
-      return freed;
-    } catch (e) {
-      fail(e);
-      return 0;
-    }
-  }
+  Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
+    final freed = await gateway.cleanUnusedStorageFiles();
+    await refreshStorageFiles();
+    showToast(L10nKey.toastStorageCleaned);
+    return freed;
+  });
 
   // --- OS Dictation Mic ---
 
@@ -617,16 +610,13 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> stopDictation() async {
     final pending = session.chatState.dictationFallbackCompleter;
     session.chatState.dictationFallbackCompleter = null;
-    if (pending != null && !pending.isCompleted) {
-      session.chatState.dictationPaused = false;
-      media.dictatingActive = false;
-      _notifyVoice();
-      pending.complete(true);
-      return;
-    }
     session.chatState.dictationPaused = false;
     media.dictatingActive = false;
     _notifyVoice();
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(true);
+      return;
+    }
     await BistreDesktopHost.stopVoiceDictation();
   }
 

@@ -44,8 +44,7 @@ typedef SearchMatchRange = ({int start, int end});
 List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
   final trimmed = query.trim();
   if (trimmed.isEmpty || text.isEmpty) return const [];
-  final lowerText = text.toLowerCase();
-  final lowerQuery = trimmed.toLowerCase();
+  final lowerText = text.toLowerCase(), lowerQuery = trimmed.toLowerCase();
   final exact = <SearchMatchRange>[];
   for (var start = 0; start <= lowerText.length - lowerQuery.length;) {
     final idx = lowerText.indexOf(lowerQuery, start);
@@ -54,13 +53,11 @@ List<SearchMatchRange> findSearchMatchRanges(String text, String query) {
     start = idx + lowerQuery.length;
   }
   if (exact.isNotEmpty) return exact;
-
   final terms = lowerQuery
       .split(RegExp(r'\s+'))
       .where((t) => t.isNotEmpty)
       .toSet();
   if (terms.length <= 1) return const [];
-
   final ranges = <SearchMatchRange>[];
   for (var cursor = 0; cursor < lowerText.length;) {
     var bestStart = -1, bestLen = 0;
@@ -98,13 +95,13 @@ int countSearchMatches(String text, String query) =>
   if (ranges.isEmpty) {
     return (spans: [TextSpan(text: text, style: baseStyle)], matchCount: 0);
   }
-  final regularStyle = baseStyle.copyWith(
+  final regular = baseStyle.copyWith(
     backgroundColor: theme.accentBrass.withValues(
       alpha: theme.isDark ? 0.30 : 0.24,
     ),
     color: theme.inkPrimary,
   );
-  final focusedStyle = baseStyle.copyWith(
+  final focused = baseStyle.copyWith(
     backgroundColor: theme.accentWax,
     color: theme.onAccentWax,
     fontWeight: FontWeight.w600,
@@ -116,11 +113,12 @@ int countSearchMatches(String text, String query) =>
     if (r.start > pos) {
       spans.add(TextSpan(text: text.substring(pos, r.start), style: baseStyle));
     }
-    final isFocused = highlight.focusedOccurrenceIndex == startOccurrence + i;
     spans.add(
       TextSpan(
         text: text.substring(r.start, r.end),
-        style: isFocused ? focusedStyle : regularStyle,
+        style: highlight.focusedOccurrenceIndex == startOccurrence + i
+            ? focused
+            : regular,
       ),
     );
     pos = r.end;

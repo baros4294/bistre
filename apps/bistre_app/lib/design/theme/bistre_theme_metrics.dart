@@ -238,29 +238,31 @@ class BistreMotion {
     velocity: 0.02,
   );
 
+  static Duration _reduced(
+    BuildContext context,
+    Duration d,
+    bool reduceMotionOverride,
+  ) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
+      ? Duration.zero
+      : d;
+
   /// `leaving`, or zero under reduced motion.
   static Duration leaveDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
-      ? Duration.zero
-      : leaving;
+  }) => _reduced(context, leaving, reduceMotionOverride);
 
   /// Crisp ease-out entrance for overlays, popovers, and toasts (transform/opacity only).
   static Duration overlayDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
-      ? Duration.zero
-      : arriving;
+  }) => _reduced(context, arriving, reduceMotionOverride);
 
   /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (transform/opacity only).
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
-      ? Duration.zero
-      : panelSlide;
+  }) => _reduced(context, panelSlide, reduceMotionOverride);
 
   static const Curve easeOut = Curves.easeOutCubic;
   static const Curve easeIn = Curves.easeInCubic;

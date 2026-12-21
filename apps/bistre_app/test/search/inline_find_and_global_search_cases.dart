@@ -2,7 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
-import 'package:bistre_app/features/chat/markdown/search_highlight_spans.dart';
+import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
 import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
 import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';

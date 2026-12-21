@@ -141,15 +141,14 @@ mixin FolioStudioMixin on FolioControllerBase {
     required String imageFileName,
   }) async {
     final targetThreadId = threadStore.activeThread?.id;
-    try {
+    return guardOr<String?>(null, () async {
       // Copied files or a picture are read first; when that read fails (no `wl-paste`
       // or `xclip` on Linux, a host error), plain text still pastes.
-      ({List<String> files, Uint8List? png})? copied;
-      try {
-        copied = await BistreDesktopHost.clipboardAttachments();
-      } catch (e) {
-        noteNonFatal('clipboard_attachments', e);
-      }
+      final copied = await runNonFatal<({List<String> files, Uint8List? png})?>(
+        'clipboard_attachments',
+        BistreDesktopHost.clipboardAttachments,
+        null,
+      );
       if (session.disposed) return null;
       if (copied != null && copied.files.isNotEmpty) {
         for (final f in copied.files) {
@@ -171,10 +170,7 @@ mixin FolioStudioMixin on FolioControllerBase {
         targetThreadId,
       );
       return null;
-    } catch (e) {
-      fail(e, threadId: targetThreadId);
-      return null;
-    }
+    }, threadId: targetThreadId);
   }
 
   /// Attaches an image or GIF delivered by the Android IME (`InputConnection.commitContent`).

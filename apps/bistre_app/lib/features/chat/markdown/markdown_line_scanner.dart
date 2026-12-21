@@ -138,31 +138,9 @@ MdScannedLine _classifyScannedLine(
   int contentEnd,
   String lineText,
 ) {
-  if (lineText.isEmpty) {
-    return MdScannedLine(
-      startOffset: startOffset,
-      endOffset: endOffset,
-      contentEnd: contentEnd,
-      text: lineText,
-      leadingCols: 0,
-      firstNonSpaceIdx: 0,
-      firstNonSpaceChar: 0,
-    );
-  }
-  final first = lineText.codeUnitAt(0);
-  if (first != 0x20 && first != 0x09) {
-    return MdScannedLine(
-      startOffset: startOffset,
-      endOffset: endOffset,
-      contentEnd: contentEnd,
-      text: lineText,
-      leadingCols: 0,
-      firstNonSpaceIdx: 0,
-      firstNonSpaceChar: first,
-    );
-  }
   var cols = 0;
   var idx = 0;
+  var firstNonSpace = 0;
   while (idx < lineText.length) {
     final cu = lineText.codeUnitAt(idx);
     if (cu == 0x20) {
@@ -170,15 +148,8 @@ MdScannedLine _classifyScannedLine(
     } else if (cu == 0x09) {
       cols += 4 - (cols & 3);
     } else {
-      return MdScannedLine(
-        startOffset: startOffset,
-        endOffset: endOffset,
-        contentEnd: contentEnd,
-        text: lineText,
-        leadingCols: cols,
-        firstNonSpaceIdx: idx,
-        firstNonSpaceChar: cu,
-      );
+      firstNonSpace = cu;
+      break;
     }
     idx++;
   }
@@ -189,7 +160,7 @@ MdScannedLine _classifyScannedLine(
     text: lineText,
     leadingCols: cols,
     firstNonSpaceIdx: idx,
-    firstNonSpaceChar: 0,
+    firstNonSpaceChar: firstNonSpace,
   );
 }
 

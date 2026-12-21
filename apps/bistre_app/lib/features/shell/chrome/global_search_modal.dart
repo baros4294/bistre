@@ -144,68 +144,48 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
       maxWidth: 640,
       maxHeight: 540,
       children: [
-        _buildSearchHeader(theme, l10n, clampedIndex),
+        Padding(
+          padding: BistreSpacing.steb(16, 12, 10, 12),
+          child: Row(
+            children: [
+              BistreIcon(
+                BistreUiIcon.search,
+                size: 16,
+                color: theme.accentBrass,
+              ),
+              const SizedBox(width: BistreSpacing.s12),
+              Expanded(
+                child: QuillInput(
+                  controller: _queryController,
+                  focusNode: _queryFocus,
+                  placeholder: l10n.t(L10nKey.searchGlobalPlaceholder),
+                  semanticsLabel: l10n.t(L10nKey.searchGlobalTitle),
+                  maxLines: 1,
+                  submitOnEnter: false,
+                  frameless: true,
+                  onSubmitted: () {
+                    if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
+                  },
+                  onChanged: (_) => _scheduleSearch(),
+                ),
+              ),
+              BistreIconButton(
+                icon: BistreUiIcon.close,
+                size: 14,
+                dimension: 28,
+                semanticsLabel: l10n.t(L10nKey.shellClose),
+                onPressed: widget.onClose,
+              ),
+            ],
+          ),
+        ),
         const FolioDivider(),
         _buildFilterBar(l10n, ctrl),
         const FolioDivider(),
-        Flexible(
-          child: _buildResultsBody(context, theme, l10n, ctrl, clampedIndex),
-        ),
+        Flexible(child: _buildResultsBody(context, theme, l10n, clampedIndex)),
       ],
     );
   }
-
-  Widget _buildSearchHeader(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    int clampedIndex,
-  ) => Padding(
-    padding: BistreSpacing.steb(16, 12, 10, 12),
-    child: Row(
-      children: [
-        BistreIcon(BistreUiIcon.search, size: 16, color: theme.accentBrass),
-        const SizedBox(width: BistreSpacing.s12),
-        Expanded(
-          child: QuillInput(
-            controller: _queryController,
-            focusNode: _queryFocus,
-            placeholder: l10n.t(L10nKey.searchGlobalPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.searchGlobalTitle),
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            onSubmitted: () {
-              if (_hits.isNotEmpty) _activateHit(_hits[clampedIndex]);
-            },
-            onChanged: (_) => _scheduleSearch(),
-          ),
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 14,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
-        ),
-      ],
-    ),
-  );
-
-  List<Widget> _chipGroup<T>(
-    List<(T?, String)> options,
-    T? current,
-    ValueChanged<T?> setVal,
-  ) => [
-    for (final (v, label) in options)
-      InkChip(
-        label: label,
-        selected: current == v,
-        onSelected: () {
-          setState(() => setVal(current == v ? null : v));
-          unawaited(_runSearch());
-        },
-      ),
-  ];
 
   Widget _buildFilterBar(
     BistreLocalizationController l10n,
@@ -249,11 +229,26 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     ),
   );
 
+  List<Widget> _chipGroup<T>(
+    List<(T?, String)> options,
+    T? current,
+    ValueChanged<T?> setVal,
+  ) => [
+    for (final (v, label) in options)
+      InkChip(
+        label: label,
+        selected: current == v,
+        onSelected: () {
+          setState(() => setVal(current == v ? null : v));
+          unawaited(_runSearch());
+        },
+      ),
+  ];
+
   Widget _buildResultsBody(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
     int clampedIndex,
   ) {
     if (_queryController.text.trim().isEmpty) {
@@ -269,14 +264,19 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
     final statusLabel = l10n.t(L10nKey.shellSearchResults, {
       'count': _hits.length,
     });
+    Widget status(EdgeInsetsGeometry padding, {bool centered = false}) =>
+        BistreLiveStatus.text(
+          statusLabel,
+          role: centered ? InkTextRole.bodyCompact : InkTextRole.captionMeta,
+          color: theme.inkMuted,
+          textAlign: centered ? TextAlign.center : null,
+          padding: padding,
+          debounce: BistreLiveStatus.defaultDebounce,
+        );
     if (_hits.isEmpty) {
-      return BistreLiveStatus.text(
-        statusLabel,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkMuted,
-        textAlign: TextAlign.center,
-        padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-        debounce: BistreLiveStatus.defaultDebounce,
+      return status(
+        const EdgeInsetsDirectional.all(BistreSpacing.s24),
+        centered: true,
       );
     }
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
@@ -284,12 +284,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        BistreLiveStatus.text(
-          statusLabel,
-          color: theme.inkMuted,
-          padding: BistreSpacing.steb(14, 6, 14, 2),
-          debounce: BistreLiveStatus.defaultDebounce,
-        ),
+        status(BistreSpacing.steb(14, 6, 14, 2)),
         Flexible(
           child: ScrollEdgeFade.singleChild(
             fadeColor: theme.bgElevated,
@@ -302,7 +297,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
                 for (var i = 0; i < _hits.length; i++)
                   GlobalSearchHitCard(
                     key: _itemKeys.putIfAbsent(i, GlobalKey.new),
-                    controller: ctrl,
+                    controller: widget.controller,
                     hit: _hits[i],
                     isSelected: i == clampedIndex,
                     use24Hour: use24Hour,

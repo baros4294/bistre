@@ -43,13 +43,9 @@ class ComposerAttachment {
     this.inlineReference = '',
   });
 
-  final String id;
-  final String name;
-  final String mimeType;
-  final String path;
+  final String id, name, mimeType, path, inlineReference;
   final int sizeBytes;
   final bool isImage;
-  final String inlineReference;
 }
 
 /// Sibling branch coordinates for a DAG node (e.g. `1 / 2`).
@@ -61,8 +57,7 @@ class BranchSlotInfo {
   });
 
   final String parentKey;
-  final int index;
-  final int total;
+  final int index, total;
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
@@ -119,8 +114,7 @@ const int kMaxToolActivitiesPerThread = 200;
 class PromptPreset {
   const PromptPreset({required this.name, required this.text});
 
-  final String name;
-  final String text;
+  final String name, text;
 
   Map<String, Object?> toJson() => {'name': name, 'text': text};
 }
@@ -133,17 +127,16 @@ class FolioChatActionState {
   EngineThreadGoal? goal;
   bool? threadPersistentOverride;
   String sideQuestion = '';
-  String? sideAnswer;
-  bool sideBusy = false;
+  String? sideAnswer, lastDiagnosticDetail;
   final Set<String> generatingTitleThreads = {};
   final List<String> uiLogEntries = [];
-  String? lastDiagnosticDetail;
   List<EngineBackgroundTask> backgroundTasks = const [];
-  bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool liveVoiceHandsFree = false;
-  bool androidKeepReadyInBackground = false;
+  bool sideBusy = false,
+      dictationPaused = false,
+      liveVoiceHandsFree = false,
+      androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
   AndroidAccessibilityStatus androidAccessibilityStatus =
@@ -157,9 +150,7 @@ class FolioLibraryState {
   List<EngineSkillIndex> appSkills = const [];
   List<PromptPreset> presets = const [];
   String? presetsSourceJson;
-  bool loaded = false;
-  bool wipePending = false;
-  bool installingSkill = false;
+  bool loaded = false, wipePending = false, installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -172,10 +163,8 @@ class AndroidServicePlan {
     this.keepReady = false,
   });
 
-  final bool run;
   final int activeCount;
-  final bool holdLocks;
-  final bool keepReady;
+  final bool run, holdLocks, keepReady;
 
   @override
   bool operator ==(Object other) =>
@@ -228,31 +217,24 @@ const Set<String> kVolatilePortableMetaKeys = {
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(raw);
+    final scrubbed = _scrubPortableMetaValue(jsonDecode(raw));
+    return scrubbed == null ? null : jsonEncode(scrubbed);
   } on FormatException {
     return null;
   }
-  final scrubbed = _scrubPortableMetaValue(decoded);
-  if (scrubbed == null) return null;
-  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
   final copy = Map<String, Object?>.of(value);
-  for (final key in kVolatilePortableMetaKeys) {
-    copy.remove(key);
-  }
-  final calls = copy['tool_calls'];
-  if (calls is List<dynamic>) {
+  kVolatilePortableMetaKeys.forEach(copy.remove);
+  if (copy['tool_calls'] case final List<dynamic> calls) {
     copy['tool_calls'] = <Object?>[
       for (final item in calls)
-        if (item is Map<String, dynamic>)
-          (Map<String, Object?>.of(item)..remove('thought_signature'))
-        else
-          item,
+        item is Map<String, dynamic>
+            ? (Map<String, Object?>.of(item)..remove('thought_signature'))
+            : item,
     ];
   }
   return copy.isEmpty ? null : copy;
@@ -262,47 +244,42 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
-  final Object? decoded;
   try {
-    decoded = jsonDecode(content);
+    final decoded = jsonDecode(content);
+    if (decoded is! Map<String, dynamic>) return content;
+    final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
+    if (copy['threads'] case final List<dynamic> threads) {
+      copy['threads'] = <Object?>[
+        for (final t in threads)
+          t is Map<String, dynamic>
+              ? _scrubNodeListInMap(Map<String, Object?>.of(t))
+              : t,
+      ];
+    }
+    return const JsonEncoder.withIndent('  ').convert(copy);
   } on FormatException {
     return content;
   }
-  if (decoded is! Map<String, dynamic>) return content;
-  final copy = Map<String, Object?>.of(decoded);
-  _scrubNodeListInMap(copy);
-  final threads = copy['threads'];
-  if (threads is List<dynamic>) {
-    copy['threads'] = <Object?>[
-      for (final t in threads)
-        if (t is Map<String, dynamic>)
-          _scrubNodeListInMap(Map<String, Object?>.of(t))
-        else
-          t,
-    ];
-  }
-  return const JsonEncoder.withIndent('  ').convert(copy);
 }
 
 Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
-  final nodes = container['nodes'];
-  if (nodes is! List<dynamic>) return container;
-  container['nodes'] = <Object?>[
-    for (final node in nodes)
-      if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
-  ];
+  if (container['nodes'] case final List<dynamic> nodes) {
+    container['nodes'] = <Object?>[
+      for (final node in nodes)
+        if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
+    ];
+  }
   return container;
 }
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
   if (!copy.containsKey('provider_meta_json')) return copy;
-  final rawMeta = copy['provider_meta_json'];
-  if (rawMeta is String) {
-    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
-  } else if (rawMeta is Map<String, dynamic>) {
-    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
-  }
+  copy['provider_meta_json'] = switch (copy['provider_meta_json']) {
+    final String raw => sanitizePortableMetaJson(raw),
+    final Map<String, dynamic> map => _scrubPortableMetaValue(map),
+    final other => other,
+  };
   return copy;
 }
 
@@ -318,34 +295,25 @@ String defaultExportFileName(String? title, String format) {
 
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
-  Future<bool> guardBool(
-    Future<void> Function() action, {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(false, () async {
+        await action();
+        return true;
+      }, threadId: threadId);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
     String? threadId,
   }) async {
     try {
-      await action();
-      return true;
-    } catch (e) {
-      fail(e, threadId: threadId);
-      return false;
-    }
-  }
-
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
-    try {
       return await action();
     } catch (e) {
-      fail(e);
+      fail(e, threadId: threadId);
       return fallback;
     }
   }
 
   Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
       runNonFatal<void>(where, action, null);
-
-  Future<T> nonFatalOr<T>(
-    String where,
-    T fallback,
-    Future<T> Function() action,
-  ) => runNonFatal<T>(where, action, fallback);
 }

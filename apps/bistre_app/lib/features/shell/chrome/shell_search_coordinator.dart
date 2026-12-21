@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/markdown/search_highlight_spans.dart';
+import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller_base.dart';
 import '../controller/folio_controller_models.dart';
 import '../controller/thread_store.dart';
@@ -19,8 +19,7 @@ class InlineFindMatch {
   });
 
   final String nodeId;
-  final int occurrenceInNode;
-  final int createdAtMs;
+  final int occurrenceInNode, createdAtMs;
   final bool isLoaded;
 
   @override
@@ -49,8 +48,7 @@ List<InlineFindMatch> buildInlineFindMatches({
     final node = visibleNodes[i];
     loadedOrder[node.id] = i;
     if (node.role.startsWith('tool')) continue;
-    final count = countSearchMatches(node.content, trimmed);
-    for (var occ = 0; occ < count; occ++) {
+    for (var occ = 0; occ < countSearchMatches(node.content, trimmed); occ++) {
       matches.add(
         InlineFindMatch(
           nodeId: node.id,
@@ -63,23 +61,21 @@ List<InlineFindMatch> buildInlineFindMatches({
   }
   final seenUnloaded = <String>{};
   for (final hit in ftsHits) {
-    if (loadedOrder.containsKey(hit.nodeId) || !seenUnloaded.add(hit.nodeId)) {
-      continue;
+    if (!loadedOrder.containsKey(hit.nodeId) && seenUnloaded.add(hit.nodeId)) {
+      matches.add(
+        InlineFindMatch(
+          nodeId: hit.nodeId,
+          occurrenceInNode: 0,
+          createdAtMs: hit.createdAtMs,
+          isLoaded: false,
+        ),
+      );
     }
-    matches.add(
-      InlineFindMatch(
-        nodeId: hit.nodeId,
-        occurrenceInNode: 0,
-        createdAtMs: hit.createdAtMs,
-        isLoaded: false,
-      ),
-    );
   }
   matches.sort((a, b) {
     final timeCmp = a.createdAtMs.compareTo(b.createdAtMs);
     if (timeCmp != 0) return timeCmp;
-    final aOrder = loadedOrder[a.nodeId];
-    final bOrder = loadedOrder[b.nodeId];
+    final aOrder = loadedOrder[a.nodeId], bOrder = loadedOrder[b.nodeId];
     if (aOrder != null && bOrder != null && aOrder != bOrder) {
       return aOrder.compareTo(bOrder);
     }
@@ -97,17 +93,15 @@ int resolveInlineFindIndex({
   int preferredOccurrence = 0,
 }) {
   if (matches.isEmpty) return -1;
-  if (preferredNodeId != null) {
-    final exact = matches.indexWhere(
-      (m) =>
-          m.nodeId == preferredNodeId &&
-          m.occurrenceInNode == preferredOccurrence,
-    );
-    if (exact >= 0) return exact;
-    final sameNode = matches.indexWhere((m) => m.nodeId == preferredNodeId);
-    if (sameNode >= 0) return sameNode;
-  }
-  return 0;
+  if (preferredNodeId == null) return 0;
+  final exact = matches.indexWhere(
+    (m) =>
+        m.nodeId == preferredNodeId &&
+        m.occurrenceInNode == preferredOccurrence,
+  );
+  if (exact >= 0) return exact;
+  final same = matches.indexWhere((m) => m.nodeId == preferredNodeId);
+  return same >= 0 ? same : 0;
 }
 
 /// In-chat inline find and filtered cross-chat FTS5 search mixin for `FolioController`.

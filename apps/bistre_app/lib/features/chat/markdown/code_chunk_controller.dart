@@ -200,6 +200,36 @@ final class CodeChunkController {
     }
   }
 
+  (int consumed, int totalLines, bool changed) _appendCompletedChunks(
+    String source,
+    int scanStart,
+    int scanEnd,
+    int initialLines, {
+    required BistreThemeData theme,
+    required bool wrap,
+    required String language,
+  }) {
+    var chunkStart = scanStart;
+    var lines = 0;
+    var totalLines = initialLines;
+    var changed = false;
+    for (var i = scanStart; i < scanEnd; i++) {
+      if (source.codeUnitAt(i) != 0x0A) continue;
+      if (++lines == kCodeChunkLines) {
+        final chunkText = source.substring(chunkStart, i + 1);
+        _completedTexts.add(chunkText);
+        completedChunks.add(
+          _buildChunk(chunkText, theme, wrap, language: language),
+        );
+        changed = true;
+        chunkStart = i + 1;
+        totalLines += kCodeChunkLines;
+        lines = 0;
+      }
+    }
+    return (chunkStart - scanStart, totalLines, changed);
+  }
+
   void syncFromString(
     String buf,
     int base,
@@ -233,24 +263,17 @@ final class CodeChunkController {
       completedChunks.removeRange(keep, completedChunks.length);
       completedChanged = true;
     }
-    var start = offset;
-    var lines = 0;
-    var totalLines = keep * kCodeChunkLines;
-    for (var i = base + offset; i < end; i++) {
-      if (buf.codeUnitAt(i) != 0x0A) continue;
-      if (++lines == kCodeChunkLines) {
-        final chunkText = buf.substring(base + start, i + 1);
-        _completedTexts.add(chunkText);
-        completedChunks.add(
-          _buildChunk(chunkText, theme, wrap, language: language),
-        );
-        completedChanged = true;
-        start = i + 1 - base;
-        totalLines += kCodeChunkLines;
-        lines = 0;
-      }
-    }
-    if (completedChanged) completedVersion++;
+    final (consumed, totalLines, appended) = _appendCompletedChunks(
+      buf,
+      base + offset,
+      end,
+      keep * kCodeChunkLines,
+      theme: theme,
+      wrap: wrap,
+      language: language,
+    );
+    if (completedChanged || appended) completedVersion++;
+    final start = offset + consumed;
     _completeOffset = start;
     if (start > 0) {
       final sample = math.min(32, start);
@@ -283,27 +306,17 @@ final class CodeChunkController {
     final len = end - base;
     _ensureStyle(theme, wrap, language);
     if (len < _completeOffset) reset();
-    final keep = completedChunks.length;
     final fresh = rope.sliceRange(base + _completeOffset, end);
-    var completedChanged = false;
-    var localStart = 0;
-    var lines = 0;
-    var totalLines = keep * kCodeChunkLines;
-    for (var i = 0; i < fresh.length; i++) {
-      if (fresh.codeUnitAt(i) != 0x0A) continue;
-      if (++lines == kCodeChunkLines) {
-        final chunkText = fresh.substring(localStart, i + 1);
-        _completedTexts.add(chunkText);
-        completedChunks.add(
-          _buildChunk(chunkText, theme, wrap, language: language),
-        );
-        completedChanged = true;
-        localStart = i + 1;
-        totalLines += kCodeChunkLines;
-        lines = 0;
-      }
-    }
-    if (completedChanged) completedVersion++;
+    final (localStart, totalLines, appended) = _appendCompletedChunks(
+      fresh,
+      0,
+      fresh.length,
+      completedChunks.length * kCodeChunkLines,
+      theme: theme,
+      wrap: wrap,
+      language: language,
+    );
+    if (appended) completedVersion++;
     _completeOffset += localStart;
     final tail = localStart < fresh.length
         ? (localStart == 0 ? fresh : fresh.substring(localStart))

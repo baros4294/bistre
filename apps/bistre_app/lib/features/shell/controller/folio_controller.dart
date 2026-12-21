@@ -24,6 +24,7 @@ import 'folio_controller_runs.dart';
 import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -352,13 +353,12 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  Future<bool> refreshAgentRuns() =>
-      nonFatalOr('list_agent_runs', false, () async {
-        session.agentRuns = await gateway.listAgentRuns(
-          limit: SessionStore.kAgentRunsPageLimit,
-        );
-        return true;
-      });
+  Future<bool> refreshAgentRuns() => runNonFatal('list_agent_runs', () async {
+    session.agentRuns = await gateway.listAgentRuns(
+      limit: SessionStore.kAgentRunsPageLimit,
+    );
+    return true;
+  }, false);
 
   // --- Quick Entry & Projects ---
 
@@ -544,11 +544,11 @@ class FolioController extends FolioControllerBase
     final tid = threadStore.activeThread?.id;
     if (tid == null) return 0;
     final gen = threadStore.threadGeneration;
-    return nonFatalOr(tag, 0, () async {
+    return runNonFatal(tag, () async {
       if (!await loader(tid, () => isStillOn(tid, gen))) return 0;
       if (notifyOnComplete) notify(StoreMask.thread);
       return StoreMask.thread;
-    });
+    }, 0);
   }
 
   @override

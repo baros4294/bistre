@@ -1,4 +1,4 @@
-import 'dart:async';
+import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart';
 
@@ -15,12 +15,12 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
+import '../feed/search_highlight_spans.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
 import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
-import 'search_highlight_spans.dart';
 
 export 'code_wrap_scope.dart' show MdDisplay, typedMath;
 
@@ -73,10 +73,7 @@ class GfmTableCard extends StatelessWidget {
     );
     final headerLabels = <String?>[
       for (final h in headers)
-        switch (markdownToPlainText(h).trim()) {
-          '' => null,
-          final t => t,
-        },
+        if (markdownToPlainText(h).trim() case final t) t.isEmpty ? null : t,
     ];
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final altRowDec = BoxDecoration(
@@ -338,6 +335,7 @@ class InlineRichTextState extends State<InlineRichText> {
 
   ValueChanged<String>? _onOpenLink;
   SearchHighlightCursor? _activeCursor;
+  BistreLocalizationController? _l10n;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
@@ -426,18 +424,6 @@ class InlineRichTextState extends State<InlineRichText> {
     void addHighlightedText(String text, TextStyle style) =>
         appendHighlightedTextSpans(spans, text, style, theme, _activeCursor);
 
-    void addScript(String text) {
-      final baseSz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
-      spans.add(
-        TextSpan(
-          text: text,
-          style: currentStyle.copyWith(
-            fontSize: (baseSz * 0.78).clamp(9.0, 18.0),
-          ),
-        ),
-      );
-    }
-
     for (final node in nodes) {
       switch (node) {
         case MdText(:final text):
@@ -511,10 +497,12 @@ class InlineRichTextState extends State<InlineRichText> {
         case MdInlineMath(:final latex, :final raw):
           if (rendersMath) {
             final rendered = MathFolioView.renderInlineUnicode(latex);
-            final isolated = isRtl ? '\u2066$rendered\u2069' : rendered;
             spans.add(
               TextSpan(
-                text: isolated,
+                text: isRtl ? '\u2066$rendered\u2069' : rendered,
+                semanticsLabel: _l10n == null
+                    ? null
+                    : MathFolioView.renderInlineSpoken(latex, _l10n!),
                 style: currentStyle.copyWith(
                   fontFamily: MathFontGate.family,
                   color: inLink ? theme.accentBrass : theme.inkPrimary,
@@ -524,10 +512,16 @@ class InlineRichTextState extends State<InlineRichText> {
           } else {
             spans.add(TextSpan(text: raw, style: currentStyle));
           }
-        case MdSubscript(:final text):
-          addScript(text);
-        case MdSuperscript(:final text):
-          addScript(text);
+        case MdSubscript(:final text) || MdSuperscript(:final text):
+          final sz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
+          spans.add(
+            TextSpan(
+              text: text,
+              style: currentStyle.copyWith(
+                fontSize: (sz * 0.78).clamp(9.0, 18.0),
+              ),
+            ),
+          );
       }
     }
     return spans;
@@ -536,6 +530,7 @@ class InlineRichTextState extends State<InlineRichText> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    _l10n = BistreLocalizations.maybeOf(context);
     final rendersMath = MdDisplay.rendersMath(context);
     _onOpenLink = MdDisplay.linkOpener(context);
     final rawRefs = MdDisplay.refsOf(context);
@@ -548,6 +543,7 @@ class InlineRichTextState extends State<InlineRichText> {
       rendersMath,
       refs,
       isRtl,
+      _l10n?.activeLocale,
       theme.accentBrass,
       theme.accentWax,
       theme.bgSurface,
@@ -572,6 +568,10 @@ class InlineRichTextState extends State<InlineRichText> {
         textAlign: widget.textAlign,
       );
     }
-    return Text.rich(_cachedSpan!, textAlign: widget.textAlign);
+    return Text.rich(
+      _cachedSpan!,
+      key: ValueKey<String?>(_l10n?.activeLocale),
+      textAlign: widget.textAlign,
+    );
   }
 }

@@ -373,18 +373,11 @@ class BistreDesktopHost {
     }
     if (Platform.isLinux) {
       // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
-      try {
-        await core.linuxHostCall(
-          action: 'notify',
-          argsJson: jsonEncode(<String, Object?>{
-            'title': title,
-            'body': body,
-            'play_sound': false,
-          }),
-        );
-      } on Object catch (e) {
-        debugPrint('[bistre] non-fatal linux_notify: $e');
-      }
+      await _invokeHostOrLinux('showNotification', 'notify', <String, Object?>{
+        'title': title,
+        'body': body,
+        'play_sound': false,
+      });
       if (playSound) unawaited(playNotificationSound());
     }
   }
