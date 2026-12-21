@@ -422,7 +422,7 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
             )
             .is_ok()
     );
-    assert_eq!(storage.list_workspace_checkpoints(&thread.id)?.len(), 1);
+    assert_eq!(storage.list_checkpoints_metadata(&thread.id, 10)?.len(), 1);
 
     assert!(
         storage
