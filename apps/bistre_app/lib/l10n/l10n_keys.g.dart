@@ -949,6 +949,7 @@ enum L10nKey {
   settingsPrefsShowTools('settings.prefs.show_tools'),
   settingsPrefsShowUserName('settings.prefs.show_user_name'),
   settingsPrefsSyntaxTheme('settings.prefs.syntax_theme'),
+  settingsPrefsSyntaxThemeAuto('settings.prefs.syntax_theme_auto'),
   settingsPrefsSyntaxThemeEspressoAmber(
     'settings.prefs.syntax_theme_espresso_amber',
   ),

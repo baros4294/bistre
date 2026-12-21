@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
@@ -519,6 +520,64 @@ void main() {
       );
       expect((picked, textCtrl.text), (kTestChatModel, kTestChatModel));
       expect(popover, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Appearance syntax theme dropdown defaults to Match theme preset and updates live preview surface',
+    (t) async {
+      await withShell(t, (s) async {
+        final c = s.controller;
+        await c.updateSettings(
+          c.settings.copyWith(theme: 'dark_slate'),
+          quiet: true,
+        );
+        await t.pumpAndSettle();
+        await openSettingsTab(t, c, SettingsTab.appearance);
+        await tapScrolled(
+          t,
+          find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
+        );
+        final syntaxDd = _k('prefs_syntax_theme_dropdown');
+        await scrollSettingsTo(t, syntaxDd);
+
+        final autoLabel = s.t(L10nKey.settingsPrefsSyntaxThemeAuto);
+        expect(
+          find.descendant(of: syntaxDd, matching: find.text(autoLabel)),
+          findsOneWidget,
+        );
+        expect(c.uiPrefs.codeSyntaxThemeDark, isEmpty);
+
+        final previewText = find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              w.textSpan?.toPlainText().contains('fn greet(') == true,
+        );
+        Color? previewBg() {
+          final boxes = t.widgetList<DecoratedBox>(
+            find.ancestor(of: previewText, matching: find.byType(DecoratedBox)),
+          );
+          for (final b in boxes) {
+            final d = b.decoration;
+            if (d is BoxDecoration && d.color != null) return d.color;
+          }
+          return null;
+        }
+
+        expect(previewBg(), const Color(0xFF151619));
+
+        await pickDropdownOption(
+          t,
+          syntaxDd,
+          s.t(L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+        );
+        expect(c.uiPrefs.codeSyntaxThemeDark, 'espresso_amber');
+        expect(previewBg(), BistreSyntaxPalette.espressoAmber.background);
+
+        await pickDropdownOption(t, syntaxDd, autoLabel);
+        expect(c.uiPrefs.codeSyntaxThemeDark, isEmpty);
+        expect(previewBg(), const Color(0xFF151619));
+      });
     },
   );
 }

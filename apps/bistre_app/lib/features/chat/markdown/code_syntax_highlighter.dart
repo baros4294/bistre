@@ -76,11 +76,12 @@ final class _CodeHighlightStyles {
       _lastStyleEntry != null) {
     return (cacheKey: _lastStyleCacheKey, styles: _lastStyleEntry!);
   }
+  final override = syntaxThemeIdOverride ?? '';
   final rawPalette = BistreSyntaxPalette.forId(
-    syntaxThemeIdOverride ?? theme.effectiveSyntaxThemeId,
+    override.isNotEmpty ? override : theme.effectiveSyntaxThemeId,
     isDark: theme.isDark,
   );
-  final surface = syntaxThemeIdOverride != null
+  final surface = override.isNotEmpty
       ? rawPalette.background
       : theme.codeCardSurface;
   final cacheKey =

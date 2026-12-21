@@ -180,10 +180,6 @@ Widget _buildSyntaxThemeRow(
   final activeSyntaxId = theme.isDark
       ? p.codeSyntaxThemeDark
       : p.codeSyntaxThemeLight;
-  final palette = BistreSyntaxPalette.forId(
-    activeSyntaxId,
-    isDark: theme.isDark,
-  );
   return BistreSettingRow(
     label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
     trailing: BistreDropdown<String>(
@@ -200,6 +196,7 @@ Widget _buildSyntaxThemeRow(
         ),
       ),
       options: settingsDropdownOptions<String>(l10n, const <(String, L10nKey)>[
+        ('', L10nKey.settingsPrefsSyntaxThemeAuto),
         ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
         ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
         ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
@@ -208,7 +205,7 @@ Widget _buildSyntaxThemeRow(
     ),
     bottom: DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.background,
+        color: theme.codeCardSurface,
         borderRadius: BistreRadius.control,
         border: Border.all(color: theme.borderHairline),
       ),

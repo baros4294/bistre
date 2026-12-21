@@ -6798,6 +6798,13 @@
       "max_chars": 29,
       "placeholders": {}
     },
+    "settings.prefs.syntax_theme_auto": {
+      "message": "Match theme preset",
+      "context": "Automatic code syntax theme option that matches the active color preset",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.prefs.syntax_theme_espresso_amber": {
       "message": "Espresso Amber",
       "context": "Code syntax highlighting theme option in Appearance settings.",
