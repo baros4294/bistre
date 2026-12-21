@@ -136,4 +136,181 @@ Run `just guard` and `just phantom-recipe`.
     expect(dispatch['desktop_windows'], 'true');
     expect(dispatch['android'], 'true');
   });
+
+  Map<String, dynamic> runCiPlanner(
+    Directory tmp,
+    String event,
+    List<String> paths,
+  ) {
+    final repoRoot = File('../../AGENTS.md').existsSync()
+        ? Directory('../..')
+        : Directory('.');
+    final changed = File('${tmp.path}/changed.txt')
+      ..writeAsStringSync('${paths.join('\n')}\n');
+    final res = Process.runSync(
+      Platform.isWindows ? 'python' : 'python3',
+      <String>[
+        'tools/bistre_guard/scripts/ci_planner.py',
+        '--event',
+        event,
+        '--changed-file',
+        changed.path,
+      ],
+      workingDirectory: repoRoot.path,
+    );
+    expect(res.exitCode, 0, reason: '${res.stderr}');
+    return jsonDecode(res.stdout as String) as Map<String, dynamic>;
+  }
+
+  test(
+    'ci_planner.py routes ci.yml, nextest config, and non-CI github metadata',
+    () {
+      final tmp = Directory.systemTemp.createTempSync('bistre_planner_ci_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+
+      const allJobs = <String>[
+        'guard-and-lint',
+        'workflow-security',
+        'packaging-validate',
+        'rust-linux',
+        'rust-windows',
+        'ffi-roundtrip',
+        'flutter-test-linux',
+        'flutter-desktop-linux',
+        'flutter-desktop-windows',
+        'android-arm64-16kb',
+      ];
+
+      final ciYml = runCiPlanner(tmp, 'pull_request', <String>[
+        '.github/workflows/ci.yml',
+      ]);
+      expect((ciYml['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
+
+      final nextest = runCiPlanner(tmp, 'pull_request', <String>[
+        '.config/nextest.toml',
+      ]);
+      final nextestOut = nextest['outputs'] as Map<String, dynamic>;
+      expect(
+        (nextest['plan'] as Map<String, dynamic>)['selected_jobs'],
+        <String>['guard-and-lint', 'rust-linux', 'rust-windows'],
+      );
+      expect(nextestOut['rust_linux'], 'true');
+      expect(nextestOut['rust_windows'], 'true');
+      expect(nextestOut['security'], 'false');
+
+      final prTemplate = runCiPlanner(tmp, 'pull_request', <String>[
+        '.github/PULL_REQUEST_TEMPLATE.md',
+      ]);
+      final prTemplateOut = prTemplate['outputs'] as Map<String, dynamic>;
+      expect(
+        (prTemplate['plan'] as Map<String, dynamic>)['selected_jobs'],
+        <String>['guard-and-lint', 'workflow-security'],
+      );
+      expect(prTemplateOut['security'], 'true');
+      expect(prTemplateOut['rust_linux'], 'false');
+      expect(prTemplateOut['flutter'], 'false');
+
+      final releaseWorkflow = runCiPlanner(tmp, 'pull_request', <String>[
+        '.github/workflows/release.yml',
+      ]);
+      expect(
+        (releaseWorkflow['plan'] as Map<String, dynamic>)['selected_jobs'],
+        <String>['guard-and-lint', 'workflow-security'],
+      );
+    },
+  );
+
+  test('ci_planner.py routes github scripts to affected jobs and fails closed on unknown scripts', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_scripts_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    const allJobs = <String>[
+      'guard-and-lint',
+      'workflow-security',
+      'packaging-validate',
+      'rust-linux',
+      'rust-windows',
+      'ffi-roundtrip',
+      'flutter-test-linux',
+      'flutter-desktop-linux',
+      'flutter-desktop-windows',
+      'android-arm64-16kb',
+    ];
+
+    final androidProvision = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/provision-android-sdk.sh',
+    ]);
+    expect(
+      (androidProvision['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'workflow-security', 'android-arm64-16kb'],
+    );
+
+    final androidVerify = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/verify-android-apk.sh',
+    ]);
+    expect(
+      (androidVerify['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'workflow-security', 'android-arm64-16kb'],
+    );
+
+    final winUnzip = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/ensure-windows-unzip.sh',
+    ]);
+    expect(
+      (winUnzip['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>[
+        'guard-and-lint',
+        'workflow-security',
+        'rust-windows',
+        'flutter-desktop-windows',
+      ],
+    );
+
+    final installRust = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/install-rust.sh',
+    ]);
+    expect(
+      (installRust['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>[
+        'guard-and-lint',
+        'workflow-security',
+        'rust-linux',
+        'rust-windows',
+        'ffi-roundtrip',
+        'flutter-desktop-linux',
+        'flutter-desktop-windows',
+        'android-arm64-16kb',
+      ],
+    );
+
+    final retry = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/with-download-retry.sh',
+    ]);
+    expect((retry['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
+
+    final summary = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/ci_summary.py',
+    ]);
+    expect((summary['plan'] as Map<String, dynamic>)['selected_jobs'], allJobs);
+
+    for (final script in const <String>[
+      '.github/scripts/install-actionlint.sh',
+      '.github/scripts/render_release_notes.py',
+      '.github/scripts/test_ci_scripts.py',
+    ]) {
+      final guardOnly = runCiPlanner(tmp, 'pull_request', <String>[script]);
+      expect(
+        (guardOnly['plan'] as Map<String, dynamic>)['selected_jobs'],
+        <String>['guard-and-lint', 'workflow-security'],
+      );
+    }
+
+    final unknownScript = runCiPlanner(tmp, 'pull_request', <String>[
+      '.github/scripts/new-helper.sh',
+    ]);
+    expect(
+      (unknownScript['plan'] as Map<String, dynamic>)['selected_jobs'],
+      allJobs,
+    );
+  });
 }
