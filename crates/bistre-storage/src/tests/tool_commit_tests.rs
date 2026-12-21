@@ -1,0 +1,473 @@
+use std::time::{Duration, Instant};
+
+use bistre_protocol::{
+    AppSettings, AssistantRecord, DiagnosticKey, EngineEvent, MoneyMicros, NodeRole, RunStepKind,
+    SpendPurpose, ThreadMode, ToolRiskTier, UnattendedPolicy,
+};
+use tempfile::tempdir;
+
+use crate::harness::MAX_RETAINED_EVENT_LOG_ROWS;
+use crate::tool_commit::append_event_log_on;
+use crate::{
+    AtomicToolPostDispatch, AtomicToolPreDispatch, CreateAgentRunParams, SettingsBundleTxInput,
+    StorageHandle, ToolExecutionIntent, ToolIntentState, ToolStepSettlement,
+};
+
+type TestRes<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn setup_thread_and_run(storage: &StorageHandle) -> TestRes<(String, String, String)> {
+    let thread = storage.create_thread(None, "tool-commit-test", ThreadMode::Act, None, None)?;
+    let root = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "calling tools".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(root.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 16,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    Ok((thread.id, root.id, run.id))
+}
+
+#[test]
+fn atomic_pre_and_post_dispatch_updates_tables_fts5_and_ring() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomic_tool.sqlite"))?;
+    let (thread_id, parent_id, run_id) = setup_thread_and_run(&storage)?;
+
+    let before_pre = storage.write_commit_count();
+    let step = storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
+        run_id: run_id.clone(),
+        step_index: 1,
+        tool_call_id: "call_1".to_owned(),
+        tool_name: "read".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        idempotency_key: format!("{run_id}:tool:call_1"),
+        arguments_json: r#"{"path":"README.md"}"#.to_owned(),
+        replay_safe: true,
+        now_ms: 1_000,
+    })?;
+    assert_eq!(storage.write_commit_count() - before_pre, 1);
+    assert_eq!(step.status, "running");
+    assert_eq!(
+        storage
+            .list_tool_execution_intents(&run_id)?
+            .first()
+            .map(|i| i.state),
+        Some(ToolIntentState::Executing)
+    );
+
+    let cursor_before = storage.latest_event_cursor()?;
+    let before_post = storage.write_commit_count();
+    let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
+        run_id: run_id.clone(),
+        thread_id: thread_id.clone(),
+        parent_id: Some(parent_id),
+        tool_call_id: "call_1".to_owned(),
+        intent_state: Some(ToolIntentState::Completed),
+        step: ToolStepSettlement::UpdateExisting {
+            step_id: step.id,
+            status: "completed".to_owned(),
+            output_json: r#"{"ok":true}"#.to_owned(),
+            duration_ms: 12,
+        },
+        node_content: "unique_fts_marker_cobalt_42".to_owned(),
+        provider_meta_json: Some(r#"{"tool":"read"}"#.to_owned()),
+        now_ms: 1_012,
+    })?;
+    assert_eq!(storage.write_commit_count() - before_post, 1);
+    assert_post_dispatch_state(&storage, &run_id, &thread_id, &node.id, cursor_before)?;
+    Ok(())
+}
+
+fn assert_post_dispatch_state(
+    storage: &StorageHandle,
+    run_id: &str,
+    thread_id: &str,
+    node_id: &str,
+    cursor_before: u64,
+) -> TestRes {
+    assert_eq!(
+        storage
+            .list_tool_execution_intents(run_id)?
+            .first()
+            .map(|i| i.state),
+        Some(ToolIntentState::Completed)
+    );
+    assert_eq!(
+        storage
+            .list_run_steps(run_id)?
+            .first()
+            .map(|s| (s.status.as_str(), s.completed_at_ms)),
+        Some(("completed", Some(1_012)))
+    );
+    assert_eq!(
+        storage
+            .get_thread(thread_id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(node_id)
+    );
+    assert_eq!(
+        storage
+            .search_nodes("unique_fts_marker_cobalt_42", Some(thread_id), 10)?
+            .first()
+            .map(|h| h.node_id.as_str()),
+        Some(node_id)
+    );
+    assert!(storage.latest_event_cursor()? > cursor_before);
+    let persisted = storage.read_engine_events_after(cursor_before, 10)?;
+    assert!(matches!(
+        persisted.first().map(|r| &r.event),
+        Some(EngineEvent::NodeCommitted { node: ev }) if ev.id == node_id && ev.content.is_empty()
+    ));
+    let live = storage.replay_live_events_after(cursor_before, 10)?;
+    assert!(matches!(
+        live.first().map(|r| &r.event),
+        Some(EngineEvent::NodeCommitted { node: ev })
+            if ev.id == node_id && ev.content == "unique_fts_marker_cobalt_42"
+    ));
+    Ok(())
+}
+
+#[test]
+fn crash_between_pre_and_post_dispatch_recovers_cleanly_on_boot() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("crash_mid_tool.sqlite"))?;
+    let (_thread_id, _parent_id, run_id) = setup_thread_and_run(&storage)?;
+
+    storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
+        run_id: run_id.clone(),
+        step_index: 1,
+        tool_call_id: "call_shell".to_owned(),
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        idempotency_key: format!("{run_id}:tool:call_shell"),
+        arguments_json: r#"{"command":"echo hi"}"#.to_owned(),
+        replay_safe: false,
+        now_ms: 2_000,
+    })?;
+    storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
+        run_id: run_id.clone(),
+        step_index: 2,
+        tool_call_id: "call_read".to_owned(),
+        tool_name: "read".to_owned(),
+        risk_tier: ToolRiskTier::Tier0ReadOnly,
+        idempotency_key: format!("{run_id}:tool:call_read"),
+        arguments_json: r#"{"path":"README.md"}"#.to_owned(),
+        replay_safe: true,
+        now_ms: 2_001,
+    })?;
+
+    assert!(
+        storage
+            .list_run_steps(&run_id)?
+            .iter()
+            .all(|s| s.status == "running")
+    );
+    assert!(
+        storage
+            .list_tool_execution_intents(&run_id)?
+            .iter()
+            .all(|i| i.state == ToolIntentState::Executing)
+    );
+
+    let batch = storage.recover_interrupted_runs_atomic(&[
+        "read",
+        "grep",
+        "glob",
+        "diff",
+        "skill_load",
+        "mcp_schema",
+        "history_search",
+        "history_open",
+    ])?;
+    assert_eq!(batch.recovered_runs.len(), 1);
+    assert_eq!(batch.interrupted_non_idempotent_steps, 1);
+    assert_eq!(batch.interrupted_replay_safe_steps, 1);
+    assert_eq!(batch.indeterminate_tool_intents, 1);
+    assert_eq!(
+        batch
+            .replayable_tool_intents
+            .first()
+            .map(|i| (i.tool_call_id.as_str(), i.state)),
+        Some(("call_read", ToolIntentState::Pending))
+    );
+    let intents_after = storage.list_tool_execution_intents(&run_id)?;
+    assert!(
+        intents_after.iter().any(|i| {
+            i.tool_call_id == "call_shell" && i.state == ToolIntentState::Indeterminate
+        })
+    );
+    Ok(())
+}
+
+fn run_legacy_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
+    let (thread_id, mut parent_id, run_id) = setup_thread_and_run(db)?;
+    let before = db.write_commit_count();
+    let started = Instant::now();
+    for idx in 1..=5_u32 {
+        let call_id = format!("legacy_{idx}");
+        let idem = format!("{run_id}:tool:{call_id}");
+        let step = db.record_run_step(
+            run_id.clone(),
+            idx,
+            RunStepKind::ToolCall,
+            "read".to_owned(),
+            ToolRiskTier::Tier0ReadOnly,
+            idem.clone(),
+            "running".to_owned(),
+            r#"{"path":"file.txt"}"#.to_owned(),
+            "{}".to_owned(),
+            0,
+            None,
+        )?;
+        for state in [ToolIntentState::Pending, ToolIntentState::Executing] {
+            db.upsert_tool_execution_intent(ToolExecutionIntent {
+                run_id: run_id.clone(),
+                tool_call_id: call_id.clone(),
+                idempotency_key: idem.clone(),
+                replay_safe: true,
+                state,
+                updated_at_ms: 100,
+            })?;
+        }
+        db.transition_tool_execution_intent(
+            run_id.clone(),
+            call_id,
+            ToolIntentState::Completed,
+            105,
+        )?;
+        db.complete_run_step(
+            step.id,
+            "completed".to_owned(),
+            r#"{"ok":true}"#.to_owned(),
+            5,
+        )?;
+        let node = db.append_node(
+            thread_id.clone(),
+            Some(parent_id),
+            NodeRole::Tool,
+            format!("output {idx}"),
+            None,
+        )?;
+        parent_id = node.id.clone();
+        db.append_engine_event_log(
+            Some(thread_id.clone()),
+            &EngineEvent::NodeCommitted { node },
+        )?;
+    }
+    Ok((db.write_commit_count() - before, started.elapsed()))
+}
+
+fn run_coalesced_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
+    let (thread_id, mut parent_id, run_id) = setup_thread_and_run(db)?;
+    let before = db.write_commit_count();
+    let started = Instant::now();
+    for idx in 1..=5_u32 {
+        let call_id = format!("coalesced_{idx}");
+        let step = db.commit_tool_pre_dispatch(AtomicToolPreDispatch {
+            run_id: run_id.clone(),
+            step_index: idx,
+            tool_call_id: call_id.clone(),
+            tool_name: "read".to_owned(),
+            risk_tier: ToolRiskTier::Tier0ReadOnly,
+            idempotency_key: format!("{run_id}:tool:{call_id}"),
+            arguments_json: r#"{"path":"file.txt"}"#.to_owned(),
+            replay_safe: true,
+            now_ms: 100,
+        })?;
+        let node = db.commit_tool_post_dispatch(AtomicToolPostDispatch {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(parent_id),
+            tool_call_id: call_id,
+            intent_state: Some(ToolIntentState::Completed),
+            step: ToolStepSettlement::UpdateExisting {
+                step_id: step.id,
+                status: "completed".to_owned(),
+                output_json: r#"{"ok":true}"#.to_owned(),
+                duration_ms: 5,
+            },
+            node_content: format!("output {idx}"),
+            provider_meta_json: None,
+            now_ms: 105,
+        })?;
+        parent_id = node.id;
+    }
+    Ok((db.write_commit_count() - before, started.elapsed()))
+}
+
+#[test]
+fn five_tool_batch_full_sync_commit_count_and_latency_comparison() -> TestRes {
+    let dir = tempdir()?;
+    let legacy_db = StorageHandle::open(dir.path().join("legacy_full_sync.sqlite"))?;
+    let coalesced_db = StorageHandle::open(dir.path().join("coalesced_full_sync.sqlite"))?;
+    let (legacy_commits, legacy_elapsed) = run_legacy_five_tool_batch(&legacy_db)?;
+    let (coalesced_commits, coalesced_elapsed) = run_coalesced_five_tool_batch(&coalesced_db)?;
+
+    tracing::info!(
+        legacy_commits,
+        legacy_ms = legacy_elapsed.as_secs_f64() * 1000.0,
+        coalesced_commits,
+        coalesced_ms = coalesced_elapsed.as_secs_f64() * 1000.0,
+        "5-tool PRAGMA synchronous=FULL benchmark"
+    );
+    assert_eq!(legacy_commits, 35);
+    assert_eq!(coalesced_commits, 10);
+    Ok(())
+}
+
+#[test]
+fn append_event_log_prunes_only_above_retention_on_cadence() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("event_prune.sqlite"))?;
+    let seed = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<()> {
+        conn.execute(
+            "INSERT INTO engine_events_log (cursor, thread_id, event_json, created_at_ms)
+             VALUES (?1, NULL, '{}', 1)",
+            [cursor],
+        )?;
+        Ok(())
+    };
+    let exists = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<bool> {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM engine_events_log WHERE cursor = ?1",
+            [cursor],
+            |row| row.get(0),
+        )?;
+        Ok(count == 1)
+    };
+
+    storage.write(move |conn| {
+        // At cursor == MAX_RETAINED_EVENT_LOG_ROWS (4096, divisible by 128), must NOT prune cursor 0.
+        seed(conn, 0).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS - 1).map_err(crate::durability::map_sqlite_err)?;
+        let c_boundary = append_event_log_on(conn, None, "{}", 10)?;
+        assert_eq!(
+            c_boundary,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS).unwrap_or(0)
+        );
+        assert!(exists(conn, 0).map_err(crate::durability::map_sqlite_err)?);
+
+        // At cursor == 4097 (> retention, not divisible by 128), must NOT prune cursor 1.
+        seed(conn, 1).map_err(crate::durability::map_sqlite_err)?;
+        let c_non_cadence = append_event_log_on(conn, None, "{}", 11)?;
+        assert_eq!(
+            c_non_cadence,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 1).unwrap_or(0)
+        );
+        assert!(exists(conn, 1).map_err(crate::durability::map_sqlite_err)?);
+
+        // At cursor == 4096 + 128 = 4224 (> retention AND divisible by 128), prunes <= 128 only.
+        seed(conn, 128).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, 129).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS + 127).map_err(crate::durability::map_sqlite_err)?;
+        let c_prune = append_event_log_on(conn, None, "{}", 12)?;
+        assert_eq!(
+            c_prune,
+            u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 128).unwrap_or(0)
+        );
+        assert!(!exists(conn, 128).map_err(crate::durability::map_sqlite_err)?);
+        assert!(exists(conn, 129).map_err(crate::durability::map_sqlite_err)?);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn settle_wallet_reservation_deduplicates_non_empty_request_id() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("wallet_dedup.sqlite"))?;
+    let r1 = storage.reserve_wallet_spend_with_chat_cap(
+        None,
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(1_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    let r2 = storage.reserve_wallet_spend_with_chat_cap(
+        None,
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
+        MoneyMicros::from_micros(1_000),
+        None,
+        0,
+        None,
+        SpendPurpose::Chat,
+    )?;
+    storage.settle_wallet_reservation_for_request(
+        r1,
+        Some("  req-dedup-1  ".to_owned()),
+        MoneyMicros::from_micros(500),
+        10,
+        5,
+        "settled".to_owned(),
+    )?;
+    storage.settle_wallet_reservation_for_request(
+        r2,
+        Some("req-dedup-1".to_owned()),
+        MoneyMicros::from_micros(500),
+        10,
+        5,
+        "settled".to_owned(),
+    )?;
+    let usage = storage.wallet_usage_by_purpose(0)?;
+    assert_eq!(usage.len(), 1);
+    assert_eq!(
+        usage.first().map(|u| (u.requests, u.cost.as_micros())),
+        Some((1, 500))
+    );
+    Ok(())
+}
+
+#[test]
+fn import_settings_bundle_rejects_assistant_with_empty_id_or_name() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("import_assistant.sqlite"))?;
+    let make_assistant = |id: &str, name: &str| AssistantRecord {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        role_subtitle: String::new(),
+        system_prompt: String::new(),
+        default_mode: ThreadMode::Act,
+        badge_code: "A".to_owned(),
+        icon_slug: "spark".to_owned(),
+        default_provider_id: String::new(),
+        default_model_id: String::new(),
+        temperature_milli: None,
+        max_output_tokens: None,
+        top_p_milli: None,
+        is_builtin: false,
+        created_at_ms: 1,
+    };
+    for bad in [
+        make_assistant("  ", "Valid"),
+        make_assistant("asst_1", "  "),
+    ] {
+        let res = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
+            settings: AppSettings::default(),
+            kv_sets: Vec::new(),
+            kv_deletes: Vec::new(),
+            assistants: vec![bad],
+            projects: Vec::new(),
+            memories: Vec::new(),
+            cron_jobs: Vec::new(),
+        });
+        assert_eq!(
+            res.err().map(|err| err.key),
+            Some(DiagnosticKey::InvalidInput)
+        );
+    }
+    Ok(())
+}

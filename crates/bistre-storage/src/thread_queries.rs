@@ -224,35 +224,29 @@ impl StorageHandle {
         };
         let before_cap = i64::from(before.min(MAX_WINDOW_SIDE));
         let after_cap = i64::from(after.min(MAX_WINDOW_SIDE));
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+             FROM (
+                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
                  FROM (
                      SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                     FROM (
-                         SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                         FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3
-                     )
-                     UNION ALL
-                     SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                     FROM nodes WHERE thread_id = ?1 AND rowid = ?2
-                     UNION ALL
-                     SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                     FROM (
-                         SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                         FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4
-                     )
+                     FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3
                  )
-                 ORDER BY rowid ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(
-                params![thread_id, anchor_rowid, before_cap, after_cap],
-                map_node_row,
-            )
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+                 UNION ALL
+                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+                 FROM nodes WHERE thread_id = ?1 AND rowid = ?2
+                 UNION ALL
+                 SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+                 FROM (
+                     SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+                     FROM nodes WHERE thread_id = ?1 AND rowid > ?2 ORDER BY rowid ASC LIMIT ?4
+                 )
+             )
+             ORDER BY rowid ASC",
+            params![thread_id, anchor_rowid, before_cap, after_cap],
+            map_node_row,
+        )
     }
 
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
@@ -273,21 +267,23 @@ pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    let sql = if workspace_id.is_some() {
-        format!(
-            "{THREAD_SELECT} WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC"
+    if let Some(ws_id) = workspace_id {
+        crate::query_all(
+            conn,
+            &format!(
+                "{THREAD_SELECT} WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC"
+            ),
+            [ws_id],
+            map_thread_row,
         )
     } else {
-        format!("{THREAD_SELECT} ORDER BY is_pinned DESC, updated_at_ms DESC")
-    };
-    let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_err)?;
-    let rows = if let Some(ws_id) = workspace_id {
-        stmt.query_map([ws_id], map_thread_row)
-    } else {
-        stmt.query_map([], map_thread_row)
+        crate::query_all(
+            conn,
+            &format!("{THREAD_SELECT} ORDER BY is_pinned DESC, updated_at_ms DESC"),
+            [],
+            map_thread_row,
+        )
     }
-    .map_err(map_sqlite_err)?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
 pub(crate) fn list_nodes_window_on(
@@ -310,17 +306,13 @@ pub(crate) fn list_nodes_window_on(
             })?,
         None => i64::MAX,
     };
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-             FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
-        )
-        .map_err(map_sqlite_err)?;
-    let mut nodes = stmt
-        .query_map(params![thread_id, before_rowid, probe], map_node_row)
-        .map_err(map_sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(map_sqlite_err)?;
+    let mut nodes = crate::query_all(
+        conn,
+        "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
+         FROM nodes WHERE thread_id = ?1 AND rowid < ?2 ORDER BY rowid DESC LIMIT ?3",
+        params![thread_id, before_rowid, probe],
+        map_node_row,
+    )?;
     let has_earlier = nodes.len() > cap;
     if has_earlier {
         nodes.truncate(cap);
@@ -335,23 +327,19 @@ pub(crate) fn list_branch_on(
     leaf_id: &str,
 ) -> BistreResult<Vec<NodeRecord>> {
     // Recursive CTE yields leaf-to-root (depth 0, 1, ...); reversing in Rust avoids a temp B-tree sort.
-    let mut stmt = conn
-        .prepare_cached(
-            "WITH RECURSIVE branch(id, depth) AS (
-                 SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
-                 UNION ALL
-                 SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
-                 WHERE n.parent_id IS NOT NULL AND b.depth < ?3
-             )
-             SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
-             FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
-        )
-        .map_err(map_sqlite_err)?;
-    let mut nodes = stmt
-        .query_map(params![thread_id, leaf_id, MAX_BRANCH_DEPTH], map_node_row)
-        .map_err(map_sqlite_err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(map_sqlite_err)?;
+    let mut nodes = crate::query_all(
+        conn,
+        "WITH RECURSIVE branch(id, depth) AS (
+             SELECT id, 0 FROM nodes WHERE id = ?2 AND thread_id = ?1
+             UNION ALL
+             SELECT n.parent_id, b.depth + 1 FROM branch b JOIN nodes n ON n.id = b.id
+             WHERE n.parent_id IS NOT NULL AND b.depth < ?3
+         )
+         SELECT n.id, n.thread_id, n.parent_id, n.role, n.content, n.provider_meta_json, n.created_at_ms
+         FROM branch b CROSS JOIN nodes n ON n.id = b.id AND n.thread_id = ?1",
+        params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
+        map_node_row,
+    )?;
     nodes.reverse();
     Ok(nodes)
 }

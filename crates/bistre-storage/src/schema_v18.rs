@@ -131,21 +131,15 @@ pub(crate) fn recover_tool_intents_in_tx(
     )
     .map_err(map_sqlite_err)?;
 
-    let mut replayable: Vec<ToolExecutionIntent> = {
-        let mut stmt = tx
-            .prepare_cached(
-                "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-                 FROM tool_execution_intents
-                 WHERE state IN ('pending', 'executing') AND replay_safe = 1
-                 ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([], map_tool_intent_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(map_sqlite_err)?
-    };
+    let mut replayable: Vec<ToolExecutionIntent> = crate::query_all(
+        tx,
+        "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
+         FROM tool_execution_intents
+         WHERE state IN ('pending', 'executing') AND replay_safe = 1
+         ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
+        [],
+        map_tool_intent_row,
+    )?;
 
     if !replayable.is_empty() {
         tx.execute(
@@ -164,31 +158,54 @@ pub(crate) fn recover_tool_intents_in_tx(
     Ok((u32::try_from(indeterminate).unwrap_or(u32::MAX), replayable))
 }
 
+pub(crate) fn upsert_tool_intent_on(
+    conn: &Connection,
+    intent: &ToolExecutionIntent,
+) -> BistreResult<()> {
+    conn.execute(
+        "INSERT INTO tool_execution_intents
+             (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(run_id, tool_call_id) DO UPDATE SET
+             idempotency_key = excluded.idempotency_key,
+             replay_safe = excluded.replay_safe,
+             state = excluded.state,
+             updated_at_ms = excluded.updated_at_ms",
+        params![
+            intent.run_id,
+            intent.tool_call_id,
+            intent.idempotency_key,
+            i64::from(intent.replay_safe),
+            intent.state.as_str(),
+            intent.updated_at_ms,
+        ],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
+pub(crate) fn transition_tool_intent_on(
+    conn: &Connection,
+    run_id: &str,
+    tool_call_id: &str,
+    state: ToolIntentState,
+    now_ms: i64,
+) -> BistreResult<bool> {
+    let updated = conn
+        .execute(
+            "UPDATE tool_execution_intents
+             SET state = ?3, updated_at_ms = ?4
+             WHERE run_id = ?1 AND tool_call_id = ?2",
+            params![run_id, tool_call_id, state.as_str(), now_ms],
+        )
+        .map_err(map_sqlite_err)?;
+    Ok(updated > 0)
+}
+
 impl StorageHandle {
     /// Inserts or replaces a durable tool-execution intent keyed by `(run_id, tool_call_id)`.
     pub fn upsert_tool_execution_intent(&self, intent: ToolExecutionIntent) -> BistreResult<()> {
-        self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO tool_execution_intents
-                     (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(run_id, tool_call_id) DO UPDATE SET
-                     idempotency_key = excluded.idempotency_key,
-                     replay_safe = excluded.replay_safe,
-                     state = excluded.state,
-                     updated_at_ms = excluded.updated_at_ms",
-                params![
-                    intent.run_id,
-                    intent.tool_call_id,
-                    intent.idempotency_key,
-                    i64::from(intent.replay_safe),
-                    intent.state.as_str(),
-                    intent.updated_at_ms,
-                ],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(())
-        })
+        self.write(move |conn| upsert_tool_intent_on(conn, &intent))
     }
 
     /// Transitions an existing `(run_id, tool_call_id)` intent row to `state`, returning `true`
@@ -201,15 +218,7 @@ impl StorageHandle {
         now_ms: i64,
     ) -> BistreResult<bool> {
         self.write(move |conn| {
-            let updated = conn
-                .execute(
-                    "UPDATE tool_execution_intents
-                     SET state = ?3, updated_at_ms = ?4
-                     WHERE run_id = ?1 AND tool_call_id = ?2",
-                    params![run_id, tool_call_id, state.as_str(), now_ms],
-                )
-                .map_err(map_sqlite_err)?;
-            Ok(updated > 0)
+            transition_tool_intent_on(conn, &run_id, &tool_call_id, state, now_ms)
         })
     }
 
@@ -219,17 +228,14 @@ impl StorageHandle {
         run_id: &str,
     ) -> BistreResult<Vec<ToolExecutionIntent>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-                 FROM tool_execution_intents
-                 WHERE run_id = ?1
-                 ORDER BY updated_at_ms ASC, tool_call_id ASC",
-            )
-            .map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map([run_id], map_tool_intent_row)
-            .map_err(map_sqlite_err)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
+        crate::query_all(
+            &conn,
+            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
+             FROM tool_execution_intents
+             WHERE run_id = ?1
+             ORDER BY updated_at_ms ASC, tool_call_id ASC",
+            [run_id],
+            map_tool_intent_row,
+        )
     }
 }

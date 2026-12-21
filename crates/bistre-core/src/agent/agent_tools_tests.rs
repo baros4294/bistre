@@ -1,6 +1,6 @@
 use super::*;
 use crate::tool_spill::spill_off_worker;
-use bistre_protocol::ToolApprovalDecision;
+use bistre_protocol::{NodeRole, ToolApprovalDecision};
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
