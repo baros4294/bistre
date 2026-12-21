@@ -83,11 +83,9 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
             semanticsLabel: label,
             expanded: _open,
             compact: true,
-            leading: BistreIcon(
-              BistreUiIcon.globe,
-              size: 12,
-              color: theme.accentBrass,
-            ),
+            icon: BistreUiIcon.globe,
+            iconSize: 12,
+            iconColor: theme.accentBrass,
             onPressed: () => setState(() => _open = !_open),
           ),
           DisclosureReveal(

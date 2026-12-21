@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
 import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -471,6 +475,55 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'SettingsWorkspace searchable sub-items expose selected semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          shell.controller.openSettings();
+          await tester.pumpAndSettle();
+          final l10n = shell.l10n;
+          final searchField = find
+              .descendant(
+                of: find.byType(SettingsWorkspace),
+                matching: find.byType(EditableText),
+              )
+              .first;
+          await tester.enterText(
+            searchField,
+            l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          await tester.pumpAndSettle();
+
+          final subItem = find.byWidgetPredicate(
+            (w) =>
+                w is PressableArea &&
+                w.label == l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          expect(subItem, findsOneWidget);
+          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isFalse);
+          await tester.tap(subItem);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+}
+
+SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
 }
 
 class _DelayedRpcTracker {
