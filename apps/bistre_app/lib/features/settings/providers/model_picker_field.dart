@@ -92,11 +92,11 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   }
 
   String _effectiveProviderId() {
-    if (widget.providerId.trim().isNotEmpty) return widget.providerId.trim();
+    final pid = widget.providerId.trim();
+    if (pid.isNotEmpty) return pid;
     return widget.controller.activeProvider?.id ??
-        (widget.controller.providers.isNotEmpty
-            ? widget.controller.providers.first.id
-            : '');
+        widget.controller.providers.firstOrNull?.id ??
+        '';
   }
 
   void _scheduleCloseIfBlurred() {
@@ -108,15 +108,12 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   }
 
   void _onInputFocusChanged() {
-    if (widget.focusNode.hasFocus) {
-      if (_suppressNextFocusOpen) {
-        _suppressNextFocusOpen = false;
-        return;
-      }
-      _open();
-    } else {
-      _scheduleCloseIfBlurred();
+    if (!widget.focusNode.hasFocus) return _scheduleCloseIfBlurred();
+    if (_suppressNextFocusOpen) {
+      _suppressNextFocusOpen = false;
+      return;
     }
+    _open();
   }
 
   void _onOverlayFocusChanged() {
@@ -152,8 +149,8 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
 
   Future<void> _hydrateOrFetch(FolioController ctrl, String pid) async {
     await ctrl.ensureCachedModelsLoaded(pid);
-    if (!mounted) return;
-    if (ctrl.modelsForProvider(pid).isEmpty &&
+    if (mounted &&
+        ctrl.modelsForProvider(pid).isEmpty &&
         ctrl.loadingModelsProviderId != pid) {
       await ctrl.fetchModelsForProvider(pid);
     }

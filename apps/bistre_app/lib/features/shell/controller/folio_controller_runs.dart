@@ -7,7 +7,6 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -189,7 +188,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;

@@ -7,7 +7,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 
 /// Engine events, run refreshes, steering, chat switching, and per-chat overrides of

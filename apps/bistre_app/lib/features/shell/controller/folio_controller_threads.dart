@@ -481,7 +481,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     });
   }
 
-  @override
   Future<void> cancelStreamingFor(String threadId) async {
     if (session.disposed) return;
     session.startingRuns.remove(threadId);

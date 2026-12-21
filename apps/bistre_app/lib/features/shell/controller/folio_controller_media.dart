@@ -52,10 +52,9 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   int _ttsEpoch = 0;
 
+  // Fail closed: never overwrite existing keys when the OS vault cannot be read.
   Future<List<String>?> _readProviderKeysOrFail(String providerId) =>
-      // Fail closed: never overwrite existing keys when the OS vault cannot be read.
-      guardOr<List<String>?>(
-        null,
+      guardNullable(
         () async =>
             List<String>.of(await gateway.getProviderApiKeys(providerId)),
       );
@@ -441,6 +440,7 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<int> cleanUnusedStorageFiles() => guardOr<int>(0, () async {
     final freed = await gateway.cleanUnusedStorageFiles();
     await refreshStorageFiles();
+    if (prefs.settingsOpen) clearSettingsDiagnostic();
     showToast(L10nKey.toastStorageCleaned);
     return freed;
   });
