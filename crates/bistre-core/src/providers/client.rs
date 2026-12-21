@@ -804,7 +804,6 @@ where
             state.out.full_text.push_str(&tail);
             on_delta(&tail);
         }
-        state.finalize(provider.dialect);
         let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
             client,
             dialect: provider.dialect,

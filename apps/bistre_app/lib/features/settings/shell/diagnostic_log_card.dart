@@ -312,11 +312,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
               EngravedButton(
                 label: l10n.t(L10nKey.settingsStorageAppLogCopy),
                 compact: true,
-                leading: BistreIcon(
-                  BistreUiIcon.copy,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
+                icon: BistreUiIcon.copy,
                 onPressed: () => unawaited(_copy()),
               ),
               EngravedButton(

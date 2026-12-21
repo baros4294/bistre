@@ -17,6 +17,7 @@ import '../../../platform/desktop_host.dart';
 import '../feed/plain_preview.dart';
 import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
 import 'search_highlight_spans.dart';
@@ -96,99 +97,85 @@ class GfmTableCard extends StatelessWidget {
       ),
     );
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: cardBg,
-          borderColor: theme.borderHairline,
-          radius: BistreRadius.card,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SelectionContainer.disabled(
-              child: ColoredBox(
-                color: theme.bgSurface,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
-                  child: Row(
-                    children: [
-                      BistreIcon(
-                        BistreUiIcon.tableGrid,
-                        size: 13,
-                        color: theme.accentBrass,
-                      ),
-                      const Spacer(),
-                      BistreCopyIconButton(
-                        icon: BistreUiIcon.exportIcon,
-                        semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
-                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                        onCopy: () => onCopy(_buildCsv()),
-                      ),
-                      BistreCopyIconButton(
-                        semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
-                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                        onCopy: () => onCopy(rawMarkdown),
-                      ),
-                    ],
+    return buildMarkdownCardFrame(
+      theme,
+      children: [
+        SelectionContainer.disabled(
+          child: ColoredBox(
+            color: theme.bgSurface,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
+              child: Row(
+                children: [
+                  const BistreIcon.accent(BistreUiIcon.tableGrid, size: 13),
+                  const Spacer(),
+                  BistreCopyIconButton(
+                    icon: BistreUiIcon.exportIcon,
+                    semanticsLabel: l10n.t(L10nKey.chatTableCopyCsv),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: () => onCopy(_buildCsv()),
                   ),
-                ),
+                  BistreCopyIconButton(
+                    semanticsLabel: l10n.t(L10nKey.chatTableCopyMd),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: () => onCopy(rawMarkdown),
+                  ),
+                ],
               ),
             ),
-            const FolioDivider(),
-            LayoutBuilder(
-              builder: (_, c) => FocusableHorizontalScroller(
-                fadeColor: cardBg,
-                borderRadius: BistreRadius.card,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+          ),
+        ),
+        const FolioDivider(),
+        LayoutBuilder(
+          builder: (_, c) => FocusableHorizontalScroller(
+            fadeColor: cardBg,
+            borderRadius: BistreRadius.card,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: c.hasBoundedWidth ? c.maxWidth : 0.0,
+              ),
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
+                border: TableBorder.symmetric(
+                  inside: BorderSide(
+                    color: theme.borderHairline.withValues(alpha: 0.65),
                   ),
-                  child: Table(
-                    defaultColumnWidth: const IntrinsicColumnWidth(flex: 1.0),
-                    border: TableBorder.symmetric(
-                      inside: BorderSide(
-                        color: theme.borderHairline.withValues(alpha: 0.65),
-                      ),
+                ),
+                children: [
+                  TableRow(
+                    decoration: BoxDecoration(
+                      color: theme.bgSurface.withValues(alpha: 0.60),
                     ),
                     children: [
-                      TableRow(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface.withValues(alpha: 0.60),
-                        ),
-                        children: [
-                          for (var c = 0; c < colCount; c++)
-                            Semantics(
-                              header: true,
-                              child: cell(headers[c], headerStyle, c),
-                            ),
-                        ],
-                      ),
-                      for (var r = 0; r < rows.length; r++)
-                        TableRow(
-                          decoration: r.isOdd ? altRowDec : null,
-                          children: [
-                            for (var c = 0; c < colCount; c++)
-                              Semantics(
-                                container: true,
-                                label: headerLabels[c],
-                                child: cell(
-                                  c < rows[r].length ? rows[r][c] : '',
-                                  cellStyle,
-                                  c,
-                                ),
-                              ),
-                          ],
+                      for (var c = 0; c < colCount; c++)
+                        Semantics(
+                          header: true,
+                          child: cell(headers[c], headerStyle, c),
                         ),
                     ],
                   ),
-                ),
+                  for (var r = 0; r < rows.length; r++)
+                    TableRow(
+                      decoration: r.isOdd ? altRowDec : null,
+                      children: [
+                        for (var c = 0; c < colCount; c++)
+                          Semantics(
+                            container: true,
+                            label: headerLabels[c],
+                            child: cell(
+                              c < rows[r].length ? rows[r][c] : '',
+                              cellStyle,
+                              c,
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

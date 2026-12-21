@@ -90,7 +90,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final e = widget.entry;
+    final w = widget;
+    final e = w.entry;
     final lower = e.toolName.toLowerCase();
     final awaiting = e.status == 'awaiting_approval';
     final failed = e.status == 'failed';
@@ -188,23 +189,34 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           _compactPill(theme, mcpNs),
                           const SizedBox(width: 5),
                         ],
-                        InkText.caption(
-                          label,
-                          color: failed ? theme.statusErr : theme.inkPrimary,
-                        ),
-                        if (target.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: InkText.caption(
-                              target,
-                              color: isWebFetch && !failed
-                                  ? theme.accentBrass
-                                  : theme.inkMuted,
-                              singleLine: true,
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: InkText.caption(
+                                  label,
+                                  color: failed
+                                      ? theme.statusErr
+                                      : theme.inkPrimary,
+                                  singleLine: true,
+                                ),
+                              ),
+                              if (target.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  flex: 3,
+                                  child: InkText.caption(
+                                    target,
+                                    color: isWebFetch && !failed
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    singleLine: true,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ] else
-                          const Spacer(),
+                        ),
                         if (matchCount != null) ...[
                           const SizedBox(width: 6),
                           _compactPill(
@@ -288,34 +300,22 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final (key, cb, primary, destructive, boundary) in [
-                (
-                  L10nKey.toolApproveOnce,
-                  widget.onApproveOnce,
-                  true,
-                  false,
-                  false,
-                ),
-                (
-                  L10nKey.toolApproveChat,
-                  widget.onApproveChat,
-                  false,
-                  false,
-                  false,
-                ),
-                (L10nKey.toolDeny, widget.onDeny, false, false, true),
-                (L10nKey.toolStop, widget.onStop, false, true, true),
+              for (final (k, cb, pri, dest, bnd) in [
+                (L10nKey.toolApproveOnce, w.onApproveOnce, true, false, false),
+                (L10nKey.toolApproveChat, w.onApproveChat, false, false, false),
+                (L10nKey.toolDeny, w.onDeny, false, false, true),
+                (L10nKey.toolStop, w.onStop, false, true, true),
               ])
                 if (cb != null)
                   EngravedButton(
-                    label: l10n.t(key),
-                    primary: primary,
-                    destructive: destructive,
+                    label: l10n.t(k),
+                    primary: pri,
+                    destructive: dest,
                     compact: true,
                     onPressed: _submittingDecision
                         ? null
                         : () => unawaited(
-                            _submitDecision(cb, e.id, boundary: boundary),
+                            _submitDecision(cb, e.id, boundary: bnd),
                           ),
                   ),
             ],

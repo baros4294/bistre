@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -580,14 +579,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             builder: (context, cardBox) {
               final identityHeader = Row(
                 children: [
-                  LabIcon(
-                    iconSlug: p.iconSlug,
-                    customIconPath: p.customIconPath,
-                    dialect: p.dialect,
-                    providerName: p.name,
-                    size: 24,
-                    framed: true,
-                  ),
+                  providerLabIcon(p, size: 24, framed: true),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(

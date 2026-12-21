@@ -110,11 +110,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       label: l10n.t(L10nKey.shellTabsNewTab),
       primary: true,
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.plus,
-        size: 13,
-        color: theme.onAccentWax,
-      ),
+      icon: BistreUiIcon.plus,
       onPressed: () {
         widget.onClose();
         unawaited(ctrl.createNewFolio());
@@ -157,11 +153,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                 // Keep the close button pinned to the top-end corner at every width.
                 Row(
                   children: [
-                    BistreIcon(
-                      BistreUiIcon.chat,
-                      size: 17,
-                      color: theme.accentBrass,
-                    ),
+                    const BistreIcon.accent(BistreUiIcon.chat, size: 17),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
                       child: Semantics(
@@ -437,7 +429,9 @@ class _TabCard extends StatelessWidget {
                   icon: BistreUiIcon.close,
                   size: 12,
                   dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.shellCloseTab),
+                  semanticsLabel: l10n.t(L10nKey.shellCloseTabNamed, {
+                    'title': thread.title,
+                  }),
                   onPressed: onClose,
                 ),
               ),

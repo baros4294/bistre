@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
+import 'kv_persistence_helper.dart';
 import 'thread_store.dart' show ThreadStore;
 
 export 'folio_provider_configs.dart';
@@ -339,27 +340,12 @@ extension FolioControllerGuardExt on FolioControllerBase {
     }
   }
 
-  Future<void> nonFatalVoid(
-    String where,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      runNonFatal<void>(where, action, null);
 
   Future<T> nonFatalOr<T>(
     String where,
     T fallback,
     Future<T> Function() action,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-      return fallback;
-    }
-  }
+  ) => runNonFatal<T>(where, action, fallback);
 }

@@ -45,6 +45,22 @@ class UiPrefsStore extends ChangeNotifier {
   bool settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
+  bool projectEditorOpen = false, assistantEditorOpen = false;
+  bool Function()? projectEditorCloseGuard, assistantEditorCloseGuard;
+
+  void openInlineEditor({required bool project}) {
+    projectEditorOpen = project;
+    assistantEditorOpen = !project;
+  }
+
+  bool dismissInlineEditor({required bool project, bool respectGuard = false}) {
+    if (!(project ? projectEditorOpen : assistantEditorOpen)) return false;
+    final guard = project ? projectEditorCloseGuard : assistantEditorCloseGuard;
+    if (respectGuard && guard?.call() == true) return false;
+    project ? projectEditorOpen = false : assistantEditorOpen = false;
+    return true;
+  }
+
   bool commandPaletteOpen = false;
   bool tabSwitcherOpen = false;
   bool pinnedPanelOpen = false;
@@ -78,7 +94,7 @@ class UiPrefsStore extends ChangeNotifier {
       );
     }
     pendingSettingsSectionKey = sectionKey;
-    commandPaletteOpen = false;
+    commandPaletteOpen = projectEditorOpen = assistantEditorOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;

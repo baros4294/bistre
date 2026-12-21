@@ -6,7 +6,7 @@
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ToolRiskTier, TrustPreset,
 };
-use bistre_storage::StorageHandle;
+use bistre_storage::{ScopedHistoryQuery, StorageHandle};
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
@@ -50,11 +50,12 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
 fn search_schema() -> Value {
     json!({
         "name": SEARCH,
-        "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Every word of the query must appear (any case). Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
+        "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
         "parameters": {
             "type": "object",
             "properties": {
-                "query": { "type": "string", "description": "Words to find." }
+                "query": { "type": "string", "description": "Words to find." },
+                "cross_thread": { "type": "boolean", "description": "Optional explicit opt-in to search other non-private chats in the same workspace (default false)." }
             },
             "required": ["query"]
         }
@@ -173,13 +174,41 @@ fn score_recalled_candidate(
     recall_signal_density(rel, salience, tokens + (len_hint / 128.0))
 }
 
-fn collect_ranked_matches<'a>(
+fn bounded_searchable_text(node: &NodeRecord) -> String {
+    // Index/recall strictly bounded tool names, file paths, and summaries; never raw write/edit bodies.
+    if node.role == NodeRole::Tool
+        && let Some(raw) = node.provider_meta_json.as_deref()
+        && let Some(meta) = match serde_json::from_str::<Value>(raw) {
+            Ok(v) => Some(v),
+            Err(err) => {
+                tracing::trace!(error = %err, "ignoring malformed tool_result metadata");
+                None
+            }
+        }
+        && let Some(name) = meta.pointer("/tool_result/name").and_then(Value::as_str)
+        && matches!(name, "write" | "edit" | "write_file" | "edit_file")
+    {
+        let first_line = node
+            .content
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("file updated");
+        return format!(
+            "[{name}] {}",
+            first_line.chars().take(SNIPPET_CHARS).collect::<String>()
+        );
+    }
+    node.content.clone()
+}
+
+fn collect_ranked_matches(
     storage: &StorageHandle,
-    thread_id: &str,
-    condensed: &'a [NodeRecord],
+    scope: &ScopedHistoryQuery<'_>,
+    condensed: &[NodeRecord],
     query: &str,
     words: &[String],
-) -> Vec<(f64, usize, &'a NodeRecord, String)> {
+) -> Vec<(f64, usize, Value)> {
     let query_lower = query.trim().to_lowercase();
     let first_word = words.first().map_or("", String::as_str);
     let by_id: std::collections::HashMap<&str, (usize, &NodeRecord)> = condensed
@@ -190,28 +219,47 @@ fn collect_ranked_matches<'a>(
     let mut ranked = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let fts_limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
-    match storage.search_nodes(query.trim(), Some(thread_id), fts_limit) {
+    match storage.search_nodes_scoped(query.trim(), scope, fts_limit) {
         Ok(fts_hits) => {
-            for hit in fts_hits {
-                let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) else {
-                    continue;
-                };
-                let lower = node.content.to_lowercase();
-                if words.iter().all(|w| lower.contains(w.as_str())) && seen.insert(node.id.as_str())
+            for (hit_idx, hit) in fts_hits.into_iter().enumerate() {
+                if let Some(&(pos, node)) = by_id.get(hit.node_id.as_str()) {
+                    let text = bounded_searchable_text(node);
+                    let lower = text.to_lowercase();
+                    if words.iter().any(|w| lower.contains(w.as_str()))
+                        && seen.insert(node.id.clone())
+                    {
+                        let snip = if text.len() == node.content.len() {
+                            hit.snippet
+                        } else {
+                            text
+                        };
+                        let rank_score =
+                            score_recalled_candidate(node, &snip, &query_lower, words, true);
+                        ranked.push((rank_score, pos, match_row(node, &snip, None)));
+                    }
+                } else if scope.allow_cross_thread
+                    && hit.thread_id != scope.thread_id
+                    && seen.insert(hit.node_id.clone())
                 {
-                    let score =
-                        score_recalled_candidate(node, &hit.snippet, &query_lower, words, true);
-                    ranked.push((score, pos, node, hit.snippet));
+                    let row = json!({
+                        "id": hit.node_id,
+                        "thread_id": hit.thread_id,
+                        "role": hit.role.as_str(),
+                        "text": hit.snippet,
+                    });
+                    let rank_idx = f64::from(u32::try_from(hit_idx).unwrap_or(u32::MAX));
+                    ranked.push((1.0 / (1.0 + rank_idx), 0, row));
                 }
             }
         }
         Err(err) => tracing::warn!(
             key = err.key.as_key(),
-            "history_search FTS lookup failed; scanning branch"
+            "history_search scoped FTS lookup failed; scanning branch"
         ),
     }
     for (pos, node) in condensed.iter().enumerate() {
-        let lower = node.content.to_lowercase();
+        let text = bounded_searchable_text(node);
+        let lower = text.to_lowercase();
         if seen.contains(node.id.as_str()) || !words.iter().all(|w| lower.contains(w.as_str())) {
             continue;
         }
@@ -219,9 +267,9 @@ fn collect_ranked_matches<'a>(
             .find(first_word)
             .and_then(|byte| lower.get(..byte))
             .map_or(0, |prefix| prefix.chars().count());
-        let snip = snippet(&node.content, at);
-        let score = score_recalled_candidate(node, &snip, &query_lower, words, false);
-        ranked.push((score, pos, node, snip));
+        let snip = snippet(&text, at);
+        let rank_score = score_recalled_candidate(node, &snip, &query_lower, words, false);
+        ranked.push((rank_score, pos, match_row(node, &snip, None)));
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     ranked
@@ -241,6 +289,10 @@ fn search(
         .chars()
         .take(MAX_QUERY_CHARS)
         .collect();
+    let allow_cross_thread = args
+        .get("cross_thread")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let words: Vec<String> = query
         .trim()
         .to_lowercase()
@@ -253,18 +305,38 @@ fn search(
             "empty_query",
         ));
     }
+    let workspace_root = if allow_cross_thread {
+        crate::projects::workspace_roots_for(storage, Some(thread_id))?
+            .into_iter()
+            .next()
+            .map(|p| p.to_string_lossy().into_owned())
+    } else {
+        None
+    };
     let condensed = crate::compaction::condensed_messages(branch, pin);
     let latest_summary_id = branch
         .iter()
         .rev()
         .find(|n| n.role == NodeRole::CompactionSummary)
         .map(|n| n.id.as_str());
-    let ranked = collect_ranked_matches(storage, thread_id, &condensed, &query, &words);
+    let scope = ScopedHistoryQuery {
+        thread_id,
+        allow_cross_thread,
+        workspace_root: workspace_root.as_deref(),
+    };
+    let ranked = collect_ranked_matches(storage, &scope, &condensed, &query, &words);
     let more = ranked.len() > MAX_MATCHES;
     let matches: Vec<Value> = ranked
         .into_iter()
         .take(MAX_MATCHES)
-        .map(|(_, _, node, snip)| match_row(node, &snip, latest_summary_id))
+        .map(|(_, _, mut row)| {
+            if let (Some(sid), Some(obj)) = (latest_summary_id, row.as_object_mut())
+                && !obj.contains_key("thread_id")
+            {
+                obj.insert("summary_id".to_owned(), json!(sid));
+            }
+            row
+        })
         .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
     Ok((
@@ -345,175 +417,5 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bistre_protocol::{ThreadMode, TrustPreset};
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    /// A chat of `turns` question/answer pairs compacted down to its last four messages.
-    fn compacted_chat(
-        storage: &StorageHandle,
-        turns: usize,
-    ) -> Result<(String, Vec<NodeRecord>), Box<dyn std::error::Error>> {
-        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
-        let mut parent = None;
-        for i in 0..turns {
-            let q = storage.append_node(
-                thread.id.clone(),
-                parent,
-                NodeRole::User,
-                format!("Question {i} about the Parser{i}"),
-                None,
-            )?;
-            let a = storage.append_node(
-                thread.id.clone(),
-                Some(q.id),
-                NodeRole::Assistant,
-                format!("Answer {i}: keep parser{i} strict"),
-                None,
-            )?;
-            parent = Some(a.id);
-        }
-        let branch = storage.list_nodes(&thread.id)?;
-        crate::compaction::create_reversible_compaction(storage, &thread.id, &branch, 4, None)?;
-        Ok((thread.id, branch))
-    }
-
-    fn run(storage: &StorageHandle, thread: &str, tool: &str, args: &Value) -> BistreResult<Value> {
-        let out = dispatch(storage, thread, tool, args)?;
-        assert!(out.ok);
-        assert_eq!(out.risk_tier, ToolRiskTier::Tier0ReadOnly);
-        Ok(serde_json::from_str(&out.output_text).unwrap_or(Value::String(out.output_text)))
-    }
-
-    #[test]
-    fn a_condensed_message_is_found_and_opened_in_full() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let (thread, branch) = compacted_chat(&storage, 4)?;
-
-        // Every word must appear, in any case; only condensed messages are searched.
-        let found = run(
-            &storage,
-            &thread,
-            SEARCH,
-            &json!({ "query": "PARSER1 strict" }),
-        )?;
-        assert_eq!(
-            found.get("matches").and_then(Value::as_array).map(Vec::len),
-            Some(1)
-        );
-        let third = branch.get(3).ok_or("missing branch[3]")?;
-        assert_eq!(found.pointer("/matches/0/id"), Some(&json!(third.id)));
-        assert_eq!(found.pointer("/matches/0/role"), Some(&json!("assistant")));
-        assert_eq!(found.get("more"), Some(&json!(false)));
-        let kept = run(&storage, &thread, SEARCH, &json!({ "query": "parser3" }))?;
-        assert_eq!(
-            kept.get("matches"),
-            Some(&json!([])),
-            "a message still in the prompt is not repeated"
-        );
-
-        let opened = run(&storage, &thread, OPEN, &json!({ "id": third.id }))?;
-        assert_eq!(opened, json!(third.content));
-        Ok(())
-    }
-
-    #[test]
-    fn a_long_message_opens_in_parts() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
-        let long = "é".repeat(MAX_OPEN_CHARS + 10);
-        let node = storage.append_node(thread.id.clone(), None, NodeRole::Tool, long, None)?;
-        let first = dispatch(&storage, &thread.id, OPEN, &json!({ "id": node.id }))?.output_text;
-        assert!(first.starts_with(&"é".repeat(MAX_OPEN_CHARS)));
-        assert!(first.contains(&format!("\"offset\": {MAX_OPEN_CHARS}")));
-        let rest = json!({ "id": node.id, "offset": MAX_OPEN_CHARS });
-        let second = dispatch(&storage, &thread.id, OPEN, &rest)?.output_text;
-        assert_eq!(second, "é".repeat(10));
-        let past = json!({ "id": node.id, "offset": MAX_OPEN_CHARS + 11 });
-        assert!(dispatch(&storage, &thread.id, OPEN, &past).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn matches_are_capped_and_another_chat_stays_closed() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let (thread, _) = compacted_chat(&storage, MAX_MATCHES + 4)?;
-        let found = run(&storage, &thread, SEARCH, &json!({ "query": "question" }))?;
-        assert_eq!(
-            found.get("matches").and_then(Value::as_array).map(Vec::len),
-            Some(MAX_MATCHES)
-        );
-        assert_eq!(found.get("more"), Some(&json!(true)));
-
-        let (other, other_branch) = compacted_chat(&storage, 4)?;
-        assert_ne!(other, thread);
-        let foreign = json!({ "id": other_branch.first().ok_or("missing other_branch[0]")?.id });
-        assert!(dispatch(&storage, &thread, OPEN, &foreign).is_err());
-        assert!(dispatch(&storage, &thread, SEARCH, &json!({ "query": " " })).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn the_context_start_pin_hides_what_is_before_it() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let (thread, branch) = compacted_chat(&storage, 4)?;
-        let pin_id = branch.get(2).ok_or("missing branch[2]")?.id.clone();
-        let first_id = &branch.first().ok_or("missing branch[0]")?.id;
-        storage.set_kv_meta(format!("thread_context_start:{thread}"), pin_id)?;
-        let found = run(&storage, &thread, SEARCH, &json!({ "query": "parser0" }))?;
-        assert_eq!(found.get("matches"), Some(&json!([])));
-        assert!(dispatch(&storage, &thread, OPEN, &json!({ "id": first_id })).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn the_tools_are_offered_only_once_something_is_condensed() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("r.db"))?;
-        let (thread, _) = compacted_chat(&storage, 4)?;
-        let nodes = storage.list_nodes(&thread)?;
-        let projected = crate::compaction::project_effective_history(&nodes, None);
-        let names = |cat: &ActiveToolCatalog| -> Vec<String> {
-            cat.canonical_schemas
-                .iter()
-                .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
-                .collect()
-        };
-        let on = || ActiveToolCatalog {
-            trust_preset: TrustPreset::GuidedCraft,
-            canonical_schemas: vec![json!({ "name": "a" }), json!({ "name": "z" })],
-            ..ActiveToolCatalog::default()
-        };
-
-        let mut plain = on();
-        offer(&mut plain, nodes.get(..2).unwrap_or_default());
-        assert_eq!(names(&plain), ["a", "z"]);
-        let mut offered = on();
-        offer(&mut offered, &projected);
-        assert_eq!(names(&offered), ["a", OPEN, SEARCH, "z"]);
-        let mut off = ActiveToolCatalog::default();
-        offer(&mut off, &projected);
-        assert!(off.canonical_schemas.is_empty(), "tools off means none");
-        let mut denied = on();
-        denied
-            .permissions
-            .insert(SEARCH.to_owned(), ToolPermission::Off);
-        offer(&mut denied, &projected);
-        assert_eq!(names(&denied), ["a", OPEN, "z"]);
-        assert_eq!(
-            crate::tools::classify_tool_risk(SEARCH, &json!({})),
-            ToolRiskTier::Tier0ReadOnly
-        );
-        assert_eq!(
-            crate::durability::classify_tool_replay_safety(OPEN),
-            crate::durability::ToolReplaySafety::ReplaySafe
-        );
-        Ok(())
-    }
-}
+#[path = "../tests/history_recall_tests.rs"]
+mod tests;

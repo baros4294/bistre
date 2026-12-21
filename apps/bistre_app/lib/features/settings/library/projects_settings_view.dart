@@ -11,7 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../chat/feed/content_direction.dart';
+import '../../shell/chrome/inline_editor_dialog.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/workspace_hooks_card.dart';
 import '../shell/settings_helpers.dart';
@@ -26,10 +26,12 @@ class ProjectsSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onRegisterBackHandler,
+    this.inlineModal = false,
   });
 
   final FolioController controller;
   final void Function(bool Function()? handler)? onRegisterBackHandler;
+  final bool inlineModal;
 
   @override
   State<ProjectsSettingsView> createState() => _ProjectsSettingsViewState();
@@ -51,6 +53,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
   String _syncedInstructions = '';
   String _syncedFolder = '';
   bool _nameRequiredError = false;
+  bool _confirmDiscard = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -71,6 +74,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
   @override
   void initState() {
     super.initState();
+    if (widget.inlineModal) {
+      widget.controller.prefs.projectEditorCloseGuard = _handleCloseAttempt;
+    }
     _followRequest();
   }
 
@@ -91,30 +97,26 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
         _folderPath != _syncedFolder;
   }
 
+  EngineProject? _selectedProject(FolioController ctrl) =>
+      ctrl.projects.where((p) => p.id == _selectedId).firstOrNull;
+
+  EngineProject _draftProject(FolioController ctrl) => EngineProject(
+    id: _selectedId,
+    name: _nameCtrl.text,
+    folderPath: _folderPath,
+    instructions: _instructionsCtrl.text,
+    createdAtMs: _selectedProject(ctrl)?.createdAtMs ?? 0,
+  );
+
   void _flushDirtyExisting() {
-    if (_selectedId.isEmpty || !_isDirty) return;
-    final name = _nameCtrl.text;
-    if (name.trim().isEmpty) return;
+    if (_selectedId.isEmpty || !_isDirty || _nameCtrl.text.trim().isEmpty) {
+      return;
+    }
     final ctrl = widget.controller;
-    final existing = ctrl.projects
-        .where((p) => p.id == _selectedId)
-        .firstOrNull;
-    final instructions = _instructionsCtrl.text;
-    final folder = _folderPath;
-    _syncedName = name;
-    _syncedInstructions = instructions;
-    _syncedFolder = folder;
-    unawaited(
-      ctrl.saveProject(
-        EngineProject(
-          id: _selectedId,
-          name: name,
-          folderPath: folder,
-          instructions: instructions,
-          createdAtMs: existing?.createdAtMs ?? 0,
-        ),
-      ),
-    );
+    _syncedName = _nameCtrl.text;
+    _syncedInstructions = _instructionsCtrl.text;
+    _syncedFolder = _folderPath;
+    unawaited(ctrl.saveProject(_draftProject(ctrl)));
   }
 
   void _discardDirty() {
@@ -122,9 +124,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
       setState(_startNew);
       return;
     }
-    final existing = widget.controller.projects
-        .where((p) => p.id == _selectedId)
-        .firstOrNull;
+    final existing = _selectedProject(widget.controller);
     if (existing != null) setState(() => _load(existing));
   }
 
@@ -161,9 +161,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
       return true;
     }
     if (_selectedId.isNotEmpty) {
-      final current = ctrl.projects
-          .where((p) => p.id == _selectedId)
-          .firstOrNull;
+      final current = _selectedProject(ctrl);
       if (current == null) {
         final next = ctrl.projects.firstOrNull;
         next != null ? _load(next) : _startNew();
@@ -201,12 +199,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
 
   @override
   void deactivate() {
-    _flushDirtyExisting();
+    if (!widget.inlineModal) _flushDirtyExisting();
     super.deactivate();
   }
 
   @override
   void dispose() {
+    if (widget.inlineModal) {
+      widget.controller.prefs.projectEditorCloseGuard = null;
+    }
     disposeNotifiers([
       _nameCtrl,
       _instructionsCtrl,
@@ -216,13 +217,19 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     super.dispose();
   }
 
+  bool _handleCloseAttempt() {
+    if (!mounted || !_isDirty || _confirmDiscard) return false;
+    setState(() => _confirmDiscard = true);
+    return true;
+  }
+
   void _resetForm([EngineProject? p]) {
     _hooks = null;
     _selectedId = p?.id ?? '';
     _folderPath = _syncedFolder = p?.folderPath ?? '';
     _syncedName = _nameCtrl.text = p?.name ?? '';
     _syncedInstructions = _instructionsCtrl.text = p?.instructions ?? '';
-    _nameRequiredError = false;
+    _nameRequiredError = _confirmDiscard = false;
   }
 
   void _load(EngineProject p) {
@@ -248,32 +255,35 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
       return;
     }
     final ctrl = widget.controller;
-    final existing = ctrl.projects
-        .where((p) => p.id == _selectedId)
-        .firstOrNull;
-    final saved = await ctrl.saveProject(
-      EngineProject(
-        id: _selectedId,
-        name: _nameCtrl.text,
-        folderPath: _folderPath,
-        instructions: _instructionsCtrl.text,
-        createdAtMs: existing?.createdAtMs ?? 0,
-      ),
-    );
-    if (saved != null && mounted) setState(() => _load(saved));
+    final saved = await ctrl.saveProject(_draftProject(ctrl));
+    if (saved == null || !mounted) return;
+    if (widget.inlineModal) {
+      ctrl.closeInlineEditor(project: true);
+    } else {
+      setState(() => _load(saved));
+    }
   }
 
   Future<void> _pickFolder(BistreLocalizationController l10n) async {
     final picked = await BistreDesktopHost.pickLocalFolder(
       title: l10n.t(L10nKey.settingsProjectsFolder),
     );
-    if (picked != null && mounted) setState(() => _folderPath = picked);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _folderPath = picked;
+      _confirmDiscard = false;
+    });
+    if (widget.inlineModal) unawaited(_loadHooks(_selectedId, picked));
   }
 
   Future<void> _delete() async {
     final ctrl = widget.controller;
     await ctrl.deleteProject(_selectedId);
     if (!mounted) return;
+    if (widget.inlineModal) {
+      ctrl.closeInlineEditor(project: true);
+      return;
+    }
     setState(() {
       final next = ctrl.projects.firstOrNull;
       if (next != null) {
@@ -291,6 +301,19 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    if (widget.inlineModal) {
+      return buildInlineEditorDialog(
+        context,
+        controller: ctrl,
+        title: _selectedId.isEmpty
+            ? l10n.t(L10nKey.settingsProjectsNew)
+            : l10n.t(L10nKey.settingsProjectsEditTitle),
+        onClose: ctrl.dismissProjectEditor,
+        onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
+        body: _buildEditor(theme, l10n, ctrl),
+        footer: _buildActionBar(theme, l10n, ctrl),
+      );
+    }
 
     final showDetailOnly = ctrl.projects.isEmpty || _mobileShowingDetail;
     return SettingsMasterDetailPane(
@@ -310,73 +333,55 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     );
   }
 
-  Widget _projectTile(
-    BistreThemeData theme,
-    EngineProject p, {
-    required bool selected,
-    required bool cardRow,
-    required VoidCallback onTap,
-  }) => SettingsEntityTile(
-    label: p.name,
-    selected: selected,
-    cardRow: cardRow,
-    leading: BistreIcon(
-      BistreUiIcon.folder,
-      size: 15,
-      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
-    ),
-    onTap: onTap,
-  );
-
   Widget _buildList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool phone = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Secondary button: Create/Save in the editor carries the single primary CTA weight.
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsProjectsNew),
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: theme.accentBrass,
-          ),
-          onPressed: () {
-            _flushDirtyExisting();
-            setState(() {
-              _startNew();
-              _mobileShowingDetail = true;
-            });
-          },
-        ),
-        if (ctrl.projects.isNotEmpty) ...[
-          const SizedBox(height: BistreSpacing.s12),
-          ...buildSettingsEntityList<EngineProject>(
-            ctrl.projects,
-            phone: phone,
-            itemBuilder: (p, cardRow) => _projectTile(
-              theme,
-              p,
-              selected: !cardRow && p.id == _selectedId,
-              cardRow: cardRow,
-              onTap: () {
-                if (!cardRow && p.id == _selectedId) return;
-                _flushDirtyExisting();
-                setState(() {
-                  _load(p);
-                  if (cardRow) _mobileShowingDetail = true;
-                });
-              },
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsProjectsNew),
+        icon: BistreUiIcon.plus,
+        iconColor: theme.accentBrass,
+        onPressed: () {
+          _flushDirtyExisting();
+          setState(() {
+            _startNew();
+            _mobileShowingDetail = true;
+          });
+        },
+      ),
+      if (ctrl.projects.isNotEmpty) ...[
+        const SizedBox(height: BistreSpacing.s12),
+        ...buildSettingsEntityList<EngineProject>(
+          ctrl.projects,
+          phone: phone,
+          itemBuilder: (p, cardRow) => SettingsEntityTile(
+            label: p.name,
+            selected: !cardRow && p.id == _selectedId,
+            cardRow: cardRow,
+            leading: BistreIcon(
+              BistreUiIcon.folder,
+              size: 15,
+              color: (!cardRow && p.id == _selectedId) || cardRow
+                  ? theme.accentBrass
+                  : theme.inkSecondary,
             ),
+            onTap: () {
+              if (!cardRow && p.id == _selectedId) return;
+              _flushDirtyExisting();
+              setState(() {
+                _load(p);
+                if (cardRow) _mobileShowingDetail = true;
+              });
+            },
           ),
-        ],
+        ),
       ],
-    );
-  }
+    ],
+  );
 
   Widget _buildEditor(
     BistreThemeData theme,
@@ -388,16 +393,20 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsPageHeader(
-          title: creating
-              ? l10n.t(L10nKey.settingsProjectsNew)
-              : l10n.t(L10nKey.settingsProjectsEditTitle),
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        if (!creating && _isDirty)
+        if (!widget.inlineModal) ...[
+          SettingsPageHeader(
+            title: creating
+                ? l10n.t(L10nKey.settingsProjectsNew)
+                : l10n.t(L10nKey.settingsProjectsEditTitle),
+          ),
+          const SizedBox(height: BistreSpacing.s16),
+        ],
+        if (widget.inlineModal ? _confirmDiscard : (!creating && _isDirty))
           SettingsDirtyBar(
             onSave: () => unawaited(_save()),
-            onDiscard: _discardDirty,
+            onDiscard: widget.inlineModal
+                ? () => ctrl.closeInlineEditor(project: true)
+                : _discardDirty,
           ),
         BistreSettingsSection(
           children: [
@@ -417,49 +426,15 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
               }),
               onSubmitted: () => unawaited(_save()),
             ),
-            BistreSettingRow(
-              anchorKey: 'projects.folder',
-              label: l10n.t(L10nKey.settingsProjectsFolder),
-              description: l10n.t(L10nKey.settingsProjectsFolderHint),
-              bottom: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (folder.isNotEmpty) ...[
-                    // A path keeps its own order: `/books/x` never reads `books/x/` in RTL.
-                    OwnDirection(
-                      text: folder,
-                      child: InkText(
-                        folder,
-                        role: InkTextRole.codeBlock,
-                        color: theme.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Wrap(
-                    spacing: BistreSpacing.s8,
-                    runSpacing: BistreSpacing.s8,
-                    children: [
-                      EngravedButton(
-                        label: l10n.t(L10nKey.settingsProjectsChooseFolder),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.folder,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
-                        onPressed: () => unawaited(_pickFolder(l10n)),
-                      ),
-                      if (folder.isNotEmpty)
-                        EngravedButton(
-                          label: l10n.t(L10nKey.settingsProjectsClearFolder),
-                          compact: true,
-                          onPressed: () => setState(() => _folderPath = ''),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+            buildProjectFolderRow(
+              theme: theme,
+              l10n: l10n,
+              folder: folder,
+              onChoose: () => unawaited(_pickFolder(l10n)),
+              onClear: () => setState(() {
+                _folderPath = '';
+                _confirmDiscard = false;
+              }),
             ),
             SettingsInputRow(
               anchorKey: 'projects.instructions',
@@ -481,50 +456,63 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
           WorkspaceHooksCard(
             hooks: hooks,
             onAllow: () => unawaited(() async {
-              final saved = ctrl.projects
-                  .where((p) => p.id == _selectedId)
-                  .firstOrNull;
+              final saved = _selectedProject(ctrl);
               if (saved == null) return;
               await ctrl.approveProjectHooks(saved.folderPath, hooks.digest);
               await _loadHooks(saved.id, saved.folderPath);
             }()),
           ),
         ],
-        const SizedBox(height: BistreSpacing.s16),
-        BistreActionBar(
-          primary: EngravedButton(
-            label: creating
-                ? l10n.t(L10nKey.settingsProjectsCreate)
-                : l10n.t(L10nKey.settingsAssistantsSaveAction),
-            primary: true,
-            onPressed: () => unawaited(_save()),
+        if (!widget.inlineModal) ...[
+          const SizedBox(height: BistreSpacing.s16),
+          _buildActionBar(theme, l10n, ctrl),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildActionBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final creating = _selectedId.isEmpty;
+    return BistreActionBar(
+      primary: EngravedButton(
+        label: creating
+            ? l10n.t(L10nKey.settingsProjectsCreate)
+            : l10n.t(L10nKey.settingsAssistantsSaveAction),
+        primary: true,
+        onPressed: () => unawaited(_save()),
+      ),
+      secondary: [
+        if (creating && widget.inlineModal)
+          EngravedButton(
+            label: l10n.t(L10nKey.threadCancel),
+            onPressed: ctrl.dismissProjectEditor,
           ),
-          secondary: [
-            if (!creating) ...[
-              EngravedButton(
-                label: l10n.t(L10nKey.sidebarProjectNewChat),
-                leading: BistreIcon(
-                  BistreUiIcon.newChat,
-                  size: 13,
-                  color: theme.inkSecondary,
-                ),
-                onPressed: () {
-                  ctrl.closeSettings();
-                  unawaited(ctrl.createChatInProject(_selectedId));
-                },
-              ),
-              BistreTwoPressConfirmButton.labeled(
-                key: ValueKey('project_delete_$_selectedId'),
-                label: l10n.t(L10nKey.settingsProjectsDelete),
-                confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
-                icon: BistreUiIcon.trash,
-                iconSize: 13,
-                compact: false,
-                onConfirmed: () => unawaited(_delete()),
-              ),
-            ],
-          ],
-        ),
+        if (!creating) ...[
+          EngravedButton(
+            label: l10n.t(L10nKey.sidebarProjectNewChat),
+            icon: BistreUiIcon.newChat,
+            iconSize: 13,
+            onPressed: () {
+              widget.inlineModal
+                  ? ctrl.closeInlineEditor(project: true)
+                  : ctrl.closeSettings();
+              unawaited(ctrl.createChatInProject(_selectedId));
+            },
+          ),
+          BistreTwoPressConfirmButton.labeled(
+            key: ValueKey<String>('project_delete_$_selectedId'),
+            label: l10n.t(L10nKey.settingsProjectsDelete),
+            confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
+            icon: BistreUiIcon.trash,
+            iconSize: 13,
+            compact: false,
+            onConfirmed: () => unawaited(_delete()),
+          ),
+        ],
       ],
     );
   }

@@ -6,7 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../feed/plain_preview.dart';
-import 'activity_timeline_helpers.dart';
+import 'activity_timeline_helpers.dart' show readLineRangeLabel;
 import 'tool_timeline_view.dart';
 
 /// What a committed node carries for the feed's tool steps, parsed once per node.

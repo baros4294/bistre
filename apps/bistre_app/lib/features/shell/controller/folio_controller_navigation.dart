@@ -291,13 +291,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void setGlobalSearchOpen(bool open) => _setBoolFlag(
+  void _setGlobalSearch(bool open) => _setBoolFlag(
     prefs.globalSearchOpen != open,
     () => prefs.globalSearchOpen = open,
   );
-  void openGlobalSearch() => setGlobalSearchOpen(true);
-  void closeGlobalSearch() => setGlobalSearchOpen(false);
-  void toggleGlobalSearch() => setGlobalSearchOpen(!prefs.globalSearchOpen);
+  void openGlobalSearch() => _setGlobalSearch(true);
+  void closeGlobalSearch() => _setGlobalSearch(false);
+  void toggleGlobalSearch() => _setGlobalSearch(!prefs.globalSearchOpen);
 
   String? get pendingSettingsSectionKey => prefs.pendingSettingsSectionKey;
 
@@ -314,8 +314,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     }
     final raw = threadStore.activeThread?.title.trim() ?? '';
     final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
-    if (raw.isEmpty || raw == def) return appTitle;
-    return '$raw — $appTitle';
+    return raw.isEmpty || raw == def ? appTitle : '$raw — $appTitle';
   }
 
   void syncPrivacyWindowTitle({required String appTitle}) {
@@ -357,7 +356,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   void openAssistantEditor([String? assistantId]) {
     catalog.editingAssistantId = assistantId;
-    openSettings(SettingsTab.assistants);
+    prefs.openInlineEditor(project: false);
+    notify(StoreMask.catalog | StoreMask.prefs);
   }
 
   void closeSettings() =>
@@ -384,6 +384,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final actions = <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
+      (prefs.projectEditorOpen, dismissProjectEditor),
+      (prefs.assistantEditorOpen, dismissAssistantEditor),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
       (prefs.sessionTreeOpen, closeSessionTree),

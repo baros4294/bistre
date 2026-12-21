@@ -42,23 +42,16 @@ Widget buildProviderSidebarList({
     label: l10n.t(L10nKey.providerAddButton),
     primary: !creating && ctrl.providers.isEmpty,
     compact: phone,
-    leading: BistreIcon(
-      BistreUiIcon.plus,
-      size: 14,
-      color: (!creating && ctrl.providers.isEmpty)
-          ? theme.onAccentWax
-          : theme.accentBrass,
-    ),
+    icon: BistreUiIcon.plus,
+    iconColor: (!creating && ctrl.providers.isEmpty)
+        ? theme.onAccentWax
+        : theme.accentBrass,
     onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
   );
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),
     compact: true,
-    leading: BistreIcon(
-      BistreUiIcon.download,
-      size: 13,
-      color: theme.inkSecondary,
-    ),
+    icon: BistreUiIcon.download,
     onPressed: onOpenImport,
   );
   final shown = fuzzyFilter<EngineProvider>(

@@ -119,9 +119,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
   }
 
   void _activateHit(EngineSearchHit hit) {
-    final q = _queryController.text.trim();
     widget.onClose();
-    widget.onSelectHit(hit, q);
+    widget.onSelectHit(hit, _queryController.text.trim());
   }
 
   Widget _filterChip(String label, bool selected, VoidCallback apply) =>
@@ -216,27 +215,18 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if (projects.isNotEmpty) ...[
-            _filterChip(
-              l10n.t(L10nKey.searchFilterAllProjects),
-              _selectedProjectId == null,
-              () => _selectedProjectId = null,
-            ),
-            for (final p in projects)
+          if (projects.isNotEmpty)
+            for (final (id, label) in [
+              (null, l10n.t(L10nKey.searchFilterAllProjects)),
+              for (final p in projects) (p.id, p.name),
+            ])
               _filterChip(
-                p.name,
-                _selectedProjectId == p.id,
-                () => _selectedProjectId = _selectedProjectId == p.id
-                    ? null
-                    : p.id,
+                label,
+                _selectedProjectId == id,
+                () => _selectedProjectId = _selectedProjectId == id ? null : id,
               ),
-          ],
-          _filterChip(
-            l10n.t(L10nKey.searchFilterAllRoles),
-            _selectedRole == null,
-            () => _selectedRole = null,
-          ),
           for (final (roleId, key) in const [
+            (null, L10nKey.searchFilterAllRoles),
             ('user', L10nKey.shellRoleUser),
             ('assistant', L10nKey.shellRoleAssistant),
           ])
@@ -319,9 +309,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal> {
                     isSelected: i == clampedIndex,
                     use24Hour: use24Hour,
                     onHoverEnter: () {
-                      if (_selectedIndex != i) {
+                      if (_selectedIndex != i)
                         setState(() => _selectedIndex = i);
-                      }
                     },
                     onTap: () => _activateHit(_hits[i]),
                   ),

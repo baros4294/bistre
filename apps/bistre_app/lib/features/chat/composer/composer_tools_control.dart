@@ -177,17 +177,15 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: 6),
             BistreSegmentedControl(
               expand: true,
+              semanticsLabel: l10n.t(L10nKey.chatModeHeading),
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
               options: [
-                BistreSegmentedOption<String>(
-                  value: 'act',
-                  label: l10n.t(L10nKey.modeAct),
-                ),
-                BistreSegmentedOption<String>(
-                  value: 'plan',
-                  label: l10n.t(L10nKey.modePlan),
-                ),
+                for (final (v, k) in const [
+                  ('act', L10nKey.modeAct),
+                  ('plan', L10nKey.modePlan),
+                ])
+                  BistreSegmentedOption<String>(value: v, label: l10n.t(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -282,17 +280,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               EngravedButton(
                 label: l10n.t(L10nKey.settingsAgentChooseFolder),
                 compact: true,
-                onPressed: () {
-                  // A project chat's pick opens Settings; the popover closes first.
-                  if (ctrl.folderProject != null) _popover.hide();
-                  unawaited(
-                    chooseChatFolder(
-                      ctrl,
-                      l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                      add: false,
-                    ),
-                  );
-                },
+                onPressed: () => unawaited(
+                  chooseChatFolder(
+                    ctrl,
+                    l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                    add: false,
+                  ),
+                ),
               ),
             ],
           ),

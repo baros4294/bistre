@@ -274,11 +274,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
               padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
               child: Row(
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.server,
-                    size: 15,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.server, size: 15),
                   const SizedBox(width: 8),
                   Expanded(
                     child: InkText(
@@ -563,11 +559,7 @@ class GroundingSourceRow extends StatelessWidget {
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: citationIndex != null
                 ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
-                : BistreIcon(
-                    BistreUiIcon.globe,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
           ),
           const SizedBox(width: 8),
           Expanded(

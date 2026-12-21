@@ -203,14 +203,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
     if (ctrl.settingsOpen) {
       _lastRootBackAt = null;
-      if (_settingsBackHandler?.call() != true) {
-        ctrl.closeSettings();
-      }
+      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
     final dismissals = <(bool, VoidCallback)>[
       (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
       (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
+      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
+      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
       (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
       (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),

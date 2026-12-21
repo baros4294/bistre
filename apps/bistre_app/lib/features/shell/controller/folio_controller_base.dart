@@ -188,6 +188,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.threadGeneration == threadGen &&
       threadStore.branchGeneration == branchGen;
 
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      session.activeThreadIdsIn(candidateIds);
+
   /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
   void cleanupThreadState(String threadId) {
     session.clearThreadData(threadId);
@@ -249,12 +254,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
 
-  bool get isStreaming {
-    final active = threadStore.activeThread?.id;
-    return active != null &&
-        (session.liveRuns.containsKey(active) ||
-            session.startingRuns.contains(active));
-  }
+  bool get isStreaming =>
+      threadStore.activeThread != null &&
+      isThreadStreaming(threadStore.activeThread!.id);
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
@@ -480,6 +482,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
+
   @override
   void dispose() {
     session.disposed = true;
@@ -487,20 +499,17 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
-    final activeVoiceId = media.liveVoiceSessionId;
-    media.liveVoiceSessionId = null;
-    if (activeVoiceId != null)
+    if (media.liveVoiceSessionId case final activeVoiceId?) {
+      media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    }
     unawaited(flushPendingDeletes());
-    session.dispose();
-    threadStore.dispose();
-    catalog.dispose();
-    media.dispose();
-    prefs.dispose();
+    for (final store in [session, threadStore, catalog, media, prefs])
+      store.dispose();
     super.dispose();
   }
 }

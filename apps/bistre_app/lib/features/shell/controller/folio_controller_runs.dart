@@ -7,6 +7,7 @@ import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
+import 'kv_persistence_helper.dart';
 import 'session_store.dart' show BackgroundTurnBuffer;
 import 'thread_store.dart' show ThreadStore;
 
@@ -145,16 +146,20 @@ mixin FolioRunsMixin on FolioControllerBase {
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
   Future<void> markThreadViewed(String threadId) =>
-      nonFatalVoid('thread_viewed', () async {
+      runNonFatal<void>('thread_viewed', () async {
         final rev = await gateway.threadHistoryRev(threadId);
         await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-      });
+      }, null);
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
-  Future<void> restoreUnreadDone() => nonFatalVoid('unread_restore', () async {
-    final entries = await gateway.listUnreadDoneSummary();
-    if (session.disposed) return;
+  Future<void> restoreUnreadDone() async {
+    final entries = await runNonFatal(
+      'unread_restore',
+      gateway.listUnreadDoneSummary,
+      const <EngineUnreadDoneEntry>[],
+    );
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -165,7 +170,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       }
     }
     if (added) notify(StoreMask.session | StoreMask.sidebarRun);
-  });
+  }
 
   /// Returns whether [threadId]'s live run ended with this event.
   bool onRunFinished(
@@ -234,20 +239,21 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
-  Future<void> restorePendingApprovals() => nonFatalVoid(
-    'pending_approvals',
-    () async {
-      final waiting = await gateway.pendingToolApprovals();
-      if (session.disposed) return;
-      for (final ev in waiting) {
-        if (ev is ToolApprovalRequestedEvent &&
-            session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
-          continue;
-        }
-        handleEngineEvent(ev);
+  Future<void> restorePendingApprovals() async {
+    final waiting = await runNonFatal(
+      'pending_approvals',
+      gateway.pendingToolApprovals,
+      const <BistreEvent>[],
+    );
+    if (session.disposed) return;
+    for (final ev in waiting) {
+      if (ev is ToolApprovalRequestedEvent &&
+          session.isToolActivityTerminal(ev.threadId, ev.runId, ev.callId)) {
+        continue;
       }
-    },
-  );
+      handleEngineEvent(ev);
+    }
+  }
 
   /// The app came back to the foreground.
   Future<void> onAppResumed() async {

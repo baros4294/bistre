@@ -16,8 +16,7 @@ use bistre_protocol::{
     SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
     ToolApprovalDecision, WalletSpendBreakdown, classify_rpc_method, lock_or_recover,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
@@ -610,16 +609,14 @@ impl LocalIpcEngine {
         match self.call_rpc(method, wait, params).await {
             Ok(wire) => Ok(Ok(wire)),
             Err(RpcCallError::NotSent(err)) => self.try_failover().await.map(Err).ok_or(err),
-            Err(RpcCallError::Transport(err)) => {
-                // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
-                if mutability == RpcMutabilityKind::Idempotent {
-                    return self.try_failover().await.map(Err).ok_or(err);
-                }
-                Err(BistreError::with_detail(
-                    DiagnosticKey::RunInterrupted,
-                    "ipc_mutating_rpc_interrupted",
-                ))
+            // Strict `D5-6`: NEVER auto-replay mutating RPCs after transport drop.
+            Err(RpcCallError::Transport(err)) if mutability == RpcMutabilityKind::Idempotent => {
+                self.try_failover().await.map(Err).ok_or(err)
             }
+            Err(RpcCallError::Transport(_)) => Err(BistreError::with_detail(
+                DiagnosticKey::RunInterrupted,
+                "ipc_mutating_rpc_interrupted",
+            )),
             Err(RpcCallError::Remote(err)) => Err(err),
         }
     }

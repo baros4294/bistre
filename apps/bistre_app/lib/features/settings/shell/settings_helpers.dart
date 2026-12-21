@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -16,6 +17,22 @@ export 'settings_master_detail.dart'
 
 const int _kMaxShareCodeBytes = 16 * 1024;
 int _uniqueIdCounter = 0;
+
+/// Builds a [LabIcon] configured from an [EngineProvider]'s icon fields.
+Widget providerLabIcon(
+  EngineProvider? provider, {
+  double size = 16,
+  String? modelId,
+  bool framed = false,
+}) => LabIcon(
+  iconSlug: provider?.iconSlug,
+  customIconPath: provider?.customIconPath,
+  dialect: provider?.dialect,
+  providerName: provider?.name,
+  modelId: modelId,
+  size: size,
+  framed: framed,
+);
 
 /// Disposes a batch of [ChangeNotifier] controllers / focus nodes in `State.dispose`.
 void disposeNotifiers(Iterable<ChangeNotifier> items) {
@@ -257,7 +274,6 @@ class SettingsDirtyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: BistreSpacing.s12),
@@ -286,11 +302,7 @@ class SettingsDirtyBar extends StatelessWidget {
                   label: l10n.t(L10nKey.threadSave),
                   primary: true,
                   compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 13,
-                    color: theme.onAccentWax,
-                  ),
+                  icon: BistreUiIcon.check,
                   onPressed: onSave,
                 ),
               ],

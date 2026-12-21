@@ -45,7 +45,10 @@ class StorageFileManagerRow extends StatelessWidget {
               key: ValueKey('storage_delete_${f.relPath}'),
               icon: BistreUiIcon.trash,
               iconSize: 12,
-              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile),
+              semanticsLabel: l10n.t(
+                L10nKey.settingsStorageDeleteFile,
+                <String, Object?>{'name': f.relPath},
+              ),
               confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
               onConfirmed: () =>
                   unawaited(controller.deleteStorageFile(f.relPath)),

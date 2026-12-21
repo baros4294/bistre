@@ -11,6 +11,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../studio/studio_overview_sections.dart'
+    show goalStatusBadge, goalStatusKey;
 import '../markdown/markdown_folio_view.dart';
 
 /// Tallest side answer above the composer before it scrolls, at 100% text.
@@ -54,25 +56,11 @@ class _GoalStrip extends StatelessWidget {
   final EngineThreadGoal goal;
   final VoidCallback onClear;
 
-  static L10nKey _goalStatusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final completed = goal.completed;
-    final statusBadge = switch (goal.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
     return FolioSurface(
       borderRadius: 11,
       padding: const EdgeInsetsDirectional.fromSTEB(BistreSpacing.s12, 6, 6, 6),
@@ -107,8 +95,8 @@ class _GoalStrip extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       WaxSealBadge(
-                        label: l10n.t(_goalStatusKey(goal.status)),
-                        status: statusBadge,
+                        label: l10n.t(goalStatusKey(goal.status)),
+                        status: goalStatusBadge(goal.status),
                       ),
                     ],
                   ),
@@ -162,11 +150,7 @@ class ComposerQuoteBanner extends StatelessWidget {
             padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
             child: Row(
               children: [
-                BistreIcon(
-                  BistreUiIcon.reply,
-                  size: 13,
-                  color: theme.accentBrass,
-                ),
+                const BistreIcon.accent(BistreUiIcon.reply, size: 13),
                 const SizedBox(width: BistreSpacing.s8),
                 Expanded(
                   child: InkText.caption(
@@ -203,7 +187,7 @@ class _SideAnswerCard extends StatelessWidget {
     String? answer,
   ) => Row(
     children: [
-      BistreIcon(BistreUiIcon.chat, size: 13, color: theme.accentBrass),
+      const BistreIcon.accent(BistreUiIcon.chat, size: 13),
       const SizedBox(width: BistreSpacing.s8),
       Expanded(
         child: InkText(

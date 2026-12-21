@@ -190,10 +190,10 @@ class GlobalSearchHitCard extends StatelessWidget {
         },
         onTap: onTap,
         builder: (_, _, _) => DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: isSelected ? theme.bgSurface : null,
-            borderRadius: BistreRadius.control,
-            border: isSelected ? Border.all(color: theme.borderControl) : null,
+            borderColor: isSelected ? theme.borderControl : null,
+            radius: BistreRadius.control,
           ),
           child: Padding(
             padding: BistreSpacing.xy(10, 8),

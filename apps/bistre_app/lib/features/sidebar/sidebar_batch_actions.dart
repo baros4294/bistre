@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller_base.dart';
+import '../shell/controller/kv_persistence_helper.dart';
 
 /// Atomic multi-thread sidebar actions (bulk move, bulk pin/unpin, bulk delete with 8 s Undo).
 extension SidebarBatchActions on FolioControllerBase {
@@ -82,20 +83,19 @@ extension SidebarBatchActions on FolioControllerBase {
       (token) =>
           unawaited(_commitThreadDeleteBatch(ids, token, single: single)),
     );
+    final activeIds = activeThreadIdsIn(idSet);
     for (final id in ids) {
-      unawaited(
-        gateway
-            .cancelActiveRun(id)
-            .then<void>(
-              (_) {},
-              onError: (Object e) => noteNonFatal(
-                single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
-                e,
-              ),
-            ),
-      );
       cleanupThreadState(id);
       threadStore.openTabIds.remove(id);
+    }
+    if (activeIds.isNotEmpty) {
+      unawaited(
+        cancelActiveRunsBounded(
+          this,
+          activeIds,
+          single ? 'delete_cancel_run' : 'batch_delete_cancel_run',
+        ),
+      );
     }
     threadStore.branchGeneration++;
     final remaining = threadStore.threads
@@ -173,8 +173,7 @@ extension SidebarBatchActions on FolioControllerBase {
         await activateThread(threadStore.threads.first);
       }
       if (session.disposed) return;
-      session.health = await gateway.getHealth();
-      catalog.storageStats = await gateway.getStorageStats();
+      await refreshHealthAndStorageStats(this);
       if (!session.disposed) notify();
     });
   }

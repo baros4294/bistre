@@ -231,11 +231,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           : l10n.t(L10nKey.settingsOtaCheckButton),
       primary: checkIsPrimary,
       compact: true,
-      leading: BistreIcon(
-        BistreUiIcon.download,
-        size: 13,
-        color: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
-      ),
+      icon: BistreUiIcon.download,
+      iconColor: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
       onPressed: ctrl.checkingUpdates
           ? null
           : () => unawaited(_saveFeedAndCheck()),
@@ -432,13 +429,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsOtaTechnicalDetails),
                           compact: true,
-                          leading: BistreIcon(
-                            _showOtaDetails
-                                ? BistreUiIcon.chevronUp
-                                : BistreUiIcon.chevronDown,
-                            size: 12,
-                            color: theme.inkSecondary,
-                          ),
+                          icon: _showOtaDetails
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown,
+                          iconSize: 12,
                           onPressed: () => setState(
                             () => _showOtaDetails = !_showOtaDetails,
                           ),
@@ -610,11 +604,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 trailing: EngravedButton(
                   label: l10n.t(L10nKey.settingsStorageOpenFolder),
                   compact: true,
-                  leading: BistreIcon(
-                    BistreUiIcon.folder,
-                    size: 13,
-                    color: theme.accentBrass,
-                  ),
+                  icon: BistreUiIcon.folder,
+                  iconColor: theme.accentBrass,
                   onPressed: () => unawaited(ctrl.openDataFolder()),
                 ),
                 bottom: ctrl.isDevEnvironment

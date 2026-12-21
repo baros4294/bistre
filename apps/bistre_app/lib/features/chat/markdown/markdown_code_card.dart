@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -48,6 +49,45 @@ class FencedCodeCard extends StatefulWidget {
   @override
   State<FencedCodeCard> createState() => _FencedCodeCardState();
 }
+
+/// Mixin for stateful widgets that briefly show a copied confirmation after copying.
+mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
+  bool copiedFeedback = false;
+  Timer? _copiedFeedbackTimer;
+
+  void flashCopied() {
+    setState(() => copiedFeedback = true);
+    _copiedFeedbackTimer?.cancel();
+    _copiedFeedbackTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => copiedFeedback = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _copiedFeedbackTimer?.cancel();
+    super.dispose();
+  }
+}
+
+/// Framed rounded card shared by markdown tables and Mermaid diagrams.
+Widget buildMarkdownCardFrame(
+  BistreThemeData theme, {
+  required List<Widget> children,
+}) => ClipRRect(
+  borderRadius: BistreRadius.card,
+  child: DecoratedBox(
+    decoration: bistreBox(
+      color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
+      borderColor: theme.borderHairline,
+      radius: BistreRadius.card,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  ),
+);
 
 class _FencedCodeCardState extends State<FencedCodeCard> {
   late bool _folded = widget.startFolded;
@@ -207,11 +247,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                     padding: const EdgeInsetsDirectional.fromSTEB(12, 5, 8, 5),
                     child: Row(
                       children: [
-                        BistreIcon(
-                          BistreUiIcon.code,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
+                        const BistreIcon.accent(BistreUiIcon.code, size: 13),
                         const SizedBox(width: 7),
                         const Expanded(
                           child: RepaintBoundary(child: CodeLangLabel()),

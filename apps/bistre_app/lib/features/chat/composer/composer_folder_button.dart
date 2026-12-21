@@ -2,26 +2,35 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Picks a folder for the open chat: [add] adds one more, otherwise it replaces the folder.
-/// A chat in a project with its own folder works only there, so this opens that project's
-/// settings, where the folder is changed, instead of picking an app folder it never uses.
+/// Picks a folder for the open chat via the native OS folder picker.
+/// In a project chat with its own folder, updates that project's folder path inline;
+/// otherwise [add] appends a workspace folder or replaces the app workspace root.
 Future<void> chooseChatFolder(
   FolioController ctrl,
   String title, {
   required bool add,
 }) async {
-  if (ctrl.folderProject case final project?) {
-    ctrl.openProjectEditor(project.id);
-    return;
-  }
   final picked = await BistreDesktopHost.pickLocalFolder(title: title);
   if (picked == null || picked.isEmpty) return;
+  if (ctrl.folderProject case final project?) {
+    await ctrl.saveProject(
+      EngineProject(
+        id: project.id,
+        name: project.name,
+        folderPath: picked,
+        instructions: project.instructions,
+        createdAtMs: project.createdAtMs,
+      ),
+    );
+    return;
+  }
   if (add) {
     await ctrl.addWorkspaceFolder(picked);
   } else {
@@ -29,8 +38,8 @@ Future<void> chooseChatFolder(
   }
 }
 
-/// The composer's folder button: lit while the chat can read a folder; a pick adds one
-/// more. In a project chat with its own folder it is named for that project's settings.
+/// The composer's folder button: lit while the chat can read a folder; opens the native
+/// OS folder picker inline (updating the project's folder in project chats).
 class ComposerFolderButton extends StatelessWidget {
   const ComposerFolderButton({super.key, required this.controller});
 
@@ -47,7 +56,7 @@ class ComposerFolderButton extends StatelessWidget {
       active: controller.workspaceRootPath.isNotEmpty,
       semanticsLabel: project == null
           ? l10n.t(L10nKey.settingsAgentAddFolder)
-          : l10n.t(L10nKey.sidebarProjectSettings, {'name': project.name}),
+          : l10n.t(L10nKey.settingsProjectsChooseFolder),
       onPressed: () => unawaited(
         chooseChatFolder(
           controller,

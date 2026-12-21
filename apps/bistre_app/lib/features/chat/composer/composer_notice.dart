@@ -161,11 +161,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           label: l10n.t(L10nKey.chatFixCopyDetails),
           semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
           compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.copy,
           onPressed: () => unawaited(_copyFailureDiagnostic(ctrl)),
         ),
     ];

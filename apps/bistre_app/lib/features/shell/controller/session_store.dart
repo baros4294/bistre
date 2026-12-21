@@ -443,6 +443,23 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) {
+    final c = candidateIds is Set<String> ? candidateIds : candidateIds.toSet();
+    if (c.isEmpty) return const <String>[];
+    return <String>{
+      for (final id in liveRuns.keys)
+        if (c.contains(id)) id,
+      for (final id in startingRuns)
+        if (c.contains(id)) id,
+      for (final r in agentRuns)
+        if (r.isActive && c.contains(r.threadId)) r.threadId,
+      for (final t in chatState.backgroundTasks)
+        if (t.status == 'running' && c.contains(t.threadId)) t.threadId,
+    }.toList(growable: false);
+  }
+
   /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
   void clearThreadData(String threadId) {
     markThreadApprovalsResolved(threadId);

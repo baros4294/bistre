@@ -247,7 +247,7 @@ impl StorageHandle {
 
                 let recovered_cron = tx
                     .execute(
-                        "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status = 'started'",
+                        "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')",
                         [],
                     )
                     .map_err(map_sqlite_err)?;
