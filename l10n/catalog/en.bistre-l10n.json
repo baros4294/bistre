@@ -4646,6 +4646,62 @@
       "max_chars": 112,
       "placeholders": {}
     },
+    "quick_ask.attach_clipboard": {
+      "message": "Attach from clipboard",
+      "context": "Floating Quick Ask mini-window button that reads clipboard text, image, or files on click",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.clipboard_empty": {
+      "message": "Nothing to attach from clipboard.",
+      "context": "Floating Quick Ask mini-window notice when the user clicks attach from clipboard and it is empty",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.empty_hint": {
+      "message": "Ask anything. Press Esc to hide.",
+      "context": "Floating Quick Ask mini-window empty state hint",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.open_in_main": {
+      "message": "Open in main window",
+      "context": "Floating Quick Ask mini-window header button to promote the current thread into the full main window",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "quick_ask.pin": {
+      "message": "Pin window",
+      "context": "Floating Quick Ask mini-window toggle button to keep the window open when it loses focus",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.placeholder": {
+      "message": "Ask a quick question...",
+      "context": "Floating Quick Ask mini-window composer input placeholder",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "quick_ask.title": {
+      "message": "Quick Ask",
+      "context": "Title of the floating Quick Ask mini-window",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.unpin": {
+      "message": "Unpin window",
+      "context": "Floating Quick Ask mini-window toggle button to allow auto-hiding when focus leaves",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "Add folder",
       "context": "Add another workspace folder button",
@@ -9457,6 +9513,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "shortcuts.quick_entry_unsupported": {
+      "message": "This desktop session blocks global shortcuts. Use Quick Ask from the system tray.",
+      "context": "Settings > Shortcuts (Linux): shown when the Wayland/X11 session cannot register a global shortcut",
+      "tone": "calm_editorial",
+      "max_chars": 110,
+      "placeholders": {}
+    },
     "shortcuts.record_hint": {
       "message": "Press new shortcut or Esc to cancel",
       "context": "Prompt while recording a custom keyboard shortcut",
@@ -11029,6 +11092,13 @@
     "tray.open": {
       "message": "Open Bistre",
       "context": "Windows system tray icon menu: shows the Bistre window again",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tray.quick_ask": {
+      "message": "Quick Ask",
+      "context": "Desktop system tray icon menu: opens the floating Quick Ask mini-window",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
