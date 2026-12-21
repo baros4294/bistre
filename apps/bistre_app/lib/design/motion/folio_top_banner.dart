@@ -40,9 +40,8 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final msg = InkText(
+    final msg = InkText.compact(
       message,
-      role: InkTextRole.bodyCompact,
       color: theme.inkPrimary,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,

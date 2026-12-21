@@ -56,7 +56,7 @@ class EngineWalletSpendBreakdown {
   static EngineWalletSpendBreakdown fromJson(Map<String, Object?> m) {
     List<T> parseList<T>(String field, T Function(Map<String, Object?>) from) {
       final raw = m[field];
-      if (raw is! List) return <T>[];
+      if (raw is! List) return [];
       return raw
           .whereType<Map<Object?, Object?>>()
           .map((e) => from(e.cast<String, Object?>()))

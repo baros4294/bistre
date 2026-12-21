@@ -91,13 +91,9 @@ class McpServerRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkText(msg, role: InkTextRole.captionMeta, color: theme.statusErr),
+            InkText.caption(msg, color: theme.statusErr),
             if (reason != null && reason.isNotEmpty)
-              InkText(
-                l10n.isolate(reason),
-                role: InkTextRole.captionMeta,
-                color: theme.inkSecondary,
-              ),
+              InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
           ],
         ),
         control: Wrap(
@@ -140,12 +136,7 @@ class McpServerRow extends StatelessWidget {
               children: [
                 InkText(server.name, role: InkTextRole.labelStrong),
                 const SizedBox(height: 2),
-                InkText(
-                  _meta(l10n, server, report),
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(_meta(l10n, server, report), singleLine: true),
               ],
             ),
             control: Wrap(
@@ -154,7 +145,7 @@ class McpServerRow extends StatelessWidget {
               runSpacing: 6,
               children: [
                 BistreSwitch(
-                  key: ValueKey<String>('mcp_enabled_${server.id}'),
+                  key: ValueKey('mcp_enabled_${server.id}'),
                   value: server.enabled,
                   semanticsLabel: server.name,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -184,13 +175,13 @@ class McpServerRow extends StatelessWidget {
           ],
           if (server.transport == 'stdio')
             McpEnvEditor(
-              key: ValueKey<String>('mcp_env_${server.id}'),
+              key: ValueKey('mcp_env_${server.id}'),
               controller: ctrl,
               server: server,
             )
           else
             McpTokenRow(
-              key: ValueKey<String>(server.id),
+              key: ValueKey(server.id),
               controller: ctrl,
               serverId: server.id,
               authMode: server.authMode,

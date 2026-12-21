@@ -8,6 +8,7 @@ mod query_plan_tests;
 mod restore_tests;
 mod schema_v19_tests;
 mod schema_v20_tests;
+mod search_filter_tests;
 mod storage_invariants_tests;
 mod thread_batch_tests;
 mod thread_tests;

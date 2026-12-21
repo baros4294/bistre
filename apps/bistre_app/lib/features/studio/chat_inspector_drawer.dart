@@ -357,9 +357,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         ),
                         const SizedBox(height: 16),
                       ],
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
                         isHeader: true,
                       ),
                       const SizedBox(height: 6),

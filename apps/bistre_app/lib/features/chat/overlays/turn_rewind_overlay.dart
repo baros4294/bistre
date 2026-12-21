@@ -163,15 +163,13 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     padding: EdgeInsetsDirectional.only(bottom: b),
     child: c,
   );
-  Widget _body(String s, Color c, {bool ellip = false}) => InkText(
+  Widget _body(String s, Color c, {bool ellip = false}) => InkText.compact(
     s,
-    role: InkTextRole.bodyCompact,
     color: c,
     maxLines: ellip ? 1 : null,
     overflow: ellip ? TextOverflow.ellipsis : null,
   );
-  Widget _meta(String s, Color c) =>
-      InkText(s, role: InkTextRole.captionMeta, color: c);
+  Widget _meta(String s, Color c) => InkText.caption(s, color: c);
   Widget _btn(String lbl, VoidCallback? fn, {String? key, bool prim = false}) =>
       EngravedButton(
         key: key == null ? null : ValueKey<String>(key),
@@ -353,8 +351,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                   child: InkText(
                     file.filePath,
                     role: InkTextRole.labelStrong,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
                 _meta(l.t(key), color),

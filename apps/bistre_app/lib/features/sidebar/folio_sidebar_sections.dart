@@ -17,12 +17,8 @@ import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
 
 /// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
-Widget sidebarSectionHeader(BistreThemeData theme, String label) => InkText(
-  label,
-  role: InkTextRole.captionMeta,
-  color: theme.inkMuted,
-  isHeader: true,
-);
+Widget sidebarSectionHeader(BistreThemeData theme, String label) =>
+    InkText.caption(label, color: theme.inkMuted, isHeader: true);
 
 /// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
 class SidebarEmptyListState extends StatelessWidget {
@@ -167,9 +163,8 @@ Widget _buildPinnedNodeTile(
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
             const SizedBox(width: 7),
             Expanded(
-              child: InkText(
+              child: InkText.caption(
                 node.content.replaceAll('\n', ' ').trim(),
-                role: InkTextRole.captionMeta,
                 color: theme.inkPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

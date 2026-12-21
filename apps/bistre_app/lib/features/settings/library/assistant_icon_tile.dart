@@ -128,10 +128,7 @@ class AssistantIconPickerRow extends StatelessWidget {
         ],
       ),
       const SizedBox(height: BistreSpacing.s12),
-      InkText(
-        l10n.t(L10nKey.settingsAssistantCustomEmoji),
-        role: InkTextRole.captionMeta,
-      ),
+      InkText.caption(l10n.t(L10nKey.settingsAssistantCustomEmoji)),
       const SizedBox(height: 6),
       ConstrainedBox(
         constraints: BoxConstraints(maxWidth: textScaledWidth(context, 220)),

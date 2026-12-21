@@ -267,11 +267,7 @@ class QuickEntryNoticeText extends StatelessWidget {
           padding: const EdgeInsetsDirectional.only(top: 6),
           child: Semantics(
             liveRegion: true,
-            child: InkText(
-              l10n.t(key),
-              role: InkTextRole.captionMeta,
-              color: theme.statusWarn,
-            ),
+            child: InkText.caption(l10n.t(key), color: theme.statusWarn),
           ),
         );
       },

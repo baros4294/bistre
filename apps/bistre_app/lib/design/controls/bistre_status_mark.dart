@@ -65,19 +65,14 @@ class DiagnosticBannerSurface extends StatelessWidget {
       beginOffset: beginOffset,
       reduceMotionOverride: reduceMotionOverride,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: bistreBox(
           color: theme.bgElevated,
-          borderRadius: BistreRadius.surface,
-          border: Border.all(color: theme.borderHairline),
+          radius: BistreRadius.surface,
+          borderColor: theme.borderHairline,
           boxShadow: theme.cardShadow,
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            BistreSpacing.s12,
-            8,
-            8,
-            8,
-          ),
+          padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
           child: Row(
             children: [
               SizedBox.square(
@@ -99,13 +94,9 @@ class DiagnosticBannerSurface extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(message, role: InkTextRole.bodyCompact),
+                        InkText.compact(message),
                         if (reason case final r? when r.isNotEmpty)
-                          InkText(
-                            r,
-                            role: InkTextRole.captionMeta,
-                            color: theme.inkSecondary,
-                          ),
+                          InkText.caption(r, color: theme.inkSecondary),
                       ],
                     ),
                   ),

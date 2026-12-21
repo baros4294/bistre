@@ -37,7 +37,8 @@ class ProjectsSettingsView extends StatefulWidget {
   State<ProjectsSettingsView> createState() => _ProjectsSettingsViewState();
 }
 
-class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
+class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
+    with SettingsControllerListenerMixin<ProjectsSettingsView> {
   final SettingsTextFields _fields = SettingsTextFields(2);
 
   /// The project shown; `''` while a new one is being written.
@@ -58,10 +59,18 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   String? _followedRequest;
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() => _onControllerChanged();
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
     if (widget.inlineModal) {
       widget.controller.prefs.projectEditorCloseGuard = _handleCloseAttempt;
     }
@@ -71,16 +80,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   @override
   void didUpdateWidget(covariant ProjectsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    rebindListenable(
-      oldWidget.controller,
-      widget.controller,
-      _onControllerChanged,
-    );
-    rebindBackHandler(
-      oldWidget.onRegisterBackHandler,
-      widget.onRegisterBackHandler,
-      _handleMobileBack,
-    );
     _syncFromController();
   }
 
@@ -211,8 +210,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     if (widget.inlineModal) {
       widget.controller.prefs.projectEditorCloseGuard = null;
     }
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
     _fields.dispose();
     super.dispose();
   }

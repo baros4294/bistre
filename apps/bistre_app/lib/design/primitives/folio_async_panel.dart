@@ -63,13 +63,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
           semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
         ),
         const SizedBox(width: BistreSpacing.s8),
-        Expanded(
-          child: InkText(
-            message,
-            role: InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
-          ),
-        ),
+        Expanded(child: InkText.compact(message, color: theme.inkPrimary)),
         if (onRetry case final retry?) ...[
           const SizedBox(width: BistreSpacing.s12),
           EngravedButton(

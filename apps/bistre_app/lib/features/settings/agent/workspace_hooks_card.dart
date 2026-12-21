@@ -27,10 +27,7 @@ class WorkspaceHooksCard extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
-          child: InkText(
-            l10n.t(L10nKey.settingsAgentHooksBody),
-            role: InkTextRole.captionMeta,
-          ),
+          child: InkText.caption(l10n.t(L10nKey.settingsAgentHooksBody)),
         ),
         for (final hook in hooks.hooks)
           BistreSettingRow(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/context_menu.dart';
@@ -75,10 +76,10 @@ Widget buildMarkdownCardFrame(
 }) => ClipRRect(
   borderRadius: BistreRadius.card,
   child: DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: bistreBox(
       color: theme.isDark ? theme.bgCanvas : theme.bgElevated,
-      borderRadius: BistreRadius.card,
-      border: Border.all(color: theme.borderHairline),
+      borderColor: theme.borderHairline,
+      radius: BistreRadius.card,
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,8 +88,7 @@ Widget buildMarkdownCardFrame(
   ),
 );
 
-class _FencedCodeCardState extends State<FencedCodeCard>
-    with CopiedFeedbackMixin {
+class _FencedCodeCardState extends State<FencedCodeCard> {
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
 
@@ -118,7 +118,6 @@ class _FencedCodeCardState extends State<FencedCodeCard>
     } else {
       widget.onCopy?.call();
     }
-    flashCopied();
   }
 
   @override
@@ -180,7 +179,6 @@ class _FencedCodeCardState extends State<FencedCodeCard>
       l10n.currentCatalog,
       wrap,
       _folded,
-      copiedFeedback,
       isSvg,
       _previewSvg,
       overrides,
@@ -199,7 +197,7 @@ class _FencedCodeCardState extends State<FencedCodeCard>
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
       // line-count label and tail chunk without rebuilding menus, buttons, disclosures, or scrollables.
       _cachedShell = ContextMenuRegion(
-        entries: <ContextMenuEntry>[
+        entries: [
           ContextMenuEntry(
             label: l10n.t(L10nKey.chatCodeCopy),
             icon: BistreUiIcon.copy,
@@ -228,10 +226,10 @@ class _FencedCodeCardState extends State<FencedCodeCard>
             ),
         ],
         child: DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: codeSurface,
-            borderRadius: BistreRadius.card,
-            border: Border.all(color: theme.borderHairline),
+            borderColor: theme.borderHairline,
+            radius: BistreRadius.card,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -308,19 +306,15 @@ class _FencedCodeCardState extends State<FencedCodeCard>
                                     widget.language,
                                   ),
                                 ),
-                              BistreIconButton(
-                                icon: copiedFeedback
-                                    ? BistreUiIcon.check
-                                    : BistreUiIcon.copy,
-                                size: 13,
+                              BistreCopyIconButton(
                                 dimension: 26,
-                                color: copiedFeedback
-                                    ? theme.statusOk
-                                    : theme.inkSecondary,
-                                semanticsLabel: copiedFeedback
-                                    ? l10n.t(L10nKey.chatActionCopied)
-                                    : l10n.t(L10nKey.chatCodeCopy),
-                                onPressed: _handleCopy,
+                                color: theme.inkSecondary,
+                                copiedColor: theme.statusOk,
+                                semanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+                                copiedSemanticsLabel: l10n.t(
+                                  L10nKey.chatActionCopied,
+                                ),
+                                onCopy: _handleCopy,
                               ),
                             ],
                           ),

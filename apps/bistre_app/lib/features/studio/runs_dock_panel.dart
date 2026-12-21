@@ -11,6 +11,8 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
+import '../settings/shell/settings_helpers.dart'
+    show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
@@ -29,15 +31,20 @@ class RunsDockPanel extends StatefulWidget {
   State<RunsDockPanel> createState() => _RunsDockPanelState();
 }
 
-class _RunsDockPanelState extends State<RunsDockPanel> {
+class _RunsDockPanelState extends State<RunsDockPanel>
+    with SettingsControllerListenerMixin<RunsDockPanel> {
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
 
   @override
+  Listenable get listenedController => widget.controller;
+  @override
+  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_syncNextRequestForActiveThread);
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -46,16 +53,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
   void didUpdateWidget(covariant RunsDockPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_syncNextRequestForActiveThread);
-      widget.controller.addListener(_syncNextRequestForActiveThread);
       _syncNextRequestForActiveThread();
     }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_syncNextRequestForActiveThread);
-    super.dispose();
   }
 
   void _syncNextRequestForActiveThread() {
@@ -139,20 +138,11 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
       }
     }
 
-    Widget padded(Widget child) => Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 14,
-        vertical: 12,
-      ),
-      child: child,
-    );
+    Widget padded(Widget child) =>
+        Padding(padding: BistreSpacing.xy(14, 12), child: child);
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
-        ? InkText(
-            l10n.t(emptyKey),
-            role: InkTextRole.bodyCompact,
-            color: theme.inkMuted,
-          )
+        ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -198,9 +188,8 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                 Row(
                   children: [
                     Expanded(
-                      child: InkText(
+                      child: InkText.compact(
                         steering[i].content,
-                        role: InkTextRole.bodyCompact,
                         color: theme.inkPrimary,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -271,7 +260,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 8, 10),
+              padding: BistreSpacing.steb(14, 10, 8, 10),
               child: Row(
                 children: [
                   const BistreIcon.accent(BistreUiIcon.server, size: 15),
@@ -354,12 +343,10 @@ class _NextRequestSectionBody extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: InkText(
+              child: InkText.caption(
                 '${req.method} ${req.model}',
-                role: InkTextRole.captionMeta,
                 color: theme.inkSecondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
             ),
             BistreIconButton(
@@ -379,12 +366,7 @@ class _NextRequestSectionBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        InkText(
-          req.url,
-          role: InkTextRole.captionMeta,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
+        InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 240),
@@ -431,14 +413,12 @@ class _KeepAwakeFooter extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: InkText(
+            child: InkText.caption(
               isAwake
                   ? l10n.t(L10nKey.studioPowerActive)
                   : l10n.t(L10nKey.studioPowerGuardTitle),
-              role: InkTextRole.captionMeta,
               color: theme.inkSecondary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              singleLine: true,
             ),
           ),
           if (needsBatteryAction) ...[
@@ -486,11 +466,7 @@ class GroundingSourceRow extends StatelessWidget {
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: citationIndex != null
-                ? InkText(
-                    '[$citationIndex]',
-                    role: InkTextRole.captionMeta,
-                    color: theme.accentBrass,
-                  )
+                ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
                 : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
           ),
           const SizedBox(width: 8),
@@ -508,29 +484,22 @@ class GroundingSourceRow extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: InkText(
-                        source.host,
-                        role: InkTextRole.captionMeta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: InkText.caption(source.host, singleLine: true),
                     ),
                     if (turnNumber != null) ...[
                       const SizedBox(width: 6),
-                      InkText(
+                      InkText.caption(
                         l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
                           'turn': turnNumber,
                         }),
-                        role: InkTextRole.captionMeta,
                       ),
                     ],
                   ],
                 ),
                 if (cited != null && cited.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  InkText(
+                  InkText.compact(
                     cited,
-                    role: InkTextRole.bodyCompact,
                     color: theme.inkSecondary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,

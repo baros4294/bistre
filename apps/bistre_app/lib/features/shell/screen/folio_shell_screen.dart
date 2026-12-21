@@ -8,7 +8,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -22,6 +21,7 @@ import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/chat_tab_strip.dart';
+import '../chrome/inline_find_bar.dart';
 import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
@@ -65,10 +65,34 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   DateTime? _lastRootBackAt;
   bool _isWideViewport = true, _wasInspectorDocked = false;
   bool _hadConfiguredProvider = false;
+  String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
   VoidCallback? _detachQuickAskOpen;
+
+  void _invokeShellAction(String action) {
+    final c = widget.controller;
+    (<String, VoidCallback>{
+      'palette': c.toggleCommandPalette,
+      'new_chat': () => unawaited(c.createNewFolio()),
+      'sidebar': _toggleSidebarAdaptive,
+      'settings': c.openSettings,
+      'shortcuts': () =>
+          c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts'),
+      'find_in_chat': _openSearchAndFocus,
+      'search': _toggleGlobalSearch,
+      'stop_reply': () {
+        if (c.isStreaming) unawaited(c.cancelStreaming());
+      },
+      'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
+      'theme': c.toggleTheme,
+      'layout': c.toggleLayoutMode,
+      'escape': _handleEscape,
+      'next_tab': () => unawaited(c.cycleTab(1)),
+      'prev_tab': () => unawaited(c.cycleTab(-1)),
+    })[action]?.call();
+  }
 
   @override
   void initState() {
@@ -76,39 +100,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _shellActions = <Type, Action<Intent>>{
       _ShellIntent: CallbackAction<_ShellIntent>(
         onInvoke: (intent) {
-          switch (intent.action) {
-            case 'palette':
-              widget.controller.toggleCommandPalette();
-            case 'new_chat':
-              unawaited(widget.controller.createNewFolio());
-            case 'sidebar':
-              _toggleSidebarAdaptive();
-            case 'settings':
-              widget.controller.openSettings();
-            case 'shortcuts':
-              widget.controller.openSettingsAt(
-                SettingsTab.appearance,
-                sectionKey: 'shortcuts',
-              );
-            case 'search':
-              _toggleSearch();
-            case 'stop_reply':
-              if (widget.controller.isStreaming) {
-                unawaited(widget.controller.cancelStreaming());
-              }
-            case 'jump_prompt':
-              widget.controller.openSessionTree(onlyUserPrompts: true);
-            case 'theme':
-              widget.controller.toggleTheme();
-            case 'layout':
-              widget.controller.toggleLayoutMode();
-            case 'escape':
-              _handleEscape();
-            case 'next_tab':
-              unawaited(widget.controller.cycleTab(1));
-            case 'prev_tab':
-              unawaited(widget.controller.cycleTab(-1));
-          }
+          _invokeShellAction(intent.action);
           return null;
         },
       ),
@@ -203,6 +195,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
       (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
+      (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
       (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
       (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
@@ -279,6 +272,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
   }
 
+  void _toggleGlobalSearch() {
+    _globalSearchInitialQuery = '';
+    widget.controller.toggleGlobalSearch();
+  }
+
+  void _openGlobalSearchFromInlineFind() {
+    final ctrl = widget.controller;
+    _globalSearchInitialQuery = _searchController.text.trim();
+    _searchController.clear();
+    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
+    ctrl.openGlobalSearch();
+  }
+
   void _handleEscape() {
     if (AnchoredPopoverRegistry.dismissTop()) return;
     final ctrl = widget.controller;
@@ -306,6 +312,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'sidebar',
       'settings',
       'shortcuts',
+      'find_in_chat',
       'search',
       'theme',
       'layout',
@@ -331,11 +338,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _composerFocus.requestFocus();
   }
 
-  void _handleSelectSearchHit(EngineSearchHit hit) {
-    final ctrl = widget.controller;
-    _searchController.clear();
-    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
-    unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
+  void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
+    _globalSearchInitialQuery = '';
+    _searchController.text = query;
+    _searchController.selection = TextSelection.collapsed(offset: query.length);
+    unawaited(
+      widget.controller.seedInlineFindFromGlobalHit(
+        query: query,
+        threadId: hit.threadId,
+        nodeId: hit.nodeId,
+      ),
+    );
   }
 
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
@@ -401,7 +414,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
         onReplyToPassage: _handleReplyToPassage,
-        onSelectSearchHit: _handleSelectSearchHit,
       ),
     );
     final composerLeaf = RepaintBoundary(
@@ -414,10 +426,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final workspace = ListenableSelector<(bool, bool, bool)>(
       listenable: ctrl.stores.workspace,
       selector: () {
-        final empty =
-            ctrl.visibleBranchNodes.isEmpty &&
-            !ctrl.isStreaming &&
-            ctrl.searchQuery.isEmpty;
+        final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
         final hide = !ctrl.hasConfiguredProvider && empty;
         return (
           empty && !hide && !keyboardOpen && size.height >= 520,
@@ -518,7 +527,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: isWide
-          ? ValueListenableBuilder<bool>(
+          ? ValueListenableBuilder(
               valueListenable: ctrl.sidebarOpenNotifier,
               child: mainArea,
               builder: (context, open, child) => SidebarDock(
@@ -577,7 +586,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           controller: ctrl,
           isWide: isWide,
           canDockInspector: canDockInspector,
-          onTriggerSearch: _openSearchAndFocus,
+          onTriggerFindInChat: _openSearchAndFocus,
+          onTriggerSearch: _toggleGlobalSearch,
+          onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
+          globalSearchInitialQuery: _globalSearchInitialQuery,
         ),
         FolioToastOverlay(controller: ctrl),
       ],
@@ -632,13 +644,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final modelDisplay = ctrl.activeProviderModelDisplay;
     final hasProvider = ctrl.hasConfiguredProvider;
     final activeProv = ctrl.activeProvider;
-    final searchHint = l10n.t(L10nKey.shellSearchPlaceholder);
 
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 8,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -652,7 +660,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               final stackActions =
                   scale >= kHeaderStackTextScale && headerW / scale < 600;
               final modelSubtitle = hasProvider && activeProv != null
-                  ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                  ? l10n.t(L10nKey.shellModelOnProvider, {
                       'model': l10n.isolate(modelDisplay),
                       'provider': l10n.isolate(activeProv.name),
                     })
@@ -701,9 +709,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Flexible(
-                                  child: InkText(
+                                  child: InkText.caption(
                                     modelSubtitle,
-                                    role: InkTextRole.captionMeta,
                                     color: theme.inkSecondary,
                                     maxLines: stackActions || !isWide ? 2 : 1,
                                     overflow: TextOverflow.ellipsis,
@@ -723,7 +730,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ),
                 ),
               ];
-              return ValueListenableBuilder<bool>(
+              return ValueListenableBuilder(
                 valueListenable: ctrl.sidebarOpenNotifier,
                 builder: (context, sidebarOpen, _) {
                   final trailing = ChatHeaderActions(
@@ -770,59 +777,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               child: FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: ListenableBuilder(
-                  listenable: ctrl.search,
-                  builder: (context, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: 180,
-                              maxWidth: (MediaQuery.sizeOf(context).width - 64)
-                                  .clamp(180.0, 420.0),
-                            ),
-                            child: QuillInput(
-                              controller: _searchController,
-                              focusNode: _searchFocus,
-                              placeholder: searchHint,
-                              semanticsLabel: searchHint,
-                              maxLines: 1,
-                              submitOnEnter: false,
-                              onSubmitted: () {},
-                              onChanged: (q) => unawaited(ctrl.updateSearch(q)),
-                            ),
-                          ),
-                          InkChip(
-                            label: l10n.t(L10nKey.chatSearchThreadScope),
-                            tooltip: l10n.t(L10nKey.chatSearchThreadScopeHint),
-                            selected: !ctrl.searchAllThreads,
-                            onSelected: () => ctrl.setSearchAllThreads(false),
-                          ),
-                          InkChip(
-                            label: l10n.t(L10nKey.chatSearchAllScope),
-                            tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
-                            selected: ctrl.searchAllThreads,
-                            onSelected: () => ctrl.setSearchAllThreads(true),
-                          ),
-                          bistreCloseButton(
-                            l10n.t(L10nKey.shellClose),
-                            _toggleSearch,
-                            size: 14,
-                            dimension: 30,
-                          ),
-                        ],
-                      ),
-                      BistreLiveStatus.text(
-                        folioSearchLiveStatusText(ctrl, l10n),
-                        padding: const EdgeInsetsDirectional.only(top: 6),
-                      ),
-                    ],
-                  ),
+                child: InlineFindBar(
+                  controller: ctrl,
+                  textController: _searchController,
+                  focusNode: _searchFocus,
+                  onClose: _toggleSearch,
+                  onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
                 ),
               ),
             ),

@@ -288,7 +288,7 @@ List<T> _jsonObjList<T>(
 ) {
   final raw = m[key];
   if (raw is! List<Object?>) return List<T>.empty();
-  return <T>[
+  return [
     for (final item in raw)
       if (item is Map<String, Object?>) parse(item),
   ];
@@ -305,12 +305,12 @@ class EngineBootSnapshot {
     this.uiPrefsJson,
     this.defaultModelsJson,
     this.activeThreadId,
-    this.activeNodes = const <EngineNode>[],
+    this.activeNodes = const [],
     this.activeHasEarlierNodes = false,
     this.activeThreadSpendMicros,
-    this.activePendingSteering = const <EngineSteeringMessage>[],
+    this.activePendingSteering = const [],
     this.activeContextStartPin,
-    this.activeCheckpoints = const <EngineCheckpoint>[],
+    this.activeCheckpoints = const [],
     this.activeDraft,
     this.eventCursor = 0,
   });
@@ -379,7 +379,7 @@ final class DeltaChunk {
   final String nodeId, textDelta;
 
   static List<DeltaChunk> coalesceFromJson(Object? raw) {
-    if (raw is! List<Object?> || raw.isEmpty) return const <DeltaChunk>[];
+    if (raw is! List<Object?> || raw.isEmpty) return const [];
     final out = <DeltaChunk>[];
     String? openNode;
     final buf = StringBuffer();

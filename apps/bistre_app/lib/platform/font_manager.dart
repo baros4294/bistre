@@ -23,7 +23,7 @@ class LocalFontEntry {
 class BistreFontManager {
   BistreFontManager._();
 
-  static final Map<String, String> _loadedPathToFamily = <String, String>{};
+  static final Map<String, String> _loadedPathToFamily = {};
   static List<LocalFontEntry>? _cachedSystemFonts;
 
   @visibleForTesting
@@ -32,7 +32,7 @@ class BistreFontManager {
   /// Hard ceiling on font file reads so oversized or malicious fonts cannot OOM the UI isolate.
   static const int maxFontFileBytes = 16 * 1024 * 1024;
 
-  static const List<String> _styledBaseHints = <String>[
+  static const List<String> _styledBaseHints = [
     'bold',
     'italic',
     'oblique',
@@ -43,7 +43,7 @@ class BistreFontManager {
     'semib',
   ];
 
-  static const List<String> _monoHints = <String>[
+  static const List<String> _monoHints = [
     'mono',
     'code',
     'consola',

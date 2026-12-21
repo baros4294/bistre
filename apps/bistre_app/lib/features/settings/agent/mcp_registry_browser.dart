@@ -25,7 +25,7 @@ class McpRegistryBrowser extends StatefulWidget {
 class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  final List<EngineMcpRegistryEntry> _entries = <EngineMcpRegistryEntry>[];
+  final List<EngineMcpRegistryEntry> _entries = [];
   String? _cursor;
   bool _loading = false, _failed = false;
 
@@ -95,10 +95,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             onSubmit: () => unawaited(_load(more: false)),
           ),
           const SizedBox(height: BistreSpacing.s4),
-          InkText(
-            l10n.t(L10nKey.settingsAgentMcpRegistryHint),
-            role: InkTextRole.captionMeta,
-          ),
+          InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
           const SizedBox(height: BistreSpacing.s8),
           for (final e in _entries) ...[
             _RegistryRow(
@@ -164,21 +161,15 @@ class _RegistryRow extends StatelessWidget {
                 InkText(s.name, role: InkTextRole.labelStrong),
                 if (entry.description.isNotEmpty) ...[
                   const SizedBox(height: 2),
-                  InkText(
+                  InkText.caption(
                     entry.description,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
                 const SizedBox(height: 2),
-                InkText(
-                  l10n.isolate(target),
-                  role: InkTextRole.captionMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                InkText.caption(l10n.isolate(target), singleLine: true),
               ],
             ),
           ),

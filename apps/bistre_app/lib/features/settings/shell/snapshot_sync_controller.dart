@@ -209,12 +209,9 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
           if (_pendingRestorePath case final restorePath?) ...[
             EngravedButton(
               key: const Key('storage.restore.confirm'),
-              label: l10n.t(
-                L10nKey.settingsStorageRestoreDbConfirm,
-                <String, Object?>{
-                  'name': restorePath.split(RegExp(r'[/\\]')).last,
-                },
-              ),
+              label: l10n.t(L10nKey.settingsStorageRestoreDbConfirm, {
+                'name': restorePath.split(RegExp(r'[/\\]')).last,
+              }),
               compact: true,
               icon: BistreUiIcon.refresh,
               iconColor: theme.statusErr,

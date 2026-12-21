@@ -50,9 +50,9 @@ class DefaultModelSlotRow extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final options = <BistreDropdownOption<String>>[
       if (noneLabel case final none?)
-        BistreDropdownOption<String>(value: '', label: none),
+        BistreDropdownOption(value: '', label: none),
       for (final p in providers)
-        BistreDropdownOption<String>(
+        BistreDropdownOption(
           value: p.id,
           label: p.name,
           leading: LabIcon(iconSlug: p.iconSlug, size: 14),
@@ -65,7 +65,7 @@ class DefaultModelSlotRow extends StatelessWidget {
       label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
       trailing: options.isEmpty
           ? null
-          : BistreDropdown<String>(
+          : BistreDropdown(
               key: dropdownKey,
               semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
               selected: effectiveSelected,
@@ -134,23 +134,19 @@ class ThinkingLevelsChecklist extends StatelessWidget {
     final enabled = !controller.disabledThinkingLevels.contains(stop.$1);
     final label = l10n.t(stop.$2);
     return Padding(
-      key: ValueKey<String>('thinking_level_row_${stop.$1}'),
+      key: ValueKey('thinking_level_row_${stop.$1}'),
       padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
       child: LabelControlLayout(
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkText(
+            InkText.compact(
               label,
-              role: InkTextRole.bodyCompact,
               color: enabled ? theme.inkPrimary : theme.inkMuted,
             ),
             const SizedBox(height: 2),
-            InkText(
-              l10n.t(_descriptionKey(stop.$1)),
-              role: InkTextRole.captionMeta,
-            ),
+            InkText.caption(l10n.t(_descriptionKey(stop.$1))),
           ],
         ),
         control: BistreSwitch(

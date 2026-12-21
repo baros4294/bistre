@@ -335,6 +335,17 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.lastOtaDetail = FolioControllerBase.extractDiagDetail(e);
   }
 
+  Future<void> _runOtaOp(
+    Future<void> Function() body, {
+    bool silent = false,
+  }) async {
+    try {
+      await body();
+    } catch (e) {
+      if (!silent) _recordOtaError(e);
+    }
+  }
+
   Future<void> checkForUpdates({
     String? feedUrlOverride,
     bool background = false,
@@ -343,16 +354,14 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.checkingUpdates = true;
     if (!background) _clearOtaError();
     notify(StoreMask.catalog);
-    try {
-      catalog.updateCheck = await gateway.checkForUpdates(
+    await _runOtaOp(
+      () async => catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
-      );
-    } catch (e) {
-      if (!background) _recordOtaError(e);
-    } finally {
-      catalog.checkingUpdates = false;
-      notify(StoreMask.catalog);
-    }
+      ),
+      silent: background,
+    );
+    catalog.checkingUpdates = false;
+    notify(StoreMask.catalog);
   }
 
   Future<void> stageAvailableUpdate() => _stageUpdateImpl(reinstall: false);
@@ -405,11 +414,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
   /// Loads the staged update left from an earlier session, so Install update survives a
   /// restart.
   Future<void> loadPendingUpdate() async {
-    try {
-      catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion();
-    } catch (e) {
-      _recordOtaError(e);
-    }
+    await _runOtaOp(
+      () async =>
+          catalog.pendingUpdateVersion = await gateway.pendingUpdateVersion(),
+    );
     notify(StoreMask.catalog);
   }
 
@@ -422,7 +430,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     catalog.installingUpdate = true;
     _clearOtaError();
     notify(StoreMask.catalog);
-    try {
+    await _runOtaOp(() async {
       final apk = await gateway.installStagedUpdate();
       if (apk.isEmpty) {
         catalog.pendingUpdateVersion = null;
@@ -430,9 +438,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
       } else if (!await BistreDesktopHost.installUpdate(apk)) {
         throw Exception('diag.ota.install_failed');
       }
-    } catch (e) {
-      _recordOtaError(e);
-    }
+    });
     catalog.installingUpdate = false;
     notify(StoreMask.catalog);
   }

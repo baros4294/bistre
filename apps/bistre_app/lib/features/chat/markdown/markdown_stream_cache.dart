@@ -8,11 +8,10 @@ import 'markdown_streaming_fast_paths.dart';
 
 /// Bounded LRU and prefix-freeze streaming parse cache shared by `MarkdownFolioView`.
 abstract final class MarkdownStreamCache {
-  static final List<_OpenFenceMemo> _openFenceMemos = <_OpenFenceMemo>[];
-  static final List<ProseStreamMemo> _proseStreamMemos = <ProseStreamMemo>[];
-  static final List<_RopeStreamMemo> _ropeStreamMemos = <_RopeStreamMemo>[];
-  static final Map<String, ParsedMarkdownDoc> _parsedBlocks =
-      <String, ParsedMarkdownDoc>{};
+  static final List<_OpenFenceMemo> _openFenceMemos = [];
+  static final List<ProseStreamMemo> _proseStreamMemos = [];
+  static final List<_RopeStreamMemo> _ropeStreamMemos = [];
+  static final Map<String, ParsedMarkdownDoc> _parsedBlocks = {};
 
   static const int _kParsedCacheEntries = 96;
   static const int parseCacheMaxChars = 1024 * 1024;
@@ -136,7 +135,6 @@ abstract final class MarkdownStreamCache {
     prev.direction,
     prev.hasMath,
   );
-
   static int _detectRopeOpenFenceStart(
     LiveTextRope rope,
     List<MdBlock> blocks,

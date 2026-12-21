@@ -144,11 +144,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.all(14),
-      child: InkText(
-        emptyLabel,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkSecondary,
-      ),
+      child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,8 +231,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 child: InkText(
                   cp.filePath,
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
               ),
             ],
@@ -247,16 +242,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             runSpacing: 2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              InkText(
+              InkText.caption(
                 l10n.t(
                   isCreated
                       ? L10nKey.studioFilesMade
                       : L10nKey.studioFilesEdited,
                 ),
-                role: InkTextRole.captionMeta,
                 color: accent,
               ),
-              if (meta.isNotEmpty) InkText(meta, role: InkTextRole.captionMeta),
+              if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
           const SizedBox(height: 8),
@@ -327,10 +321,9 @@ class _ChatFileRow extends StatelessWidget {
                 InkText(
                   middleEllipsis(file.name, max: 40),
                   role: InkTextRole.labelStrong,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  singleLine: true,
                 ),
-                InkText(
+                InkText.caption(
                   l10n.joinMeta(<String>[
                     l10n.t(
                       file.fromUser
@@ -339,7 +332,6 @@ class _ChatFileRow extends StatelessWidget {
                     ),
                     if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
                   ]),
-                  role: InkTextRole.captionMeta,
                 ),
               ],
             ),

@@ -121,9 +121,8 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               Row(
                 children: [
                   Expanded(
-                    child: InkText(
+                    child: InkText.compact(
                       l10n.t(L10nKey.settingsAppearanceAutoContrast),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkPrimary,
                     ),
                   ),
@@ -161,10 +160,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                     top: BistreSpacing.s8,
                     bottom: BistreSpacing.s4,
                   ),
-                  child: InkText(
-                    l10n.t(titleKey),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  child: InkText.caption(l10n.t(titleKey)),
                 ),
                 for (final token in tokens)
                   _buildTokenRow(theme, l10n, overrides, token),
@@ -234,17 +230,15 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: InkText(
+                            child: InkText.compact(
                               l10n.t(labelKey),
-                              role: InkTextRole.bodyCompact,
                               color: theme.inkPrimary,
                             ),
                           ),
                           Directionality(
                             textDirection: TextDirection.ltr,
-                            child: InkText(
+                            child: InkText.caption(
                               hexLabel,
-                              role: InkTextRole.captionMeta,
                               color: isOverridden
                                   ? theme.accentWax
                                   : theme.inkMuted,

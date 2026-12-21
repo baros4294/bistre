@@ -229,7 +229,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                                     : preset.$2,
                                 tooltip: l10n.t(
                                   L10nKey.settingsBudgetQuickCapHint,
-                                  <String, Object?>{
+                                  {
                                     'amount': rtl
                                         ? l10n.isolateLtr(preset.$2)
                                         : preset.$2,
@@ -325,11 +325,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
-                SettingsDropdownRow<String>(
+                SettingsDropdownRow(
                   anchorKey: 'trust.preset',
-                  dropdownKey: const ValueKey<String>(
-                    'safety_tool_access_dropdown',
-                  ),
+                  dropdownKey: const ValueKey('safety_tool_access_dropdown'),
                   label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
                   description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
                   selected: normalizeTrustPreset(s.trustPreset),

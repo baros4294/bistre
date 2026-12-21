@@ -65,7 +65,7 @@ Widget _buildSectionHeading(
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
     if (subtitle != null && subtitle.isNotEmpty) ...[
       const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
+      InkText.caption(subtitle, color: theme.inkMuted),
     ],
   ],
 );
@@ -205,14 +205,10 @@ class BistreSettingRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkText(label, role: InkTextRole.bodyCompact, color: theme.inkPrimary),
+        InkText.compact(label, color: theme.inkPrimary),
         if (description != null && description!.isNotEmpty) ...[
           const SizedBox(height: 2),
-          InkText(
-            description!,
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
+          InkText.caption(description!, color: theme.inkMuted),
         ],
       ],
     );
@@ -270,12 +266,10 @@ class BistreStatusNote extends StatelessWidget {
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
         Flexible(
-          child: InkText(
+          child: InkText.caption(
             label,
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            singleLine: true,
           ),
         ),
       ],

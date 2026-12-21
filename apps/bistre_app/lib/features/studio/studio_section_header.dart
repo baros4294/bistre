@@ -21,11 +21,7 @@ Widget _studioCountBadge(
       horizontal: horizontalPad,
       vertical: 1,
     ),
-    child: InkText(
-      '$count',
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-    ),
+    child: InkText.caption('$count', color: theme.inkSecondary),
   ),
 );
 
@@ -33,12 +29,7 @@ Widget _studioCountBadge(
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(
-          title,
-          role: InkTextRole.captionMeta,
-          color: theme.inkMuted,
-          isHeader: true,
-        ),
+        InkText.caption(title, color: theme.inkMuted, isHeader: true),
         const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],
@@ -87,8 +78,7 @@ class CollapsibleStudioSection extends StatelessWidget {
                     title,
                     role: InkTextRole.labelStrong,
                     color: theme.inkPrimary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                     isHeader: true,
                   ),
                 ),

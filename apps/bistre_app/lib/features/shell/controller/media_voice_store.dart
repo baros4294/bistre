@@ -29,7 +29,7 @@ class MediaVoiceStore extends ChangeNotifier {
       (threadId == null || threadId.isEmpty) ? _kFallbackThreadKey : threadId;
 
   List<ComposerAttachment> attachmentsFor(String? threadId) =>
-      attachmentsByThread[_keyOf(threadId)] ?? const <ComposerAttachment>[];
+      attachmentsByThread[_keyOf(threadId)] ?? const [];
 
   void addAttachmentFor(
     String? threadId,
@@ -38,7 +38,7 @@ class MediaVoiceStore extends ChangeNotifier {
     required int maxImages,
   }) {
     final key = _keyOf(threadId);
-    final current = attachmentsByThread[key] ?? const <ComposerAttachment>[];
+    final current = attachmentsByThread[key] ?? const [];
     if (current.length >= maxAttachments) return;
     if (item.isImage && current.where((a) => a.isImage).length >= maxImages) {
       final trimmed = List<ComposerAttachment>.of(current);

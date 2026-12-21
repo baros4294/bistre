@@ -36,12 +36,12 @@ final class _JoinedSpanList extends ListBase<MdSpanBlock> {
 class IncrementalMarkdownParser {
   final MdParserCaches caches = MdParserCaches();
   List<MdSpanBlock> _frozenBlocks = <MdSpanBlock>[];
-  List<MdSpanBlock> _lastAllBlocks = const <MdSpanBlock>[];
+  List<MdSpanBlock> _lastAllBlocks = const [];
   int _frozenOffset = 0;
   Map<String, MdLinkDef> _frozenRefs = const <String, MdLinkDef>{};
   Map<String, MdLinkDef> _refs = const <String, MdLinkDef>{};
   String? _fullText;
-  final List<String> _frozenChunks = <String>[];
+  final List<String> _frozenChunks = [];
   final StringBuffer _tailBuf = StringBuffer();
   Object? _streamId;
   int _streamVersion = -1;

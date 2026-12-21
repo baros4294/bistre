@@ -176,10 +176,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       ShortcutRefusal.needsModifier => l10n.t(L10nKey.shortcutsNeedsModifier),
       null when quickEntry && bareKey => l10n.t(L10nKey.shortcutsNeedsModifier),
       ShortcutRefusal.editing => l10n.t(L10nKey.shortcutsKeptForEditing),
-      null when takenBy != null => l10n.t(
-        L10nKey.shortcutsTaken,
-        <String, Object?>{'action': l10n.t(takenBy)},
-      ),
+      null when takenBy != null => l10n.t(L10nKey.shortcutsTaken, {
+        'action': l10n.t(takenBy),
+      }),
       null => null,
     };
     if (refusal != null || combo == null) {
@@ -274,7 +273,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               children: [
                 for (final spec in ShortcutActionSpec.defaults)
                   _ShortcutRow(
-                    key: ValueKey<String>('shortcut_row_${spec.id}'),
+                    key: ValueKey('shortcut_row_${spec.id}'),
                     label: l10n.t(spec.labelKey),
                     combo: ctrl.shortcutFor(spec.id),
                     recording: _recordingActionId == spec.id,
@@ -283,11 +282,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     onTap: () => _startRecording(spec.id),
                   ),
                 Padding(
-                  key: const ValueKey<String>('shortcut_row_escape'),
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: BistreSpacing.s16,
-                    vertical: 14,
-                  ),
+                  key: const ValueKey('shortcut_row_escape'),
+                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
                   // The muted row says why it cannot be recorded.
                   child: _pairLayout(
                     stacked: stackAll,
@@ -295,15 +291,11 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkText(
+                        InkText.compact(
                           l10n.t(L10nKey.shortcutEscape),
-                          role: InkTextRole.bodyCompact,
                           color: theme.inkSecondary,
                         ),
-                        InkText(
-                          l10n.t(L10nKey.shortcutsEscapeFixed),
-                          role: InkTextRole.captionMeta,
-                        ),
+                        InkText.caption(l10n.t(L10nKey.shortcutsEscapeFixed)),
                       ],
                     ),
                     trailing: const _KeycapStrip(combo: _kEscCombo),
@@ -370,7 +362,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               onTap: () => _startRecording(_kQuickEntryId),
             ),
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(
+              padding: BistreSpacing.steb(
                 BistreSpacing.s16,
                 0,
                 BistreSpacing.s16,
@@ -379,10 +371,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  InkText(
-                    l10n.t(L10nKey.shortcutsQuickEntryHint),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
                   QuickEntryNoticeText(combo: combo),
                   if (combo.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -433,11 +422,7 @@ class _ShortcutRow extends StatelessWidget {
     }
     return ExcludeSemantics(
       child: combo.isEmpty
-          ? InkText(
-              emptyLabel,
-              role: InkTextRole.captionMeta,
-              color: theme.inkMuted,
-            )
+          ? InkText.caption(emptyLabel, color: theme.inkMuted)
           : _KeycapStrip(combo: combo),
     );
   }
@@ -455,18 +440,11 @@ class _ShortcutRow extends StatelessWidget {
       builder: (_, hovered) => ColoredBox(
         color: recording || hovered ? theme.hoverTint : theme.bgElevated,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s16,
-            vertical: 13,
-          ),
+          padding: BistreSpacing.xy(BistreSpacing.s16, 13),
           child: _ShortcutsSettingsViewState._pairLayout(
             stacked: stacked,
             leading: ExcludeSemantics(
-              child: InkText(
-                label,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkPrimary,
-              ),
+              child: InkText.compact(label, color: theme.inkPrimary),
             ),
             trailing: _buildStatus(theme),
             flexTrailing: recording,
@@ -498,10 +476,10 @@ class _KeycapStrip extends StatelessWidget {
         children: [
           for (final key in combo.split('+'))
             DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: theme.bgSurface,
-                borderRadius: BistreRadius.chip,
-                border: Border.all(color: theme.borderHairline),
+                borderColor: theme.borderHairline,
+                radius: BistreRadius.chip,
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(8, 3, 8, 3),

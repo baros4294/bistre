@@ -609,7 +609,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 
   static const double _tilePadH = 9.0, _tileGap = 2.0;
   static const int _kMaxWidthCacheEntries = 64;
-  static final Map<Object, double> _widthCache = <Object, double>{};
+  static final Map<Object, double> _widthCache = {};
 
   double _measureTileWidth(
     BistreSegmentedOption<T> opt,
@@ -705,10 +705,10 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                   );
 
             return DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: bistreBox(
                 color: theme.bgSurface,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: theme.borderControl),
+                borderColor: theme.borderControl,
+                radius: BorderRadius.circular(9),
               ),
               child: Padding(
                 padding: const EdgeInsetsDirectional.all(3),
@@ -809,10 +809,7 @@ class _SegmentTile<T> extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 32),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 9,
-              vertical: 6,
-            ),
+            padding: BistreSpacing.xy(9, 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -822,13 +819,11 @@ class _SegmentTile<T> extends StatelessWidget {
                   const SizedBox(width: 5),
                 ],
                 Flexible(
-                  child: InkText(
+                  child: InkText.caption(
                     option.label,
-                    role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    singleLine: true,
                   ),
                 ),
               ],

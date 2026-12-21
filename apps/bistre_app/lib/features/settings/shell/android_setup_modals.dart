@@ -142,17 +142,15 @@ class _AndroidPhoneUseSetupModal extends StatelessWidget {
           maxWidthCap: 460,
           maxHeightFactor: 0.82,
           body: [
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             if (showRestrictedNote) ...[
               const SizedBox(height: BistreSpacing.s12),
               FolioSurface(
-                child: InkText(
+                child: InkText.caption(
                   l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
-                  role: InkTextRole.captionMeta,
                   color: theme.inkSecondary,
                 ),
               ),
@@ -251,20 +249,13 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
               ),
             ),
             const SizedBox(height: BistreSpacing.s12),
-            InkText(
+            InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
-              role: InkTextRole.bodyCompact,
               color: theme.inkSecondary,
             ),
             if (note case (final key, final color)) ...[
               const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText(
-                  l10n.t(key),
-                  role: InkTextRole.captionMeta,
-                  color: color,
-                ),
-              ),
+              FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
             ],
             const SizedBox(height: BistreSpacing.s12),
             FolioSurface(

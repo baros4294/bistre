@@ -200,9 +200,8 @@ class _ChatTab extends StatelessWidget {
                               child: ExcludeSemantics(
                                 child: OwnDirection(
                                   text: thread.title,
-                                  child: InkText(
+                                  child: InkText.caption(
                                     thread.title,
-                                    role: InkTextRole.captionMeta,
                                     color: selected
                                         ? theme.inkPrimary
                                         : theme.inkSecondary,

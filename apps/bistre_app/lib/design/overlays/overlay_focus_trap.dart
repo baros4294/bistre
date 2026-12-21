@@ -22,7 +22,7 @@ final class KeyedFocusNodes {
   KeyedFocusNodes(this.debugPrefix);
 
   final String debugPrefix;
-  final Map<String, FocusNode> _nodes = <String, FocusNode>{};
+  final Map<String, FocusNode> _nodes = {};
 
   FocusNode nodeFor(String id) =>
       _nodes.putIfAbsent(id, () => FocusNode(debugLabel: '${debugPrefix}_$id'));

@@ -183,7 +183,7 @@ class SettingsLabeledInput extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(label, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText.caption(label, color: theme.inkMuted),
         const SizedBox(height: 4),
         QuillInput(
           key: inputKey,
@@ -223,7 +223,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.submitOnEnter = false,
     this.responsive = false,
     this.narrowMaxLines = 1,
-    this.extraActions = const <Widget>[],
+    this.extraActions = const [],
   });
 
   final TextEditingController controller;
@@ -335,9 +335,7 @@ class SettingsNoticeBox extends StatelessWidget {
         ),
         child: Padding(
           padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-          child:
-              child ??
-              InkText(message!, role: InkTextRole.captionMeta, color: accent),
+          child: child ?? InkText.caption(message!, color: accent),
         ),
       ),
     );
