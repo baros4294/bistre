@@ -37,13 +37,10 @@ use bistre_core::daemon_launch::WriterLock;
 use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRole, SystemPowerEvent, ThreadMode,
-    ensure_private_dir,
-};
+use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
 use housekeeping::spawn_idle_and_cron_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 #[derive(Default)]
 struct DaemonCli {
@@ -310,7 +307,7 @@ async fn spawn_resident_tasks(
     cli: &DaemonCli,
     engine: &Arc<InProcessEngine>,
     endpoint: &str,
-    shutdown_notify: &Arc<Notify>,
+    shutdown_tx: &Arc<watch::Sender<bool>>,
 ) -> ResidentTasks {
     let apps = Arc::new(AttachedApps::default());
     // Bind local IPC FIRST so cold-starting apps connect immediately before background tasks run.
@@ -318,7 +315,7 @@ async fn spawn_resident_tasks(
         Arc::clone(engine),
         endpoint.to_owned(),
         Arc::clone(&apps),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
     );
     if ipc_ready_rx.await.is_err() {
         tracing::debug!("IPC listener exited before signaling readiness");
@@ -332,13 +329,13 @@ async fn spawn_resident_tasks(
     let power_task = spawn_power_event_task(Arc::clone(engine));
     let tray_active = Arc::new(AtomicBool::new(false));
     #[cfg(target_os = "linux")]
-    let tray_stop = Arc::new(Notify::new());
+    let tray_stop = Arc::new(tokio::sync::Notify::new());
     #[cfg(target_os = "linux")]
     let tray_task = tray_linux::spawn_linux_tray_task(
         bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
         Arc::clone(engine),
         Arc::clone(&apps),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
         Arc::clone(&tray_stop),
         Arc::clone(&tray_active),
     );
@@ -351,7 +348,7 @@ async fn spawn_resident_tasks(
     let idle_task = spawn_idle_and_cron_task(
         Arc::clone(engine),
         cli.data_dir.clone(),
-        Arc::clone(shutdown_notify),
+        Arc::clone(shutdown_tx),
         apps,
         cli.active_scoped,
         tray_active,
@@ -380,14 +377,17 @@ async fn run_resident_daemon(
     lock: WriterLock,
     engine: Arc<InProcessEngine>,
 ) -> ExitCode {
-    let shutdown_notify = Arc::new(Notify::new());
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_notify).await;
+    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await;
     #[cfg(windows)]
     let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
     #[cfg(windows)]
+    let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    #[cfg(windows)]
     let _win32_session =
-        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_notify));
+        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_tx), drain_done_rx);
 
     tracing::info!(
         data_dir = %cli.data_dir.display(),
@@ -396,11 +396,18 @@ async fn run_resident_daemon(
         "bistre-daemon ready"
     );
 
+    let latched_shutdown = async {
+        while !*shutdown_rx.borrow_and_update() {
+            if shutdown_rx.changed().await.is_err() {
+                break;
+            }
+        }
+    };
     tokio::select! {
         () = wait_for_os_shutdown_signal() => {
             tracing::info!("shutdown signal received; draining IPC, engine, and WAL");
         }
-        () = shutdown_notify.notified() => {
+        () = latched_shutdown => {
             tracing::info!("graceful daemon shutdown requested");
         }
     }
@@ -413,6 +420,10 @@ async fn run_resident_daemon(
         tasks,
     )
     .await;
+    #[cfg(windows)]
+    if drain_done_tx.try_send(()).is_err() {
+        tracing::debug!("win32 session watcher already exited before drain ack");
+    }
     ExitCode::SUCCESS
 }
 
@@ -422,7 +433,7 @@ struct ResidentTasks {
     idle_task: tokio::task::JoinHandle<()>,
     power_task: tokio::task::JoinHandle<()>,
     #[cfg(target_os = "linux")]
-    tray_stop: Arc<Notify>,
+    tray_stop: Arc<tokio::sync::Notify>,
     #[cfg(target_os = "linux")]
     linux_tasks: [(&'static str, tokio::task::JoinHandle<()>); 3],
 }
@@ -485,28 +496,4 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     }
 }
 
-fn default_data_dir() -> BistreResult<PathBuf> {
-    let env_path = |key: &str| {
-        std::env::var_os(key)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    #[cfg(windows)]
-    if let Some(dir) = env_path("LOCALAPPDATA")
-        .map(|p| p.join("Bistre").join("data"))
-        .or_else(|| env_path("USERPROFILE").map(|p| p.join("AppData\\Local\\Bistre\\data")))
-    {
-        return Ok(dir);
-    }
-    #[cfg(not(windows))]
-    if let Some(dir) = env_path("XDG_DATA_HOME")
-        .map(|p| p.join("bistre"))
-        .or_else(|| env_path("HOME").map(|p| p.join(".local/share/bistre")))
-    {
-        return Ok(dir);
-    }
-    Err(BistreError::with_detail(
-        DiagnosticKey::InvalidInput,
-        "daemon_data_dir_unresolved",
-    ))
-}
+use housekeeping::default_data_dir;

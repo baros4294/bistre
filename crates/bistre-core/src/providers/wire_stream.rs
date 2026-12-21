@@ -383,7 +383,9 @@ impl StreamState {
     /// (`output_item.done` / `content_block_stop`), so `chat_calls_by_index` promotes ONLY on a
     /// clean terminal finish with valid JSON arguments; interrupted streams drop partial calls.
     pub fn finalize(&mut self, dialect: ProviderDialect) {
-        self.out.grounding = core::mem::take(&mut self.grounding).into_sources();
+        self.out
+            .grounding
+            .extend(core::mem::take(&mut self.grounding).into_sources());
         if dialect == ProviderDialect::Anthropic
             && self.anthropic_message_stop_seen
             && !self.anthropic_message_delta_seen
@@ -458,7 +460,7 @@ impl StreamState {
                 "reply media over the bound left out"
             );
         }
-        self.out.media = media.finish();
+        self.out.media.extend(media.finish());
         let details = core::mem::take(&mut self.reasoning_details).finish();
         if !details.is_empty() {
             self.out
@@ -637,6 +639,35 @@ impl StreamState {
         }
     }
 
+    fn capture_openai_reasoning_item(&mut self, item: &Value) {
+        let Some(enc) = item
+            .get("encrypted_content")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        if self.out.reasoning_blocks.iter().any(|b| {
+            matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
+                if (!id.is_empty() && existing == id) || encrypted_content == enc)
+        }) {
+            return;
+        }
+        let summary = item
+            .get("summary")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        self.out
+            .reasoning_blocks
+            .push(ReasoningBlock::OpenAiReasoning {
+                id: id.to_owned(),
+                summary,
+                encrypted_content: enc.to_owned(),
+            });
+    }
+
     fn capture_openai_output_item(
         &mut self,
         item: &Value,
@@ -644,39 +675,7 @@ impl StreamState {
         from_completed: bool,
     ) {
         match item.get("type").and_then(Value::as_str) {
-            Some("reasoning") => {
-                let enc = item
-                    .get("encrypted_content")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                if enc.is_empty() {
-                    return;
-                }
-                let id = item
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                if self.out.reasoning_blocks.iter().any(|b| {
-                    matches!(b, ReasoningBlock::OpenAiReasoning { id: existing, encrypted_content, .. }
-                        if (!id.is_empty() && existing == &id) || encrypted_content == &enc)
-                }) {
-                    return;
-                }
-                let summary = item
-                    .get("summary")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::OpenAiReasoning {
-                        id,
-                        summary,
-                        encrypted_content: enc,
-                    });
-            }
+            Some("reasoning") => self.capture_openai_reasoning_item(item),
             Some("function_call") => {
                 if let Some(status) = item.get("status").and_then(Value::as_str)
                     && status != "completed"
