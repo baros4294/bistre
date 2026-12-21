@@ -3,6 +3,7 @@ package dev.bistre.bistre_app
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.PendingIntent
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import android.util.Log
 import android.view.DragEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -336,6 +338,42 @@ class MainActivity : FlutterFragmentActivity() {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         }
         runCatching { startActivity(intent) }
+    }
+
+    internal fun showCompletionNotification(title: String, body: String, playSound: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        val nm = NotificationManagerCompat.from(this)
+        if (!nm.areNotificationsEnabled()) return false
+        BistreAgentService.ensureCompletionChannel(this)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPending = PendingIntent.getActivity(
+            this,
+            BistreAgentService.COMPLETION_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(this, BistreAgentService.COMPLETION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_bistre)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setSilent(!playSound)
+            .setContentIntent(contentPending)
+        return runCatching {
+            nm.notify(BistreAgentService.COMPLETION_NOTIFICATION_ID, builder.build())
+            true
+        }.getOrElse { err ->
+            Log.w("Bistre", "showCompletionNotification failed: ${err.message}")
+            false
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -667,6 +705,12 @@ class MainActivity : FlutterFragmentActivity() {
                     completePendingTts(true)
                     audioPlayer.stop()
                     result.success(true)
+                }
+                "showNotification" -> {
+                    val title = call.argument<String>("title")?.trim()?.ifEmpty { "Bistre" } ?: "Bistre"
+                    val body = call.argument<String>("body").orEmpty()
+                    val playSound = call.argument<Boolean>("playSound") ?: true
+                    result.success(showCompletionNotification(title, body, playSound))
                 }
                 else -> result.notImplemented()
             }

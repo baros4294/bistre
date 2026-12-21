@@ -315,12 +315,12 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    prefs.pendingQuietSettings = null;
     await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
       await flushPendingDeletes();
       await persistCurrentWindowBounds();
+      final unsaved = prefs.pendingQuietSettings;
+      prefs.pendingQuietSettings = null;
       final pendingSave = prefs.settingsSaveChain;
       if (pendingSave != null) await pendingSave;
       if (unsaved != null) await gateway.saveSettings(unsaved);
