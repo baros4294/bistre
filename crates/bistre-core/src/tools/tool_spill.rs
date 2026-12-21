@@ -9,7 +9,6 @@ use std::path::Path;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
@@ -233,43 +232,4 @@ fn stream_blob_line_window(
         line_no
     };
     Ok((body, display_to, reached_eof, stopped_at))
-}
-
-/// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
-pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
-    let raw = args.get(key).and_then(Value::as_u64)?;
-    match usize::try_from(raw) {
-        Ok(n) => Some(n),
-        Err(err) => {
-            tracing::debug!(key, %err, "integer argument out of usize range");
-            None
-        }
-    }
-}
-
-/// Returns `true` when `args["path"]` targets a spilled `blob:<filename>` handle.
-pub(crate) fn is_blob_path(args: &Value) -> bool {
-    args.get("path")
-        .and_then(Value::as_str)
-        .is_some_and(|p| p.trim().starts_with("blob:"))
-}
-
-/// Dispatches a `read` tool call targeting a thread-scoped `blob:<filename>` handle.
-pub(crate) async fn dispatch_blob_read(
-    data_dir: &Path,
-    thread_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let blob_name = args
-        .get("path")
-        .and_then(Value::as_str)
-        .and_then(|p| p.trim().strip_prefix("blob:"))
-        .unwrap_or("")
-        .to_owned();
-    let start = opt_usize(args, "start_line");
-    let end = opt_usize(args, "end_line");
-    let data_dir = data_dir.to_path_buf();
-    let tid = thread_id.to_owned();
-    crate::off_worker::blocking(move || read_thread_blob(&data_dir, &tid, &blob_name, start, end))
-        .await
 }

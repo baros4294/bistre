@@ -661,7 +661,7 @@ async fn dispatch_single_tool(
             let query = args.get("query").and_then(Value::as_str).ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_query")
             })?;
-            let max_results = crate::tool_spill::opt_usize(args, "max_results").unwrap_or(5);
+            let max_results = crate::agent_context::opt_usize(args, "max_results").unwrap_or(5);
             let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
             })?;
@@ -708,11 +708,24 @@ async fn dispatch_single_tool(
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
-        "read" if crate::tool_spill::is_blob_path(args) => {
-            crate::tool_spill::dispatch_blob_read(&services.data_dir, thread_id, args).await
-        }
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
         | "fs_multi_edit" | "fs_move" | "fs_delete" => {
+            if tool_name == "read"
+                && let Some(blob_name) = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(|p| p.trim().strip_prefix("blob:"))
+                    .map(str::to_owned)
+            {
+                let start = crate::agent_context::opt_usize(args, "start_line");
+                let end = crate::agent_context::opt_usize(args, "end_line");
+                let data_dir = services.data_dir.clone();
+                let tid = thread_id.to_owned();
+                return crate::off_worker::blocking(move || {
+                    crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
+                })
+                .await;
+            }
             let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
             })?;

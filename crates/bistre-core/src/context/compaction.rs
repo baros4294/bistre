@@ -414,9 +414,25 @@ pub(crate) fn create_reversible_compaction(
     custom_summary_text: Option<&str>,
 ) -> BistreResult<NodeRecord> {
     let (pin_id, regular) = prepare_compactable_slice(storage, thread_id, branch)?;
-    let Some((to_compact, [first_kept, ..])) =
-        turn_groups::split_branch_by_turns(&regular, keep_recent_turns)
-            .and_then(|idx| regular.split_at_checked(idx))
+    let groups = partition_atomic_turn_groups(&regular);
+    let min_keep = keep_recent_turns.max(2);
+    let mut kept_nodes = 0_usize;
+    let mut split_group = groups.len();
+    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
+        if kept_nodes >= min_keep {
+            break;
+        }
+        kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
+        split_group = g_idx;
+    }
+    let split_idx = if split_group > 0 {
+        groups.get(split_group).map_or(0, |&(s, _)| s)
+    } else {
+        0
+    };
+    let Some((to_compact, [first_kept, ..])) = (split_idx > 0)
+        .then(|| regular.split_at_checked(split_idx))
+        .flatten()
     else {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,

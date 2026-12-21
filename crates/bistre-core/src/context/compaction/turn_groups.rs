@@ -229,26 +229,3 @@ pub(crate) fn split_branch_with_policy(
         .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
         .filter(|&idx| idx > 0 && idx < regular.len())
 }
-
-/// Finds the atomic-group split index in `regular` keeping at least `keep_recent_turns.max(2)`
-/// tail nodes without splitting an assistant tool-call turn from its tool results.
-#[must_use]
-pub(crate) fn split_branch_by_turns(
-    regular: &[&NodeRecord],
-    keep_recent_turns: usize,
-) -> Option<usize> {
-    let groups = partition_atomic_turn_groups(regular);
-    let min_keep = keep_recent_turns.max(2);
-    let mut kept_nodes = 0_usize;
-    let mut split_group = groups.len();
-    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
-        if kept_nodes >= min_keep {
-            break;
-        }
-        kept_nodes = kept_nodes.saturating_add(end.saturating_sub(start));
-        split_group = g_idx;
-    }
-    (split_group > 0)
-        .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
-        .filter(|&idx| idx > 0)
-}

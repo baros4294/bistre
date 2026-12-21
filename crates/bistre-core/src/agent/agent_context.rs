@@ -478,10 +478,7 @@ pub(crate) fn run_workspace_file_tool(
         "read" => {
             let raw_rel = req_str(args, "path")?;
             let (root, rel) = resolve_root_and_path(roots, raw_rel).unwrap_or((primary, raw_rel));
-            let (start, end) = (
-                crate::tool_spill::opt_usize(args, "start_line"),
-                crate::tool_spill::opt_usize(args, "end_line"),
-            );
+            let (start, end) = (opt_usize(args, "start_line"), opt_usize(args, "end_line"));
             let out = crate::tools::tool_read_with_media(root, rel, start, end, data_dir)?;
             if out.media_attachments.is_empty()
                 && let Ok(digest) = file_digest(root, rel)
@@ -523,12 +520,12 @@ pub(crate) fn run_workspace_file_tool(
         "write" => run_fs("write"),
         "grep" => {
             let pattern = req_str(args, "pattern")?;
-            let (root, rel) = args
-                .get("subpath")
-                .and_then(Value::as_str)
-                .map(|sub| resolve_root_and_path(roots, sub).unwrap_or((primary, sub)))
-                .map_or((primary.as_path(), None), |(r, p)| (r, Some(p)));
-            tool_grep(root, pattern, rel)
+            if let Some(sub) = args.get("subpath").and_then(Value::as_str) {
+                let (root, rel) = resolve_root_and_path(roots, sub).unwrap_or((primary, sub));
+                tool_grep(root, pattern, Some(rel))
+            } else {
+                tool_grep(primary, pattern, None)
+            }
         }
         "glob" => {
             let pattern = req_str(args, "pattern")?;
@@ -540,6 +537,18 @@ pub(crate) fn run_workspace_file_tool(
             DiagnosticKey::InvalidInput,
             "unknown_tool",
         )),
+    }
+}
+
+/// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
+pub(crate) fn opt_usize(args: &Value, key: &str) -> Option<usize> {
+    let raw = args.get(key).and_then(Value::as_u64)?;
+    match usize::try_from(raw) {
+        Ok(n) => Some(n),
+        Err(err) => {
+            tracing::debug!(key, %err, "integer argument out of usize range");
+            None
+        }
     }
 }
 
