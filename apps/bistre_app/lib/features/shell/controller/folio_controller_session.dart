@@ -44,6 +44,9 @@ mixin FolioSessionMixin on FolioControllerBase {
       case RunStartedEvent():
         session.clearBackoffFor(event.threadId);
         onRunStarted(event.threadId, event.nodeId);
+        if (!threadStore.threads.any((t) => t.id == event.threadId)) {
+          unawaited(_refreshAfterRun(event.threadId));
+        }
         unawaited(syncAndroidService());
         unawaited(refreshRunsAndPower());
         notify(StoreMask.run);
@@ -67,6 +70,9 @@ mixin FolioSessionMixin on FolioControllerBase {
       case NodeCommittedEvent():
         onStepCommitted(event.node);
         threadStore.bumpThreadRevision(event.node.threadId);
+        if (!threadStore.threads.any((t) => t.id == event.node.threadId)) {
+          unawaited(_refreshAfterRun(event.node.threadId));
+        }
         if (threadStore.activeThread?.id == event.node.threadId) {
           final exists = threadStore.nodes.any((n) => n.id == event.node.id);
           if (!exists) {
@@ -100,16 +106,13 @@ mixin FolioSessionMixin on FolioControllerBase {
                         .firstOrNull
                         ?.title ??
                     threadStore.defaultThreadTitle);
-          unawaited(() async {
-            if (await BistreDesktopHost.isWindowFocused() || session.disposed) {
-              return;
-            }
-            await BistreDesktopHost.showNotification(
-              title: 'Bistre',
+          unawaited(
+            BistreQuickAskHost.notifyIfUnfocused(
               body: body,
               playSound: prefs.uiPrefs.desktopNotifySound,
-            );
-          }());
+              shouldSkip: () => session.disposed,
+            ),
+          );
         }
         unawaited(_refreshAfterRun(event.threadId));
         notify(StoreMask.run);
@@ -180,15 +183,12 @@ mixin FolioSessionMixin on FolioControllerBase {
         recordUiLog('warn', 'event_bus', 'events_lagged');
         unawaited(_reconcileEventsLagged());
       case WindowActionRequestedEvent():
-        if (event.action == 'open') {
-          unawaited(
-            BistreDesktopHost.presentWindow(
-              activationToken: event.activationToken,
-            ),
-          );
-        } else if (event.action == 'quit') {
-          unawaited(BistreDesktopHost.quitWindow());
-        }
+        unawaited(
+          BistreQuickAskHost.dispatchWindowAction(
+            event.action,
+            activationToken: event.activationToken,
+          ),
+        );
       case EventStreamRestoredEvent():
         session.markEventStreamRestored();
         unawaited(reconcileAfterReconnect());

@@ -129,6 +129,7 @@ class InkText extends StatelessWidget {
     this.overflow,
     this.softWrap,
     this.textAlign,
+    this.isHeader = false,
   });
 
   final String data;
@@ -139,6 +140,7 @@ class InkText extends StatelessWidget {
   final TextOverflow? overflow;
   final bool? softWrap;
   final TextAlign? textAlign;
+  final bool isHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +151,7 @@ class InkText extends StatelessWidget {
       boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
       fontWeight: fontWeight,
     );
-    return Text(
+    final text = Text(
       data,
       style: effectiveStyle,
       maxLines: maxLines,
@@ -157,6 +159,7 @@ class InkText extends StatelessWidget {
       softWrap: softWrap,
       textAlign: textAlign,
     );
+    return isHeader ? Semantics(header: true, child: text) : text;
   }
 }
 

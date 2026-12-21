@@ -143,7 +143,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
 class PressableArea extends StatelessWidget {
   const PressableArea({
     super.key,
-    required this.label,
+    this.label,
     required this.onPressed,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
@@ -154,7 +154,7 @@ class PressableArea extends StatelessWidget {
     this.focusNode,
   });
 
-  final String label;
+  final String? label;
   final VoidCallback onPressed;
   final Widget child;
   final BorderRadius borderRadius;

@@ -310,7 +310,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         onClose: ctrl.dismissProjectEditor,
         onOpenSettings: () => ctrl.openProjectSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -460,14 +460,13 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
         ],
         if (!widget.inlineModal) ...[
           const SizedBox(height: BistreSpacing.s16),
-          _buildActionBar(theme, l10n, ctrl),
+          _buildActionBar(l10n, ctrl),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {

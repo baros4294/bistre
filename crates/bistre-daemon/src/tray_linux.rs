@@ -52,6 +52,20 @@ impl BistreTray {
         }
     }
 
+    fn trigger_quick_ask(&self) {
+        if let Some(token) = ksni::current_xdg_activation_token() {
+            dispatch_quick_ask(&self.engine, &self.apps, Some(token));
+            return;
+        }
+        let engine = Arc::clone(&self.engine);
+        let apps = Arc::clone(&self.apps);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let token = ksni::current_xdg_activation_token();
+            dispatch_quick_ask(&engine, &apps, token);
+        });
+    }
+
     fn trigger_open(&self) {
         if let Some(token) = ksni::current_xdg_activation_token() {
             dispatch_open(&self.engine, &self.apps, Some(token));
@@ -113,6 +127,11 @@ impl ksni::Tray for BistreTray {
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
             ksni::MenuItem::Standard(ksni::menu::StandardItem {
+                label: escape_dbusmenu_label(&self.labels.quick_ask),
+                activate: Box::new(|tray: &mut Self| tray.trigger_quick_ask()),
+                ..ksni::menu::StandardItem::default()
+            }),
+            ksni::MenuItem::Standard(ksni::menu::StandardItem {
                 label: escape_dbusmenu_label(&self.labels.open),
                 activate: Box::new(|tray: &mut Self| tray.trigger_open()),
                 ..ksni::menu::StandardItem::default()
@@ -126,17 +145,29 @@ impl ksni::Tray for BistreTray {
     }
 }
 
+pub(crate) fn dispatch_quick_ask(
+    engine: &InProcessEngine,
+    apps: &AttachedApps,
+    token: Option<String>,
+) {
+    if apps.any() {
+        engine.emit_window_action("quick_ask".to_owned(), token);
+        return;
+    }
+    launch_sibling_ui(&["--quick-ask"], token.as_deref());
+}
+
 fn dispatch_open(engine: &InProcessEngine, apps: &AttachedApps, token: Option<String>) {
     if apps.any() {
         engine.emit_window_action("open".to_owned(), token);
         return;
     }
-    launch_sibling_ui(token.as_deref());
+    launch_sibling_ui(&[], token.as_deref());
 }
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
-/// while no Flutter window is attached.
-fn launch_sibling_ui(activation_token: Option<&str>) {
+/// or Quick Ask while no Flutter window is attached.
+fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
     let Ok(exe) = std::env::current_exe() else {
         tracing::warn!("could not resolve bistre-daemon executable path for tray open");
         return;
@@ -159,8 +190,9 @@ fn launch_sibling_ui(activation_token: Option<&str>) {
     if let Some(token) = activation_token.filter(|t| !t.trim().is_empty()) {
         extra_env.push(("XDG_ACTIVATION_TOKEN", token));
     }
+    let os_args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
     if let Err(err) =
-        bistre_core::process_util::spawn_detached_with_env(&candidate, &[], &extra_env)
+        bistre_core::process_util::spawn_detached_with_env(&candidate, &os_args, &extra_env)
     {
         tracing::warn!(error = %err, "failed to launch bistre_app from Linux tray");
     }

@@ -91,8 +91,8 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
                 const BistreIcon.accent(BistreUiIcon.code),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.settingsAgentTermuxTitle),
+                  child: SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentTermuxTitle),
                     role: InkTextRole.titleMedium,
                   ),
                 ),

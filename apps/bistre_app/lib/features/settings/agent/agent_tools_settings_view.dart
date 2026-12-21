@@ -533,8 +533,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       const BistreIcon.accent(BistreUiIcon.server),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: InkText(
-                          tr(L10nKey.settingsAgentMcpTitle),
+                        child: SettingsPageHeader(
+                          title: tr(L10nKey.settingsAgentMcpTitle),
                           role: InkTextRole.titleMedium,
                         ),
                       ),
