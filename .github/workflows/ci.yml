@@ -492,6 +492,9 @@ jobs:
             printf 'Cargo Deny\tskip\t0\tcargo deny --locked check\tLinux only\n' >> "$gates_tsv"
           fi
 
+          # --workspace executes all five fuzz, allocator-cap, and OS confinement suites
+          # (office_text_alloc, sandbox_confinement_redteam, skill_zip_fuzz,
+          # storage_resilience_fuzz, privacy_fail_closed_proptest) under workflow-level PROPTEST_CASES="32".
           run_nextest "Workspace Nextest" "just test-rust" "junit-workspace.xml" --workspace
           run_nextest "FFI In-Process Nextest" "cargo nextest run --locked -p bistre-ffi --features in-process-engine" \
             "junit-ffi-inproc.xml" -p bistre-ffi --features in-process-engine
@@ -511,51 +514,6 @@ jobs:
           run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
             "Build bistre-daemon and bistre-ffi" \
             cargo build --locked -p bistre-daemon -p bistre-ffi
-      - name: Run deterministic fuzz, allocator-cap, and OS confinement suites
-        shell: bash
-        env:
-          PROPTEST_CASES: "32"
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          junit_dir="${ci_dir}/junit"
-          mkdir -p "$junit_dir"
-          gates_tsv="${ci_dir}/gates.tsv"
-          fail_log="${ci_dir}/failure.log"
-
-          run_fuzz_suite() {
-            local crate="$1" test_bin="$2" junit_name="$3"
-            local repro="cargo nextest run --locked -p ${crate} --test ${test_bin}"
-            local t0 t1 dur rc log_tmp
-            t0="$(date +%s)"
-            log_tmp="$(mktemp)"
-            set +e
-            cargo nextest run --locked --profile ci -p "$crate" --test "$test_bin" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            cp -f target/nextest/ci/junit.xml "${junit_dir}/${junit_name}" 2>/dev/null || true
-            t1="$(date +%s)"
-            dur=$((t1 - t0))
-            if [ "$rc" -eq 0 ]; then
-              printf 'Harness: %s\tpass\t%s\t%s\tok\n' "$test_bin" "$dur" "$repro" >> "$gates_tsv"
-              rm -f "$log_tmp"
-            else
-              printf 'Harness: %s\tfail\t%s\t%s\texit %s\n' "$test_bin" "$dur" "$repro" "$rc" >> "$gates_tsv"
-              tail -n 60 "$log_tmp" > "$fail_log"
-              rm -f "$log_tmp"
-              return "$rc"
-            fi
-          }
-
-          # Harness #1: isolated counting-allocator Office ZIP/XML heap-cap binary.
-          run_fuzz_suite bistre-core office_text_alloc junit-office-text-alloc.xml
-          # Harness #4: native Linux/Windows NTFS confinement, junction, ADS, 8.3, CWD & shim suite.
-          run_fuzz_suite bistre-core sandbox_confinement_redteam junit-sandbox-confinement.xml
-          # Harness #5A: seeded skill ZIP archive & SQLite WAL/recovery fuzz harnesses.
-          run_fuzz_suite bistre-core skill_zip_fuzz junit-skill-zip-fuzz.xml
-          run_fuzz_suite bistre-storage storage_resilience_fuzz junit-storage-resilience-fuzz.xml
-          # Harness #5B: seeded privacy, redaction, and fail-closed settings/export properties.
-          run_fuzz_suite bistre-core privacy_fail_closed_proptest junit-privacy-proptest.xml
       - name: Run Linux Callgrind Ir benchmark and bounded-memory cgroup stress check
         if: runner.os == 'Linux'
         shell: bash
