@@ -66,11 +66,9 @@ Future<void> openSettingsTab(
     c.closeSettings();
     await t.pumpAndSettle(const Duration(milliseconds: 250));
   }
-  if (sectionKey != null) {
-    c.openSettingsAt(tab, sectionKey: sectionKey);
-  } else {
-    c.openSettings(tab);
-  }
+  sectionKey != null
+      ? c.openSettingsAt(tab, sectionKey: sectionKey)
+      : c.openSettings(tab);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
@@ -103,13 +101,9 @@ Future<void> hoverAndClickThreadDelete(
   );
   await mouse.moveTo(t.getCenter(label));
   await t.pump(const Duration(milliseconds: 200));
-  final tile = find.ancestor(of: label, matching: find.byType(ThreadListTile));
-  await t.tap(
-    find.descendant(
-      of: tile,
-      matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
-    ),
-  );
+  final row = find.ancestor(of: label, matching: find.byType(ThreadListTile));
+  final menu = find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions));
+  await t.tap(find.descendant(of: row, matching: menu));
   await t.pump();
   await t.tap(find.text(s.t(L10nKey.threadDelete)));
   await t.pump();

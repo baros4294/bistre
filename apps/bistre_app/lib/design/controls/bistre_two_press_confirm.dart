@@ -86,11 +86,9 @@ class _BistreTwoPressConfirmButtonState
     if (_listening == attach) return;
     _listening = attach;
     if (attach) {
-      HardwareKeyboard.instance.addHandler(_onKey);
       FocusManager.instance.addListener(_onPrimaryFocus);
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
     } else {
-      HardwareKeyboard.instance.removeHandler(_onKey);
       FocusManager.instance.removeListener(_onPrimaryFocus);
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
     }
@@ -116,16 +114,6 @@ class _BistreTwoPressConfirmButtonState
             (!identical(p, _focusNode) && !p.ancestors.contains(_focusNode)))) {
       _disarm();
     }
-  }
-
-  bool _onKey(KeyEvent event) {
-    if (_armed &&
-        event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      _disarm();
-      return true;
-    }
-    return false;
   }
 
   void _clearArm() {
@@ -159,6 +147,21 @@ class _BistreTwoPressConfirmButtonState
     _setListeners(true);
     setState(() => _armed = true);
     _focusNode.requestFocus();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!_armed || event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _disarm();
+      return KeyEventResult.handled;
+    }
+    if (node.hasPrimaryFocus &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.space)) {
+      _handlePress();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -195,17 +198,7 @@ class _BistreTwoPressConfirmButtonState
         Focus(
           focusNode: _focusNode,
           skipTraversal: true,
-          onKeyEvent: (node, event) {
-            if (_armed &&
-                event is KeyDownEvent &&
-                node.hasPrimaryFocus &&
-                (event.logicalKey == LogicalKeyboardKey.enter ||
-                    event.logicalKey == LogicalKeyboardKey.space)) {
-              _handlePress();
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
+          onKeyEvent: _handleKeyEvent,
           child: trigger,
         ),
         PositionedDirectional(

@@ -297,14 +297,9 @@ class ProviderCreatePanel extends StatefulWidget {
 }
 
 class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _urlCtrl = TextEditingController();
-  final TextEditingController _modelCtrl = TextEditingController();
-  final TextEditingController _keyCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _urlFocus = FocusNode();
-  final FocusNode _modelFocus = FocusNode();
-  final FocusNode _keyFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
   String _dialect = 'custom_openai';
   String _iconSlug = 'openai';
   bool _iconPickerOpen = false;
@@ -326,31 +321,22 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _nameCtrl,
-      _urlCtrl,
-      _modelCtrl,
-      _keyCtrl,
-      _nameFocus,
-      _urlFocus,
-      _modelFocus,
-      _keyFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
   void _applyPreset(EngineProviderPreset? tpl) {
     final preset =
         tpl ?? widget.controller.gateway.providerPresets().firstOrNull;
-    _nameCtrl.text = preset?.name ?? '';
+    _ctrls[0].text = preset?.name ?? '';
     _dialect = preset?.dialect ?? 'custom_openai';
     final presetUrl = preset?.defaultBaseUrl ?? '';
-    _urlCtrl.text = presetUrl.isNotEmpty
+    _ctrls[1].text = presetUrl.isNotEmpty
         ? presetUrl
         : (widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '');
-    _modelCtrl.clear();
+    _ctrls[2].clear();
     _iconSlug = preset?.iconSlug ?? 'server';
-    _keyCtrl.clear();
+    _ctrls[3].clear();
   }
 
   @override
@@ -392,8 +378,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldName),
-              controller: _nameCtrl,
-              focusNode: _nameFocus,
+              controller: _ctrls[0],
+              focusNode: _focus[0],
               placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
             SettingsDropdownRow<String>(
@@ -410,21 +396,21 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldBaseUrl),
-              controller: _urlCtrl,
-              focusNode: _urlFocus,
+              controller: _ctrls[1],
+              focusNode: _focus[1],
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldModel),
-              controller: _modelCtrl,
-              focusNode: _modelFocus,
+              controller: _ctrls[2],
+              focusNode: _focus[2],
               placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldApiKey),
               description: l10n.t(L10nKey.providerVaultNote),
-              controller: _keyCtrl,
-              focusNode: _keyFocus,
+              controller: _ctrls[3],
+              focusNode: _focus[3],
               placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
               obscureText: true,
             ),
@@ -437,12 +423,12 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
                     primary: true,
                     onPressed: () async {
                       final created = await ctrl.createProvider(
-                        name: _nameCtrl.text,
+                        name: _ctrls[0].text,
                         dialect: _dialect,
-                        baseUrl: _urlCtrl.text,
-                        defaultModel: _modelCtrl.text,
+                        baseUrl: _ctrls[1].text,
+                        defaultModel: _ctrls[2].text,
                         iconSlug: _iconSlug,
-                        apiKey: _keyCtrl.text,
+                        apiKey: _ctrls[3].text,
                       );
                       if (created != null && mounted) widget.onCreated(created);
                     },
@@ -473,7 +459,7 @@ List<Widget> buildProviderFooterActions({
   required bool shareWithKey,
   required ValueChanged<bool> onShareWithKeyChanged,
   required VoidCallback onSave,
-  required VoidCallback onDeletePressed,
+  required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
   if (provider.hasApiKey)
     SettingsToggleRow(
@@ -516,7 +502,7 @@ List<Widget> buildProviderFooterActions({
           icon: BistreUiIcon.trash,
           iconSize: 13,
           compact: false,
-          onConfirmed: onDeletePressed,
+          onConfirmed: onDeleteConfirmed,
         ),
       ],
     ),
