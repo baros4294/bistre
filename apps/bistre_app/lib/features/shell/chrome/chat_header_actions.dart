@@ -49,7 +49,6 @@ enum ChatExportFormat {
   final L10nKey paletteKey;
   final L10nKey settingsKey;
 
-  String get format => name;
   String get ext => exportFileExtension(name);
   L10nKey get filterKey => exportFileFilterKey(name);
 
@@ -59,7 +58,7 @@ enum ChatExportFormat {
     bool palette = false,
   }) => unawaited(
     ctrl.exportActiveThreadToFileOrClipboard(
-      format,
+      name,
       saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
       filterLabel: l10n.t(filterKey),
     ),
@@ -138,14 +137,16 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     );
   }
 
+  static const Widget _menuDivider = Padding(
+    padding: EdgeInsetsDirectional.symmetric(vertical: 4),
+    child: FolioDivider(),
+  );
+
   List<Widget> _buildExportMenuRows(
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => <Widget>[
-    const Padding(
-      padding: EdgeInsetsDirectional.symmetric(vertical: 4),
-      child: FolioDivider(),
-    ),
+    _menuDivider,
     Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
       child: InkText(
@@ -214,10 +215,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
             shortcutId: 'palette',
           ),
           if (thread != null && (thread.isPinned || hasMsg)) ...[
-            const Padding(
-              padding: EdgeInsetsDirectional.symmetric(vertical: 4),
-              child: FolioDivider(),
-            ),
+            _menuDivider,
             row(
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
               thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,

@@ -437,14 +437,18 @@ void main() {
           expect(
             find.descendant(
               of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadRename)),
+              matching: iconButtonByLabel(
+                desk.l10n.t(L10nKey.threadRenameNamed, {'title': 'Trip notes'}),
+              ),
             ),
             findsOneWidget,
           );
           expect(
             find.descendant(
               of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadDelete)),
+              matching: iconButtonByLabel(
+                desk.l10n.t(L10nKey.threadDeleteNamed, {'title': 'Trip notes'}),
+              ),
             ),
             findsOneWidget,
           );

@@ -3,16 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
+import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/font_manager.dart';
 import 'package:bistre_app/platform/pasted_file_staging.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/recording_stub_gateway.dart';
+import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart';
+import '../support/test_helpers.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -556,4 +561,158 @@ void main() {
       );
     });
   });
+
+  group('Branch-aware thread export entry points', () {
+    test('export helpers map markdown, html, and json extensions/filters', () {
+      expect(exportFileExtension('markdown'), 'md');
+      expect(exportFileExtension('html'), 'html');
+      expect(exportFileExtension('json'), 'json');
+      expect(exportFileFilterKey('markdown'), L10nKey.fileFilterMarkdown);
+      expect(exportFileFilterKey('html'), L10nKey.fileFilterHtml);
+      expect(exportFileFilterKey('json'), L10nKey.fileFilterJson);
+      expect(defaultExportFileName('My Chat!', 'markdown'), 'My-Chat.md');
+      expect(defaultExportFileName('My Chat!', 'html'), 'My-Chat.html');
+      expect(defaultExportFileName('My Chat!', 'json'), 'My-Chat.json');
+    });
+
+    testWidgets(
+      'chat header overflow menu and command palette export md, html, json',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('bistre_hdr_export_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final saves = _captureSaveDialogs(tester, dir);
+        final gw = _seedExportGateway();
+
+        await withShell(tester, gw: gw, (s) async {
+          final overflow = find.descendant(
+            of: find.byType(ChatHeaderActions),
+            matching: find.bySemanticsLabel(
+              s.t(L10nKey.shellHeaderChatActions),
+            ),
+          );
+          await tapSettled(tester, overflow);
+          expect(find.text(s.t(L10nKey.chatInspectorExportMd)), findsOneWidget);
+          expect(
+            find.text(s.t(L10nKey.chatInspectorExportHtml)),
+            findsOneWidget,
+          );
+          expect(
+            find.text(s.t(L10nKey.chatInspectorExportJson)),
+            findsOneWidget,
+          );
+
+          await tapSettled(
+            tester,
+            find.text(s.t(L10nKey.chatInspectorExportHtml)),
+          );
+          expect(gw.callsTo('exportThread').last.named['format'], 'html');
+          expect(saves.last['defaultName'], 'Export-Notes.html');
+          expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterHtml));
+          expect(saves.last['filterSpec'], '*.html');
+
+          final written = await tester.runAsync(() async {
+            await s.controller.exportActiveThreadToFileOrClipboard(
+              'html',
+              saveTitle: s.t(L10nKey.chatInspectorExportHtml),
+              filterLabel: s.t(L10nKey.fileFilterHtml),
+            );
+            return File('${dir.path}/Export-Notes.html').readAsString();
+          });
+          expect(written, contains('<!DOCTYPE html>'));
+
+          s.controller.toggleCommandPalette();
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.descendant(
+              of: find.byType(CommandPalette),
+              matching: find.byType(EditableText),
+            ),
+            'export',
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(s.t(L10nKey.paletteExportMarkdown)), findsOneWidget);
+          expect(find.text(s.t(L10nKey.paletteExportHtml)), findsOneWidget);
+          expect(find.text(s.t(L10nKey.paletteExportJson)), findsOneWidget);
+          await tapSettled(
+            tester,
+            find.text(s.t(L10nKey.paletteExportMarkdown)),
+          );
+          expect(gw.callsTo('exportThread').last.named['format'], 'markdown');
+          expect(saves.last['defaultName'], 'Export-Notes.md');
+          expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterMarkdown));
+        });
+      },
+    );
+
+    testWidgets(
+      'inspector drawer HTML export and Settings format-specific filters',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('bistre_set_export_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final saves = _captureSaveDialogs(tester, dir);
+        final gw = _seedExportGateway();
+
+        await withShell(tester, gw: gw, (s) async {
+          s.controller.toggleInspector();
+          await tester.pumpAndSettle();
+          await tapVisible(
+            tester,
+            find.text(s.t(L10nKey.chatInspectorConversationActions)),
+          );
+          await tapVisible(
+            tester,
+            find.text(s.t(L10nKey.chatInspectorExportHtml)),
+          );
+          expect(gw.callsTo('exportThread').last.named['format'], 'html');
+          expect(saves.last['filterLabel'], s.t(L10nKey.fileFilterHtml));
+          expect(saves.last['filterSpec'], '*.html');
+
+          s.controller.openSettings(SettingsTab.updates);
+          await tester.pumpAndSettle();
+          for (final fmt in ChatExportFormat.values) {
+            await tapVisible(tester, find.text(s.t(fmt.settingsKey)));
+            expect(saves.last['filterLabel'], s.t(fmt.filterKey));
+            expect(saves.last['filterSpec'], '*.${fmt.ext}');
+          }
+        });
+      },
+    );
+  });
+}
+
+RecordingStubGateway _seedExportGateway() {
+  final gw = RecordingStubGateway();
+  final t = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+  final u = gw.seedNode(threadId: t.id, role: 'user', content: 'Hello');
+  gw.seedNode(
+    threadId: t.id,
+    parentId: u.id,
+    role: 'assistant',
+    content: 'World',
+  );
+  gw.on<String>('exportThread', (c) {
+    final fmt = c.named['format'] as String? ?? 'markdown';
+    if (fmt == 'html') return '<!DOCTYPE html><html><body>World</body></html>';
+    if (fmt == 'json') return '{"format_version":2,"threads":[]}';
+    return '# Export Notes\n\n## You\n\nHello\n';
+  });
+  return gw;
+}
+
+List<Map<String, Object?>> _captureSaveDialogs(
+  WidgetTester tester,
+  Directory dir,
+) {
+  final calls = <Map<String, Object?>>[];
+  mockHostChannel(tester, (MethodCall call) {
+    if (call.method == 'saveLocalFile') {
+      final args = Map<String, Object?>.from(call.arguments as Map);
+      calls.add(args);
+      final name = args['defaultName'] as String? ?? 'out.txt';
+      return '${dir.path}/$name';
+    }
+    if (call.method == 'commitSavedFile') return true;
+    return null;
+  });
+  return calls;
 }
