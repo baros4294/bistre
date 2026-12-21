@@ -386,7 +386,12 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
                 assert_eq!(tool_name, "edit");
                 saw_approval_req = true;
                 let delivered = engine
-                    .respond_tool_approval(thread_id, run_id, call_id, ToolApprovalDecision::Deny)
+                    .respond_tool_approval(
+                        thread_id,
+                        run_id,
+                        call_id,
+                        bistre_protocol::ToolApprovalResponse::from(ToolApprovalDecision::Deny),
+                    )
                     .await?;
                 assert!(delivered);
             }

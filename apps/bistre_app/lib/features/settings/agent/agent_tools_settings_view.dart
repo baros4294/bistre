@@ -27,6 +27,7 @@ import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 import 'memory_skills_settings_view.dart';
+import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
@@ -64,6 +65,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(widget.controller.refreshWorkspaceHooks());
+      unawaited(widget.controller.refreshShellPrefixAllowlist());
       if (BistrePowerGuardHost.isAndroid) {
         unawaited(widget.controller.refreshAndroidHostStates());
       }
@@ -453,6 +455,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
               );
             },
           ),
+          const SizedBox(height: 16),
+
+          // 1b-ii. Locally saved workspace-scoped shell command prefixes.
+          ShellPrefixAllowlistCard(controller: ctrl),
           const SizedBox(height: 16),
 
           // 1c. Workspace hooks: shown for review, run only once allowed.

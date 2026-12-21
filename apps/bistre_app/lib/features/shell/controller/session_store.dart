@@ -90,6 +90,7 @@ class SessionStore extends ChangeNotifier {
     outputText: event.argumentsJson,
     threadId: event.threadId,
     runId: event.runId,
+    allowlistPrefix: event.allowlistPrefix,
   );
 
   static ToolActivityEntry entryFromExecution(

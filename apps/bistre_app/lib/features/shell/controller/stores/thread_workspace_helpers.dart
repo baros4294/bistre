@@ -118,6 +118,65 @@ Future<void> persistToolPermission(
   );
 }
 
+/// Parses `kv_meta["agent.shell_prefix_allowlist"]` JSON into a normalized workspace -> prefixes map.
+Map<String, List<String>> parseShellPrefixAllowlist(Object? decoded) {
+  if (decoded is! Map<String, Object?>) return <String, List<String>>{};
+  return <String, List<String>>{
+    for (final e in decoded.entries)
+      if (e.key.trim().isNotEmpty && e.value is List<Object?>)
+        if (<String>[
+              for (final p in e.value! as List<Object?>)
+                if (p is String && p.trim().isNotEmpty) p.trim(),
+            ]..sort()
+            case final list when list.isNotEmpty)
+          e.key.trim(): list,
+  };
+}
+
+/// Reloads `agent.shell_prefix_allowlist` from KV storage into [ctrl.threadStore].
+Future<void> reloadShellPrefixAllowlist(FolioControllerBase ctrl) async {
+  try {
+    final raw = await ctrl.gateway.getKvMeta('agent.shell_prefix_allowlist');
+    if (ctrl.session.disposed) return;
+    ctrl.threadStore.shellPrefixAllowlist = parseShellPrefixAllowlist(
+      raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null,
+    );
+    ctrl.notify(StoreMask.thread);
+  } catch (e) {
+    ctrl.noteNonFatal('shell_prefix_allowlist_load', e);
+  }
+}
+
+/// Removes one saved shell command prefix (or clears all when [workspaceRoot] is null).
+Future<void> persistShellPrefixAllowlistUpdate(
+  FolioControllerBase ctrl, {
+  String? workspaceRoot,
+  String? prefix,
+}) async {
+  final next = workspaceRoot == null
+      ? const <String, List<String>>{}
+      : <String, List<String>>{
+          for (final e in ctrl.threadStore.shellPrefixAllowlist.entries)
+            if (e.key != workspaceRoot)
+              e.key: List<String>.from(e.value)
+            else if (e.value.where((p) => p != prefix).toList() case final kept
+                when kept.isNotEmpty)
+              e.key: kept,
+        };
+  await persistOptimistic<Map<String, List<String>>>(
+    ctrl,
+    next,
+    () => ctrl.threadStore.shellPrefixAllowlist,
+    (v) => ctrl.threadStore.shellPrefixAllowlist = v,
+    () => persistControllerKv(
+      ctrl,
+      'agent.shell_prefix_allowlist',
+      jsonEncode(next),
+    ),
+    notifyMask: StoreMask.thread,
+  );
+}
+
 /// Persists the web search endpoint KV override and notifies catalog listeners.
 Future<void> persistWebSearchEndpoint(
   FolioControllerBase ctrl,

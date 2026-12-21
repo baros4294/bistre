@@ -14,6 +14,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'inline_sources_drawer.dart' show ActivityRowTap;
+import 'tool_approval_controls.dart';
 import 'tool_timeline_view.dart';
 
 export 'disclosure_activity_rows.dart'
@@ -23,12 +24,15 @@ export 'disclosure_activity_rows.dart'
         GroupedActionRow,
         GroupedActionRowState;
 export 'inline_sources_drawer.dart' show ActivityRowTap;
+export 'tool_approval_controls.dart' show ToolApprovalResponder;
 
 /// One borderless tool row along the guide rail.
 class ToolTimelineRow extends StatefulWidget {
   const ToolTimelineRow({
     super.key,
     required this.entry,
+    this.isActiveApproval = true,
+    this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -38,6 +42,8 @@ class ToolTimelineRow extends StatefulWidget {
   });
 
   final ToolActivityEntry entry;
+  final bool isActiveApproval;
+  final ToolApprovalResponder? onToolApproval;
   final FutureOr<void> Function(String)? onApproveOnce;
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
@@ -52,39 +58,6 @@ class ToolTimelineRow extends StatefulWidget {
 class ToolTimelineRowState extends State<ToolTimelineRow> {
   bool _expanded = false;
   bool _showAllSearchHits = false;
-  bool _submittingDecision = false;
-
-  @override
-  void didUpdateWidget(covariant ToolTimelineRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.id != widget.entry.id ||
-        oldWidget.entry.status != widget.entry.status)
-      _submittingDecision = false;
-  }
-
-  Future<void> _submitDecision(
-    FutureOr<void> Function(String) handler,
-    String id, {
-    bool boundary = false,
-  }) async {
-    if (_submittingDecision) return;
-    setState(() => _submittingDecision = true);
-    boundary ? BistreHaptics.boundary() : BistreHaptics.confirm();
-    try {
-      await handler(id);
-    } catch (e, st) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: e,
-          stack: st,
-          library: 'activity_timeline_rows',
-        ),
-      );
-    } finally {
-      if (mounted && _submittingDecision)
-        setState(() => _submittingDecision = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -288,41 +261,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _monoScrollBox(theme, clipText(cleanOutput, 1200)),
           if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
             const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final (key, cb, primary, destructive, boundary) in [
-                (
-                  L10nKey.toolApproveOnce,
-                  widget.onApproveOnce,
-                  true,
-                  false,
-                  false,
-                ),
-                (
-                  L10nKey.toolApproveChat,
-                  widget.onApproveChat,
-                  false,
-                  false,
-                  false,
-                ),
-                (L10nKey.toolDeny, widget.onDeny, false, false, true),
-                (L10nKey.toolStop, widget.onStop, false, true, true),
-              ])
-                if (cb != null)
-                  EngravedButton(
-                    label: l10n.t(key),
-                    primary: primary,
-                    destructive: destructive,
-                    compact: true,
-                    onPressed: _submittingDecision
-                        ? null
-                        : () => unawaited(
-                            _submitDecision(cb, e.id, boundary: boundary),
-                          ),
-                  ),
-            ],
+          ToolApprovalControls(
+            entry: e,
+            isActiveApproval: widget.isActiveApproval,
+            onToolApproval: widget.onToolApproval,
+            onApproveOnce: widget.onApproveOnce,
+            onApproveChat: widget.onApproveChat,
+            onDeny: widget.onDeny,
+            onStop: widget.onStop,
           ),
         ] else if (_expanded && canExpand) ...[
           const SizedBox(height: 4),

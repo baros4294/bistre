@@ -14,7 +14,7 @@ use base64::Engine as _;
 use bistre_protocol::{
     BackgroundTaskRecord, BistreError, BootSnapshot, DaemonRpcRequest, DiagnosticKey,
     IPC_PROTOCOL_VERSION, PurposeUsage, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
-    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalDecision, WalletSpendBreakdown,
+    SyncPullResult, SyncPushResult, SyncTestResult, ToolApprovalResponse, WalletSpendBreakdown,
     lock_or_recover,
 };
 use serde::Serialize;
@@ -268,7 +268,7 @@ macro_rules! with_engine_rpc_table {
                 thread_id: String,
                 run_id: String,
                 call_id: String,
-                decision: ToolApprovalDecision,
+                response: ToolApprovalResponse,
             ) -> bool;
             Reply Mutating fn respond_host_action(
                 request_id: String,

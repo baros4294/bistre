@@ -4777,6 +4777,34 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.shell_allowlist_clear": {
+      "message": "Clear all",
+      "context": "Button to remove every saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_empty": {
+      "message": "No saved command prefixes yet.",
+      "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_remove": {
+      "message": "Remove allowed prefix",
+      "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_title": {
+      "message": "Allowed shell prefixes",
+      "context": "Section title in Agent & Tools settings for locally saved shell command prefixes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.agent.termux_copy_cmd": {
       "message": "Copy setup command",
       "context": "Button copying Termux allow-external-apps command",
@@ -10206,6 +10234,18 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "tool.always_allow_prefix": {
+      "message": "Always allow {prefix}",
+      "context": "Approve this shell command and save its verified command prefix for this workspace",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "cargo test"
+        }
+      }
+    },
     "tool.approve_chat": {
       "message": "Approve for chat",
       "context": "Approve this exact tool call and allow the identical call again in the current chat (read-only tools: any arguments)",
@@ -10218,6 +10258,13 @@
       "context": "Approve single tool invocation",
       "tone": "concise_action",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "tool.comment": {
+      "message": "Comment",
+      "context": "Toggle inline feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "tool.deny": {
@@ -10261,6 +10308,20 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_label": {
+      "message": "Approval feedback",
+      "context": "Accessible label for the inline steering feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.feedback_placeholder": {
+      "message": "Tell the agent what to do instead...",
+      "context": "Placeholder inside the inline feedback box on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 60,
       "placeholders": {}
     },
     "tool.name.edit": {

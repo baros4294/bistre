@@ -143,6 +143,7 @@ sealed class BistreEvent {
         toolName: s('tool_name'),
         argumentsJson: s('arguments_json', '{}'),
         riskTier: s('risk_tier', 'tier2_external_side_effect'),
+        allowlistPrefix: m['allowlist_prefix'] as String?,
         eventSeq: seq,
         daemonEpoch: epoch,
       ),
@@ -366,10 +367,12 @@ final class ToolApprovalRequestedEvent extends BistreEvent {
     required this.toolName,
     required this.argumentsJson,
     required this.riskTier,
+    this.allowlistPrefix,
     super.eventSeq,
     super.daemonEpoch,
   });
   final String threadId, runId, callId, toolName, argumentsJson, riskTier;
+  final String? allowlistPrefix;
 }
 
 final class ToolExecutionUpdatedEvent extends BistreEvent {

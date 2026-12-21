@@ -750,11 +750,17 @@ class FrbBistreEngineGateway
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   }) => _bool('respond_tool_approval', [
     threadId,
     runId,
     callId,
-    normalizeApprovalDecision(decision),
+    <String, Object?>{
+      'decision': normalizeApprovalDecision(decision),
+      if (feedback != null) 'feedback': feedback,
+      'save_allowlist': saveAllowlist,
+    },
   ]);
   @override
   Future<bool> respondHostAction({

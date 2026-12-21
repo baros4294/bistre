@@ -282,13 +282,28 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let shell_needs_interpreter = call.name == "shell"
-            && parsed_args
+        let direct_shell = if call.name == "shell" {
+            parsed_args
                 .get("command")
                 .and_then(Value::as_str)
-                .is_some_and(|c| {
-                    crate::agent::shell_exec::requires_shell_interpreter(c, primary_ws)
-                });
+                .and_then(|c| {
+                    crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws)
+                })
+        } else {
+            None
+        };
+        let shell_needs_interpreter = call.name == "shell" && direct_shell.is_none();
+        let allowlisted_prefix = direct_shell
+            .as_ref()
+            .zip(primary_ws)
+            .filter(|(inv, ws)| {
+                crate::agent::shell_prefix_allowlist::is_shell_prefix_allowlisted(
+                    storage,
+                    ws,
+                    &inv.scope_key,
+                )
+            })
+            .map(|(inv, _)| inv.scope_key.as_str());
         let auto_approve = crate::agent::shell_exec::should_auto_approve_tool(
             &call.name,
             risk,
@@ -297,7 +312,16 @@ pub(crate) async fn execute_tool_batch(
             always_asks(&call.name),
             chat_granted,
             shell_needs_interpreter,
+            allowlisted_prefix,
         );
+        let eligible_allowlist_prefix = direct_shell
+            .as_ref()
+            .filter(|_| {
+                primary_ws.is_some()
+                    && catalog.trust_preset != TrustPreset::Strict
+                    && explicit_perm != Some(ToolPermission::Off)
+            })
+            .map(|inv| inv.scope_key.clone());
 
         // A scheduled run follows its job's policy for a call that would wait for approval.
         let unattended = (!auto_approve).then(|| run_policy.decide(&call.name));
@@ -327,6 +351,7 @@ pub(crate) async fn execute_tool_batch(
                 tool_name: call.name.clone(),
                 arguments_json: call.arguments_json.clone(),
                 risk_tier: risk,
+                allowlist_prefix: eligible_allowlist_prefix.clone(),
             };
             lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
                 key.clone(),
@@ -346,7 +371,7 @@ pub(crate) async fn execute_tool_batch(
                 ),
             );
             emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-            let (decision, cancelled_while_waiting) = {
+            let (response, cancelled_while_waiting) = {
                 let _paused = services.power.pause_for_user();
                 emit(
                     events_tx,
@@ -374,11 +399,35 @@ pub(crate) async fn execute_tool_batch(
                     status: services.power.status(),
                 },
             );
-            match decision {
+            match response.decision {
                 ToolApprovalDecision::ApproveOnce => {
+                    if response.save_allowlist
+                        && let (Some(ws), Some(prefix)) =
+                            (primary_ws, eligible_allowlist_prefix.as_deref())
+                    {
+                        note_write(
+                            "save_shell_prefix_allowlist",
+                            crate::agent::shell_prefix_allowlist::save_shell_prefix_allowlist_entry(
+                                storage, ws, prefix,
+                            )
+                            .map(|_| ()),
+                        );
+                    }
                     services.broker.issue(thread_id, &call.name, &parsed_args)
                 }
                 ToolApprovalDecision::ApproveForThread => {
+                    if response.save_allowlist
+                        && let (Some(ws), Some(prefix)) =
+                            (primary_ws, eligible_allowlist_prefix.as_deref())
+                    {
+                        note_write(
+                            "save_shell_prefix_allowlist",
+                            crate::agent::shell_prefix_allowlist::save_shell_prefix_allowlist_entry(
+                                storage, ws, prefix,
+                            )
+                            .map(|_| ()),
+                        );
+                    }
                     if call.name != "computer_use"
                         && !lock_or_recover(&services.thread_auto_approvals, "approval_memory")
                             .grant(thread_id, &call.name, &parsed_args, risk, primary_ws)
@@ -392,19 +441,37 @@ pub(crate) async fn execute_tool_batch(
                     services.broker.issue(thread_id, &call.name, &parsed_args)
                 }
                 ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+                    let feedback = response
+                        .feedback
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.chars().take(2000).collect::<String>());
                     let msg =
-                        if decision == ToolApprovalDecision::Stop {
+                        if response.decision == ToolApprovalDecision::Stop {
                             crate::providers::trigger_cancel(cancel_flag);
                             cancelled = true;
-                            "Run stopped by user at this tool call."
+                            match feedback {
+                                Some(fb) => {
+                                    format!(
+                                        "Run stopped by user at this tool call. User feedback: {fb}"
+                                    )
+                                }
+                                None => "Run stopped by user at this tool call.".to_owned(),
+                            }
                         } else if cancelled {
-                            "Cancelled by user while awaiting approval."
+                            "Cancelled by user while awaiting approval.".to_owned()
                         } else {
                             lock_or_recover(&services.thread_auto_approvals, "approval_memory")
                                 .deny(run_id, &call.name, &parsed_args);
-                            "Tool execution denied by user."
+                            match feedback {
+                                Some(fb) => {
+                                    format!("Tool execution denied by user. User feedback: {fb}")
+                                }
+                                None => "Tool execution denied by user.".to_owned(),
+                            }
                         };
-                    parent_id = commit_rejected(&parent_id, call, risk, msg);
+                    parent_id = commit_rejected(&parent_id, call, risk, &msg);
                     continue;
                 }
             }

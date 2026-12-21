@@ -25,6 +25,7 @@ class ToolActivityEntry {
     this.durationMs = 0,
     this.threadId = '',
     this.runId = '',
+    this.allowlistPrefix,
     this.attachments = const <EngineNodeAttachment>[],
   });
 
@@ -45,6 +46,9 @@ class ToolActivityEntry {
   final String threadId;
   final String runId;
 
+  /// Verified direct-argv shell command prefix eligible for local workspace allowlisting.
+  final String? allowlistPrefix;
+
   /// Attachments produced by this tool call (e.g. workspace images returned by `read`).
   final List<EngineNodeAttachment> attachments;
 
@@ -62,6 +66,7 @@ class ToolActivityEntry {
     durationMs: durationMs,
     threadId: threadId,
     runId: runId,
+    allowlistPrefix: allowlistPrefix,
     attachments: attachments,
   );
 
@@ -78,6 +83,7 @@ class ToolActivityEntry {
     durationMs: durationMs,
     threadId: threadId,
     runId: runId,
+    allowlistPrefix: allowlistPrefix,
     attachments: attachments,
   );
 }

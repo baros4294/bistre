@@ -33,6 +33,45 @@ impl ToolApprovalDecision {
     }
 }
 
+/// Complete user response to a live tool-approval prompt: decision, optional steering feedback,
+/// and whether to persist the verified shell command prefix in the workspace allowlist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolApprovalResponse {
+    pub decision: ToolApprovalDecision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
+    #[serde(default)]
+    pub save_allowlist: bool,
+}
+
+impl ToolApprovalResponse {
+    #[must_use]
+    pub fn new(
+        decision: ToolApprovalDecision,
+        feedback: Option<String>,
+        save_allowlist: bool,
+    ) -> Self {
+        let cleaned = feedback
+            .map(|raw| raw.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Self {
+            decision,
+            feedback: cleaned,
+            save_allowlist,
+        }
+    }
+}
+
+impl From<ToolApprovalDecision> for ToolApprovalResponse {
+    fn from(decision: ToolApprovalDecision) -> Self {
+        Self {
+            decision,
+            feedback: None,
+            save_allowlist: false,
+        }
+    }
+}
+
 /// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -195,6 +234,8 @@ pub enum EngineEvent {
         tool_name: String,
         arguments_json: String,
         risk_tier: ToolRiskTier,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowlist_prefix: Option<String>,
     },
     ToolExecutionUpdated {
         thread_id: String,
@@ -301,7 +342,14 @@ impl EngineEvent {
                 run.partial_text_buffer.clear();
                 run.partial_thinking_buffer.clear();
             }
-            Self::ToolApprovalRequested { arguments_json, .. } => arguments_json.clear(),
+            Self::ToolApprovalRequested {
+                arguments_json,
+                allowlist_prefix,
+                ..
+            } => {
+                arguments_json.clear();
+                *allowlist_prefix = None;
+            }
             Self::ToolExecutionUpdated {
                 arguments_json,
                 summary,

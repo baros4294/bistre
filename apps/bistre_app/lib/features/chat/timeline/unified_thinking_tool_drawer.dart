@@ -41,6 +41,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
     this.peekFadeColor,
     required this.onCopyCode,
     this.onQuoteThinking,
+    this.onToolApproval,
     this.onApproveOnce,
     this.onApproveChat,
     this.onDeny,
@@ -64,6 +65,7 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuoteThinking;
+  final ToolApprovalResponder? onToolApproval;
   final FutureOr<void> Function(String)? onApproveOnce;
   final FutureOr<void> Function(String)? onApproveChat;
   final FutureOr<void> Function(String)? onDeny;
@@ -566,39 +568,29 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           : _takeCompletedGroup(
               visible,
               i,
-              (name) => name.toLowerCase() == 'skill_load',
+              (n) => n.toLowerCase() == 'skill_load',
             );
-      final grouped = readGroup.length >= 2
-          ? (
-              prefix: 'reads',
-              icon: BistreUiIcon.document,
-              key: L10nKey.chatPeekQuietReadCount,
-              entries: readGroup,
-            )
-          : skillGroup.length >= 2
-          ? (
-              prefix: 'skills',
-              icon: BistreUiIcon.bookOpen,
-              key: L10nKey.toolNameLoadedSkillsCount,
-              entries: skillGroup,
-            )
-          : null;
-      if (grouped != null) {
+      final isRead = readGroup.length >= 2;
+      if (isRead || skillGroup.length >= 2) {
+        final entries = isRead ? readGroup : skillGroup;
         rows.add(
           GroupedActionRow(
             key: ValueKey<String>(
-              '${grouped.prefix}:${grouped.entries.first.id}:${grouped.entries.length}',
+              '${isRead ? 'reads' : 'skills'}:${entries.first.id}:${entries.length}',
             ),
-            icon: grouped.icon,
-            label: l10n.t(grouped.key, <String, Object?>{
-              'count': grouped.entries.length,
-            }),
-            entries: grouped.entries,
+            icon: isRead ? BistreUiIcon.document : BistreUiIcon.bookOpen,
+            label: l10n.t(
+              isRead
+                  ? L10nKey.chatPeekQuietReadCount
+                  : L10nKey.toolNameLoadedSkillsCount,
+              {'count': entries.length},
+            ),
+            entries: entries,
             onOpenLink: widget.onOpenLink,
             onRewindCheckpoint: widget.onRewindCheckpoint,
           ),
         );
-        i += grouped.entries.length;
+        i += entries.length;
         continue;
       }
 
@@ -606,6 +598,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ToolTimelineRow(
           key: ValueKey<String>(toolStep.entry.id),
           entry: toolStep.entry,
+          isActiveApproval:
+              toolStep.entry.status == 'awaiting_approval' &&
+              !rows.any((w) => w is ToolTimelineRow && w.isActiveApproval),
+          onToolApproval: widget.onToolApproval,
           onApproveOnce: widget.onApproveOnce,
           onApproveChat: widget.onApproveChat,
           onDeny: widget.onDeny,

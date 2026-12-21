@@ -207,6 +207,7 @@ pub fn should_auto_approve_tool(
     always_asks_tool: bool,
     chat_granted: bool,
     shell_needs_interpreter: bool,
+    allowlisted_prefix: Option<&str>,
 ) -> bool {
     use bistre_protocol::{ToolRiskTier, TrustPreset};
 
@@ -217,7 +218,10 @@ pub fn should_auto_approve_tool(
         return true;
     }
     let strict = trust_preset == TrustPreset::Strict;
-    let effective_grant = chat_granted && !strict;
+    let prefix_allowlisted = allowlisted_prefix.is_some_and(|p| !p.trim().is_empty());
+    let effective_prefix_allow =
+        prefix_allowlisted && tool_name == "shell" && !shell_needs_interpreter && !strict;
+    let effective_grant = (chat_granted || effective_prefix_allow) && !strict;
     match explicit_perm {
         Some(ToolPermission::Allow) if always_asks_tool => {
             effective_grant || trust_preset == TrustPreset::UnchainedSandbox

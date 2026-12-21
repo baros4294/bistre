@@ -56,6 +56,7 @@ async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_s
         tool_name: "shell".to_owned(),
         arguments_json: r#"{"command":"cargo test"}"#.to_owned(),
         risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        allowlist_prefix: Some("cargo test".to_owned()),
     };
     let c1 = engine
         .storage

@@ -13,6 +13,7 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
+import 'stores/thread_workspace_helpers.dart' show reloadShellPrefixAllowlist;
 
 mixin FolioStudioMixin on FolioControllerBase {
   // --- Session Tree, Multimodal Attachments & Provider QoL ---
@@ -442,12 +443,19 @@ mixin FolioStudioMixin on FolioControllerBase {
 
   /// Answers the paused call [callId] with `approve_once`, `approve_for_thread`, `deny`, or
   /// `stop`, addressed to the exact chat and run that asked (never the active chat).
-  Future<void> respondToolApproval(String callId, String decision) async {
+  Future<void> respondToolApproval(
+    String callId,
+    String decision, {
+    String? feedback,
+    bool saveAllowlist = false,
+  }) async {
     final rows = toolActivities;
     final idx = rows.indexWhere((e) => e.id == callId);
     if (idx < 0) return;
     final entry = rows[idx];
     if (entry.threadId.isEmpty || entry.runId.isEmpty) return;
+    final cleanFeedback = feedback?.trim();
+    final hasFeedback = cleanFeedback != null && cleanFeedback.isNotEmpty;
     try {
       await gateway
           .respondToolApproval(
@@ -455,12 +463,15 @@ mixin FolioStudioMixin on FolioControllerBase {
             runId: entry.runId,
             callId: callId,
             decision: decision,
+            feedback: hasFeedback ? cleanFeedback : null,
+            saveAllowlist: saveAllowlist,
           )
           .timeout(_kApprovalTimeout);
       if (session.disposed) return;
       session.markApprovalResolved(entry.runId, callId);
       final refused = decision == 'deny' || decision == 'stop';
       recordToolActivity(entry.withStatus(refused ? 'failed' : 'running'));
+      if (saveAllowlist) await reloadShellPrefixAllowlist(this);
     } on TimeoutException {
       fail(StateError('diag.daemon.unavailable'), threadId: entry.threadId);
     } catch (e) {

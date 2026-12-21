@@ -387,6 +387,7 @@ async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResu
         false,
         true,
         false,
+        Some("cargo test"),
     ));
     assert!(!shell_exec::should_auto_approve_tool(
         "shell",
@@ -396,6 +397,7 @@ async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResu
         false,
         true,
         false,
+        Some("cargo test"),
     ));
     assert!(!shell_exec::should_auto_approve_tool(
         "shell",
@@ -405,6 +407,7 @@ async fn strict_preset_task_ownership_and_nt_unc_paths_fail_closed() -> TestResu
         false,
         false,
         true,
+        None,
     ));
     assert_eq!(
         classify_tool_risk(

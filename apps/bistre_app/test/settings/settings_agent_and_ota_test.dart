@@ -419,6 +419,45 @@ void main() {
       expect(ctrl.settingsTab, SettingsTab.trust);
     },
   );
+
+  testWidgets(
+    'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.kvMeta['agent.shell_prefix_allowlist'] = jsonEncode({
+        '/repo/one': ['cargo test', 'git status'],
+        '/repo/two': ['npm test'],
+      });
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await scrollSettingsTo(t, find.text('cargo test'));
+        expect(find.text('cargo test'), findsOneWidget);
+        expect(find.text('git status'), findsOneWidget);
+        expect(find.text('npm test'), findsOneWidget);
+        final rm = s.t(L10nKey.settingsAgentShellAllowlistRemove);
+        await tapScrolled(t, find.bySemanticsLabel(rm).first);
+        await pumpFrames(t, 6);
+        expect(find.text('cargo test'), findsNothing);
+        final after = jsonDecode(
+          gw.kvMeta['agent.shell_prefix_allowlist']!,
+        ) as Map<String, Object?>;
+        expect(after['/repo/one'], ['git status']);
+        await tapScrolled(
+          t,
+          find.text(s.t(L10nKey.settingsAgentShellAllowlistClear)),
+        );
+        await pumpFrames(t, 8);
+        expect(gw.kvMeta['agent.shell_prefix_allowlist'], '{}');
+        expect(
+          find.text(
+            s.t(L10nKey.settingsAgentShellAllowlistEmpty),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+      });
+    },
+  );
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(

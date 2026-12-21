@@ -227,7 +227,7 @@ impl InProcessEngine {
         thread_id: String,
         run_id: String,
         call_id: String,
-        decision: bistre_protocol::ToolApprovalDecision,
+        response: bistre_protocol::ToolApprovalResponse,
     ) -> BoxFuture<'_, BistreResult<bool>> {
         Box::pin(async move {
             Ok(crate::agent_tools::deliver_tool_approval(
@@ -237,7 +237,7 @@ impl InProcessEngine {
                     run_id,
                     call_id,
                 },
-                decision,
+                response,
             ))
         })
     }

@@ -1,7 +1,7 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
 };
 
 use crate::chat_files::ChatFile;
@@ -370,14 +370,14 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
     /// The `ToolApprovalRequested` events whose runs still wait for the user, for an app that
     /// missed them (lagged events, a window opened while a run waited).
     fn pending_tool_approvals(&self) -> EngineFuture<'_, Vec<EngineEvent>>;
-    /// Delivers the user's decision (`approve_once` / `approve_for_thread` / `deny` / `stop`)
-    /// to the run paused at `ToolApprovalRequested` with exactly this thread, run, and call id.
+    /// Delivers the user's decision (`approve_once` / `approve_for_thread` / `deny` / `stop`),
+    /// optional steering feedback, and optional local prefix allowlist save flag to the paused call.
     fn respond_tool_approval(
         &self,
         thread_id: String,
         run_id: String,
         call_id: String,
-        decision: ToolApprovalDecision,
+        response: ToolApprovalResponse,
     ) -> EngineFuture<'_, bool>;
     /// Delivers the native host-bridge result for a `HostActionRequested` event (`computer_use`).
     fn respond_host_action(
