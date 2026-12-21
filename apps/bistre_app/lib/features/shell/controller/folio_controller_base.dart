@@ -188,6 +188,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.threadGeneration == threadGen &&
       threadStore.branchGeneration == branchGen;
 
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      session.activeThreadIdsIn(candidateIds);
+
   /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
   void cleanupThreadState(String threadId) {
     session.clearThreadData(threadId);
@@ -474,6 +479,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
+
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
 
   @override
   void dispose() {

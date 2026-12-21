@@ -261,11 +261,16 @@
       }
     },
     "automations.delete": {
-      "message": "Delete schedule",
-      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "message": "Delete schedule {name}",
+      "context": "Accessible label for deleting a specific scheduled task row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Morning brief"
+        }
+      }
     },
     "automations.empty": {
       "message": "No scheduled tasks yet. Create recurring summaries, checks, or reminders.",
@@ -3599,11 +3604,16 @@
       "placeholders": {}
     },
     "memory.delete": {
-      "message": "Delete memory",
-      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "message": "Delete memory: {content}",
+      "context": "Accessible label for deleting a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "memory.empty": {
       "message": "No saved memory yet. Add facts or preferences you want remembered across chats.",
@@ -3613,11 +3623,16 @@
       "placeholders": {}
     },
     "memory.pin": {
-      "message": "Pin memory",
-      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "message": "Pin memory: {content}",
+      "context": "Accessible label for pinning a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "memory.title": {
       "message": "Saved memory",
@@ -3627,11 +3642,16 @@
       "placeholders": {}
     },
     "memory.unpin": {
-      "message": "Unpin memory",
-      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "message": "Unpin memory: {content}",
+      "context": "Accessible label for unpinning a specific pinned memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "mode.act": {
       "message": "Act",
@@ -4234,6 +4254,18 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "provider.model_settings_named": {
+      "message": "Model settings for {model}",
+      "context": "Accessible label for opening settings of a specific model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
+    },
     "provider.multi_key_hint": {
       "message": "Stored encrypted on this device. Paste multiple keys (one per line) to rotate automatically on rate limits.",
       "context": "Hint explaining multi-API-key rotation and local vault storage",
@@ -4591,6 +4623,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_remove": {
+      "message": "Remove {name}",
+      "context": "Accessible label for removing a specific MCP environment variable row",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "API_TOKEN"
+        }
+      }
+    },
     "settings.agent.mcp_env_required": {
       "message": "Enter a variable name and value.",
       "context": "Inline validation error when adding an MCP environment variable with both fields empty",
@@ -4732,11 +4776,16 @@
       "placeholders": {}
     },
     "settings.agent.mcp_remove": {
-      "message": "Remove MCP server",
-      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "message": "Remove MCP server {name}",
+      "context": "Accessible label for removing a specific MCP server row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Docs"
+        }
+      }
     },
     "settings.agent.mcp_server_placeholder": {
       "message": "MCP server",
@@ -4805,6 +4854,13 @@
           "example": "6"
         }
       }
+    },
+    "settings.agent.mcp_transport": {
+      "message": "MCP transport",
+      "context": "Accessible group label for the MCP server transport mode segmented control",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
     },
     "settings.agent.mcp_url_label": {
       "message": "Server URL",
@@ -4919,11 +4975,16 @@
       "placeholders": {}
     },
     "settings.agent.remove_folder": {
-      "message": "Remove folder",
-      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "message": "Remove folder {folder}",
+      "context": "Accessible label for removing a specific workspace folder row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "folder": {
+          "type": "string",
+          "example": "/workspace/docs"
+        }
+      }
     },
     "settings.agent.shell_allowlist_clear": {
       "message": "Clear all",
@@ -5784,12 +5845,36 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.delete_named": {
+      "message": "Delete {name}",
+      "context": "Accessible label for deleting a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
     "settings.assistants.duplicate": {
       "message": "Duplicate",
       "context": "Assistant editor button: make a copy of this assistant",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.assistants.edit_named": {
+      "message": "Edit {name}",
+      "context": "Accessible label for editing a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
     },
     "settings.assistants.edit_title": {
       "message": "Edit assistant",
@@ -7551,11 +7636,16 @@
       "placeholders": {}
     },
     "settings.provider.remove_model": {
-      "message": "Remove model",
-      "context": "Accessible label for removing a model row in Settings > Providers",
+      "message": "Remove {model}",
+      "context": "Accessible label for removing a specific model row in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 60,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
     },
     "settings.provider.requests_go_to": {
       "message": "Requests go to {url}",
@@ -7964,11 +8054,16 @@
       "placeholders": {}
     },
     "settings.storage.delete_file": {
-      "message": "Delete file",
-      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "message": "Delete {name}",
+      "context": "Accessible label for deleting a specific storage file row in Settings > Updates & Data",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "notes.md"
+        }
+      }
     },
     "settings.storage.dev_badge": {
       "message": "Dev environment",
@@ -8698,6 +8793,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "shell.close_tab_named": {
+      "message": "Close {title}",
+      "context": "Accessible label for closing a specific open chat tab",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "shell.composer.message_bistre": {
       "message": "Message Bistre...",
       "context": "Composer placeholder when using the built-in default assistant",
@@ -9389,6 +9496,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "sidebar.tabs_label": {
+      "message": "Sidebar sections",
+      "context": "Accessible group label for the sidebar top segmented control switching between Assistant, Chat, and Pinned",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "sidebar.toggle": {
       "message": "Toggle sidebar",
       "context": "Button to show or hide left sidebar",
@@ -9873,6 +9987,18 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "thread.confirm_delete_named": {
+      "message": "Confirm delete {title}",
+      "context": "Accessible label for confirming deletion of a specific chat row",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.delete": {
       "message": "Delete chat",
       "context": "Delete chat action",
@@ -9880,12 +10006,36 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.delete_named": {
+      "message": "Delete {title}",
+      "context": "Accessible label for deleting a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.move_to_project": {
       "message": "Move to project",
       "context": "Menu and row action to move a chat into or out of a project",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
+    },
+    "thread.move_to_project_named": {
+      "message": "Move {title} to project",
+      "context": "Accessible label for moving a specific chat row to a project",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "thread.open_in_split_view": {
       "message": "Open in split view",
@@ -9901,6 +10051,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "thread.pin_named": {
+      "message": "Pin {title}",
+      "context": "Accessible label for pinning a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.regenerate_title": {
       "message": "Regenerate title",
       "context": "Menu action on a chat row to ask the title model for a new short chat title.",
@@ -9908,12 +10070,36 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "thread.regenerate_title_named": {
+      "message": "Regenerate title for {title}",
+      "context": "Accessible label for regenerating the title of a specific chat row",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "thread.rename": {
       "message": "Rename",
       "context": "Rename chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "thread.rename_named": {
+      "message": "Rename {title}",
+      "context": "Accessible label for renaming a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "thread.rename_placeholder": {
       "message": "Chat title...",
@@ -9942,6 +10128,18 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "thread.unpin_named": {
+      "message": "Unpin {title}",
+      "context": "Accessible label for unpinning a specific chat row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
     },
     "toast.assistant_created": {
       "message": "Assistant added",

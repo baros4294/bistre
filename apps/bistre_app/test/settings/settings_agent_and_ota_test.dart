@@ -425,14 +425,10 @@ void main() {
     'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
     () {
       expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(UiDisplayPrefs.fromJson(const {}).desktopNotifySound, isTrue);
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
-        isTrue,
-      );
-      expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
-          'desktopNotifySound': false,
-        }).desktopNotifySound,
+        UiDisplayPrefs.fromJson(const {'desktopNotifySound': false})
+            .desktopNotifySound,
         isFalse,
       );
     },
@@ -441,42 +437,100 @@ void main() {
   testWidgets(
     'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',
     (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.kvMeta['agent.shell_prefix_allowlist'] = jsonEncode({
-        '/repo/one': ['cargo test', 'git status'],
-        '/repo/two': ['npm test'],
-      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..kvMeta['agent.shell_prefix_allowlist'] = jsonEncode({
+          '/repo/one': ['cargo test', 'git status'],
+          '/repo/two': ['npm test'],
+        });
       await withShell(t, gw: gw, (s) async {
         await openSettingsTab(t, s.controller, SettingsTab.agent);
         await scrollSettingsTo(t, find.text('cargo test'));
-        expect(find.text('cargo test'), findsOneWidget);
-        expect(find.text('git status'), findsOneWidget);
-        expect(find.text('npm test'), findsOneWidget);
+        for (final p in const ['cargo test', 'git status', 'npm test']) {
+          expect(find.text(p), findsOneWidget);
+        }
         final rm = s.t(L10nKey.settingsAgentShellAllowlistRemove);
         await tapScrolled(t, find.bySemanticsLabel(rm).first);
         await pumpFrames(t, 6);
         expect(find.text('cargo test'), findsNothing);
-        final after = jsonDecode(
-          gw.kvMeta['agent.shell_prefix_allowlist']!,
-        ) as Map<String, Object?>;
-        expect(after['/repo/one'], ['git status']);
-        await tapScrolled(
-          t,
-          find.text(s.t(L10nKey.settingsAgentShellAllowlistClear)),
-        );
+        final after = jsonDecode(gw.kvMeta['agent.shell_prefix_allowlist']!);
+        expect((after as Map)['/repo/one'], ['git status']);
+        final clr = s.t(L10nKey.settingsAgentShellAllowlistClear);
+        await tapScrolled(t, find.text(clr));
         await pumpFrames(t, 8);
         expect(gw.kvMeta['agent.shell_prefix_allowlist'], '{}');
-        expect(
-          find.text(
-            s.t(L10nKey.settingsAgentShellAllowlistEmpty),
-            skipOffstage: false,
-          ),
-          findsOneWidget,
-        );
+        final emp = s.t(L10nKey.settingsAgentShellAllowlistEmpty);
+        expect(find.text(emp, skipOffstage: false), findsOneWidget);
       });
     },
   );
 
+  testWidgets(
+    'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          const tools = <(String, L10nKey)>[
+            ('read_file', L10nKey.settingsAgentToolReadFile),
+            ('edit_file', L10nKey.settingsAgentToolEditFile),
+            ('grep', L10nKey.settingsAgentToolGrep),
+            ('glob', L10nKey.settingsAgentToolGlob),
+            ('shell', L10nKey.settingsAgentToolShell),
+            ('web_fetch', L10nKey.settingsAgentToolWebFetch),
+            ('web_search', L10nKey.settingsAgentWebSearch),
+            ('mcp', L10nKey.settingsAgentToolMcp),
+            ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
+          ];
+          for (final (toolId, nameKey) in tools) {
+            final row = _k('tool_perm_row_$toolId');
+            await scrollSettingsTo(t, row);
+            final seg = _in(row, find.byType(BistreSegmentedControl<String>));
+            expect(seg, findsOneWidget);
+            expect(t.getSemantics(seg).label, s.t(nameKey));
+          }
+
+          final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
+          final transportSeg = find.byWidgetPredicate(
+            (w) =>
+                w is BistreSegmentedControl<String> &&
+                w.semanticsLabel == transportLabel,
+          );
+          await scrollSettingsTo(t, transportSeg);
+          expect(transportSeg, findsOneWidget);
+          expect(t.getSemantics(transportSeg).label, transportLabel);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets('MCP env editor remove button announces variable name', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        await s.controller.addMcpServer(
+          kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
+        );
+        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
+        await scrollSettingsTo(t, editBtn);
+        await tapSettled(t, editBtn);
+        final removeLabel = s.l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+          'name': 'API_TOKEN',
+        });
+        final removeBtn = iconButtonByLabel(removeLabel);
+        await scrollSettingsTo(t, removeBtn);
+        expect(removeBtn, findsOneWidget);
+        expect(find.bySemanticsLabel(removeLabel), findsOneWidget);
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
   testWidgets(
     'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
     (tester) async {

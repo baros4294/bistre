@@ -129,7 +129,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
       child: Row(
         children: [
-          BistreIcon(BistreUiIcon.sidebar, size: 14, color: theme.accentBrass),
+          const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
           const SizedBox(width: 8),
           Expanded(
             child: options.isEmpty

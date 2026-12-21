@@ -65,23 +65,21 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   final int liveThinkingVersion;
   final Object? liveThinkingStreamId;
   final int totalDurationMs;
-  final bool isStreaming;
-  final bool hasSignature;
-  final bool autoCollapse;
-  final bool renderMath;
-  final bool foldCodeBlocks;
-  final bool reduceMotionOverride;
+  final bool isStreaming,
+      hasSignature,
+      autoCollapse,
+      renderMath,
+      foldCodeBlocks,
+      reduceMotionOverride;
   final Widget? liveStatusWidget;
   final Color? peekFadeColor;
   final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onQuoteThinking;
+  final ValueChanged<String>? onQuoteThinking, onRewindCheckpoint, onOpenLink;
   final ToolApprovalResponder? onToolApproval;
-  final FutureOr<void> Function(String)? onApproveOnce;
-  final FutureOr<void> Function(String)? onApproveChat;
-  final FutureOr<void> Function(String)? onDeny;
-  final FutureOr<void> Function(String)? onStop;
-  final ValueChanged<String>? onRewindCheckpoint;
-  final ValueChanged<String>? onOpenLink;
+  final FutureOr<void> Function(String)? onApproveOnce,
+      onApproveChat,
+      onDeny,
+      onStop;
   final ValueChanged<EngineNodeAttachment>? onOpenAttachment;
   final String Function(EngineNodeAttachment)? attachmentPathResolver;
 
@@ -565,21 +563,17 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   ) {
     UnifiedThinkingToolDrawer.debugBodyBuildCount++;
     final cap = widget.isStreaming ? 12 : 24;
-    final hiddenCount = !_showAllSteps && all.length > cap
-        ? all.length - cap
-        : 0;
-    final visible = hiddenCount > 0 ? all.sublist(hiddenCount) : all;
+    final hidden = !_showAllSteps && all.length > cap ? all.length - cap : 0;
+    final visible = hidden > 0 ? all.sublist(hidden) : all;
 
     final rows = <Widget>[];
-    if (hiddenCount > 0) {
+    if (hidden > 0) {
       rows.add(
         Row(
           children: [
             Expanded(
               child: InkText(
-                l10n.t(L10nKey.chatPeekHiddenSteps, <String, Object?>{
-                  'count': hiddenCount,
-                }),
+                l10n.t(L10nKey.chatPeekHiddenSteps, {'count': hidden}),
                 role: InkTextRole.captionMeta,
               ),
             ),
@@ -593,19 +587,18 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       );
     }
 
+    bool isSkill(String n) => n.toLowerCase() == 'skill_load';
     var i = 0;
     while (i < visible.length) {
       final step = visible[i];
       // Merge adjacent ThoughtTimelineSteps into one collapsible `Thought Xs` row (no #N).
       if (step is ThoughtTimelineStep) {
         final texts = <String>[];
-        var durMs = 0;
-        var j = i;
-        while (j < visible.length && visible[j] is ThoughtTimelineStep) {
+        var durMs = 0, j = i;
+        for (; j < visible.length && visible[j] is ThoughtTimelineStep; j++) {
           final t = visible[j] as ThoughtTimelineStep;
           if (t.text.trim().isNotEmpty) texts.add(t.text.trim());
           durMs += t.durationMs;
-          j++;
         }
         if (texts.isNotEmpty) {
           rows.add(
@@ -633,11 +626,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       final isReads = readGroup.length >= 2;
       final groupEntries = isReads
           ? readGroup
-          : takeCompletedToolGroup(
-              visible,
-              i,
-              (n) => n.toLowerCase() == 'skill_load',
-            );
+          : takeCompletedToolGroup(visible, i, isSkill);
       if (groupEntries.length >= 2) {
         rows.add(
           GroupedActionRow(

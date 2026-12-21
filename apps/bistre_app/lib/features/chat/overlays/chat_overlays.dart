@@ -218,7 +218,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       maxHeight: media.height * 0.78,
       header: Row(
         children: [
-          BistreIcon(BistreUiIcon.info, size: 16, color: theme.accentBrass),
+          const BistreIcon.accent(BistreUiIcon.info),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
             child: InkText(
@@ -559,11 +559,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       maxHeight: media.height * 0.82,
       header: Row(
         children: [
-          BistreIcon(
-            BistreUiIcon.paperclip,
-            size: 16,
-            color: theme.accentBrass,
-          ),
+          const BistreIcon.accent(BistreUiIcon.paperclip),
           const SizedBox(width: BistreSpacing.s8),
           Expanded(
             child: Column(
@@ -604,11 +600,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
                   EngravedButton(
                     label: l10n.t(a.label),
                     compact: true,
-                    leading: BistreIcon(
-                      a.icon,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
+                    icon: a.icon,
                     onPressed: a.onPressed,
                   ),
               ],
