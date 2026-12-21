@@ -279,7 +279,7 @@ impl StorageHandle {
         }
         let now = now_unix_ms();
         self.try_write_queued("agent_run_chunks", move |conn| {
-            write_staged_chunks(conn, &batch, now)
+            crate::wal_maintenance::write_staged_chunks(conn, &batch, now)
         })
     }
 
@@ -292,7 +292,7 @@ impl StorageHandle {
             return Ok(());
         }
         let now = now_unix_ms();
-        self.write(move |conn| write_staged_chunks(conn, &batch, now))
+        self.write(move |conn| crate::wal_maintenance::write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
@@ -774,7 +774,6 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
 mod records;
 
 pub use records::AttachmentRef;
-use records::write_staged_chunks;
 pub(crate) use records::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
 
 #[cfg(test)]
