@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
@@ -6,9 +7,13 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
+import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -197,6 +202,248 @@ void main() {
       sem.dispose();
     }
   });
+
+  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
+    const winBounds = QuickAskWindowBounds(
+      x: 180,
+      y: 90,
+      width: 520,
+      height: 460,
+    );
+    expect((winBounds.x, winBounds.y), (180, 90));
+    final parsedWin = QuickAskWindowBounds.tryParseJson(
+      winBounds.toJsonString(),
+    );
+    expect(parsedWin, winBounds);
+    expect(parsedWin!.toHostMap(), <String, Object>{
+      'width': 520,
+      'height': 460,
+      'x': 180,
+      'y': 90,
+    });
+
+    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
+    final parsedWayland = QuickAskWindowBounds.tryParseJson(
+      waylandBounds.toJsonString(),
+    );
+    expect(parsedWayland, waylandBounds);
+    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
+    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
+    expect(
+      QuickAskWindowBounds.tryParseMap(<String, Object?>{
+        'width': 200,
+        'height': 200,
+      }),
+      isNull,
+    );
+
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"active"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: false, unsupported: false),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"refused"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: true, unsupported: false),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      (refused: false, unsupported: true),
+    );
+    expect(
+      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
+        '{"combo":"Ctrl+Alt+K","status":"refused"}',
+        expectedCombo: 'Ctrl+Alt+B',
+      ),
+      isNull,
+    );
+  });
+
+  Future<(FolioController, BistreLocalizationController)> pumpQuickAsk(
+    WidgetTester tester, {
+    Future<({List<String> files, Uint8List? png})> Function()? onClipMedia,
+    Future<String?> Function()? onClipText,
+  }) async {
+    tester.view.physicalSize = const Size(480, 440);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final l10n = loadShellCatalogs();
+    final ctrl = FolioController(
+      gateway: gw,
+      defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+      translateKey: l10n.t,
+    );
+    addTearDown(ctrl.dispose);
+    await ctrl.bootstrap('memory');
+    final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
+    await tester.pumpWidget(
+      BistreLocalizations(
+        controller: l10n,
+        child: BistreTheme(
+          data: theme,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: WidgetsApp(
+              color: theme.accentWax,
+              debugShowCheckedModeBanner: false,
+              pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
+                  PageRouteBuilder<T>(
+                    settings: s,
+                    pageBuilder: (ctx, _, _) => b(ctx),
+                  ),
+              home: QuickAskScreen(
+                controller: ctrl,
+                onReadClipboardAttachments: onClipMedia,
+                onReadClipboardText: onClipText,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return (ctrl, l10n);
+  }
+
+  testWidgets(
+    'QuickAskScreen never auto-reads clipboard and attaches on click',
+    (tester) async {
+      var clipboardReads = 0;
+      String? clipText = 'Snippet from clipboard';
+      final (_, l10n) = await pumpQuickAsk(
+        tester,
+        onClipMedia: () async {
+          clipboardReads++;
+          return (files: const <String>[], png: null);
+        },
+        onClipText: () async => clipText,
+      );
+      expect(clipboardReads, 0);
+
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(clipboardReads, 1);
+      final ed = tester.widget<EditableText>(find.byType(EditableText));
+      expect(ed.controller.text, 'Snippet from clipboard');
+
+      clipText = '';
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(clipboardReads, 2);
+      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
+    },
+  );
+
+  testWidgets('QuickAskScreen pins, escapes when unpinned, and hands off', (
+    tester,
+  ) async {
+    final hostCalls = <(String, Map<String, Object?>?)>[];
+    BistreQuickAskHost.debugInvokeOverride = (method, args) async {
+      hostCalls.add((method, args));
+      return true;
+    };
+    addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
+    final (ctrl, _) = await pumpQuickAsk(tester);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
+    hostCalls.clear();
+
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is BistreIconButton && w.icon == BistreUiIcon.pin,
+      ),
+    );
+    await tester.pump();
+    expect(
+      hostCalls.any(
+        (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
+      ),
+      isTrue,
+    );
+    hostCalls.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
+
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is BistreIconButton && w.icon == BistreUiIcon.exportIcon,
+      ),
+    );
+    await tester.pump();
+    expect(
+      hostCalls.any(
+        (c) =>
+            c.$1 == 'openInMainWindow' &&
+            c.$2?['threadId'] == ctrl.activeThread?.id,
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'main window handoff selects exact thread and Linux settings shows unsupported notice',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
+      await withShell(tester, gw: gw, (s) async {
+        final ctrl = s.controller;
+        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        await tester.pumpAndSettle();
+        BistreQuickAskHost.quickEntryUnsupported.value = true;
+        await tester.pumpAndSettle();
+        final unsupported = find.text(
+          s.t(L10nKey.shortcutsQuickEntryUnsupported),
+        );
+        await tester.scrollUntilVisible(
+          unsupported,
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
+        expect(unsupported, findsOneWidget);
+
+        final quickThread = gw.seedThread(
+          title: 'Quick Question',
+          updatedAtMs: 2000,
+        );
+        gw.seedNode(
+          threadId: quickThread.id,
+          role: 'user',
+          content: 'Explain Rust Pin',
+        );
+        expect(ctrl.activeThread?.id, mainChat.id);
+
+        BistreQuickAskHost.handleHostCall(
+          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
+            'threadId': quickThread.id,
+          }),
+        );
+        await tester.pumpAndSettle();
+        expect(ctrl.settingsOpen, isFalse);
+        expect(ctrl.activeThread?.id, quickThread.id);
+      });
+    },
+  );
 }
 
 (String, List<String>) _seedSpecialCardsThread(RecordingStubGateway gw) {

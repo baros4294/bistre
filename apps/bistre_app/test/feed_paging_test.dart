@@ -1,15 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/quick_ask/quick_ask_screen.dart';
-import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
+import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:bistre_app/platform/desktop_host.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -172,245 +171,375 @@ void main() {
     },
   );
 
-  test('QuickAskWindowBounds supports X11/Windows, omits x/y on Wayland, and parses Linux hotkey status', () {
-    const winBounds = QuickAskWindowBounds(
-      x: 180,
-      y: 90,
-      width: 520,
-      height: 460,
-    );
-    expect((winBounds.x, winBounds.y), (180, 90));
-    final parsedWin = QuickAskWindowBounds.tryParseJson(
-      winBounds.toJsonString(),
-    );
-    expect(parsedWin, winBounds);
-    expect(parsedWin!.toHostMap(), <String, Object>{
-      'width': 520,
-      'height': 460,
-      'x': 180,
-      'y': 90,
-    });
-
-    const waylandBounds = QuickAskWindowBounds(width: 480, height: 420);
-    final parsedWayland = QuickAskWindowBounds.tryParseJson(
-      waylandBounds.toJsonString(),
-    );
-    expect(parsedWayland, waylandBounds);
-    expect(parsedWayland!.toHostMap().containsKey('x'), isFalse);
-    expect(parsedWayland.toHostMap().containsKey('y'), isFalse);
-    expect(
-      QuickAskWindowBounds.tryParseMap(<String, Object?>{
-        'width': 200,
-        'height': 200,
-      }),
-      isNull,
-    );
-
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"active"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: true, unsupported: false),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+B","status":"unsupported"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      (refused: false, unsupported: true),
-    );
-    expect(
-      BistreQuickAskHost.parseLinuxHotkeyStatusJson(
-        '{"combo":"Ctrl+Alt+K","status":"refused"}',
-        expectedCombo: 'Ctrl+Alt+B',
-      ),
-      isNull,
-    );
-  });
-
-  Future<(FolioController, BistreLocalizationController)> pumpQuickAsk(
-    WidgetTester tester, {
-    Future<({List<String> files, Uint8List? png})> Function()? onClipMedia,
-    Future<String?> Function()? onClipText,
-  }) async {
-    tester.view.physicalSize = const Size(480, 440);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-    final l10n = loadShellCatalogs();
-    final ctrl = FolioController(
-      gateway: gw,
-      defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
-      translateKey: l10n.t,
-    );
-    addTearDown(ctrl.dispose);
-    await ctrl.bootstrap('memory');
-    final theme = BistreThemeData.resolve(isDark: false, themeId: 'atelier');
-    await tester.pumpWidget(
-      BistreLocalizations(
-        controller: l10n,
-        child: BistreTheme(
-          data: theme,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: WidgetsApp(
-              color: theme.accentWax,
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
-                  PageRouteBuilder<T>(
-                    settings: s,
-                    pageBuilder: (ctx, _, _) => b(ctx),
-                  ),
-              home: QuickAskScreen(
-                controller: ctrl,
-                onReadClipboardAttachments: onClipMedia,
-                onReadClipboardText: onClipText,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    return (ctrl, l10n);
-  }
-
   testWidgets(
-    'QuickAskScreen never auto-reads clipboard and attaches on click',
-    (tester) async {
-      var clipboardReads = 0;
-      String? clipText = 'Snippet from clipboard';
-      final (_, l10n) = await pumpQuickAsk(
-        tester,
-        onClipMedia: () async {
-          clipboardReads++;
-          return (files: const <String>[], png: null);
-        },
-        onClipText: () async => clipText,
-      );
-      expect(clipboardReads, 0);
+    'ModelPickerPopover loads 10 uncached providers with cap 6 and 1 catalog notify',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.providers
+        ..clear()
+        ..addAll(List<EngineProvider>.generate(10, _stubProvider));
+      for (var i = 0; i < 10; i++) {
+        gw.kvMeta['provider.cached_models:prov-$i'] = jsonEncode(
+          <String, Object?>{
+            'v': 1,
+            'models': <Map<String, String>>[
+              <String, String>{
+                'id': 'test-chat-model-$i',
+                'displayName': 'm-$i',
+              },
+            ],
+          },
+        );
+      }
+      final tracker = _DelayedRpcTracker();
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        return key.startsWith('provider.cached_models:')
+            ? tracker.run(() => gw.kvMeta[key])
+            : gw.kvMeta[key];
+      });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/test');
+      await t.pumpAndSettle();
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      var catalogNotifies = 0;
+      void onCatalog() => catalogNotifies++;
+      c.catalog.addListener(onCatalog);
+      addTearDown(() => c.catalog.removeListener(onCatalog));
 
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
+      await pumpThemed(
+        t,
+        ModelPickerPopover(controller: c, link: LayerLink(), onDismiss: () {}),
       );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 1);
-      final ed = tester.widget<EditableText>(find.byType(EditableText));
-      expect(ed.controller.text, 'Snippet from clipboard');
+      expect(tracker.inFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      await t.pump();
+      expect(tracker.totalCalls, 10);
+      expect(catalogNotifies, 1);
+      expect(c.modelsForProvider('prov-9').single.id, 'test-chat-model-9');
 
-      clipText = '';
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is BistreIconButton && w.icon == BistreUiIcon.paperclip,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(clipboardReads, 2);
-      expect(find.text(l10n.t(L10nKey.quickAskClipboardEmpty)), findsOneWidget);
+      await c.loadCachedModelsForProviders();
+      expect(tracker.totalCalls, 10);
+      c.catalog.modelsByProvider.remove('prov-0');
+      final single = c.ensureCachedModelsLoaded('prov-0');
+      await t.pump(const Duration(milliseconds: 25));
+      await single;
+      expect(catalogNotifies, 2);
     },
   );
 
-  testWidgets('QuickAskScreen pins, escapes when unpinned, and hands off', (
-    tester,
-  ) async {
-    final hostCalls = <(String, Map<String, Object?>?)>[];
-    BistreQuickAskHost.debugInvokeOverride = (method, args) async {
-      hostCalls.add((method, args));
-      return true;
-    };
-    addTearDown(() => BistreQuickAskHost.debugInvokeOverride = null);
-    final (ctrl, _) = await pumpQuickAsk(tester);
+  testWidgets(
+    'loadAllAssistantTools runs 12 getKvMeta calls with cap 6 and isolates failures',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.assistants
+        ..clear()
+        ..addAll(List<EngineAssistant>.generate(12, _stubAssistant));
+      for (var i = 0; i < 12; i++) {
+        gw.kvMeta['${AssistantToolConfig.kvPrefix}asst-$i'] =
+            const AssistantToolConfig(trustPreset: 'strict').toJsonString();
+      }
+      final tracker = _DelayedRpcTracker();
+      var trackActive = false;
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        if (!trackActive || !key.startsWith(AssistantToolConfig.kvPrefix)) {
+          return gw.kvMeta[key];
+        }
+        return tracker.run(() {
+          if (key == '${AssistantToolConfig.kvPrefix}asst-3') {
+            throw StateError('diag.storage.unavailable');
+          }
+          return gw.kvMeta[key];
+        });
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.catalog.assistantTools.clear();
+        trackActive = true;
+        final loadFuture = c.loadAllAssistantTools();
+        await t.pump(const Duration(milliseconds: 25));
+        expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+        await t.pump(const Duration(milliseconds: 25));
+        await loadFuture;
+        expect(tracker.totalCalls, 12);
+        expect(c.catalog.assistantTools.length, 11);
+        expect(c.catalog.assistantTools.containsKey('asst-3'), isFalse);
+        expect(c.assistantToolsFor('asst-11').trustPreset, 'strict');
+      });
+    },
+  );
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isTrue);
-    hostCalls.clear();
+  testWidgets(
+    'refreshMemorySkillsAndCron starts all 3 RPCs concurrently and finishes in 1 roundtrip',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final tracker = _DelayedRpcTracker();
+      gw.on<List<EngineMemoryEntry>>(
+        'listMemoryEntries',
+        (_) => tracker.run(
+          () => const <EngineMemoryEntry>[
+            EngineMemoryEntry(
+              id: 'm1',
+              scope: 'global',
+              scopeId: 'default',
+              key: 'k1',
+              content: 'Remember tests',
+              updatedAtMs: 100,
+            ),
+          ],
+        ),
+      );
+      gw.on<List<EngineCronJob>>(
+        'listCronJobs',
+        (_) => tracker.run(
+          () => const <EngineCronJob>[
+            EngineCronJob(
+              id: 'c1',
+              name: 'Daily',
+              scheduleExpr: '0 9 * * *',
+              prompt: 'Check status',
+            ),
+          ],
+        ),
+      );
+      gw.on<List<EngineSkillIndex>>(
+        'discoverWorkspaceSkills',
+        (_) => tracker.run(
+          () => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'lint',
+              description: 'Run linter',
+              path: 'skills/lint.md',
+            ),
+          ],
+        ),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.threadStore.workspaceRootPath = '/tmp/workspace';
+        var catalogNotifies = 0;
+        void onCatalog() => catalogNotifies++;
+        c.catalog.addListener(onCatalog);
+        addTearDown(() => c.catalog.removeListener(onCatalog));
 
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.pin,
-      ),
+        final refreshFuture = c.refreshMemorySkillsAndCron();
+        await t.pump();
+        expect(tracker.inFlight, 3);
+        await t.pump(const Duration(milliseconds: 25));
+        await refreshFuture;
+        expect(catalogNotifies, 1);
+        expect(c.memoryEntries.single.id, 'm1');
+        expect(c.cronJobs.single.id, 'c1');
+        expect(c.discoveredSkills.single.name, 'lint');
+
+        c.threadStore.workspaceRootPath = '';
+        final emptyFuture = c.refreshMemorySkillsAndCron();
+        await t.pump(const Duration(milliseconds: 25));
+        await emptyFuture;
+        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
+        expect(c.discoveredSkills, isEmpty);
+      });
+    },
+  );
+
+  test('clearAllThreads sends 0 cancels for 100 idle threads, filters active runs, and parallelizes stats', () async {
+    final gw = RecordingStubGateway();
+    for (var i = 0; i < 100; i++) {
+      gw.seedThread(title: 'Idle $i');
+    }
+    var statsHookActive = false;
+    var statsInFlight = 0;
+    final bothStarted = Completer<void>();
+    final healthGate = Completer<EngineHealth>();
+    final storageGate = Completer<EngineStorageStats>();
+    const health = EngineHealth(
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+      statusKey: 'ok',
     );
-    await tester.pump();
+    const stats = EngineStorageStats(
+      dataDir: '/tmp/test',
+      dbSizeBytes: 1024,
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+    );
+    gw.on<EngineHealth>('getHealth', (_) {
+      if (!statsHookActive) return health;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
+      }
+      return healthGate.future;
+    });
+    gw.on<EngineStorageStats>('getStorageStats', (_) {
+      if (!statsHookActive) return stats;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
+      }
+      return storageGate.future;
+    });
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+
+    statsHookActive = true;
+    final clearFuture = c.clearAllThreads();
+    await bothStarted.future.timeout(const Duration(seconds: 2));
+    healthGate.complete(health);
+    storageGate.complete(stats);
+    await clearFuture;
+    statsHookActive = false;
+    expect(gw.callsTo('cancelActiveRun'), isEmpty);
     expect(
-      hostCalls.any(
-        (c) => c.$1 == 'setQuickAskPinned' && c.$2?['pinned'] == true,
-      ),
-      isTrue,
+      (gw.callsTo('deleteThreadsBatch').single.arg(0) as List).length,
+      100,
     );
-    hostCalls.clear();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pump();
-    expect(hostCalls.any((c) => c.$1 == 'hideQuickAskWindow'), isFalse);
 
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.exportIcon,
-      ),
+    final seeded = List<EngineThread>.generate(
+      5,
+      (i) => gw.seedThread(title: 'Run $i'),
     );
-    await tester.pump();
+    c.threadStore.threads = seeded;
+    c.session.liveRuns[seeded[0].id] = 'n-live';
+    c.session.startingRuns.add(seeded[1].id);
+    c.session.agentRuns = <EngineAgentRun>[
+      _stubAgentRun('r-done', seeded[2].id, 'completed'),
+      _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
+    ];
+    c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+      _stubBgTask('bg-run', seeded[4].id, 'running'),
+    ];
+    await c.clearAllThreads();
     expect(
-      hostCalls.any(
-        (c) =>
-            c.$1 == 'openInMainWindow' &&
-            c.$2?['threadId'] == ctrl.activeThread?.id,
-      ),
-      isTrue,
+      gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+      <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},
     );
   });
 
   testWidgets(
-    'main window handoff selects exact thread and Linux settings shows unsupported notice',
-    (tester) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
-      await withShell(tester, gw: gw, (s) async {
-        final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
-        await tester.pumpAndSettle();
-        BistreQuickAskHost.quickEntryUnsupported.value = true;
-        await tester.pumpAndSettle();
-        final unsupported = find.text(
-          s.t(L10nKey.shortcutsQuickEntryUnsupported),
-        );
-        await tester.scrollUntilVisible(
-          unsupported,
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        expect(find.byType(ShortcutsSettingsView), findsOneWidget);
-        expect(unsupported, findsOneWidget);
+    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active with Undo',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final threads = List<EngineThread>.generate(
+        50,
+        (i) => gw.seedThread(title: 'Bulk $i'),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final allIds = threads.map((th) => th.id).toList();
+        await c.deleteThreadsBatch(allIds);
+        await t.pump();
+        expect(gw.callsTo('cancelActiveRun'), isEmpty);
+        await c.undoDeleteThreadsBatch(allIds);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(allIds));
 
-        final quickThread = gw.seedThread(
-          title: 'Quick Question',
-          updatedAtMs: 2000,
+        c.session.liveRuns[threads[0].id] = 'n0';
+        c.session.startingRuns.add(threads[1].id);
+        c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+          _stubBgTask('bg-active', threads[2].id, 'running'),
+        ];
+        final batch = threads.take(10).map((th) => th.id).toList();
+        await c.deleteThreadsBatch(batch);
+        await t.pump();
+        expect(
+          gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+          <String>{threads[0].id, threads[1].id, threads[2].id},
         );
-        gw.seedNode(
-          threadId: quickThread.id,
-          role: 'user',
-          content: 'Explain Rust Pin',
-        );
-        expect(ctrl.activeThread?.id, mainChat.id);
-
-        BistreQuickAskHost.handleHostCall(
-          MethodCall('onOpenThreadFromQuickAsk', <String, Object?>{
-            'threadId': quickThread.id,
-          }),
-        );
-        await tester.pumpAndSettle();
-        expect(ctrl.settingsOpen, isFalse);
-        expect(ctrl.activeThread?.id, quickThread.id);
+        await c.undoDeleteThreadsBatch(batch);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(batch));
+        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
       });
     },
   );
 }
+
+class _DelayedRpcTracker {
+  static const Duration _kLatency = Duration(milliseconds: 25);
+  int inFlight = 0, peakInFlight = 0, totalCalls = 0;
+
+  Future<T> run<T>(T Function() compute) {
+    totalCalls++;
+    if (++inFlight > peakInFlight) peakInFlight = inFlight;
+    final completer = Completer<T>();
+    Timer(_kLatency, () {
+      inFlight--;
+      try {
+        completer.complete(compute());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+}
+
+EngineProvider _stubProvider(int i) => EngineProvider(
+  id: 'prov-$i',
+  name: 'Provider $i',
+  dialect: 'openai',
+  baseUrl: 'https://example.invalid/v1',
+  defaultModel: 'test-chat-model',
+  keyHint: 'sk-***',
+  hasApiKey: true,
+  isEnabled: true,
+  isBuiltin: false,
+  useServerStateCache: false,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+);
+
+EngineAssistant _stubAssistant(int i) => EngineAssistant(
+  id: 'asst-$i',
+  name: 'Assistant $i',
+  roleSubtitle: 'Helper',
+  systemPrompt: 'Helpful assistant $i',
+  defaultMode: 'chat',
+  badgeCode: 'A$i',
+  isBuiltin: false,
+  createdAtMs: 1000,
+);
+
+EngineAgentRun _stubAgentRun(String id, String threadId, String status) =>
+    EngineAgentRun(
+      id: id,
+      threadId: threadId,
+      mode: 'act',
+      status: status,
+      stepIndex: 0,
+      maxSteps: 10,
+      unattendedPolicy: 'pause_and_notify',
+      lastHeartbeatMs: 1000,
+      costMicros: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+    );
+
+EngineBackgroundTask _stubBgTask(String id, String threadId, String status) =>
+    EngineBackgroundTask(
+      id: id,
+      threadId: threadId,
+      label: 'task-$id',
+      command: 'echo ok',
+      status: status,
+      startedAtMs: 1000,
+    );
