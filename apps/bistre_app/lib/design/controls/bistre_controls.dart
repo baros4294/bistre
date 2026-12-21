@@ -144,7 +144,11 @@ class _BistreSliderState extends State<BistreSlider>
     required bool dragging,
   }) {
     if (width <= 0) return widget.value;
-    final rawFrac = (dx / width).clamp(0.0, 1.0);
+    const inset = BistreSliderPainter.trackInset;
+    final span = width - inset * 2;
+    final rawFrac = span > 0
+        ? ((dx - inset) / span).clamp(0.0, 1.0)
+        : (dx / width).clamp(0.0, 1.0);
     final frac = isRtl ? (1.0 - rawFrac) : rawFrac;
     if (dragging) {
       _dragFraction = frac;
@@ -303,6 +307,10 @@ class _BistreSliderState extends State<BistreSlider>
                           shadow: widget.unset || theme.cardShadow.isEmpty
                               ? null
                               : theme.cardShadow.first,
+                          focusHaloColor: _focused
+                              ? dualFocusHaloColor(theme)
+                              : null,
+                          focusRingColor: _focused ? theme.accentBrass : null,
                         ),
                       ),
                     ),
@@ -333,10 +341,17 @@ class BistreSliderPainter extends CustomPainter {
     required this.thumbBorder,
     required this.thumbBorderWidth,
     required this.shadow,
+    this.focusHaloColor,
+    this.focusRingColor,
   }) : super(repaint: animation);
 
   static const double _thumbSize = 16.0;
   static const double _trackHeight = 4.0;
+  static const double _thumbInset =
+      (_thumbSize / 2.0) * 1.15 + kDualFocusInnerWidth + kDualFocusOuterWidth;
+
+  /// Horizontal track inset reserving space so the thumb's dual focus ring never clips at endpoints.
+  static const double trackInset = _thumbInset - _thumbSize / 2.0;
 
   final Animation<double> animation;
   final double? dragFraction;
@@ -350,24 +365,27 @@ class BistreSliderPainter extends CustomPainter {
   final Color thumbBorder;
   final double thumbBorderWidth;
   final BoxShadow? shadow;
+  final Color? focusHaloColor;
+  final Color? focusRingColor;
 
   /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
   double thumbCenterXForWidth(double width) {
     final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
-    final usableW = (width - _thumbSize).clamp(0.0, double.infinity);
+    final usableW = (width - _thumbInset * 2).clamp(0.0, double.infinity);
     return isRtl
-        ? width - _thumbSize / 2.0 - fraction * usableW
-        : _thumbSize / 2.0 + fraction * usableW;
+        ? width - _thumbInset - fraction * usableW
+        : _thumbInset + fraction * usableW;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height / 2.0;
     final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
+    final trackW = (size.width - trackInset * 2).clamp(0.0, double.infinity);
     final trackRect = Rect.fromLTWH(
-      0,
+      trackInset,
       cy - _trackHeight / 2.0,
-      size.width,
+      trackW,
       _trackHeight,
     );
     final trackRRect = RRect.fromRectAndRadius(
@@ -384,15 +402,20 @@ class BistreSliderPainter extends CustomPainter {
     );
 
     if (!unset && fraction > 0) {
-      final fillW = size.width * fraction;
+      final fillW = trackW * fraction;
       final fillRect = isRtl
           ? Rect.fromLTWH(
-              size.width - fillW,
+              trackInset + trackW - fillW,
               cy - _trackHeight / 2.0,
               fillW,
               _trackHeight,
             )
-          : Rect.fromLTWH(0, cy - _trackHeight / 2.0, fillW, _trackHeight);
+          : Rect.fromLTWH(
+              trackInset,
+              cy - _trackHeight / 2.0,
+              fillW,
+              _trackHeight,
+            );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           fillRect,
@@ -414,6 +437,19 @@ class BistreSliderPainter extends CustomPainter {
           ..color = s.color
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
       );
+    }
+    if (focusHaloColor != null && focusRingColor != null) {
+      canvas
+        ..drawCircle(
+          center,
+          radius + kDualFocusInnerWidth + kDualFocusOuterWidth,
+          Paint()..color = focusRingColor!,
+        )
+        ..drawCircle(
+          center,
+          radius + kDualFocusInnerWidth,
+          Paint()..color = focusHaloColor!,
+        );
     }
     canvas.drawCircle(center, radius, Paint()..color = thumbFill);
     canvas.drawCircle(
@@ -438,7 +474,9 @@ class BistreSliderPainter extends CustomPainter {
       old.thumbFill != thumbFill ||
       old.thumbBorder != thumbBorder ||
       old.thumbBorderWidth != thumbBorderWidth ||
-      old.shadow != shadow;
+      old.shadow != shadow ||
+      old.focusHaloColor != focusHaloColor ||
+      old.focusRingColor != focusRingColor;
 }
 
 /// Pure-Widgets tactile toggle switch using GPU `Transform.translate` (zero layout animations).
@@ -643,7 +681,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       textDirection: dir,
       textScaler: scaler,
     );
-    final width = textW + (hasLeading ? 20.0 : 0.0) + (_tilePadH * 2) + 2.0;
+    final width = textW + (hasLeading ? 20.0 : 0.0) + (_tilePadH * 2) + 4.0;
     if (_widthCache.length >= _kMaxWidthCacheEntries) {
       _widthCache.remove(_widthCache.keys.first);
     }
@@ -659,7 +697,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     final style = BistreTypography.captionMeta(
       theme.inkPrimary,
       config: theme.typography,
-    );
+    ).copyWith(fontWeight: FontWeight.w600);
     final naturalWidths = <double>[
       for (final opt in options) _measureTileWidth(opt, style, scaler, dir),
     ];
@@ -838,6 +876,11 @@ class _SegmentTile<T> extends StatelessWidget {
               ? theme.bgElevated
               : (hovered ? theme.hoverTint : null),
           borderRadius: BistreRadius.chip,
+          border: Border.all(
+            color: selected
+                ? theme.borderControl
+                : theme.borderControl.withValues(alpha: 0),
+          ),
           boxShadow: selected ? theme.cardShadow : null,
         ),
         child: ConstrainedBox(
@@ -860,6 +903,7 @@ class _SegmentTile<T> extends StatelessWidget {
                     option.label,
                     role: InkTextRole.captionMeta,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

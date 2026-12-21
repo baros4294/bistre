@@ -131,6 +131,7 @@ class InkText extends StatelessWidget {
     super.key,
     this.role = InkTextRole.bodyProse,
     this.color,
+    this.fontWeight,
     this.maxLines,
     this.overflow,
     this.softWrap,
@@ -140,6 +141,7 @@ class InkText extends StatelessWidget {
   final String data;
   final InkTextRole role;
   final Color? color;
+  final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
   final bool? softWrap;
@@ -165,7 +167,10 @@ class InkText extends StatelessWidget {
       InkTextRole.captionMeta => BistreTypography.captionMeta,
       InkTextRole.codeBlock => BistreTypography.codeBlock,
     };
-    final style = styleBuilder(baseColor, config: cfg);
+    final rawStyle = styleBuilder(baseColor, config: cfg);
+    final style = fontWeight == null
+        ? rawStyle
+        : rawStyle.copyWith(fontWeight: fontWeight);
 
     final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
     final effectiveStyle = !boldText
@@ -173,7 +178,7 @@ class InkText extends StatelessWidget {
         : style.copyWith(
             fontWeight: switch (style.fontWeight) {
               FontWeight.w400 || null => FontWeight.w600,
-              FontWeight.w500 => FontWeight.w700,
+              FontWeight.w500 || FontWeight.w600 => FontWeight.w700,
               final other => other,
             },
           );

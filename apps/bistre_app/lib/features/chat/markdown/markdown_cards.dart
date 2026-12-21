@@ -257,7 +257,7 @@ class TaskCheckbox extends StatelessWidget {
                 color: checked ? theme.accentWax : theme.bgCanvas,
                 borderRadius: BistreRadius.tiny,
                 border: Border.all(
-                  color: checked ? theme.accentWax : theme.borderHairline,
+                  color: checked ? theme.accentWax : theme.borderControl,
                   width: 1.2,
                 ),
               ),

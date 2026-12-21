@@ -4,12 +4,14 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
@@ -559,6 +561,100 @@ void main() {
         expect((beta.border! as Border).top.color, theme.accentBrass);
         expect((beta.border! as Border).top.width, 2.0);
         expect(beta.color, theme.hoverTint);
+      },
+    );
+
+    testWidgets(
+      'BistreSlider paints unclipped keyboard-only dual-color focus ring in LTR and RTL',
+      (tester) async {
+        for (final preset in BistreThemePreset.presets) {
+          final halo = dualFocusHaloColor(preset.theme);
+          expect(
+            contrastOf(halo, preset.theme.accentBrass),
+            greaterThanOrEqualTo(3.0),
+          );
+          expect(
+            contrastOf(preset.theme.borderControl, preset.theme.bgCanvas),
+            greaterThanOrEqualTo(3.0),
+          );
+          expect(
+            contrastOf(preset.theme.borderControl, preset.theme.bgSurface),
+            greaterThanOrEqualTo(3.0),
+          );
+          expect(
+            contrastOf(preset.theme.borderControl, preset.theme.bgElevated),
+            greaterThanOrEqualTo(3.0),
+          );
+        }
+        final theme = BistreThemeData.resolve(isDark: true);
+        BistreSliderPainter painterOf() =>
+            tester
+                    .widget<CustomPaint>(
+                      find.byWidgetPredicate(
+                        (w) =>
+                            w is CustomPaint &&
+                            w.painter is BistreSliderPainter,
+                      ),
+                    )
+                    .painter!
+                as BistreSliderPainter;
+        for (final (locale, val) in const <(String, double)>[
+          ('en', 0),
+          ('en', 100),
+          ('ar', 0),
+          ('ar', 100),
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await pumpThemed(
+            tester,
+            tabHost(
+              SizedBox(
+                width: 220,
+                child: BistreSlider(
+                  value: val,
+                  min: 0,
+                  max: 100,
+                  semanticsLabel: 'Limit',
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+            theme: theme,
+            locale: locale,
+            settle: true,
+          );
+          expect(painterOf().focusRingColor, isNull);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+          final p = painterOf();
+          expect(p.focusHaloColor, dualFocusHaloColor(theme));
+          expect(p.focusRingColor, theme.accentBrass);
+          final outerR =
+              8.0 * p.thumbScale + kDualFocusInnerWidth + kDualFocusOuterWidth;
+          final cx = p.thumbCenterXForWidth(220);
+          expect(cx - outerR, greaterThanOrEqualTo(0.0));
+          expect(cx + outerR, lessThanOrEqualTo(220.0));
+          expect(15.0 - outerR, greaterThanOrEqualTo(0.0));
+          expect(15.0 + outerR, lessThanOrEqualTo(30.0));
+        }
+
+        await pumpThemed(
+          tester,
+          const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 200, child: FolioProgressBar(progress: 0.4)),
+              TaskCheckbox(checked: false),
+            ],
+          ),
+          theme: theme,
+          withOverlay: false,
+          settle: true,
+        );
+        final barBox = firstBox(tester, find.byType(FolioProgressBar));
+        expect((barBox.border! as Border).top.color, theme.borderControl);
+        final chkBox = firstBox(tester, find.byType(TaskCheckbox));
+        expect((chkBox.border! as Border).top.color, theme.borderControl);
       },
     );
   });
