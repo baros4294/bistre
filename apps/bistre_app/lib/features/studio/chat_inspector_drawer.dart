@@ -13,6 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/composer/thinking_control.dart';
 import '../settings/providers/model_picker_field.dart';
+import '../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../shell/controller/folio_controller.dart';
 import 'chat_inspector_parts.dart';
 
@@ -99,6 +100,19 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     _modelOverrideCtrl.text = _unsavedModel[t.id] ?? storedModel;
   }
 
+  Widget _actionButton({
+    required BistreThemeData theme,
+    required String label,
+    required BistreUiIcon icon,
+    Color? iconColor,
+    required VoidCallback? onPressed,
+  }) => EngravedButton(
+    label: label,
+    compact: true,
+    leading: BistreIcon(icon, size: 13, color: iconColor ?? theme.inkSecondary),
+    onPressed: onPressed,
+  );
+
   void _noteUnsaved(Map<String, String> edits, String text) {
     final id = _syncedThreadId;
     if (id != null) edits[id] = text;
@@ -117,16 +131,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
 
     // Prefer lightweight SQLite thread summary (`A-076`) when loaded for full-thread accuracy
     // even on windowed chats; fall back to summing loaded visible branch nodes.
-    final summary = ctrl.activeThreadSummary;
-    var totalIn = summary != null && summary.threadId == thread?.id
-        ? summary.totalInputTokens
-        : 0;
-    var totalOut = summary != null && summary.threadId == thread?.id
-        ? summary.totalOutputTokens
-        : 0;
-    var totalMicros = summary != null && summary.threadId == thread?.id
-        ? summary.settledCostMicros
-        : 0;
+    final rawSummary = ctrl.activeThreadSummary;
+    final summary = rawSummary != null && rawSummary.threadId == thread?.id
+        ? rawSummary
+        : null;
+    var totalIn = summary?.totalInputTokens ?? 0;
+    var totalOut = summary?.totalOutputTokens ?? 0;
+    var totalMicros = summary?.settledCostMicros ?? 0;
     if (totalIn == 0 && totalOut == 0 && totalMicros == 0) {
       for (final n in ctrl.visibleBranchNodes) {
         final meta = n.usageMeta;
@@ -139,9 +150,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     }
     final pinnedCount = ctrl.pinnedNodes.isNotEmpty
         ? ctrl.pinnedNodes.length
-        : (summary != null && summary.threadId == thread?.id
-              ? summary.pinnedCount
-              : 0);
+        : (summary?.pinnedCount ?? 0);
+    final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
 
     return FolioFadeSlide(
       beginOffset: const Offset(0.04, 0),
@@ -262,21 +272,12 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           providerName: p.name,
                           size: 14,
                         ),
-                        onSelect: (pid) {
-                          if (pid == null) {
-                            unawaited(
-                              ctrl.updateActiveThreadOverrides(
-                                clearProviderOverride: true,
-                              ),
-                            );
-                          } else {
-                            unawaited(
-                              ctrl.updateActiveThreadOverrides(
-                                providerIdOverride: pid,
-                              ),
-                            );
-                          }
-                        },
+                        onSelect: (pid) => unawaited(
+                          ctrl.updateActiveThreadOverrides(
+                            providerIdOverride: pid,
+                            clearProviderOverride: pid == null,
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 16),
 
@@ -343,15 +344,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         label: l10n.t(L10nKey.settingsAssistantsTemperature),
                         displayValue: tempMilli != null
                             ? (tempMilli / 1000.0).toStringAsFixed(2)
-                            : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                            : defaultLabel,
                         value: (tempMilli ?? 700) / 1000.0,
                         min: 0.0,
                         max: 2.0,
                         step: 0.05,
                         unset: tempMilli == null,
-                        unsetLabel: l10n.t(
-                          L10nKey.settingsAssistantsParamsDefault,
-                        ),
+                        unsetLabel: defaultLabel,
                         onChanged: (v) => setState(
                           () => _previewTempMilli = (v * 1000).round(),
                         ),
@@ -367,17 +366,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 10),
                       InspectorSliderRow(
                         label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-                        displayValue: maxTok != null
-                            ? maxTok.toString()
-                            : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                        displayValue: maxTok?.toString() ?? defaultLabel,
                         value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
                         min: 256,
                         max: 32768,
                         step: 256,
                         unset: maxTok == null,
-                        unsetLabel: l10n.t(
-                          L10nKey.settingsAssistantsParamsDefault,
-                        ),
+                        unsetLabel: defaultLabel,
                         onChanged: (v) =>
                             setState(() => _previewMaxTok = v.round()),
                         onChangeEnd: (v) {
@@ -394,15 +389,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         label: l10n.t(L10nKey.settingsAssistantsTopP),
                         displayValue: topPMilli != null
                             ? (topPMilli / 1000.0).toStringAsFixed(2)
-                            : l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                            : defaultLabel,
                         value: (topPMilli ?? 1000) / 1000.0,
                         min: 0.1,
                         max: 1.0,
                         step: 0.05,
                         unset: topPMilli == null,
-                        unsetLabel: l10n.t(
-                          L10nKey.settingsAssistantsParamsDefault,
-                        ),
+                        unsetLabel: defaultLabel,
                         onChanged: (v) => setState(
                           () => _previewTopPMilli = (v * 1000).round(),
                         ),
@@ -492,14 +485,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 14),
                       const FolioDivider(),
                       const SizedBox(height: 14),
-                      EngravedButton(
+                      _actionButton(
+                        theme: theme,
                         label: l10n.t(L10nKey.chatCompactAction),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.document,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.document,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.length > 4
@@ -507,14 +496,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                             : null,
                       ),
                       const SizedBox(height: 8),
-                      EngravedButton(
+                      _actionButton(
+                        theme: theme,
                         label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.newChat,
-                          size: 13,
-                          color: theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.newChat,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.isNotEmpty
@@ -523,20 +508,15 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       ),
                       const SizedBox(height: 8),
                       // Clearing cannot be undone: the first press asks, the second clears.
-                      EngravedButton(
+                      _actionButton(
+                        theme: theme,
                         label: l10n.t(
                           _confirmClear
                               ? L10nKey.chatInspectorClearConfirm
                               : L10nKey.chatInspectorClearMessages,
                         ),
-                        compact: true,
-                        leading: BistreIcon(
-                          BistreUiIcon.trash,
-                          size: 13,
-                          color: _confirmClear
-                              ? theme.statusErr
-                              : theme.inkSecondary,
-                        ),
+                        icon: BistreUiIcon.trash,
+                        iconColor: _confirmClear ? theme.statusErr : null,
                         onPressed:
                             !ctrl.isStreaming &&
                                 ctrl.visibleBranchNodes.isNotEmpty
@@ -561,21 +541,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         role: InkTextRole.captionMeta,
                       ),
                       const SizedBox(height: 10),
-                      _exportBtn(
-                        l10n,
-                        ctrl,
-                        'markdown',
-                        L10nKey.chatInspectorExportMd,
-                        BistreUiIcon.exportIcon,
-                      ),
-                      const SizedBox(height: 8),
-                      _exportBtn(
-                        l10n,
-                        ctrl,
-                        'json',
-                        L10nKey.chatInspectorExportJson,
-                        BistreUiIcon.code,
-                      ),
+                      for (final fmt in ChatExportFormat.values) ...[
+                        if (fmt != ChatExportFormat.markdown)
+                          const SizedBox(height: 8),
+                        EngravedButton(
+                          label: l10n.t(fmt.inspectorKey),
+                          compact: true,
+                          leading: BistreIcon(fmt.icon, size: 13),
+                          onPressed: () => fmt.run(l10n, ctrl),
+                        ),
+                      ],
 
                       if (totalIn > 0 || totalOut > 0) ...[
                         const SizedBox(height: 18),
@@ -624,19 +599,4 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       ),
     );
   }
-
-  Widget _exportBtn(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    String format,
-    L10nKey key,
-    BistreUiIcon icon,
-  ) => EngravedButton(
-    label: l10n.t(key),
-    compact: true,
-    leading: BistreIcon(icon, size: 13),
-    onPressed: () => unawaited(
-      ctrl.exportActiveThreadToFileOrClipboard(format, saveTitle: l10n.t(key)),
-    ),
-  );
 }

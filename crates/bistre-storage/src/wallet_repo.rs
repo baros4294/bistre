@@ -117,19 +117,15 @@ fn find_unsettled_node_spend(
         params![&res.thread_id, min_ms],
         |row| row.get(0),
     )?;
-    let mut check_settled = tx
-        .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-        )
-        .map_err(map_sqlite_err)?;
     for meta in metas {
         let Some(spend) = extract_committed_meta_spend(&meta, &res.provider_id) else {
             continue;
         };
-        let settled: bool = check_settled
-            .query_row([&spend.request_id], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        if !settled {
+        if !crate::durability::query_exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+            &spend.request_id,
+        )? {
             return Ok(Some(spend));
         }
     }
@@ -283,22 +279,19 @@ impl StorageHandle {
             .map(|r| r.trim().to_owned())
             .filter(|r| !r.is_empty());
         self.write_tx(move |tx| {
-            if let Some(ref req_id) = clean_req {
-                let already_settled: i64 = tx
-                    .query_row(
-                        "SELECT COUNT(*) FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved'",
-                        [req_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(map_sqlite_err)?;
-                if already_settled > 0 {
-                    tx.execute(
-                        "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-                        [&reservation_id],
-                    )
-                    .map_err(map_sqlite_err)?;
-                    return Ok(());
-                }
+            if let Some(ref req_id) = clean_req
+                && crate::durability::query_exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+                    req_id,
+                )?
+            {
+                tx.execute(
+                    "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
+                    [&reservation_id],
+                )
+                .map_err(map_sqlite_err)?;
+                return Ok(());
             }
             let changed = tx
                 .execute(
@@ -318,7 +311,10 @@ impl StorageHandle {
             if changed == 1 {
                 Ok(())
             } else {
-                Err(BistreError::with_detail(DiagnosticKey::StorageNotFound, "wallet_reservation"))
+                Err(BistreError::with_detail(
+                    DiagnosticKey::StorageNotFound,
+                    "wallet_reservation",
+                ))
             }
         })
     }

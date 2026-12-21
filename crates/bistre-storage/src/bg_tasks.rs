@@ -1,7 +1,7 @@
 //! SQLite persistence for event-driven background shell and async tasks (Schema v14).
 
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, BistreResult};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
 use crate::{StorageHandle, map_sqlite_err};
 
@@ -86,16 +86,14 @@ impl StorageHandle {
     /// Loads one background task by id.
     pub fn get_background_task(&self, task_id: &str) -> BistreResult<Option<BackgroundTaskRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                        exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                 FROM background_tasks WHERE id = ?1",
-            )
-            .map_err(map_sqlite_err)?;
-        stmt.query_row(params![task_id], map_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            "SELECT id, thread_id, run_id, label, command, status, is_daemon,
+                    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
+             FROM background_tasks WHERE id = ?1",
+            params![task_id],
+            map_row,
+        )
     }
 
     /// Lists background tasks (newest first), optionally scoped to one thread.
@@ -106,30 +104,17 @@ impl StorageHandle {
     ) -> BistreResult<Vec<BackgroundTaskRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
-        if let Some(tid) = thread_id {
-            crate::query_all(
-                &conn,
-                "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                        exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                 FROM background_tasks
-                 WHERE thread_id = ?1
-                 ORDER BY started_at_ms DESC
-                 LIMIT ?2",
-                params![tid, capped],
-                map_row,
-            )
-        } else {
-            crate::query_all(
-                &conn,
-                "SELECT id, thread_id, run_id, label, command, status, is_daemon,
-                        exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
-                 FROM background_tasks
-                 ORDER BY started_at_ms DESC
-                 LIMIT ?1",
-                params![capped],
-                map_row,
-            )
-        }
+        crate::query_all(
+            &conn,
+            "SELECT id, thread_id, run_id, label, command, status, is_daemon,
+                    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms
+             FROM background_tasks
+             WHERE (?1 IS NULL OR thread_id = ?1)
+             ORDER BY started_at_ms DESC
+             LIMIT ?2",
+            params![thread_id, capped],
+            map_row,
+        )
     }
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.

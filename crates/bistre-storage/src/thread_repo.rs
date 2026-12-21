@@ -175,12 +175,12 @@ impl StorageHandle {
     /// Fetches a single thread by ID.
     pub fn get_thread(&self, thread_id: &str) -> BistreResult<Option<ThreadSummary>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{THREAD_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([thread_id], map_thread_row)
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            &format!("{THREAD_SELECT} WHERE id = ?1"),
+            [thread_id],
+            map_thread_row,
+        )
     }
 
     /// Updates mutable thread metadata (title, pin, topic, assistant, and per-chat overrides) atomically.
@@ -191,29 +191,24 @@ impl StorageHandle {
     ) -> BistreResult<ThreadSummary> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{THREAD_SELECT} WHERE id = ?1"),
-                    [&thread_id],
-                    map_thread_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{THREAD_SELECT} WHERE id = ?1"),
+                [&thread_id],
+                map_thread_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let workspace_changed = patch.workspace_id.is_some();
             let updated = apply_thread_patch(existing, patch, now)?;
-            if workspace_changed {
-                let known: bool = tx
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                        [&updated.workspace_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(map_sqlite_err)?;
-                if !known {
-                    return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-                }
+            if workspace_changed
+                && !crate::durability::query_exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
+                    &updated.workspace_id,
+                )?
+            {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             tx.execute(
                 "UPDATE threads
@@ -439,25 +434,21 @@ impl StorageHandle {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = tx
-                .query_row(
-                    "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                    params![&node_id, &thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let parent_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
+                params![&node_id, &thread_id],
+                |row| row.get(0),
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let current_head: Option<String> = tx
-                .query_row(
-                    "SELECT active_head_node_id FROM threads WHERE id = ?1",
-                    [&thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .flatten();
+            let current_head: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT active_head_node_id FROM threads WHERE id = ?1",
+                [&thread_id],
+                |row| row.get(0),
+            )?
+            .flatten();
 
             exec_cached(
                 &tx,
@@ -481,13 +472,12 @@ impl StorageHandle {
                 if parent_id.is_some() {
                     parent_id
                 } else {
-                    tx.query_row(
+                    crate::query_opt(
+                        &tx,
                         "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
                         [&thread_id],
                         |row| row.get(0),
-                    )
-                    .optional()
-                    .map_err(map_sqlite_err)?
+                    )?
                 }
             } else {
                 current_head
@@ -627,15 +617,13 @@ impl StorageHandle {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = tx
-                .query_row(
-                    "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                    params![&node_id, &thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let parent_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
+                params![&node_id, &thread_id],
+                |row| row.get(0),
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;")
                 .map_err(map_sqlite_err)?;
             tx.execute(
@@ -649,14 +637,12 @@ impl StorageHandle {
                 params![&node_id, &thread_id, MAX_BRANCH_DEPTH],
             )
             .map_err(map_sqlite_err)?;
-            let head_gone: bool = tx
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d
-                         ON d.id = t.active_head_node_id WHERE t.id = ?1)",
-                    [&thread_id],
-                    |row| row.get(0),
-                )
-                .map_err(map_sqlite_err)?;
+            let head_gone = crate::durability::query_exists(
+                &tx,
+                "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d
+                     ON d.id = t.active_head_node_id WHERE t.id = ?1)",
+                &thread_id,
+            )?;
             exec_cached(
                 &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
@@ -734,21 +720,19 @@ fn copy_thread_row_returning(
     now: i64,
     source_id: &str,
 ) -> BistreResult<ThreadSummary> {
-    tx.prepare_cached(&format!(
-        "INSERT INTO threads ({THREAD_COLUMNS})
-         SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-             provider_id_override, model_id_override, system_prompt_override,
-             temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-         FROM threads WHERE id = ?4
-         RETURNING {THREAD_COLUMNS}"
-    ))
-    .map_err(map_sqlite_err)?
-    .query_row(
+    crate::query_opt(
+        tx,
+        &format!(
+            "INSERT INTO threads ({THREAD_COLUMNS})
+             SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
+                 provider_id_override, model_id_override, system_prompt_override,
+                 temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
+             FROM threads WHERE id = ?4
+             RETURNING {THREAD_COLUMNS}"
+        ),
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,
-    )
-    .optional()
-    .map_err(map_sqlite_err)?
+    )?
     .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 

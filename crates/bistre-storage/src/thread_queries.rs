@@ -16,7 +16,7 @@ use bistre_protocol::{
 pub use bistre_protocol::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use crate::durability::map_sqlite_err;
 use crate::thread_repo::{THREAD_SELECT, map_node_row};
@@ -49,12 +49,12 @@ impl StorageHandle {
     /// Loads only the raw pre-image bytes for one checkpoint when Rewind is invoked.
     pub fn get_checkpoint_blob(&self, checkpoint_id: &str) -> BistreResult<Option<Vec<u8>>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached("SELECT pre_image_blob FROM workspace_checkpoints WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
-        stmt.query_row([checkpoint_id], |row| row.get::<_, Vec<u8>>(0))
-            .optional()
-            .map_err(map_sqlite_err)
+        crate::query_opt(
+            &conn,
+            "SELECT pre_image_blob FROM workspace_checkpoints WHERE id = ?1",
+            [checkpoint_id],
+            |row| row.get(0),
+        )
     }
 
     /// Returns every thread with a finished, non-cancelled run whose latest node revision
@@ -148,33 +148,14 @@ impl StorageHandle {
         }
         let mut by_id: HashMap<String, (i64, NodeRecord)> =
             HashMap::with_capacity(pinned_ids.len());
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT rowid, id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-                 FROM nodes WHERE thread_id = ?1 AND id = ?2",
-            )
-            .map_err(map_sqlite_err)?;
         for node_id in pinned_ids {
-            let found = stmt
-                .query_row(params![thread_id, &node_id], |row| {
-                    let rowid: i64 = row.get(0)?;
-                    let role_raw: String = row.get(4)?;
-                    Ok((
-                        rowid,
-                        NodeRecord {
-                            id: row.get(1)?,
-                            thread_id: row.get(2)?,
-                            parent_id: row.get(3)?,
-                            role: NodeRole::parse(&role_raw),
-                            content: row.get(5)?,
-                            provider_meta_json: row.get(6)?,
-                            created_at_ms: row.get(7)?,
-                        },
-                    ))
-                })
-                .optional()
-                .map_err(map_sqlite_err)?;
-            if let Some((rowid, node)) = found {
+            if let Some((rowid, node)) = crate::query_opt(
+                &conn,
+                "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms, rowid
+                 FROM nodes WHERE thread_id = ?1 AND id = ?2",
+                params![thread_id, &node_id],
+                |row| Ok((row.get::<_, i64>(7)?, map_node_row(row)?)),
+            )? {
                 by_id.insert(node.id.clone(), (rowid, node));
             }
         }
@@ -213,15 +194,13 @@ impl StorageHandle {
         after: u32,
     ) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
-        let anchor_rowid: i64 = {
-            let mut stmt = conn
-                .prepare_cached("SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2")
-                .map_err(map_sqlite_err)?;
-            stmt.query_row(params![thread_id, anchor_node_id], |row| row.get(0))
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-        };
+        let anchor_rowid: i64 = crate::query_opt(
+            &conn,
+            "SELECT rowid FROM nodes WHERE thread_id = ?1 AND id = ?2",
+            params![thread_id, anchor_node_id],
+            |row| row.get(0),
+        )?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let before_cap = i64::from(before.min(MAX_WINDOW_SIDE));
         let after_cap = i64::from(after.min(MAX_WINDOW_SIDE));
         crate::query_all(

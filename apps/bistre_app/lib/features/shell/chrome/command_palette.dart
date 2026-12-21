@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
+import 'chat_header_actions.dart' show ChatExportFormat;
 
 /// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
 class CommandPalette extends StatefulWidget {
@@ -166,6 +167,13 @@ class _CommandPaletteState extends State<CommandPalette> {
         ),
         shortcutId: 'shortcuts',
       ),
+      if (ctrl.activeThread != null)
+        for (final fmt in ChatExportFormat.values)
+          action(
+            fmt.icon,
+            fmt.paletteKey,
+            () => fmt.run(l10n, ctrl, palette: true),
+          ),
       for (final thread in ctrl.threads)
         _PaletteEntry(
           section: chatsSection,

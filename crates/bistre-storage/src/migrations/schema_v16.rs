@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use bistre_protocol::BistreResult;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::durability::map_sqlite_err;
 
@@ -88,14 +88,12 @@ pub(crate) fn apply_v15_to_v16_tx(tx: &rusqlite::Transaction<'_>) -> BistreResul
 }
 
 fn migrate_agent_run_chunks_to_rowid(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    let ddl: Option<String> = tx
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_chunks'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
+    let ddl: Option<String> = crate::query_opt(
+        tx,
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_chunks'",
+        [],
+        |row| row.get(0),
+    )?;
     let Some(table_sql) = ddl else {
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS agent_run_chunks (
@@ -129,17 +127,7 @@ fn is_without_rowid_ddl(ddl: &str) -> bool {
 }
 
 fn rebuild_guarded_fts_update_triggers(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    let fts_stale = tx
-        .query_row(
-            "SELECT value FROM kv_meta WHERE key = 'search.fts_stale'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?
-        .as_deref()
-        == Some("1");
-    if fts_stale {
+    if crate::boot_snapshot::get_kv_meta_on(tx, "search.fts_stale")?.as_deref() == Some("1") {
         return Ok(());
     }
     if table_exists(tx, "nodes_fts")? {

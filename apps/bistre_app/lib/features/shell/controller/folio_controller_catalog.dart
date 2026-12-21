@@ -42,7 +42,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String? apiKey,
   }) async {
     if (name.trim().isEmpty || baseUrl.trim().isEmpty) return null;
-    try {
+    return guardOr<EngineProvider?>(null, () async {
       final created = await gateway.createProvider(
         name: name.trim(),
         dialect: dialect,
@@ -54,11 +54,8 @@ mixin FolioCatalogMixin on FolioControllerBase {
             ? apiKey.trim()
             : null,
       );
-      return await _finishProviderCreated(created, reloadSettings: true);
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+      return _finishProviderCreated(created, reloadSettings: true);
+    });
   }
 
   /// Copies [provider]'s share code; core leaves the key out unless [includeApiKey].
@@ -77,13 +74,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
   /// Adds a provider from a share code; `null` when core cannot read the code.
   Future<EngineProvider?> importProviderShareCode(String code) async {
     if (code.trim().isEmpty) return null;
-    try {
+    return guardOr<EngineProvider?>(null, () async {
       final created = await gateway.importProviderShareCode(code.trim());
-      return await _finishProviderCreated(created, reloadSettings: false);
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+      return _finishProviderCreated(created, reloadSettings: false);
+    });
   }
 
   Future<EngineProvider?> createCustomProvider({
@@ -100,19 +94,9 @@ mixin FolioCatalogMixin on FolioControllerBase {
     apiKey: apiKey,
   );
 
-  Future<bool> _guardBool(Future<void> Function() action) async {
-    try {
-      await action();
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  }
-
   Future<bool> saveProviderApiKey(String providerId, String rawKey) async {
     if (rawKey.trim().isEmpty) return false;
-    return _guardBool(() async {
+    return guardBool(() async {
       await gateway.setProviderApiKey(
         providerId: providerId,
         apiKey: rawKey.trim(),
@@ -144,7 +128,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String? iconSlug,
     String? customIconPath,
     bool activate = false,
-  }) => _guardBool(() async {
+  }) => guardBool(() async {
     final updated = await gateway.updateProvider(
       providerId: providerId,
       name: name,
@@ -178,77 +162,70 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String providerId,
     String modelId, {
     bool forOpenChat = false,
-  }) async {
-    try {
-      final cleanModel = modelId.trim();
-      final active = threadStore.activeThread;
-      Future<EngineThread> updateModel(String id) => gateway.updateThread(
-        threadId: id,
-        providerIdOverride: providerId,
-        modelIdOverride: cleanModel,
-      );
-      if (forOpenChat) {
-        if (active == null) return false;
-        final updated = await updateModel(active.id);
-        if (session.disposed) return false;
-        threadStore.upsertThread(updated);
-        session.clearDiagnosticFor(active.id);
-        showToast(L10nKey.toastSettingsSaved);
-        notify(StoreMask.thread | StoreMask.sessionComposer);
-        return true;
-      }
-      if (cleanModel.isNotEmpty) {
-        await gateway.updateProvider(
-          providerId: providerId,
-          defaultModel: cleanModel,
-        );
-        catalog.providers = await gateway.listProviders();
-      }
-      await applySettingsPatch(
-        (s) =>
-            s.copyWith(activeProviderId: providerId, activeModelId: cleanModel),
-        showSavedToast: false,
-        notifyUi: false,
-      );
-      final assistant = activeAssistant;
-      final hasOverride =
-          active != null &&
-          ((active.providerIdOverride?.trim().isNotEmpty ?? false) ||
-              (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
-              (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
-              (assistant?.defaultModelId.trim().isNotEmpty ?? false));
-      if (hasOverride) threadStore.upsertThread(await updateModel(active.id));
-      session.lastDiagnosticKey = null;
+  }) => guardOr<bool>(false, () async {
+    final cleanModel = modelId.trim();
+    final active = threadStore.activeThread;
+    Future<EngineThread> updateModel(String id) => gateway.updateThread(
+      threadId: id,
+      providerIdOverride: providerId,
+      modelIdOverride: cleanModel,
+    );
+    if (forOpenChat) {
+      if (active == null) return false;
+      final updated = await updateModel(active.id);
+      if (session.disposed) return false;
+      threadStore.upsertThread(updated);
+      session.clearDiagnosticFor(active.id);
       showToast(L10nKey.toastSettingsSaved);
-      notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
+      notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e);
-      return false;
     }
-  }
+    if (cleanModel.isNotEmpty) {
+      await gateway.updateProvider(
+        providerId: providerId,
+        defaultModel: cleanModel,
+      );
+      catalog.providers = await gateway.listProviders();
+    }
+    await applySettingsPatch(
+      (s) =>
+          s.copyWith(activeProviderId: providerId, activeModelId: cleanModel),
+      showSavedToast: false,
+      notifyUi: false,
+    );
+    final assistant = activeAssistant;
+    final hasOverride =
+        active != null &&
+        ((active.providerIdOverride?.trim().isNotEmpty ?? false) ||
+            (active.modelIdOverride?.trim().isNotEmpty ?? false) ||
+            (assistant?.defaultProviderId.trim().isNotEmpty ?? false) ||
+            (assistant?.defaultModelId.trim().isNotEmpty ?? false));
+    if (hasOverride) threadStore.upsertThread(await updateModel(active.id));
+    session.lastDiagnosticKey = null;
+    showToast(L10nKey.toastSettingsSaved);
+    notify(StoreMask.providerSettings | (hasOverride ? StoreMask.thread : 0));
+    return true;
+  });
 
   Future<void> deleteProvider(String providerId) => guardVoid(() async {
     await gateway.deleteProvider(providerId);
     catalog.providers = await gateway.listProviders();
     replaceSettings(await gateway.loadSettings());
     catalog.modelsByProvider.remove(providerId);
-    await gateway
-        .setKvMeta('provider.cached_models:$providerId', '')
-        .catchError((Object e) => noteNonFatal('cached_models_clear', e));
+    await nonFatalVoid(
+      'cached_models_clear',
+      () => gateway.setKvMeta('provider.cached_models:$providerId', ''),
+    );
     showToast(L10nKey.toastProviderDeleted);
     notify(StoreMask.provider | StoreMask.prefs);
   });
 
-  Future<void> _maybeAutoFetchModels(String providerId) async {
-    try {
-      final adv = await loadProviderAdvanced(providerId);
-      if (!adv.autoFetchModels || session.disposed) return;
-      await fetchModelsForProvider(providerId);
-    } catch (e) {
-      noteNonFatal('auto_fetch_models', e);
-    }
-  }
+  Future<void> _maybeAutoFetchModels(String providerId) =>
+      nonFatalVoid('auto_fetch_models', () async {
+        final adv = await loadProviderAdvanced(providerId);
+        if (!adv.autoFetchModels || session.disposed) return;
+        await fetchModelsForProvider(providerId);
+      });
 
   Future<int?> fetchModelsForProvider(
     String providerId, {
@@ -296,7 +273,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         ? pickDefaultTextModel(list)
         : null;
     if (session.disposed || picked == null) return;
-    try {
+    await nonFatalVoid('auto_select_model', () async {
       await gateway.updateProvider(
         providerId: providerId,
         defaultModel: picked,
@@ -321,9 +298,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           notifyUi: false,
         );
       }
-    } catch (e) {
-      noteNonFatal('auto_select_model', e);
-    }
+    });
   }
 
   // --- OTA Updates & Storage Management ---
@@ -361,11 +336,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
       catalog.updateCheck = await gateway.checkForUpdates(
         feedUrlOverride: feedUrlOverride,
       );
-      catalog.checkingUpdates = false;
-      notify(StoreMask.catalog);
     } catch (e) {
-      catalog.checkingUpdates = false;
       if (!background) _recordOtaError(e);
+    } finally {
+      catalog.checkingUpdates = false;
       notify(StoreMask.catalog);
     }
   }
@@ -490,18 +464,15 @@ mixin FolioCatalogMixin on FolioControllerBase {
       attachment.mimeType != 'image/svg+xml';
 
   Future<void> copyPictureOf(ComposerAttachment attachment) async {
-    var copied = false;
-    try {
-      copied = await BistreDesktopHost.copyPicture(attachment.path);
-    } on Exception catch (e) {
-      // A file that is unreadable or not a picture Flutter decodes.
-      noteNonFatal('copy_picture', e);
-    }
-    if (copied) {
-      showToast(L10nKey.toastCopied, tone: ToastTone.ok);
-    } else {
-      showToast(L10nKey.viewerCopyFailed, tone: ToastTone.error);
-    }
+    final copied = await nonFatalOr(
+      'copy_picture',
+      false,
+      () => BistreDesktopHost.copyPicture(attachment.path),
+    );
+    showToast(
+      copied ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
+      tone: copied ? ToastTone.ok : ToastTone.error,
+    );
   }
 
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
@@ -626,13 +597,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
   Future<String?> exportActiveThread(String format) async {
     final tid = threadStore.activeThread?.id;
     if (tid == null) return null;
-    try {
+    return guardOr<String?>(null, () async {
       final raw = await gateway.exportThread(threadId: tid, format: format);
       return sanitizePortableExport(raw, format);
-    } catch (e) {
-      fail(e);
-      return null;
-    }
+    });
   }
 
   /// Copies an exported thread payload to the clipboard after scrubbing private metadata (`A-070`).
@@ -649,22 +617,22 @@ mixin FolioCatalogMixin on FolioControllerBase {
   Future<void> exportActiveThreadToFileOrClipboard(
     String format, {
     required String saveTitle,
+    String? filterLabel,
   }) async {
     final content = await exportActiveThread(format);
     if (content == null) return;
-    final ext = format == 'json' ? 'json' : 'md';
-    final defaultName = defaultExportFileName(
-      threadStore.activeThread?.title,
-      format,
-    );
+    final ext = exportFileExtension(format);
     if (!BistreDesktopHost.canSaveFiles) {
       await copyExportedThreadToClipboard(content, format);
       return;
     }
     await _saveFileWithOutcome(
       title: saveTitle,
-      defaultName: defaultName,
-      filterLabel: format == 'json' ? 'JSON' : 'Markdown',
+      defaultName: defaultExportFileName(
+        threadStore.activeThread?.title,
+        format,
+      ),
+      filterLabel: filterLabel ?? ext.toUpperCase(),
       filterSpec: '*.$ext',
       op: 'export_active_thread',
       write: (chosen) => File(chosen).writeAsString(content),
@@ -675,11 +643,12 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   // --- Assistants CRUD (zero hardcoded mode presets) ---
 
+  EngineAssistant? _assistantById(String id) =>
+      catalog.assistants.where((a) => a.id == id).firstOrNull;
+
   Future<void> selectAssistant(String assistantId) async {
     catalog.activeAssistantId = assistantId;
-    final assistant = catalog.assistants
-        .where((a) => a.id == assistantId)
-        .firstOrNull;
+    final assistant = _assistantById(assistantId);
     final active = threadStore.activeThread;
     if (prefs.uiPrefs.newChatOnAssistantSwitch &&
         assistant != null &&
@@ -716,7 +685,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     int? topPMilli,
   }) async {
     if (name.trim().isEmpty) return false;
-    return _guardBool(() async {
+    return guardBool(() async {
       final created = await gateway.createAssistant(
         name: name.trim(),
         roleSubtitle: roleSubtitle.trim(),
@@ -762,7 +731,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     bool clearTopP = false,
   }) async {
     if (name.trim().isEmpty) return false;
-    return _guardBool(() async {
+    return guardBool(() async {
       await gateway.updateAssistant(
         assistantId: assistantId,
         name: name.trim(),
@@ -786,9 +755,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   /// Copies the assistant [assistantId] under [name] with its prompt and defaults.
   Future<bool> duplicateAssistant(String assistantId, String name) async {
-    final source = catalog.assistants
-        .where((a) => a.id == assistantId)
-        .firstOrNull;
+    final source = _assistantById(assistantId);
     if (source == null) return false;
     return createCustomAssistant(
       name: name,
@@ -805,7 +772,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
 
   Future<bool> deleteAssistant(String assistantId) async {
     if (catalog.assistants.length <= 1) return false;
-    return _guardBool(() async {
+    return guardBool(() async {
       await gateway.deleteAssistant(assistantId);
       catalog.assistants = await gateway.listAssistants();
       threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
@@ -856,12 +823,10 @@ mixin FolioCatalogMixin on FolioControllerBase {
     notify(StoreMask.threadSwitch);
   }
 
-  Future<void> _cancelRunOf(String threadId) => gateway
-      .cancelActiveRun(threadId)
-      .then<void>(
-        (_) {},
-        onError: (Object e) => noteNonFatal('delete_cancel_run', e),
-      );
+  Future<void> _cancelRunOf(String threadId) => nonFatalVoid(
+    'delete_cancel_run',
+    () => gateway.cancelActiveRun(threadId),
+  );
 
   List<EngineThread> withoutPendingDeletes(List<EngineThread> threads) =>
       threadStore.pendingThreadDeletes.isEmpty

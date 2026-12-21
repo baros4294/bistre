@@ -16,6 +16,56 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
 
+/// Single source of truth for thread export formats, icons, and l10n keys.
+enum ChatExportFormat {
+  markdown(
+    BistreUiIcon.exportIcon,
+    L10nKey.chatInspectorExportMd,
+    L10nKey.paletteExportMarkdown,
+    L10nKey.settingsStorageExportCurrentMd,
+  ),
+  html(
+    BistreUiIcon.document,
+    L10nKey.chatInspectorExportHtml,
+    L10nKey.paletteExportHtml,
+    L10nKey.settingsStorageExportCurrentHtml,
+  ),
+  json(
+    BistreUiIcon.code,
+    L10nKey.chatInspectorExportJson,
+    L10nKey.paletteExportJson,
+    L10nKey.settingsStorageExportCurrentJson,
+  );
+
+  const ChatExportFormat(
+    this.icon,
+    this.inspectorKey,
+    this.paletteKey,
+    this.settingsKey,
+  );
+
+  final BistreUiIcon icon;
+  final L10nKey inspectorKey;
+  final L10nKey paletteKey;
+  final L10nKey settingsKey;
+
+  String get format => name;
+  String get ext => exportFileExtension(name);
+  L10nKey get filterKey => exportFileFilterKey(name);
+
+  void run(
+    BistreLocalizationController l10n,
+    FolioController ctrl, {
+    bool palette = false,
+  }) => unawaited(
+    ctrl.exportActiveThreadToFileOrClipboard(
+      format,
+      saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
+      filterLabel: l10n.t(filterKey),
+    ),
+  );
+}
+
 /// Formats a localized label with an optional keyboard shortcut hint.
 String formatHeaderTooltip(
   BistreLocalizationController l10n,
@@ -88,6 +138,29 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     );
   }
 
+  List<Widget> _buildExportMenuRows(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) => <Widget>[
+    const Padding(
+      padding: EdgeInsetsDirectional.symmetric(vertical: 4),
+      child: FolioDivider(),
+    ),
+    Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+      child: InkText(
+        l10n.t(L10nKey.chatInspectorExportSection),
+        role: InkTextRole.captionMeta,
+      ),
+    ),
+    for (final fmt in ChatExportFormat.values)
+      ContextMenuRow(
+        icon: fmt.icon,
+        label: l10n.t(fmt.inspectorKey),
+        onSelected: () => _runMenuAction(() => fmt.run(l10n, ctrl)),
+      ),
+  ];
+
   Widget _buildMenuList(BuildContext context, FolioController ctrl) {
     final l10n = BistreLocalizations.of(context);
     final thread = ctrl.activeThread;
@@ -152,7 +225,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
               active: thread.isPinned,
             ),
           ],
-          if (thread != null && hasMsg)
+          if (thread != null && hasMsg) ...[
             row(
               BistreUiIcon.refresh,
               L10nKey.threadRegenerateTitle,
@@ -160,6 +233,8 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
                   ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
                   : null,
             ),
+            ..._buildExportMenuRows(l10n, ctrl),
+          ],
         ],
       ),
     );

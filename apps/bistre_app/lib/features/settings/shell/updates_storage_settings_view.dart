@@ -15,6 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
 import '../../../platform/power_guard_host.dart';
+import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show UpdateTopBanner;
 import 'diagnostic_log_card.dart';
@@ -581,27 +582,16 @@ class _UpdatesStorageSettingsViewState
                 bottom: BistreActionBar(
                   breakpoint: 520,
                   secondary: [
-                    for (final (key, fmt, ext) in const [
-                      (
-                        L10nKey.settingsStorageExportCurrentMd,
-                        'markdown',
-                        'md',
-                      ),
-                      (
-                        L10nKey.settingsStorageExportCurrentJson,
-                        'json',
-                        'json',
-                      ),
-                    ])
+                    for (final fmt in ChatExportFormat.values)
                       _exportButton(
                         l10n,
-                        key,
-                        'bistre-chat.$ext',
-                        L10nKey.fileFilterJson,
-                        '*.$ext',
+                        fmt.settingsKey,
+                        'bistre-chat.${fmt.ext}',
+                        fmt.filterKey,
+                        '*.${fmt.ext}',
                         (p) => ctrl.exportCurrentThreadToFile(
                           p,
-                          format: fmt,
+                          format: fmt.format,
                           notifySuccess: false,
                         ),
                         titleKey: L10nKey.settingsStorageExportCurrent,

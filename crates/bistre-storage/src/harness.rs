@@ -9,7 +9,7 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
@@ -323,15 +323,13 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                    [&run_id],
-                    map_agent_run_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+                [&run_id],
+                map_agent_run_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
             let touch_buffers =
@@ -350,14 +348,12 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut stmt = conn
-            .prepare_cached(&format!("{AGENT_RUN_SELECT} WHERE id = ?1"))
-            .map_err(map_sqlite_err)?;
-        let mut run = stmt
-            .query_row([run_id], map_agent_run_row)
-            .optional()
-            .map_err(map_sqlite_err)?;
-        drop(stmt);
+        let mut run = crate::query_opt(
+            &conn,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }
@@ -374,25 +370,16 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let sql = match (thread_id.is_some(), only_active) {
-            (true, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (true, false) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (false, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?1"
-            ),
-            (false, false) => {
-                format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
-            }
-        };
-        let mut runs = if let Some(tid) = thread_id {
-            crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
+        let active_filter = if only_active {
+            format!("AND {ACTIVE_RUN_STATUS_SQL}")
         } else {
-            crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
+            String::new()
         };
+        let sql = format!(
+            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1) {active_filter} ORDER BY updated_at_ms DESC LIMIT ?2"
+        );
+        let mut runs =
+            crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -480,14 +467,12 @@ impl StorageHandle {
     /// Lazily hydrates a step's full output (the overflow blob when spilled, else `output_json`).
     pub fn load_run_step_output(&self, step_id: &str) -> BistreResult<Option<String>> {
         let conn = self.open_reader()?;
-        let row: Option<(String, Option<Vec<u8>>)> = conn
-            .query_row(
-                "SELECT output_json, result_overflow FROM run_steps WHERE id = ?1",
-                [step_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
+        let row: Option<(String, Option<Vec<u8>>)> = crate::query_opt(
+            &conn,
+            "SELECT output_json, result_overflow FROM run_steps WHERE id = ?1",
+            [step_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         Ok(row.map(|(inline, blob)| {
             blob.map_or(inline, |b| String::from_utf8_lossy(&b).into_owned())
         }))

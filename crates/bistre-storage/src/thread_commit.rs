@@ -5,7 +5,7 @@
 //! `BEGIN IMMEDIATE` transaction so a crash can never duplicate committed text with stale WAL chunks.
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
@@ -19,12 +19,12 @@ pub(crate) fn verify_parent_belongs_to_thread(
     let Some(pid) = parent_id else {
         return Ok(());
     };
-    let parent_thread: Option<String> = tx
-        .query_row("SELECT thread_id FROM nodes WHERE id = ?1", [pid], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(map_sqlite_err)?;
+    let parent_thread: Option<String> = crate::query_opt(
+        tx,
+        "SELECT thread_id FROM nodes WHERE id = ?1",
+        [pid],
+        |row| row.get(0),
+    )?;
     if parent_thread.as_deref() != Some(thread_id) {
         return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
     }
@@ -94,28 +94,24 @@ fn load_manual_continue_source(
     source_node_id: &str,
     thread_id: &str,
 ) -> BistreResult<(Option<String>, i64, bool)> {
-    let source_row: (Option<String>, String, i64) = tx
-        .query_row(
-            "SELECT parent_id, role, created_at_ms FROM nodes WHERE id = ?1 AND thread_id = ?2",
-            params![source_node_id, thread_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let source_row: (Option<String>, String, i64) = crate::query_opt(
+        tx,
+        "SELECT parent_id, role, created_at_ms FROM nodes WHERE id = ?1 AND thread_id = ?2",
+        params![source_node_id, thread_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?
+    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
     if NodeRole::parse(&source_row.1) != NodeRole::Assistant {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_an_assistant_node",
         ));
     }
-    let has_children: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM nodes WHERE parent_id = ?1 LIMIT 1)",
-            [source_node_id],
-            |row| row.get(0),
-        )
-        .map_err(map_sqlite_err)?;
+    let has_children = crate::durability::query_exists(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM nodes WHERE parent_id = ?1 LIMIT 1)",
+        source_node_id,
+    )?;
     Ok((source_row.0, source_row.2, has_children))
 }
 

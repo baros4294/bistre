@@ -1,13 +1,14 @@
 //! Online backups, live database restore, export, and forensic WAL/FTS5 maintenance.
 
 pub(crate) mod backup;
+pub(crate) mod export;
 pub(crate) mod forensic_scrub;
 pub(crate) mod restore;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole, RestoreDatabaseResult};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::durability::{self, map_sqlite_err};
@@ -15,36 +16,20 @@ use crate::{CheckpointStats, StorageHandle, now_unix_ms};
 use backup::vacuum_into_atomic;
 
 impl StorageHandle {
-    /// Exports a conversation thread cleanly as Markdown or JSON, stripping volatile
-    /// provider-opaque keys (`A-070`).
+    /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
+    /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys (`A-070`).
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let nodes = self.list_nodes(thread_id)?;
         if format.eq_ignore_ascii_case("json") {
+            let nodes = self.list_nodes(thread_id)?;
             return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
         }
-
-        let mut md = format!("# {}\n\n", thread.title);
-        for node in &nodes {
-            // Empty assistant stubs (cancelled before any output) are not part of the transcript.
-            if node.role == NodeRole::Assistant && node.content.trim().is_empty() {
-                continue;
-            }
-            let heading = match node.role {
-                NodeRole::User => "## You",
-                NodeRole::Assistant => "## Assistant",
-                NodeRole::System => "## System",
-                NodeRole::Tool => "## Tool",
-                NodeRole::CompactionSummary => "## Summary",
-            };
-            md.push_str(heading);
-            md.push_str("\n\n");
-            md.push_str(node.content.trim());
-            md.push_str("\n\n---\n\n");
+        if format.eq_ignore_ascii_case("html") {
+            return export::export_thread_html(self, &thread);
         }
-        Ok(md)
+        export::export_thread_markdown(self, &thread)
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using `VACUUM INTO`.

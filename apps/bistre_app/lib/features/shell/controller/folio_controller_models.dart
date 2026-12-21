@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -308,9 +309,23 @@ Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   return copy;
 }
 
-/// Builds a safe default filename for a thread export in [format] (`json` or `md`).
+/// File extension for a thread export [format] (`markdown`, `html`, or `json`).
+String exportFileExtension(String format) => switch (format.toLowerCase()) {
+  'json' => 'json',
+  'html' => 'html',
+  _ => 'md',
+};
+
+/// Localized file dialog filter label key for a thread export [format].
+L10nKey exportFileFilterKey(String format) => switch (format.toLowerCase()) {
+  'json' => L10nKey.fileFilterJson,
+  'html' => L10nKey.fileFilterHtml,
+  _ => L10nKey.fileFilterMarkdown,
+};
+
+/// Builds a safe default filename for a thread export in [format] (`markdown`, `html`, or `json`).
 String defaultExportFileName(String? title, String format) {
-  final ext = format == 'json' ? 'json' : 'md';
+  final ext = exportFileExtension(format);
   final safeTitle = (title ?? 'bistre-chat')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
       .trim()

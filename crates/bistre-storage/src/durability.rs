@@ -8,7 +8,7 @@ use std::time::Duration;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadSummary, restrict_file_permissions,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::CheckpointStats;
 
@@ -269,15 +269,11 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
 }
 
 pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
-    let found: Option<String> = conn
-        .query_row(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(map_sqlite_err)?;
-    Ok(found.is_some())
+    query_exists(
+        conn,
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        table,
+    )
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`, retrying with bounded backoff
@@ -428,13 +424,11 @@ pub(crate) fn format_exported_thread_json(
                 "role": node.role,
                 "content": node.content,
             });
-            if let Some(meta) = sanitize_portable_meta(node.provider_meta_json.as_deref())
-                && let Some(map) = obj.as_object_mut()
-            {
-                map.insert(
-                    "provider_meta_json".to_owned(),
-                    serde_json::Value::String(meta),
-                );
+            if let (Some(meta), Some(map)) = (
+                sanitize_portable_meta(node.provider_meta_json.as_deref()),
+                obj.as_object_mut(),
+            ) {
+                map.insert("provider_meta_json".into(), meta.into());
             }
             obj
         })
@@ -446,13 +440,8 @@ pub(crate) fn format_exported_thread_json(
         "is_pinned": thread.is_pinned,
         "nodes": exported_nodes,
     });
-    if let Some(head) = thread.active_head_node_id
-        && let Some(map) = thread_obj.as_object_mut()
-    {
-        map.insert(
-            "active_head_node_id".to_owned(),
-            serde_json::Value::String(head),
-        );
+    if let (Some(head), Some(map)) = (thread.active_head_node_id, thread_obj.as_object_mut()) {
+        map.insert("active_head_node_id".into(), head.into());
     }
     let payload = serde_json::json!({
         "format_version": 2_u32,
