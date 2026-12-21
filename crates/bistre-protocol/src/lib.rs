@@ -25,6 +25,7 @@ pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_f
 mod queries;
 mod records;
 mod rpc_meta;
+mod search_filter;
 mod settings;
 pub mod spend;
 mod sync;
@@ -37,11 +38,12 @@ pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, AttachmentRecord,
     CronJobRecord, DraftRecord, MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus,
     ProviderModelInfo, ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord,
-    SearchHit, SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
+    SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
     SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
     WorkspaceCheckpointRecord,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
+pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
 pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
 pub use sync::*;

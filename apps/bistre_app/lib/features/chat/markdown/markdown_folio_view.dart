@@ -18,6 +18,7 @@ import 'markdown_stream_cache.dart';
 import 'markdown_streaming.dart';
 import 'math_folio_view.dart';
 import 'mermaid_canvas_view.dart';
+import 'search_highlight_spans.dart';
 
 export 'code_syntax_highlighter.dart' show highlightCodeSpans;
 export 'markdown_code_card.dart' show kCodeChunkLines;
@@ -130,14 +131,13 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         widget.onSaveCode != null,
         widget.onOpenLink != null,
         MathFontGate.ready.value,
+        SearchHighlightScope.maybeOf(context)?.spec,
       );
       if (_cachedStaticBody != null && _staticBodyKey == staticKey) {
         return _cachedStaticBody!;
       }
-      final built = _buildDocument(context);
       _staticBodyKey = staticKey;
-      _cachedStaticBody = built;
-      return built;
+      return _cachedStaticBody = _buildDocument(context);
     }
     _cachedStaticBody = null;
     _staticBodyKey = null;

@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'inline_find_and_global_search_cases.dart';
 
 EngineProviderModel _m(String id, String name) =>
     EngineProviderModel(id: id, displayName: name);
@@ -621,4 +622,5 @@ void main() {
       },
     );
   });
+  registerInlineFindAndGlobalSearchTests();
 }

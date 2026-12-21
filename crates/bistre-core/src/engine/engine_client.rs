@@ -19,9 +19,9 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
-    SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast,
+    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
 };
 
 /// Unified engine boundary implemented by:
@@ -306,6 +306,13 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         query: String,
         thread_id: Option<String>,
         limit: u32,
+    ) -> EngineFuture<'_, Vec<SearchHit>>;
+    fn search_nodes_filtered(
+        &self,
+        query: String,
+        thread_id: Option<String>,
+        limit: u32,
+        filter: SearchNodesFilter,
     ) -> EngineFuture<'_, Vec<SearchHit>>;
     fn list_agent_runs(
         &self,

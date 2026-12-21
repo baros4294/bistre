@@ -18,6 +18,7 @@ import 'code_wrap_scope.dart'
     show MdDisplay, isolateMarkdownImageLabel, isolateMarkdownLink;
 import 'markdown_inline_parser.dart';
 import 'math_folio_view.dart';
+import 'search_highlight_spans.dart';
 
 export 'code_wrap_scope.dart' show MdDisplay, typedMath;
 
@@ -393,6 +394,7 @@ class InlineRichTextState extends State<InlineRichText> {
   }
 
   ValueChanged<String>? _onOpenLink;
+  SearchHighlightCursor? _activeCursor;
   String? _cachedPlain;
   TextSpan? _cachedSpan;
   Object? _cachedKey;
@@ -423,8 +425,14 @@ class InlineRichTextState extends State<InlineRichText> {
       return;
     }
     if (nodes.length == 1 && nodes.first is MdText) {
-      _cachedPlain = (nodes.first as MdText).text;
-      _cachedSpan = null;
+      final text = (nodes.first as MdText).text;
+      _cachedSpan = buildHighlightedSingleSpan(
+        text,
+        widget.baseStyle,
+        theme,
+        _activeCursor,
+      );
+      _cachedPlain = _cachedSpan == null ? text : null;
       return;
     }
     _cachedPlain = null;
@@ -472,6 +480,9 @@ class InlineRichTextState extends State<InlineRichText> {
     void addChildren(List<MdInline> kids, TextStyle s) => spans.addAll(
       _renderInlineNodes(kids, s, theme, rendersMath, isRtl, inLink: inLink),
     );
+    void addHighlightedText(String text, TextStyle style) =>
+        appendHighlightedTextSpans(spans, text, style, theme, _activeCursor);
+
     void addScript(String text) {
       final baseSz = currentStyle.fontSize ?? theme.typography.baseFontSizePx;
       spans.add(
@@ -487,35 +498,16 @@ class InlineRichTextState extends State<InlineRichText> {
     for (final node in nodes) {
       switch (node) {
         case MdText(:final text):
-          spans.add(TextSpan(text: text, style: currentStyle));
+          addHighlightedText(text, currentStyle);
         case MdLineBreak():
           spans.add(TextSpan(text: '\n', style: currentStyle));
         case MdCodeSpan(:final code):
-          final inlineCodeSize = (theme.typography.baseFontSizePx - 1.5).clamp(
-            11.0,
-            22.0,
-          );
           // Wrap inline code in LRI/PDI Unicode isolates inside RTL paragraphs so
           // punctuation in identifiers or flags never visually reorders.
           final isolated = isRtl ? bidiIsolateLtr(code) : code;
-          spans.add(
-            TextSpan(
-              text: isolated,
-              style:
-                  BistreTypography.codeBlock(
-                    theme.accentBrass,
-                    config: theme.typography,
-                  ).copyWith(
-                    backgroundColor: theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.65 : 0.90,
-                    ),
-                    fontSize: inlineCodeSize,
-                    fontStyle: FontStyle.normal,
-                    fontWeight: currentStyle.fontWeight,
-                    decoration: currentStyle.decoration,
-                    decorationColor: currentStyle.decorationColor,
-                  ),
-            ),
+          addHighlightedText(
+            isolated,
+            inlineCodeTextStyle(theme, currentStyle),
           );
         case MdStrong(:final children):
           addChildren(
@@ -605,6 +597,7 @@ class InlineRichTextState extends State<InlineRichText> {
     _onOpenLink = MdDisplay.linkOpener(context);
     final rawRefs = MdDisplay.refsOf(context);
     final refs = rawRefs.isEmpty ? const <String, MdLinkDef>{} : rawRefs;
+    _activeCursor = SearchHighlightScope.maybeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (
       widget.text,
@@ -613,12 +606,14 @@ class InlineRichTextState extends State<InlineRichText> {
       refs,
       isRtl,
       theme.accentBrass,
+      theme.accentWax,
       theme.bgSurface,
       theme.inkPrimary,
       theme.inkSecondary,
       theme.isDark,
       theme.typography.baseFontSizePx,
       theme.typography.monoFontFamily,
+      _activeCursor?.spec,
     );
     if ((_cachedSpan == null && _cachedPlain == null) || _cachedKey != key) {
       debugCacheMisses++;

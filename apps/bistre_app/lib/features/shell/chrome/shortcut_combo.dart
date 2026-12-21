@@ -42,6 +42,11 @@ class ShortcutActionSpec {
       defaultCombo: 'Ctrl+,',
     ),
     ShortcutActionSpec(
+      id: 'find_in_chat',
+      labelKey: L10nKey.shortcutFindInChat,
+      defaultCombo: 'Ctrl+F',
+    ),
+    ShortcutActionSpec(
       id: 'search',
       labelKey: L10nKey.shortcutSearch,
       defaultCombo: 'Ctrl+Shift+F',

@@ -10,6 +10,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/host_memory.dart';
 import '../../chat/composer/media_options_control.dart';
+import '../chrome/inline_find_helper.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_boot.dart';
 import 'folio_controller_catalog.dart';
@@ -27,6 +28,7 @@ import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
+export '../chrome/inline_find_helper.dart' show InlineFindMatch;
 export '../chrome/shortcut_combo.dart'
     show ShortcutActionSpec, kDefaultQuickEntryShortcut;
 export 'assistant_tool_config.dart';
@@ -165,9 +167,12 @@ class FolioController extends FolioControllerBase
   SidebarTab get sidebarTab => prefs.sidebarTab;
   String get sidebarFilter => prefs.sidebarFilterQuery.value;
   bool get searchPanelOpen => prefs.searchPanelOpen;
-  bool get searchAllThreads => threadStore.search.allThreads;
+  bool get globalSearchOpen => prefs.globalSearchOpen;
   String get searchQuery => threadStore.search.query;
   List<EngineSearchHit> get searchHits => threadStore.search.hits;
+  List<InlineFindMatch> get searchMatches => threadStore.search.matches;
+  int get activeSearchMatchIndex => threadStore.search.activeMatchIndex;
+  InlineFindMatch? get activeSearchMatch => threadStore.search.activeMatch;
   String? get quotedExcerpt => threadStore.quotedExcerpt;
   bool get settingsOpen => prefs.settingsOpen;
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;

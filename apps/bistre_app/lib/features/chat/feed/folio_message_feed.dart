@@ -13,13 +13,13 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/code_wrap_scope.dart';
+import '../markdown/search_highlight_spans.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
 import '../timeline/committed_tool_steps.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 import 'earlier_messages_button.dart';
-import 'feed_search_results.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
@@ -40,12 +40,10 @@ class FolioMessageFeed extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onReplyToPassage,
-    required this.onSelectSearchHit,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
-  final ValueChanged<EngineSearchHit> onSelectSearchHit;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -560,8 +558,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
               ),
             ),
-            if (ctrl.searchQuery.isEmpty &&
-                visibleNodes.length >= 2 &&
+            if (visibleNodes.length >= 2 &&
                 (ctrl.messageNavVisibility == 'always' ||
                     (!isPhoneWidth(context) &&
                         MediaQuery.sizeOf(context).width >=
@@ -619,8 +616,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               listenable: _bottomOverlayListenable,
               builder: (context, _) {
                 final voiceActive = FloatingVoicePill.shows(ctrl);
-                final canJump =
-                    ctrl.searchQuery.isEmpty && visibleNodes.isNotEmpty;
+                final canJump = visibleNodes.isNotEmpty;
                 final showJump = _showJumpToLatest.value && canJump;
                 if (!showJump && !voiceActive) return const SizedBox.shrink();
                 return Align(
@@ -667,14 +663,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    if (ctrl.searchQuery.isNotEmpty) {
-      return FeedSearchResultsList(
-        scrollController: _scrollController,
-        hits: ctrl.searchHits,
-        onSelectHit: widget.onSelectSearchHit,
-      );
-    }
-
     final visibleNodes = ctrl.visibleBranchNodes;
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
@@ -838,92 +826,102 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         onClear: () =>
                             unawaited(ctrl.toggleContextStartPin(node.id)),
                       ),
-                    PassageItem(
-                      node: node,
-                      onOpenAttachment: ctrl.openSentAttachment,
-                      attachmentPath: ctrl.sentAttachmentPath,
-                      userName: ctrl.settings.userDisplayName.trim(),
-                      userAvatarPath: ctrl.profileAvatarPath,
-                      assistantName:
-                          ctrl.activeAssistant?.name ??
-                          l10n.t(L10nKey.shellRoleAssistant),
-                      activeProvider: activeProv,
-                      layoutMode: ctrl.layoutMode,
-                      showTokenMetrics: ctrl.showTokenMetrics,
-                      prefs: ctrl.uiPrefs,
-                      isPinnedContextStart: isPinnedStart,
-                      branchInfo: branchInfo,
-                      showBottomDivider: !isLast && isAst,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      showActionsAtRest:
-                          // No hover on touch: the newest turns show their actions.
-                          isTouchPlatform && index + 2 >= itemCount,
-                      onCopy: () => unawaited(ctrl.copyText(node.content)),
-                      onCopyPlain: hasBody
-                          ? () => unawaited(
-                              ctrl.copyText(markdownToPlainText(node.content)),
-                            )
-                          : null,
-                      onBranchNewChat: whenIdle(
-                        () => ctrl.branchIntoNewChat(node.id),
+                    SearchHighlightScope.maybeWrap(
+                      spec: ctrl.search.highlightForNode(node.id),
+                      child: PassageItem(
+                        node: node,
+                        onOpenAttachment: ctrl.openSentAttachment,
+                        attachmentPath: ctrl.sentAttachmentPath,
+                        userName: ctrl.settings.userDisplayName.trim(),
+                        userAvatarPath: ctrl.profileAvatarPath,
+                        assistantName:
+                            ctrl.activeAssistant?.name ??
+                            l10n.t(L10nKey.shellRoleAssistant),
+                        activeProvider: activeProv,
+                        layoutMode: ctrl.layoutMode,
+                        showTokenMetrics: ctrl.showTokenMetrics,
+                        prefs: ctrl.uiPrefs,
+                        isPinnedContextStart: isPinnedStart,
+                        branchInfo: branchInfo,
+                        showBottomDivider: !isLast && isAst,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        showActionsAtRest:
+                            // No hover on touch: the newest turns show their actions.
+                            isTouchPlatform && index + 2 >= itemCount,
+                        onCopy: () => unawaited(ctrl.copyText(node.content)),
+                        onCopyPlain: hasBody
+                            ? () => unawaited(
+                                ctrl.copyText(
+                                  markdownToPlainText(node.content),
+                                ),
+                              )
+                            : null,
+                        onBranchNewChat: whenIdle(
+                          () => ctrl.branchIntoNewChat(node.id),
+                        ),
+                        onSaveAsSkill: isAst && hasBody
+                            ? () => unawaited(ctrl.saveReplyAsSkill(node))
+                            : null,
+                        onCopyCode: ctrl.copyCode,
+                        onSaveCode: (c, l) => ctrl.saveCodeBlock(
+                          c,
+                          l,
+                          saveTitle: l10n.t(L10nKey.chatCodeSave),
+                        ),
+                        onReply: () => widget.onReplyToPassage(node.content),
+                        onQuoteThinking: widget.onReplyToPassage,
+                        onToggleContextPin: whenIdle(
+                          () => ctrl.toggleContextStartPin(node.id),
+                        ),
+                        isPinnedReply: ctrl.isNodePinned(node.id),
+                        onTogglePinReply: () =>
+                            unawaited(ctrl.togglePinNode(node.id)),
+                        onInspectTurnDetails: () => ctrl.openTurnDetails(node),
+                        onTranslate: hasBody
+                            ? whenIdle(() => ctrl.translateMessage(node))
+                            : null,
+                        sources: nodeSources,
+                        onOpenLink: ctrl.openLink,
+                        turnGroup: turnGroup,
+                        onRewindCheckpoint: rewindCheckpoint,
+                        isSpeaking: ctrl.speakingNodeId == node.id,
+                        onSpeak: isAst
+                            ? () => unawaited(
+                                ctrl.speakAssistantMessage(
+                                  node.id,
+                                  node.content,
+                                ),
+                              )
+                            : null,
+                        onEditResend: node.role == 'user' && idle
+                            ? (e) => ctrl.editUserMessageAndResend(node.id, e)
+                            : null,
+                        onEditReply: isAst && idle
+                            ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
+                            : null,
+                        isExcluded: ctrl.isExcluded(node.id),
+                        onToggleExcluded: whenIdle(
+                          () => ctrl.toggleNodeExcluded(node.id),
+                        ),
+                        onRegenerate: whenIdle(
+                          () => isAst
+                              ? ctrl.regenerateFromAssistantNode(node)
+                              : ctrl.regenerateFromUserNode(node),
+                        ),
+                        onContinue: isAst && node.isIncomplete
+                            ? whenIdle(() => ctrl.continueTurn(node))
+                            : null,
+                        onDelete: whenIdle(
+                          () => ctrl.deleteMessageNode(node.id),
+                        ),
+                        onBranchDelta: branchInfo == null
+                            ? null
+                            : (d) => _selectBranchAndClamp(
+                                ctrl,
+                                branchInfo.parentKey,
+                                d,
+                              ),
                       ),
-                      onSaveAsSkill: isAst && hasBody
-                          ? () => unawaited(ctrl.saveReplyAsSkill(node))
-                          : null,
-                      onCopyCode: ctrl.copyCode,
-                      onSaveCode: (c, l) => ctrl.saveCodeBlock(
-                        c,
-                        l,
-                        saveTitle: l10n.t(L10nKey.chatCodeSave),
-                      ),
-                      onReply: () => widget.onReplyToPassage(node.content),
-                      onQuoteThinking: widget.onReplyToPassage,
-                      onToggleContextPin: whenIdle(
-                        () => ctrl.toggleContextStartPin(node.id),
-                      ),
-                      isPinnedReply: ctrl.isNodePinned(node.id),
-                      onTogglePinReply: () =>
-                          unawaited(ctrl.togglePinNode(node.id)),
-                      onInspectTurnDetails: () => ctrl.openTurnDetails(node),
-                      onTranslate: hasBody
-                          ? whenIdle(() => ctrl.translateMessage(node))
-                          : null,
-                      sources: nodeSources,
-                      onOpenLink: ctrl.openLink,
-                      turnGroup: turnGroup,
-                      onRewindCheckpoint: rewindCheckpoint,
-                      isSpeaking: ctrl.speakingNodeId == node.id,
-                      onSpeak: isAst
-                          ? () => unawaited(
-                              ctrl.speakAssistantMessage(node.id, node.content),
-                            )
-                          : null,
-                      onEditResend: node.role == 'user' && idle
-                          ? (e) => ctrl.editUserMessageAndResend(node.id, e)
-                          : null,
-                      onEditReply: isAst && idle
-                          ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
-                          : null,
-                      isExcluded: ctrl.isExcluded(node.id),
-                      onToggleExcluded: whenIdle(
-                        () => ctrl.toggleNodeExcluded(node.id),
-                      ),
-                      onRegenerate: whenIdle(
-                        () => isAst
-                            ? ctrl.regenerateFromAssistantNode(node)
-                            : ctrl.regenerateFromUserNode(node),
-                      ),
-                      onContinue: isAst && node.isIncomplete
-                          ? whenIdle(() => ctrl.continueTurn(node))
-                          : null,
-                      onDelete: whenIdle(() => ctrl.deleteMessageNode(node.id)),
-                      onBranchDelta: branchInfo == null
-                          ? null
-                          : (d) => _selectBranchAndClamp(
-                              ctrl,
-                              branchInfo.parentKey,
-                              d,
-                            ),
                     ),
                   ],
                 ),

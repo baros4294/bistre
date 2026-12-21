@@ -41,6 +41,7 @@ class UiPrefsStore extends ChangeNotifier {
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
 
   bool searchPanelOpen = false;
+  bool globalSearchOpen = false;
   bool settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;

@@ -203,17 +203,21 @@ class EngineSearchHit {
   const EngineSearchHit({
     required this.nodeId,
     required this.threadId,
+    this.threadTitle = '',
+    this.workspaceId = '',
     required this.role,
     required this.snippet,
     required this.createdAtMs,
   });
 
-  final String nodeId, threadId, role, snippet;
+  final String nodeId, threadId, threadTitle, workspaceId, role, snippet;
   final int createdAtMs;
 
   static EngineSearchHit fromJson(Map<String, Object?> m) => EngineSearchHit(
     nodeId: jsonStr(m, 'node_id'),
     threadId: jsonStr(m, 'thread_id'),
+    threadTitle: jsonStr(m, 'thread_title'),
+    workspaceId: jsonStr(m, 'workspace_id'),
     role: jsonStr(m, 'role', 'user'),
     snippet: jsonStr(m, 'snippet'),
     createdAtMs: jsonInt(m, 'created_at_ms'),

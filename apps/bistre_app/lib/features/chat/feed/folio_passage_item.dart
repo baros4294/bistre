@@ -17,6 +17,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_folio_view.dart';
+import '../markdown/search_highlight_spans.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
@@ -261,7 +262,7 @@ class _PassageItemState extends State<PassageItem>
                 ),
               if (!isAssistant && !widget.prefs.renderUserMarkdown)
                 _collapsedIfLong(
-                  InkText(widget.node.content, color: theme.inkPrimary),
+                  HighlightedPlainText(text: widget.node.content),
                   l10n,
                   isAssistant,
                 )

@@ -441,8 +441,8 @@ mixin FolioSessionMixin on FolioControllerBase {
       gateway.getContextStartPin(thread.id),
       gateway.listCheckpoints(thread.id),
       gateway.loadDraft(thread.id),
-      query.isNotEmpty && !search.allThreads
-          ? gateway.searchNodes(query, threadId: thread.id)
+      query.isNotEmpty
+          ? gateway.searchNodes(query, threadId: thread.id, limit: 200)
           : Future<List<EngineSearchHit>?>.value(),
     ).wait;
     final spend = page.earlier
@@ -464,7 +464,10 @@ mixin FolioSessionMixin on FolioControllerBase {
         draft: draft,
       ),
     );
-    if (hits != null && search.query == query) search.update(hits: hits);
+    if (hits != null && search.query == query) {
+      search.update(hits: hits);
+      refreshInlineFindMatches();
+    }
   }
 
   Future<void> selectThread(String threadId) async {

@@ -38,10 +38,10 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineClient, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry,
-    StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp, ota_install,
-    skills,
+    ProviderPatch, ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp,
+    ota_install, skills,
 };
 pub(crate) use bistre_ipc_client::{DaemonRelauncher, SUBSCRIBE_EVENTS};
 
@@ -229,6 +229,7 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn save_settings(settings: AppSettings) -> AppSettings;
             Reply Idempotent fn wallet_spend_micros() -> MoneyMicros;
             Reply Idempotent fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
+            Reply Idempotent fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
             Reply Idempotent fn list_agent_runs(
                 thread_id: Option<String>,
                 only_active: bool,

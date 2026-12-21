@@ -6,43 +6,53 @@ use std::sync::atomic::Ordering;
 
 use rusqlite::{Connection, params, params_from_iter, types::Value};
 
-use bistre_protocol::{BistreResult, DiagnosticKey, NodeRole, SearchHit, build_search_snippet};
+use bistre_protocol::{
+    BistreResult, DiagnosticKey, NodeRole, SearchHit, SearchNodesFilter, build_search_snippet,
+};
 
 use crate::{StorageHandle, schema};
 
 /// Full-text search within one thread: ?1 FTS query, ?2 thread id, ?3 limit.
 /// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
 pub(crate) const SEARCH_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
  FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
        CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid
        WHERE nodes_fts MATCH ?1 AND nf.thread_id = ?2
        ORDER BY nodes_fts.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid
+ LEFT JOIN threads t ON t.id = n.thread_id";
 
 /// Full-text search across every thread: ?1 FTS query, ?2 limit.
 /// Pushes BM25 ranking + `LIMIT` down to `(rowid)` before hydrating `nodes.content`.
 pub(crate) const SEARCH_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
  FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts
        WHERE nodes_fts MATCH ?1 ORDER BY nodes_fts.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid
+ LEFT JOIN threads t ON t.id = n.thread_id";
 
 /// Trigram search (CJK and mid-word substrings), in one thread: ?1 quoted phrase, ?2 thread, ?3 limit.
 pub(crate) const SEARCH_TRI_IN_THREAD_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
  FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
        CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
        WHERE nodes_fts_tri MATCH ?1 AND nf.thread_id = ?2
        ORDER BY nodes_fts_tri.rank LIMIT ?3) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid
+ LEFT JOIN threads t ON t.id = n.thread_id";
 
 /// Trigram search across every thread: ?1 quoted phrase, ?2 limit.
 pub(crate) const SEARCH_TRI_ALL_SQL: &str =
-    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+    "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+            COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
  FROM (SELECT nodes_fts_tri.rowid AS hit_rowid FROM nodes_fts_tri
        WHERE nodes_fts_tri MATCH ?1 ORDER BY nodes_fts_tri.rank LIMIT ?2) h
- CROSS JOIN nodes n ON n.rowid = h.hit_rowid";
+ CROSS JOIN nodes n ON n.rowid = h.hit_rowid
+ LEFT JOIN threads t ON t.id = n.thread_id";
 
 const MAX_SEARCH_TERMS: usize = 16;
 
@@ -54,6 +64,18 @@ impl StorageHandle {
         thread_id: Option<&str>,
         limit: u32,
     ) -> BistreResult<Vec<SearchHit>> {
+        self.search_nodes_filtered(query, thread_id, limit, &SearchNodesFilter::default())
+    }
+
+    /// Full-text searches canonical nodes with optional project, role, and date filters
+    /// pushed inside the SQLite FTS5 subquery before `LIMIT`.
+    pub fn search_nodes_filtered(
+        &self,
+        query: &str,
+        thread_id: Option<&str>,
+        limit: u32,
+        filter: &SearchNodesFilter,
+    ) -> BistreResult<Vec<SearchHit>> {
         let trimmed = query.trim();
         let terms = split_mixed_terms(trimmed);
         if terms.is_empty() {
@@ -62,29 +84,42 @@ impl StorageHandle {
         let capped_limit = i64::from(limit.clamp(1, 200));
         let conn = self.open_reader()?;
         if self.fts_stale.load(Ordering::Acquire) {
-            return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
+            return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
         }
 
         let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
         let has_cjk = trimmed.chars().any(is_cjk_char);
         if !has_cjk {
             let fts_query = sanitize_fts_query(trimmed);
-            let words = run_fts_search(
-                &conn,
-                (SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
-                &fts_query,
-                thread_id,
-                capped_limit,
-                &needle,
-            )?;
+            let words = if filter.is_empty() {
+                run_fts_search(
+                    &conn,
+                    (SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
+                    &fts_query,
+                    thread_id,
+                    capped_limit,
+                    &needle,
+                )?
+            } else {
+                let spec = FtsQuerySpec {
+                    table: "nodes_fts",
+                    fts_query: &fts_query,
+                    thread_id,
+                    filter,
+                    short_terms: &[],
+                    limit: capped_limit,
+                    needle_lower: &needle,
+                };
+                run_filtered_fts_search(&conn, &spec)?
+            };
             if !words.is_empty() {
                 return Ok(words);
             }
             if trimmed.chars().count() < 3 {
-                return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
+                return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
             }
         }
-        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit, &needle)
+        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle)
     }
 }
 
@@ -136,6 +171,7 @@ fn search_nodes_trigram_or_hybrid(
     conn: &Connection,
     terms: &[String],
     thread_id: Option<&str>,
+    filter: &SearchNodesFilter,
     limit: i64,
     needle_lower: &str,
 ) -> BistreResult<Vec<SearchHit>> {
@@ -144,14 +180,14 @@ fn search_nodes_trigram_or_hybrid(
         .map(String::as_str)
         .partition(|t| t.chars().count() >= 3);
     if tri_terms.is_empty() {
-        return search_nodes_by_scan(conn, terms, thread_id, limit);
+        return search_nodes_by_scan(conn, terms, thread_id, filter, limit);
     }
     let tri_query = tri_terms
         .iter()
         .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" ");
-    if short_terms.is_empty() {
+    if short_terms.is_empty() && filter.is_empty() {
         return run_fts_search(
             conn,
             (SEARCH_TRI_IN_THREAD_SQL, SEARCH_TRI_ALL_SQL),
@@ -161,35 +197,114 @@ fn search_nodes_trigram_or_hybrid(
             needle_lower,
         );
     }
+    let spec = FtsQuerySpec {
+        table: "nodes_fts_tri",
+        fts_query: &tri_query,
+        thread_id,
+        filter,
+        short_terms: &short_terms,
+        limit,
+        needle_lower,
+    };
+    run_filtered_fts_search(conn, &spec)
+}
 
-    let mut sql = String::from(
-        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms
+struct FtsQuerySpec<'a> {
+    table: &'a str,
+    fts_query: &'a str,
+    thread_id: Option<&'a str>,
+    filter: &'a SearchNodesFilter,
+    short_terms: &'a [&'a str],
+    limit: i64,
+    needle_lower: &'a str,
+}
+
+fn run_filtered_fts_search(
+    conn: &Connection,
+    spec: &FtsQuerySpec<'_>,
+) -> BistreResult<Vec<SearchHit>> {
+    let fts_table = spec.table;
+    let mut sql = format!(
+        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+                COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
          FROM (
-             SELECT nodes_fts_tri.rowid AS hit_rowid
-             FROM nodes_fts_tri
-             CROSS JOIN nodes nf ON nf.rowid = nodes_fts_tri.rowid
-             WHERE nodes_fts_tri MATCH ?1",
+             SELECT {fts_table}.rowid AS hit_rowid
+             FROM {fts_table}
+             CROSS JOIN nodes nf ON nf.rowid = {fts_table}.rowid"
     );
-    let mut bind: Vec<Value> = vec![Value::Text(tri_query)];
-    if let Some(tid) = thread_id {
-        bind.push(Value::Text(tid.to_owned()));
-        sql.push_str(" AND nf.thread_id = ?");
-        sql.push_str(&bind.len().to_string());
+    if spec.filter.workspace_id.is_some() {
+        sql.push_str(" CROSS JOIN threads tf ON tf.id = nf.thread_id");
     }
-    for term in &short_terms {
+    sql.push_str(" WHERE ");
+    sql.push_str(fts_table);
+    sql.push_str(" MATCH ?1");
+    let mut bind: Vec<Value> = vec![Value::Text(spec.fts_query.to_owned())];
+    append_node_filters(
+        &mut sql,
+        &mut bind,
+        "nf",
+        Some("tf"),
+        spec.thread_id,
+        spec.filter,
+    );
+    for term in spec.short_terms {
         bind.push(Value::Text(escape_like_pattern(term)));
         sql.push_str(" AND nf.content LIKE ?");
         sql.push_str(&bind.len().to_string());
         sql.push_str(" ESCAPE '\\'");
     }
-    bind.push(Value::Integer(limit));
-    sql.push_str(" ORDER BY nodes_fts_tri.rank LIMIT ?");
+    bind.push(Value::Integer(spec.limit));
+    sql.push_str(" ORDER BY ");
+    sql.push_str(fts_table);
+    sql.push_str(".rank LIMIT ?");
     sql.push_str(&bind.len().to_string());
-    sql.push_str(") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid");
+    sql.push_str(
+        ") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid \
+         LEFT JOIN threads t ON t.id = n.thread_id",
+    );
 
     crate::query_all(conn, &sql, params_from_iter(bind), |row| {
-        map_search_hit(row, needle_lower, true)
+        map_search_hit(row, spec.needle_lower, true)
     })
+}
+
+fn push_clause(sql: &mut String, alias: &str, col_op: &str, param_idx: usize) {
+    sql.push_str(" AND ");
+    sql.push_str(alias);
+    sql.push('.');
+    sql.push_str(col_op);
+    sql.push_str(" ?");
+    sql.push_str(&param_idx.to_string());
+}
+
+fn append_node_filters(
+    sql: &mut String,
+    bind: &mut Vec<Value>,
+    node_alias: &str,
+    thread_alias: Option<&str>,
+    thread_id: Option<&str>,
+    filter: &SearchNodesFilter,
+) {
+    if let Some(tid) = thread_id {
+        bind.push(Value::Text(tid.to_owned()));
+        push_clause(sql, node_alias, "thread_id =", bind.len());
+    }
+    if let (Some(wid), Some(ta)) = (filter.workspace_id.as_deref(), thread_alias) {
+        bind.push(Value::Text(wid.to_owned()));
+        push_clause(sql, ta, "workspace_id =", bind.len());
+    }
+    if let Some(role) = filter.role {
+        bind.push(Value::Text(role.as_str().to_owned()));
+        push_clause(sql, node_alias, "role =", bind.len());
+    }
+    if let Some(after_ms) = filter.created_after_ms {
+        bind.push(Value::Integer(after_ms));
+        push_clause(sql, node_alias, "created_at_ms >=", bind.len());
+    }
+    if let Some(before_ms) = filter.created_before_ms {
+        bind.push(Value::Integer(before_ms));
+        push_clause(sql, node_alias, "created_at_ms <=", bind.len());
+    }
 }
 
 fn escape_like_pattern(term: &str) -> String {
@@ -222,24 +337,26 @@ fn search_nodes_by_scan(
     conn: &Connection,
     terms: &[String],
     thread_id: Option<&str>,
+    filter: &SearchNodesFilter,
     limit: i64,
 ) -> BistreResult<Vec<SearchHit>> {
-    let mut sql =
-        String::from("SELECT id, thread_id, role, content, created_at_ms FROM nodes WHERE 1=1");
-    let mut bind: Vec<Value> = Vec::with_capacity(terms.len() + 2);
+    let mut sql = String::from(
+        "SELECT n.id, n.thread_id, n.role, n.content, n.created_at_ms,
+                COALESCE(t.title, ''), COALESCE(t.workspace_id, '')
+         FROM nodes n
+         LEFT JOIN threads t ON t.id = n.thread_id
+         WHERE 1=1",
+    );
+    let mut bind: Vec<Value> = Vec::with_capacity(terms.len() + 6);
     for term in terms {
         bind.push(Value::Text(escape_like_pattern(term)));
-        sql.push_str(" AND content LIKE ?");
+        sql.push_str(" AND n.content LIKE ?");
         sql.push_str(&bind.len().to_string());
         sql.push_str(" ESCAPE '\\'");
     }
-    if let Some(tid) = thread_id {
-        bind.push(Value::Text(tid.to_owned()));
-        sql.push_str(" AND thread_id = ?");
-        sql.push_str(&bind.len().to_string());
-    }
+    append_node_filters(&mut sql, &mut bind, "n", Some("t"), thread_id, filter);
     bind.push(Value::Integer(limit));
-    sql.push_str(" ORDER BY rowid DESC LIMIT ?");
+    sql.push_str(" ORDER BY n.rowid DESC LIMIT ?");
     sql.push_str(&bind.len().to_string());
 
     let needle = terms.first().map_or_else(String::new, |t| t.to_lowercase());
@@ -258,6 +375,8 @@ fn map_search_hit(
     Ok(SearchHit {
         node_id: row.get(0)?,
         thread_id: row.get(1)?,
+        thread_title: row.get(5)?,
+        workspace_id: row.get(6)?,
         role: NodeRole::parse(&role_raw),
         snippet: build_search_snippet(&content, needle_lower, bracket_match),
         created_at_ms: row.get(4)?,

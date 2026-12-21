@@ -19,10 +19,12 @@ class CommandPalette extends StatefulWidget {
   const CommandPalette({
     super.key,
     required this.controller,
+    required this.onTriggerFindInChat,
     required this.onTriggerSearch,
   });
 
   final FolioController controller;
+  final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
 
   @override
@@ -131,6 +133,12 @@ class _CommandPaletteState extends State<CommandPalette> {
         L10nKey.shortcutLayout,
         ctrl.toggleLayoutMode,
         shortcutId: 'layout',
+      ),
+      action(
+        BistreUiIcon.search,
+        L10nKey.shortcutFindInChat,
+        widget.onTriggerFindInChat,
+        shortcutId: 'find_in_chat',
       ),
       action(
         BistreUiIcon.search,

@@ -1,0 +1,329 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
+import 'package:bistre_app/features/chat/markdown/search_highlight_spans.dart';
+import 'package:bistre_app/features/shell/chrome/global_search_hit_card.dart';
+import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
+import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
+import 'package:bistre_app/features/shell/chrome/shortcut_combo.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+Finder _inlineFindEditable(ShellHarness s) => find.descendant(
+  of: find.byWidgetPredicate(
+    (w) => w is QuillInput && w.placeholder == s.t(L10nKey.chatFindPlaceholder),
+  ),
+  matching: find.byType(EditableText),
+);
+
+Finder _globalSearchEditable(ShellHarness s) => find.descendant(
+  of: find.byWidgetPredicate(
+    (w) =>
+        w is QuillInput &&
+        w.placeholder == s.t(L10nKey.searchGlobalPlaceholder),
+  ),
+  matching: find.byType(EditableText),
+);
+
+bool _hasSpanBackground(WidgetTester t, Color target) {
+  for (final rt in t.widgetList<RichText>(find.byType(RichText))) {
+    var found = false;
+    rt.text.visitChildren((span) {
+      if (span is TextSpan && span.style?.backgroundColor == target) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+RecordingStubGateway _seedFilteredSearchGateway() {
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final oldMs = nowMs - const Duration(days: 45).inMilliseconds;
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+    ..on<List<EngineProject>>(
+      'listProjects',
+      (_) => const <EngineProject>[
+        EngineProject(id: 'proj-alpha', name: 'Alpha', createdAtMs: 100),
+        EngineProject(id: 'proj-beta', name: 'Beta', createdAtMs: 200),
+      ],
+    );
+  gw.threads.addAll(<EngineThread>[
+    EngineThread(
+      id: 't-alpha',
+      workspaceId: 'proj-alpha',
+      title: 'Release Checklist',
+      mode: 'chat',
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    ),
+    EngineThread(
+      id: 't-beta',
+      workspaceId: 'proj-beta',
+      title: 'Infra Migration',
+      mode: 'chat',
+      createdAtMs: nowMs + 1000,
+      updatedAtMs: nowMs + 1000,
+    ),
+  ]);
+  gw.nodes.addAll(<EngineNode>[
+    EngineNode(
+      id: 'n-alpha-user',
+      threadId: 't-alpha',
+      role: 'user',
+      content: 'When should we deploy release candidate?',
+      createdAtMs: oldMs,
+    ),
+    EngineNode(
+      id: 'n-alpha-ast',
+      threadId: 't-alpha',
+      parentId: 'n-alpha-user',
+      role: 'assistant',
+      content: 'We can deploy the signed build tonight.',
+      createdAtMs: nowMs - 60000,
+    ),
+    EngineNode(
+      id: 'n-beta-ast',
+      threadId: 't-beta',
+      role: 'assistant',
+      content: 'Staging deploy completed without regressions.',
+      createdAtMs: nowMs - 30000,
+    ),
+  ]);
+  return gw;
+}
+
+void registerInlineFindAndGlobalSearchTests() {
+  group('inline find and filtered global search', () {
+    testWidgets(
+      'Ctrl+F opens InlineFindBar keeping feed visible; Ctrl+Shift+F opens GlobalSearchModal',
+      (t) async {
+        expect(
+          ShortcutActionSpec.defaults.any(
+            (e) => e.id == 'find_in_chat' && e.defaultCombo == 'Ctrl+F',
+          ),
+          isTrue,
+        );
+        expect(
+          ShortcutActionSpec.defaults.any(
+            (e) => e.id == 'search' && e.defaultCombo == 'Ctrl+Shift+F',
+          ),
+          isTrue,
+        );
+
+        await withShell(t, gw: seedTripGateway(), (s) async {
+          final c = s.controller;
+          await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await pumpFrames(t, 4);
+          expect(c.searchPanelOpen, isTrue);
+          expect(c.globalSearchOpen, isFalse);
+          expect(find.byType(InlineFindBar), findsOneWidget);
+
+          await t.enterText(_inlineFindEditable(s), 'Porto');
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 4);
+          expect(find.byType(PassageItem), findsWidgets);
+
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await pumpFrames(t, 4);
+          expect(c.searchPanelOpen, isFalse);
+          expect(c.searchQuery, isEmpty);
+
+          await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await pumpFrames(t, 4);
+          expect(c.globalSearchOpen, isTrue);
+          expect(find.byType(GlobalSearchModal), findsOneWidget);
+
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await pumpFrames(t, 4);
+          expect(c.globalSearchOpen, isFalse);
+        });
+      },
+    );
+
+    testWidgets(
+      'InlineFindBar highlights focused vs regular matches, steps with Enter/Shift+Enter/buttons, and skips non-matching cache keys',
+      (t) async {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = gw.seedThread(
+          title: 'Highlight Check',
+          updatedAtMs: 2000,
+        );
+        final n1 = gw.seedNode(
+          threadId: thread.id,
+          role: 'user',
+          content: 'alpha first and alpha second',
+        );
+        final n2 = gw.seedNode(
+          threadId: thread.id,
+          role: 'assistant',
+          parentId: n1.id,
+          content: 'completely unrelated paragraph',
+        );
+        gw.seedNode(
+          threadId: thread.id,
+          role: 'assistant',
+          parentId: n2.id,
+          content: 'third alpha in markdown **bold**',
+        );
+
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          c.toggleSearchPanel();
+          await pumpFrames(t, 4);
+          await t.enterText(_inlineFindEditable(s), 'alpha');
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 4);
+
+          expect(c.searchMatches.length, 3);
+          expect(c.activeSearchMatchIndex, 0);
+          expect(c.search.highlightForNode(n2.id), isNull);
+          expect(
+            c.search.highlightForNode(n1.id),
+            const SearchHighlightSpec(
+              query: 'alpha',
+              focusedOccurrenceIndex: 0,
+            ),
+          );
+
+          final theme = BistreTheme.of(t.element(find.byType(InlineFindBar)));
+          expect(_hasSpanBackground(t, theme.accentWax), isTrue);
+          expect(
+            _hasSpanBackground(
+              t,
+              theme.accentBrass.withValues(alpha: theme.isDark ? 0.30 : 0.24),
+            ),
+            isTrue,
+          );
+
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          await pumpFrames(t, 4);
+          expect(c.activeSearchMatchIndex, 1);
+
+          await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindNext)));
+          await pumpFrames(t, 4);
+          expect(c.activeSearchMatchIndex, 2);
+
+          await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await pumpFrames(t, 4);
+          expect(c.activeSearchMatchIndex, 1);
+
+          await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindPrev)));
+          await pumpFrames(t, 4);
+          expect(c.activeSearchMatchIndex, 0);
+        });
+      },
+    );
+
+    testWidgets(
+      'Inline find steps into unloaded earlier history by calling revealNode',
+      (t) async {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = gw.seedThread(title: 'Long History', updatedAtMs: 50000);
+        String? parent;
+        late String oldestMatchId;
+        for (var i = 0; i < 65; i++) {
+          final content = i == 2
+              ? 'early ancient_needle archived note'
+              : i == 63
+              ? 'latest ancient_needle summary'
+              : 'filler message number $i';
+          final node = gw.seedNode(
+            threadId: thread.id,
+            role: i.isEven ? 'user' : 'assistant',
+            parentId: parent,
+            content: content,
+          );
+          if (i == 2) oldestMatchId = node.id;
+          parent = node.id;
+        }
+
+        await withShell(t, gw: gw, (s) async {
+          final c = s.controller;
+          expect(c.hasEarlierNodes, isTrue);
+          expect(
+            c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
+            isFalse,
+          );
+          c.toggleSearchPanel();
+          await pumpFrames(t, 4);
+          await t.enterText(_inlineFindEditable(s), 'ancient_needle');
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 4);
+
+          expect(c.searchMatches.length, 2);
+          await c.stepInlineFind(1);
+          await pumpFrames(t, 6);
+          expect(
+            c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
+            isTrue,
+          );
+          expect(c.activeSearchMatch?.nodeId, oldestMatchId);
+        });
+      },
+    );
+
+    testWidgets(
+      'GlobalSearchModal filters by project, role, and date, shows metadata, and seeds inline find',
+      (t) async {
+        await withShell(t, gw: _seedFilteredSearchGateway(), (s) async {
+          final c = s.controller;
+          expect(c.activeThread?.id, 't-beta');
+
+          c.openGlobalSearch();
+          await pumpFrames(t, 4);
+          await t.enterText(_globalSearchEditable(s), 'deploy');
+          await t.pump(const Duration(milliseconds: 200));
+          await pumpFrames(t, 4);
+
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));
+          expect(find.text('Release Checklist'), findsWidgets);
+          expect(find.text('Infra Migration'), findsWidgets);
+
+          await t.tap(find.widgetWithText(InkChip, 'Alpha'));
+          await pumpFrames(t, 4);
+          expect(find.byType(GlobalSearchHitCard), findsNWidgets(2));
+
+          await t.tap(
+            find.widgetWithText(InkChip, s.t(L10nKey.shellRoleAssistant)),
+          );
+          await pumpFrames(t, 4);
+          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+
+          await t.tap(
+            find.widgetWithText(InkChip, s.t(L10nKey.searchFilterLast7Days)),
+          );
+          await pumpFrames(t, 4);
+          expect(find.byType(GlobalSearchHitCard), findsOneWidget);
+
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          await t.pump(const Duration(milliseconds: 250));
+          await pumpFrames(t, 6);
+
+          expect(c.globalSearchOpen, isFalse);
+          expect(c.activeThread?.id, 't-alpha');
+          expect(c.searchPanelOpen, isTrue);
+          expect(c.searchQuery, 'deploy');
+          expect(c.activeSearchMatch?.nodeId, 'n-alpha-ast');
+        });
+      },
+    );
+  });
+}

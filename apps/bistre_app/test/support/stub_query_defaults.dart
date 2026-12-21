@@ -6,20 +6,41 @@ import 'recording_stub_gateway.dart';
 
 /// Search and lightweight thread-query stub helpers shared by [dispatchStubDefault].
 List<EngineSearchHit> stubSearchNodes(RecordingStubGateway gw, StubCall c) {
-  final q = (c.arg(0)! as String).toLowerCase();
+  final q = (c.arg(0)! as String).trim().toLowerCase();
+  if (q.isEmpty) return const <EngineSearchHit>[];
   final tid = c.named['threadId'] as String?;
-  return [
-    for (final n in gw.nodes)
-      if ((tid == null || n.threadId == tid) &&
-          n.content.toLowerCase().contains(q))
-        EngineSearchHit(
-          nodeId: n.id,
-          threadId: n.threadId,
-          role: n.role,
-          snippet: n.content,
-          createdAtMs: n.createdAtMs,
-        ),
-  ];
+  final limit = (c.named['limit'] as int?) ?? 20;
+  final workspaceId = c.named['workspaceId'] as String?;
+  final role = c.named['role'] as String?;
+  final createdAfterMs = c.named['createdAfterMs'] as int?;
+  final createdBeforeMs = c.named['createdBeforeMs'] as int?;
+  final threadsById = <String, EngineThread>{
+    for (final t in gw.threads) t.id: t,
+  };
+  final hits = <EngineSearchHit>[];
+  for (final n in gw.nodes) {
+    if (tid != null && n.threadId != tid) continue;
+    final thread = threadsById[n.threadId];
+    final ws = thread?.workspaceId ?? '';
+    if (workspaceId != null && ws != workspaceId) continue;
+    if (role != null && n.role != role) continue;
+    if (createdAfterMs != null && n.createdAtMs < createdAfterMs) continue;
+    if (createdBeforeMs != null && n.createdAtMs > createdBeforeMs) continue;
+    if (!n.content.toLowerCase().contains(q)) continue;
+    hits.add(
+      EngineSearchHit(
+        nodeId: n.id,
+        threadId: n.threadId,
+        threadTitle: thread?.title ?? '',
+        workspaceId: ws,
+        role: n.role,
+        snippet: n.content,
+        createdAtMs: n.createdAtMs,
+      ),
+    );
+    if (hits.length >= limit) break;
+  }
+  return hits;
 }
 
 List<EngineNode> stubWindowAround(

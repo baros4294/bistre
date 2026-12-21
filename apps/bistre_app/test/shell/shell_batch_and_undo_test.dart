@@ -544,7 +544,7 @@ void main() {
             of: find.byWidgetPredicate(
               (w) =>
                   w is QuillInput &&
-                  w.placeholder == s.t(L10nKey.shellSearchPlaceholder),
+                  w.placeholder == s.t(L10nKey.chatFindPlaceholder),
             ),
             matching: find.byType(EditableText),
           );
@@ -553,8 +553,9 @@ void main() {
           await pumpFrames(t, 4);
           await t.pump(BistreLiveStatus.defaultDebounce);
           await pumpFrames(t, 2);
-          final countText = s.t(L10nKey.shellSearchResults, {
-            'count': c.searchHits.length,
+          final countText = s.t(L10nKey.chatFindMatchCount, {
+            'current': c.activeSearchMatchIndex + 1,
+            'total': c.searchMatches.length,
           });
           expect(
             liveState(

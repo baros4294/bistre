@@ -291,10 +291,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void setSearchAllThreads(bool allThreads) {
-    search.update(allThreads: allThreads);
-    if (search.query.isNotEmpty) unawaited(updateSearch(search.query));
-  }
+  void setGlobalSearchOpen(bool open) => _setBoolFlag(
+    prefs.globalSearchOpen != open,
+    () => prefs.globalSearchOpen = open,
+  );
+  void openGlobalSearch() => setGlobalSearchOpen(true);
+  void closeGlobalSearch() => setGlobalSearchOpen(false);
+  void toggleGlobalSearch() => setGlobalSearchOpen(!prefs.globalSearchOpen);
 
   String? get pendingSettingsSectionKey => prefs.pendingSettingsSectionKey;
 
@@ -384,6 +387,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
       (prefs.sessionTreeOpen, closeSessionTree),
+      (prefs.globalSearchOpen, closeGlobalSearch),
       (prefs.commandPaletteOpen, closeCommandPalette),
       (prefs.settingsOpen, closeSettings),
       (threadStore.quotedExcerpt != null, clearQuote),

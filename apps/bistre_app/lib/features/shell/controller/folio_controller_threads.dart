@@ -5,11 +5,11 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../chrome/shell_search_coordinator.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/thread_workspace_helpers.dart';
-import 'thread_store.dart';
 
 /// Draft, message, branch, agent-workspace, MCP, and tool actions of [FolioController].
 mixin FolioThreadsMixin on FolioControllerBase {
@@ -515,27 +515,51 @@ mixin FolioThreadsMixin on FolioControllerBase {
     if (tid != null) await cancelStreamingFor(tid);
   }
 
-  Future<void> updateSearch(String query) async {
-    final seq = ++threadStore.searchSeq;
-    final trimmed = query.trim();
-    final tid = threadStore.activeThread?.id;
-    if (trimmed.isEmpty) {
-      search.clear();
-      return;
-    }
-    search.update(query: trimmed);
-    // Debounce keystrokes; only the newest query may publish results.
-    await Future<void>.delayed(ThreadStore.searchDebounce);
-    if (seq != threadStore.searchSeq || session.disposed) return;
-    await guardVoid(() async {
-      final hits = await gateway.searchNodes(
-        trimmed,
-        threadId: search.allThreads ? null : tid,
-      );
-      if (seq != threadStore.searchSeq || session.disposed) return;
-      search.update(hits: hits);
-    });
-  }
+  Future<void> updateSearch(
+    String query, {
+    String? preferredNodeId,
+    bool revealMatch = true,
+  }) => runInlineFindUpdate(
+    this,
+    query,
+    preferredNodeId: preferredNodeId,
+    revealMatch: revealMatch,
+  );
+
+  @override
+  void refreshInlineFindMatches({String? preferredNodeId}) =>
+      refreshInlineFindForController(this, preferredNodeId: preferredNodeId);
+
+  Future<void> stepInlineFind(int delta) =>
+      stepInlineFindForController(this, delta);
+
+  Future<void> seedInlineFindFromGlobalHit({
+    required String query,
+    required String threadId,
+    required String nodeId,
+  }) => seedInlineFindFromHitForController(
+    this,
+    query: query,
+    threadId: threadId,
+    nodeId: nodeId,
+  );
+
+  Future<List<EngineSearchHit>> searchGlobalMessages(
+    String query, {
+    String? workspaceId,
+    String? role,
+    int? createdAfterMs,
+    int? createdBeforeMs,
+    int limit = 50,
+  }) => searchGlobalMessagesForController(
+    this,
+    query,
+    workspaceId: workspaceId,
+    role: role,
+    createdAfterMs: createdAfterMs,
+    createdBeforeMs: createdBeforeMs,
+    limit: limit,
+  );
 
   // --- Agent Workspace, MCP, Compaction, Pin, and Tool Controls ---
 

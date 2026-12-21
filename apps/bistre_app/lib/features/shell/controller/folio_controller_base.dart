@@ -424,6 +424,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String guidance = '',
   });
   Future<void> updateSearch(String query);
+  Future<void> revealNode(String threadId, String nodeId);
+  void refreshInlineFindMatches({String? preferredNodeId});
   Future<void> setWorkspaceRootPath(String path);
   Future<void> setWebSearchEndpoint(String endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server);

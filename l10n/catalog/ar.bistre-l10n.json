@@ -1362,6 +1362,50 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.find_match_count": {
+      "message": "{current} من {total}",
+      "context": "Active match index and total match count in the inline find bar",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "current": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "5"
+        }
+      }
+    },
+    "chat.find_next": {
+      "message": "النتيجة التالية",
+      "context": "Tooltip and accessibility label for the next match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_no_matches": {
+      "message": "لا توجد نتائج",
+      "context": "Shown in the inline find bar when the query matches nothing",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_placeholder": {
+      "message": "ابحث في هذه المحادثة…",
+      "context": "Placeholder inside the inline Ctrl+F find input",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.find_prev": {
+      "message": "النتيجة السابقة",
+      "context": "Tooltip and accessibility label for the previous match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.fix.allow_unpriced_once": {
       "message": "السماح مرة واحدة",
       "context": "Button on the unknown-price error: send this chat's next reply even though its cost can't be checked against the spending limit",
@@ -2158,13 +2202,6 @@
     "chat.search_all_scope": {
       "message": "كل المحادثات",
       "context": "Search across every chat",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "chat.search_thread_scope": {
-      "message": "هذه المحادثة",
-      "context": "Search only inside the active chat",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -4275,6 +4312,69 @@
       "context": "Security assurance note in Providers & Keys tab",
       "tone": "calm_editorial",
       "max_chars": 112,
+      "placeholders": {}
+    },
+    "search.empty_prompt": {
+      "message": "اكتب للبحث عبر جميع المحادثات",
+      "context": "Empty-state prompt inside the global search modal before typing",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.filter_all_projects": {
+      "message": "كل المشاريع",
+      "context": "Filter chip showing hits from all projects in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_all_roles": {
+      "message": "كل الأدوار",
+      "context": "Filter chip showing hits from all speaker roles in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_any_time": {
+      "message": "أي وقت",
+      "context": "Filter chip with no date restriction in global search",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_30_days": {
+      "message": "آخر 30 يومًا",
+      "context": "Filter chip limiting global search hits to the past 30 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_7_days": {
+      "message": "آخر 7 أيام",
+      "context": "Filter chip limiting global search hits to the past 7 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_90_days": {
+      "message": "آخر 90 يومًا",
+      "context": "Filter chip limiting global search hits to the past 90 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.global_placeholder": {
+      "message": "ابحث في الرسائل عبر جميع المحادثات…",
+      "context": "Placeholder in the global search modal query field",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.global_title": {
+      "message": "البحث في جميع المحادثات",
+      "context": "Heading and accessible title for the Ctrl+Shift+F global search modal",
+      "tone": "concise_action",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.add_folder": {
@@ -8786,6 +8886,13 @@
       "context": "Shortcut description for Escape",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "shortcut.find_in_chat": {
+      "message": "البحث في المحادثة",
+      "context": "Shortcut description for Ctrl+F inline find",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "shortcut.jump_prompt": {

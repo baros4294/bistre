@@ -54,6 +54,7 @@ final class ShellStoreBindings {
       ],
       feed = Listenable.merge([
         thread,
+        thread.search,
         session.feedRevision,
         catalog.composerRevision,
         prefs,
