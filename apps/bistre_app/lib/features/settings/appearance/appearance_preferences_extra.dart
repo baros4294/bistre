@@ -41,7 +41,7 @@ Widget buildAppearancePreferencesExtraSliver(
       L10nKey.settingsPrefsBehaviorHeading,
       _toggleRows(l10n, ctrl, json, _kBehaviorToggles),
     ),
-    if (Platform.isWindows || Platform.isLinux)
+    if (Platform.isWindows || Platform.isLinux || Platform.isAndroid)
       (L10nKey.settingsDesktopHeading, _desktopRowBuilders(l10n, ctrl, json)),
   ];
 
@@ -251,49 +251,49 @@ List<WidgetBuilder> _desktopRowBuilders(
   BistreLocalizationController l10n,
   FolioController ctrl,
   Map<String, Object?> json,
-) {
-  WidgetBuilder row(
-    String a,
-    L10nKey k,
-    String f, {
-    ValueChanged<bool>? sideEffect,
-    Widget? bottom,
-  }) => _toggleBuilder(
+) => [
+  _toggleBuilder(
     l10n,
     ctrl,
     json,
-    'appearance.desktop.$a',
-    k,
-    f,
-    sideEffect: sideEffect,
-    bottom: bottom,
-  );
-  return [
-    row('notify', L10nKey.settingsDesktopNotify, 'desktopNotifyOnComplete'),
-    row(
-      'notify_sound',
-      L10nKey.settingsDesktopNotifySound,
-      'desktopNotifySound',
-      bottom: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: EngravedButton(
-          label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
-          compact: true,
-          onPressed: () => unawaited(BistreDesktopHost.playNotificationSound()),
-        ),
+    'appearance.desktop.notify',
+    L10nKey.settingsDesktopNotify,
+    'desktopNotifyOnComplete',
+  ),
+  _toggleBuilder(
+    l10n,
+    ctrl,
+    json,
+    'appearance.desktop.notify_sound',
+    L10nKey.settingsDesktopNotifySound,
+    'desktopNotifySound',
+    bottom: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: EngravedButton(
+        label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
+        compact: true,
+        onPressed: () => unawaited(BistreDesktopHost.playNotificationSound()),
       ),
     ),
-    row(
-      'run_startup',
+  ),
+  if (Platform.isWindows || Platform.isLinux) ...[
+    _toggleBuilder(
+      l10n,
+      ctrl,
+      json,
+      'appearance.desktop.run_startup',
       L10nKey.settingsDesktopRunStartup,
       'runOnStartup',
       sideEffect: (v) => unawaited(BistreDesktopHost.setAutoStart(v)),
     ),
-    row(
-      'system_tray',
+    _toggleBuilder(
+      l10n,
+      ctrl,
+      json,
+      'appearance.desktop.system_tray',
       L10nKey.settingsDesktopSystemTray,
       'systemTrayEnabled',
       sideEffect: (v) => unawaited(BistreDesktopHost.setTrayEnabled(v)),
     ),
-  ];
-}
+  ],
+];

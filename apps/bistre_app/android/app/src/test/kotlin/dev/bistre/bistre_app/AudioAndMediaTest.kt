@@ -2,6 +2,7 @@ package dev.bistre.bistre_app
 
 import android.app.Activity
 import android.app.Application
+import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -158,6 +159,76 @@ class AudioAndMediaTest {
 
         capture.onPermissionResult(granted = false)
         assertEquals(listOf(false), secondResult.successValues)
+        capture.destroy()
+    }
+
+    @Test
+    fun audioPlayerSetsSpeechAttributesAndDetectsContainerExtensions() {
+        val attrs = AndroidAudioPlayer.speechAudioAttributes()
+        assertEquals(AudioAttributes.USAGE_MEDIA, attrs.usage)
+        assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, attrs.contentType)
+
+        assertEquals(".wav", AndroidAudioPlayer.detectAudioExtension("RIFF\u0000\u0000\u0000\u0000WAVE".toByteArray()))
+        assertEquals(".mp3", AndroidAudioPlayer.detectAudioExtension("ID3\u0004\u0000\u0000".toByteArray()))
+        assertEquals(".mp3", AndroidAudioPlayer.detectAudioExtension(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00)))
+        assertEquals(".ogg", AndroidAudioPlayer.detectAudioExtension("OggS\u0000\u0002".toByteArray()))
+        assertEquals(".flac", AndroidAudioPlayer.detectAudioExtension("fLaC\u0000\u0000".toByteArray()))
+        assertEquals(".m4a", AndroidAudioPlayer.detectAudioExtension(byteArrayOf(0, 0, 0, 0x20, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())))
+
+        val paths = mutableListOf<String>()
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = Executor { it.run() },
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = {
+                object : AndroidAudioPlayer.PlayerHandle {
+                    override fun setDataSource(path: String) {
+                        paths.add(path)
+                    }
+                    override fun setOnPreparedListener(listener: () -> Unit) {}
+                    override fun setOnCompletionListener(listener: () -> Unit) {}
+                    override fun setOnErrorListener(listener: () -> Unit) {}
+                    override fun prepareAsync() {}
+                    override fun start() {}
+                    override fun release() {}
+                }
+            },
+        )
+        player.playWavBytes("ID3\u0004\u0000\u0000mp3".toByteArray(), waitForCompletion = false, result = RecordingResult())
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, paths.size)
+        assertTrue(paths.first().endsWith(".mp3"))
+        player.destroy()
+    }
+
+    @Test
+    fun micCaptureStopJoinsCaptureThreadBeforeReturning() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val capture = AndroidMicCapture(
+            activity = activity,
+            requestAudioPermission = {},
+            onPcmChunk = {},
+        )
+        var threadExited = false
+        val started = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            started.countDown()
+            try {
+                Thread.sleep(5_000L)
+            } catch (_: InterruptedException) {
+                threadExited = true
+            }
+        }
+        worker.start()
+        assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val recField = AndroidMicCapture::class.java.getDeclaredField("captureThread")
+        recField.isAccessible = true
+        recField.set(capture, worker)
+
+        capture.stop()
+        assertTrue("captureThread must be joined on stop()", threadExited)
+        assertFalse("captureThread must not remain alive after stop()", worker.isAlive)
         capture.destroy()
     }
 
