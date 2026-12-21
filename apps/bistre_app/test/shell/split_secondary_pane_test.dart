@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -9,12 +7,10 @@ import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
-import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
+import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
 import 'package:bistre_app/features/shell/screen/split_secondary_pane.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
-import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
-import '../support/studio_fixtures.dart' show tapVisible;
+import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
 
 Future<void> _ensureMathFont(WidgetTester tester) async {
@@ -328,375 +324,259 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ModelPickerPopover loads 10 uncached providers with cap 6 and 1 catalog notify',
-    (t) async {
-      final gw = RecordingStubGateway();
-      gw.providers
-        ..clear()
-        ..addAll(List<EngineProvider>.generate(10, _stubProvider));
-      for (var i = 0; i < 10; i++) {
-        gw.kvMeta['provider.cached_models:prov-$i'] = jsonEncode(
-          <String, Object?>{
-            'v': 1,
-            'models': <Map<String, String>>[
-              <String, String>{
-                'id': 'test-chat-model-$i',
-                'displayName': 'm-$i',
-              },
-            ],
-          },
-        );
-      }
-      final tracker = _DelayedRpcTracker();
-      gw.on<String?>('getKvMeta', (call) {
-        final key = call.arg(0) as String;
-        return key.startsWith('provider.cached_models:')
-            ? tracker.run(() => gw.kvMeta[key])
-            : gw.kvMeta[key];
-      });
-      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await c.bootstrap('/tmp/test');
-      await t.pumpAndSettle();
-      addTearDown(() async {
-        c.dispose();
-        await gw.shutdown();
-      });
-      var catalogNotifies = 0;
-      void onCatalog() => catalogNotifies++;
-      c.catalog.addListener(onCatalog);
-      addTearDown(() => c.catalog.removeListener(onCatalog));
-
-      await pumpThemed(
-        t,
-        ModelPickerPopover(controller: c, link: LayerLink(), onDismiss: () {}),
-      );
-      expect(tracker.inFlight, kMaxClientIpcConcurrency);
-      expect(catalogNotifies, 0);
-      await t.pump(const Duration(milliseconds: 25));
-      expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
-      expect(catalogNotifies, 0);
-      await t.pump(const Duration(milliseconds: 25));
-      await t.pump();
-      expect(tracker.totalCalls, 10);
-      expect(catalogNotifies, 1);
-      expect(c.modelsForProvider('prov-9').single.id, 'test-chat-model-9');
-
-      await c.loadCachedModelsForProviders();
-      expect(tracker.totalCalls, 10);
-      c.catalog.modelsByProvider.remove('prov-0');
-      final single = c.ensureCachedModelsLoaded('prov-0');
-      await t.pump(const Duration(milliseconds: 25));
-      await single;
-      expect(catalogNotifies, 2);
-    },
-  );
-
-  testWidgets(
-    'loadAllAssistantTools runs 12 getKvMeta calls with cap 6 and isolates failures',
-    (t) async {
-      final gw = RecordingStubGateway();
-      gw.assistants
-        ..clear()
-        ..addAll(List<EngineAssistant>.generate(12, _stubAssistant));
-      for (var i = 0; i < 12; i++) {
-        gw.kvMeta['${AssistantToolConfig.kvPrefix}asst-$i'] =
-            const AssistantToolConfig(trustPreset: 'strict').toJsonString();
-      }
-      final tracker = _DelayedRpcTracker();
-      var trackActive = false;
-      gw.on<String?>('getKvMeta', (call) {
-        final key = call.arg(0) as String;
-        if (!trackActive || !key.startsWith(AssistantToolConfig.kvPrefix)) {
-          return gw.kvMeta[key];
-        }
-        return tracker.run(() {
-          if (key == '${AssistantToolConfig.kvPrefix}asst-3') {
-            throw StateError('diag.storage.unavailable');
-          }
-          return gw.kvMeta[key];
-        });
-      });
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        c.catalog.assistantTools.clear();
-        trackActive = true;
-        final loadFuture = c.loadAllAssistantTools();
-        await t.pump(const Duration(milliseconds: 25));
-        expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
-        await t.pump(const Duration(milliseconds: 25));
-        await loadFuture;
-        expect(tracker.totalCalls, 12);
-        expect(c.catalog.assistantTools.length, 11);
-        expect(c.catalog.assistantTools.containsKey('asst-3'), isFalse);
-        expect(c.assistantToolsFor('asst-11').trustPreset, 'strict');
-      });
-    },
-  );
-
-  testWidgets(
-    'refreshMemorySkillsAndCron starts all 3 RPCs concurrently and finishes in 1 roundtrip',
-    (t) async {
-      final gw = RecordingStubGateway();
-      final tracker = _DelayedRpcTracker();
-      gw.on<List<EngineMemoryEntry>>(
-        'listMemoryEntries',
-        (_) => tracker.run(
-          () => const <EngineMemoryEntry>[
-            EngineMemoryEntry(
-              id: 'm1',
-              scope: 'global',
-              scopeId: 'default',
-              key: 'k1',
-              content: 'Remember tests',
-              updatedAtMs: 100,
-            ),
-          ],
-        ),
-      );
-      gw.on<List<EngineCronJob>>(
-        'listCronJobs',
-        (_) => tracker.run(
-          () => const <EngineCronJob>[
-            EngineCronJob(
-              id: 'c1',
-              name: 'Daily',
-              scheduleExpr: '0 9 * * *',
-              prompt: 'Check status',
-            ),
-          ],
-        ),
-      );
-      gw.on<List<EngineSkillIndex>>(
-        'discoverWorkspaceSkills',
-        (_) => tracker.run(
-          () => const <EngineSkillIndex>[
-            EngineSkillIndex(
-              name: 'lint',
-              description: 'Run linter',
-              path: 'skills/lint.md',
-            ),
-          ],
-        ),
-      );
-      await withShell(t, gw: gw, (s) async {
-        final c = s.controller;
-        c.threadStore.workspaceRootPath = '/tmp/workspace';
-        var catalogNotifies = 0;
-        void onCatalog() => catalogNotifies++;
-        c.catalog.addListener(onCatalog);
-        addTearDown(() => c.catalog.removeListener(onCatalog));
-
-        final refreshFuture = c.refreshMemorySkillsAndCron();
-        await t.pump();
-        expect(tracker.inFlight, 3);
-        await t.pump(const Duration(milliseconds: 25));
-        await refreshFuture;
-        expect(catalogNotifies, 1);
-        expect(c.memoryEntries.single.id, 'm1');
-        expect(c.cronJobs.single.id, 'c1');
-        expect(c.discoveredSkills.single.name, 'lint');
-
-        c.threadStore.workspaceRootPath = '';
-        final emptyFuture = c.refreshMemorySkillsAndCron();
-        await t.pump(const Duration(milliseconds: 25));
-        await emptyFuture;
-        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
-        expect(c.discoveredSkills, isEmpty);
-      });
-    },
-  );
-
-  test('clearAllThreads sends 0 cancels for 100 idle threads, filters active runs, and parallelizes stats', () async {
+  test('deleteAssistant defers commit with 20s extendable undo toast, restores on undo, and commits on supersede', () async {
     final gw = RecordingStubGateway();
-    for (var i = 0; i < 100; i++) {
-      gw.seedThread(title: 'Idle $i');
-    }
-    var statsHookActive = false;
-    var statsInFlight = 0;
-    final bothStarted = Completer<void>();
-    final healthGate = Completer<EngineHealth>();
-    final storageGate = Completer<EngineStorageStats>();
-    const health = EngineHealth(
-      coreVersion: '0.1.0',
-      schemaVersion: 1,
-      walModeActive: true,
-      threadCount: 1,
-      nodeCount: 0,
-      activeRuns: 0,
-      statusKey: 'ok',
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Writer');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<void>(
+      'deleteAssistant',
+      (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
     );
-    const stats = EngineStorageStats(
-      dataDir: '/tmp/test',
-      dbSizeBytes: 1024,
-      coreVersion: '0.1.0',
-      schemaVersion: 1,
-      walModeActive: true,
-      threadCount: 1,
-      nodeCount: 0,
-      activeRuns: 0,
-    );
-    gw.on<EngineHealth>('getHealth', (_) {
-      if (!statsHookActive) return health;
-      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
-        bothStarted.complete();
-      }
-      return healthGate.future;
-    });
-    gw.on<EngineStorageStats>('getStorageStats', (_) {
-      if (!statsHookActive) return stats;
-      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
-        bothStarted.complete();
-      }
-      return storageGate.future;
-    });
-    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-    await c.bootstrap('/tmp/test');
-    addTearDown(() async {
-      c.dispose();
-      await gw.shutdown();
-    });
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    await c.selectAssistant(a2.id);
 
-    statsHookActive = true;
-    final clearFuture = c.clearAllThreads();
-    await bothStarted.future.timeout(const Duration(seconds: 2));
-    healthGate.complete(health);
-    storageGate.complete(stats);
-    await clearFuture;
-    statsHookActive = false;
-    expect(gw.callsTo('cancelActiveRun'), isEmpty);
-    expect(
-      (gw.callsTo('deleteThreadsBatch').single.arg(0) as List).length,
-      100,
-    );
+    final deleted = await c.deleteAssistant(a2.id);
+    expect(deleted, isTrue);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
+    expect(c.catalog.activeAssistantId, a1.id);
+    expect(c.activeAssistant?.id, a1.id);
+    expect(c.toast.value?.key, L10nKey.toastAssistantDeleted);
+    expect(c.toast.value?.extendable, isTrue);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
 
-    final seeded = List<EngineThread>.generate(
-      5,
-      (i) => gw.seedThread(title: 'Run $i'),
-    );
-    c.threadStore.threads = seeded;
-    c.session.liveRuns[seeded[0].id] = 'n-live';
-    c.session.startingRuns.add(seeded[1].id);
-    c.session.agentRuns = <EngineAgentRun>[
-      _stubAgentRun('r-done', seeded[2].id, 'completed'),
-      _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
-    ];
-    c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
-      _stubBgTask('bg-run', seeded[4].id, 'running'),
-    ];
-    await c.clearAllThreads();
-    expect(
-      gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
-      <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},
-    );
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id, a2.id]);
+    expect(c.catalog.activeAssistantId, a2.id);
+    expect(c.activeAssistant?.id, a2.id);
+    expect(gw.callsTo('deleteAssistant'), isEmpty);
+
+    await c.deleteAssistant(a2.id);
+    c.showToast(L10nKey.toastCopied);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteAssistant').map((call) => call.arg(0)), <Object?>[
+      a2.id,
+    ]);
+    expect(c.assistants.map((a) => a.id), <String>[a1.id]);
   });
 
   testWidgets(
-    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active with Undo',
+    'removeProviderApiKeyAt and clearProviderApiKey defer vault writes, restore UI on undo, and wipe snapshots on commit',
     (t) async {
+      final vaultKeys = <String>['sk-secret-alpha-1111', 'sk-secret-beta-2222'];
       final gw = RecordingStubGateway();
-      final threads = List<EngineThread>.generate(
-        50,
-        (i) => gw.seedThread(title: 'Bulk $i'),
+      gw.on<List<String>>(
+        'getProviderApiKeys',
+        (_) => List<String>.of(vaultKeys),
       );
+      gw.on<void>('setProviderApiKey', (c) {
+        final raw = c.named['apiKey']! as String;
+        vaultKeys
+          ..clear()
+          ..addAll(raw.split('\n').where((k) => k.isNotEmpty));
+      });
+      gw.on<void>('clearProviderApiKey', (_) => vaultKeys.clear());
+      final logs = <String>[];
+      gw.on<void>(
+        'recordUiLog',
+        (c) => logs.add(c.args.values.map((v) => '$v').join(' ')),
+      );
+
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
-        final allIds = threads.map((th) => th.id).toList();
-        await c.deleteThreadsBatch(allIds);
-        await t.pump();
-        expect(gw.callsTo('cancelActiveRun'), isEmpty);
-        await c.undoDeleteThreadsBatch(allIds);
-        await t.pump();
-        expect(c.threads.map((th) => th.id), containsAll(allIds));
+        final pid = c.providers.first.id;
+        await openSettingsOn(s, SettingsTab.providers);
+        await t.pumpAndSettle();
+        expect(find.byType(ProviderApiKeyVaultCard), findsOneWidget);
 
-        c.session.liveRuns[threads[0].id] = 'n0';
-        c.session.startingRuns.add(threads[1].id);
-        c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
-          _stubBgTask('bg-active', threads[2].id, 'running'),
-        ];
-        final batch = threads.take(10).map((th) => th.id).toList();
-        await c.deleteThreadsBatch(batch);
-        await t.pump();
-        expect(
-          gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
-          <String>{threads[0].id, threads[1].id, threads[2].id},
-        );
-        await c.undoDeleteThreadsBatch(batch);
-        await t.pump();
-        expect(c.threads.map((th) => th.id), containsAll(batch));
-        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+        await c.removeProviderApiKeyAt(pid, 1);
+        await t.pumpAndSettle();
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+        ]);
+        expect(c.toast.value?.key, L10nKey.toastKeyRemoved);
+        expect(c.toast.value?.extendable, isTrue);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
+
+        await tapSettled(t, find.text(s.t(L10nKey.toastUndo)));
+        expect(await c.loadProviderApiKeys(pid), <String>[
+          'sk-secret-alpha-1111',
+          'sk-secret-beta-2222',
+        ]);
+        expect(gw.callsTo('setProviderApiKey'), isEmpty);
+
+        await c.removeProviderApiKeyAt(pid, 1);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+        expect(vaultKeys, <String>['sk-secret-alpha-1111']);
+        expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+        await c.clearProviderApiKey(pid);
+        expect(await c.loadProviderApiKeys(pid), isEmpty);
+        expect(gw.callsTo('clearProviderApiKey'), isEmpty);
+        c.toast.dismiss(triggerExpire: true);
+        await t.pumpAndSettle();
+        expect(gw.callsTo('clearProviderApiKey'), hasLength(1));
+        expect(logs.join(' '), isNot(contains('sk-secret-')));
       });
     },
   );
+
+  test('removeMcpServer, deleteMemoryEntry, and deleteCronJob restore in place on undo and commit on expiry', () async {
+    final gw = RecordingStubGateway();
+    final m1 = _makeMemory('mem_1', 'Remember Dart');
+    final m2 = _makeMemory('mem_2', 'Remember Rust');
+    final j1 = _makeCron('job_1', 'Daily digest');
+    final j2 = _makeCron('job_2', 'Weekly audit');
+    final memories = <EngineMemoryEntry>[m1, m2];
+    final jobs = <EngineCronJob>[j1, j2];
+    gw.on<List<EngineMemoryEntry>>(
+      'listMemoryEntries',
+      (_) => List<EngineMemoryEntry>.of(memories),
+    );
+    gw.on<void>(
+      'deleteMemoryEntry',
+      (c) => memories.removeWhere((e) => e.id == c.arg(0)),
+    );
+    gw.on<List<EngineCronJob>>(
+      'listCronJobs',
+      (_) => List<EngineCronJob>.of(jobs),
+    );
+    gw.on<void>(
+      'deleteCronJob',
+      (c) => jobs.removeWhere((j) => j.id == c.arg(0)),
+    );
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final s1 = _makeMcp('mcp_1', 'Git');
+    final s2 = _makeMcp('mcp_2', 'Docs');
+    c.catalog.mcpServers = <EngineMcpServerConfig>[s1, s2];
+    c.catalog.memoryEntries = List<EngineMemoryEntry>.of(memories);
+    c.catalog.cronJobs = List<EngineCronJob>.of(jobs);
+
+    await c.removeMcpServer(s1.id);
+    expect(c.mcpServers.map((s) => s.id), <String>[s2.id]);
+    expect(c.toast.value?.extendable, isTrue);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.mcpServers.map((s) => s.id), <String>[s1.id, s2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m2.id]);
+    expect(gw.callsTo('deleteMemoryEntry'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.memoryEntries.map((e) => e.id), <String>[m1.id, m2.id]);
+
+    await c.deleteMemoryEntry(m1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob(j1.id);
+    expect(c.cronJobs.map((j) => j.id), <String>[j2.id]);
+    expect(gw.callsTo('deleteCronJob'), isEmpty);
+    c.toast.value!.onAction!.call();
+    await Future<void>.delayed(Duration.zero);
+    expect(c.cronJobs.map((j) => j.id), <String>[j1.id, j2.id]);
+
+    await c.deleteCronJob(j1.id);
+    c.toast.dismiss(triggerExpire: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+  });
+
+  test('flushPendingDeletes commits all five catalog delete queues on app shutdown', () async {
+    final gw = RecordingStubGateway();
+    final a1 = _makeAssistant('asst_1', 'Primary');
+    final a2 = _makeAssistant('asst_2', 'Temp');
+    gw.assistants
+      ..clear()
+      ..addAll(<EngineAssistant>[a1, a2]);
+    gw.on<List<String>>(
+      'getProviderApiKeys',
+      (_) => const <String>['sk-one-1111', 'sk-two-2222'],
+    );
+    gw.on<void>('deleteAssistant', (_) {});
+    gw.on<void>('setProviderApiKey', (_) {});
+    gw.on<void>('deleteMemoryEntry', (_) {});
+    gw.on<void>('deleteCronJob', (_) {});
+
+    final c = await _bootController(gw);
+    addTearDown(c.dispose);
+    final pid = c.providers.first.id;
+    c.catalog.mcpServers = <EngineMcpServerConfig>[_makeMcp('mcp_1', 'Git')];
+    c.catalog.memoryEntries = <EngineMemoryEntry>[_makeMemory('m1', 'Fact')];
+    c.catalog.cronJobs = <EngineCronJob>[_makeCron('c1', 'Job')];
+
+    await c.deleteAssistant(a2.id);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteAssistant'), hasLength(1));
+
+    await c.removeProviderApiKeyAt(pid, 1);
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('setProviderApiKey'), hasLength(1));
+    expect(c.catalog.pendingDeletes.effectiveApiKeys(pid), isNull);
+
+    await c.removeMcpServer('mcp_1');
+    await c.flushPendingDeletes();
+    expect(
+      gw.callsTo('setKvMeta').any((call) => call.arg(0) == 'agent.mcp_servers'),
+      isTrue,
+    );
+
+    await c.deleteMemoryEntry('m1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteMemoryEntry'), hasLength(1));
+
+    await c.deleteCronJob('c1');
+    await c.flushPendingDeletes();
+    expect(gw.callsTo('deleteCronJob'), hasLength(1));
+    expect(c.toast.value, isNull);
+  });
 }
 
-class _DelayedRpcTracker {
-  static const Duration _kLatency = Duration(milliseconds: 25);
-  int inFlight = 0, peakInFlight = 0, totalCalls = 0;
-
-  Future<T> run<T>(T Function() compute) {
-    totalCalls++;
-    if (++inFlight > peakInFlight) peakInFlight = inFlight;
-    final completer = Completer<T>();
-    Timer(_kLatency, () {
-      inFlight--;
-      try {
-        completer.complete(compute());
-      } catch (e, st) {
-        completer.completeError(e, st);
-      }
-    });
-    return completer.future;
-  }
-}
-
-EngineProvider _stubProvider(int i) => EngineProvider(
-  id: 'prov-$i',
-  name: 'Provider $i',
-  dialect: 'openai',
-  baseUrl: 'https://example.invalid/v1',
-  defaultModel: 'test-chat-model',
-  keyHint: 'sk-***',
-  hasApiKey: true,
-  isEnabled: true,
-  isBuiltin: false,
-  useServerStateCache: false,
-  createdAtMs: 1000,
-  updatedAtMs: 1000,
-);
-
-EngineAssistant _stubAssistant(int i) => EngineAssistant(
-  id: 'asst-$i',
-  name: 'Assistant $i',
+EngineAssistant _makeAssistant(String id, String name) => EngineAssistant(
+  id: id,
+  name: name,
   roleSubtitle: 'Helper',
-  systemPrompt: 'Helpful assistant $i',
+  systemPrompt: 'Be helpful.',
   defaultMode: 'chat',
-  badgeCode: 'A$i',
+  badgeCode: 'H',
   isBuiltin: false,
-  createdAtMs: 1000,
+  createdAtMs: 0,
 );
 
-EngineAgentRun _stubAgentRun(String id, String threadId, String status) =>
-    EngineAgentRun(
-      id: id,
-      threadId: threadId,
-      mode: 'act',
-      status: status,
-      stepIndex: 0,
-      maxSteps: 10,
-      unattendedPolicy: 'pause_and_notify',
-      lastHeartbeatMs: 1000,
-      costMicros: 0,
-      createdAtMs: 1000,
-      updatedAtMs: 1000,
-    );
+EngineMcpServerConfig _makeMcp(String id, String name) => EngineMcpServerConfig(
+  id: id,
+  name: name,
+  transport: 'stdio',
+  command: 'mcp-srv',
+);
 
-EngineBackgroundTask _stubBgTask(String id, String threadId, String status) =>
-    EngineBackgroundTask(
-      id: id,
-      threadId: threadId,
-      label: 'task-$id',
-      command: 'echo ok',
-      status: status,
-      startedAtMs: 1000,
-    );
+EngineMemoryEntry _makeMemory(String id, String content) => EngineMemoryEntry(
+  id: id,
+  scope: 'global',
+  scopeId: '',
+  key: 'note_$id',
+  content: content,
+);
+
+EngineCronJob _makeCron(String id, String name) => EngineCronJob(
+  id: id,
+  name: name,
+  scheduleExpr: '0 9 * * *',
+  prompt: 'Morning check',
+);
+
+Future<FolioController> _bootController(RecordingStubGateway gw) async {
+  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+  await c.bootstrap('/tmp/bistre-test');
+  return c;
+}

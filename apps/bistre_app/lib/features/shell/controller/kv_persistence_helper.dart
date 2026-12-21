@@ -57,14 +57,7 @@ extension FolioControllerNonFatalExt on FolioControllerBase {
     String where,
     Future<T> Function() action,
     T fallback,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-      return fallback;
-    }
-  }
+  ) => runControllerNonFatal(this, where, action, fallback);
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
@@ -106,6 +99,51 @@ Future<bool> guardControllerBoolToast(
     failControllerWithToast(ctrl, e);
     return false;
   }
+}
+
+Future<T?> guardControllerOrNull<T>(
+  FolioControllerBase ctrl,
+  Future<T?> Function() run,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.fail(e);
+    return null;
+  }
+}
+
+Future<T> runControllerNonFatal<T>(
+  FolioControllerBase ctrl,
+  String tag,
+  Future<T> Function() run,
+  T fallback,
+) async {
+  try {
+    return await run();
+  } catch (e) {
+    ctrl.noteNonFatal(tag, e);
+    return fallback;
+  }
+}
+
+void showExtendableUndoToast(
+  FolioControllerBase ctrl,
+  L10nKey key, {
+  required VoidCallback onUndo,
+  required VoidCallback onExpire,
+}) {
+  if (ctrl.session.disposed) return;
+  ctrl.toast.show(
+    ToastMessage(
+      key,
+      actionKey: L10nKey.toastUndo,
+      onAction: onUndo,
+      onExpire: onExpire,
+      extendable: true,
+    ),
+    ToastMessage.defaultExtensionDuration,
+  );
 }
 
 Future<bool> persistControllerKv(
