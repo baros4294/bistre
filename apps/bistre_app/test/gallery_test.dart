@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart';
+import 'gallery_spend_fixture.dart';
 import 'support/fake_context.dart' show kTestChatModel;
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
@@ -299,6 +300,10 @@ Future<void> _shootSettings(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-trust-capped',
+    fixtures: (gw) => gw.on<EngineWalletSpendBreakdown>(
+      'getWalletSpendBreakdown',
+      (_) => kGalleryCappedSpendBreakdown,
+    ),
     prepare: (s) async {
       await s.ctrl.updateSettings(
         s.ctrl.settings.copyWith(walletDailyCeilingMicros: 5000000),

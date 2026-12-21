@@ -225,6 +225,27 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "async.panel.error_label": {
+      "message": "خطأ",
+      "context": "Accessible label for the geometric status mark on an inline async panel error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "async.panel.load_failed": {
+      "message": "تعذّر تحميل هذا القسم.",
+      "context": "Inline error text shown inside a panel when an async load fails",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "async.panel.loading": {
+      "message": "جارٍ التحميل...",
+      "context": "Live status announcement while an async panel is loading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "إضافة جدول",
       "context": "Button to create a scheduled task",
@@ -3063,6 +3084,13 @@
       "context": "Empty state shown inside fuzzy search pickers when nothing matches",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "common.retry": {
+      "message": "إعادة المحاولة",
+      "context": "Button label to retry a failed async load inside an inline error card",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "composer.attach_file": {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'bistre_contrast.dart';
@@ -97,49 +98,28 @@ class BistreAccentOption {
     required this.nightBrass,
   });
 
-  final String id;
-  final Color dayPrimary;
-  final Color dayBrass;
-  final Color nightPrimary;
-  final Color nightBrass;
+  factory BistreAccentOption._p(String id, String hex) {
+    final c = _hexColors(hex);
+    return BistreAccentOption(
+      id: id,
+      dayPrimary: c[0],
+      dayBrass: c[1],
+      nightPrimary: c[2],
+      nightBrass: c[3],
+    );
+  }
 
-  static const List<BistreAccentOption> presets = <BistreAccentOption>[
-    BistreAccentOption(
-      id: 'wax',
-      dayPrimary: Color(0xFF8B281A),
-      dayBrass: Color(0xFF6F3F0D),
-      nightPrimary: Color(0xFFE8725F),
-      nightBrass: Color(0xFFE8A955),
-    ),
-    BistreAccentOption(
-      id: 'brass',
-      dayPrimary: Color(0xFF6F3F0D),
-      dayBrass: Color(0xFF683B0B),
-      nightPrimary: Color(0xFFE5A44D),
-      nightBrass: Color(0xFFF0BE73),
-    ),
-    BistreAccentOption(
-      id: 'pine',
-      dayPrimary: Color(0xFF1C4E35),
-      dayBrass: Color(0xFF1F5339),
-      nightPrimary: Color(0xFF6BC295),
-      nightBrass: Color(0xFF85D1A8),
-    ),
-    BistreAccentOption(
-      id: 'cobalt',
-      dayPrimary: Color(0xFF1F4275),
-      dayBrass: Color(0xFF21467B),
-      nightPrimary: Color(0xFF77A8E8),
-      nightBrass: Color(0xFF93BCEF),
-    ),
-    BistreAccentOption(
-      id: 'plum',
-      dayPrimary: Color(0xFF632D57),
-      dayBrass: Color(0xFF68305B),
-      nightPrimary: Color(0xFFD68CC5),
-      nightBrass: Color(0xFFE3A6D5),
-    ),
-  ];
+  final String id;
+  final Color dayPrimary, dayBrass, nightPrimary, nightBrass;
+
+  static final List<BistreAccentOption> presets =
+      List<BistreAccentOption>.unmodifiable(<BistreAccentOption>[
+        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE8725F,FFE8A955'),
+        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFE5A44D,FFF0BE73'),
+        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF6BC295,FF85D1A8'),
+        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF77A8E8,FF93BCEF'),
+        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFD68CC5,FFE3A6D5'),
+      ]);
 
   static BistreAccentOption byId(String id) =>
       presets.firstWhere((p) => p.id == id, orElse: () => presets.first);
@@ -218,6 +198,32 @@ class BistreThemeData {
     this.defaultSyntaxThemeId = '',
     this.codeBg,
   }) : _borderControl = borderControl;
+
+  factory BistreThemeData._p(bool isDark, String hex) {
+    final c = _hexColors(hex);
+    return BistreThemeData(
+      isDark: isDark,
+      bgCanvas: c[0],
+      bgSurface: c[1],
+      bgElevated: c[2],
+      inkPrimary: c[3],
+      inkSecondary: c[4],
+      inkMuted: c[5],
+      accentWax: c[6],
+      onAccentWax: c[7],
+      accentBrass: c[8],
+      statusOk: c[9],
+      statusWarn: c[10],
+      statusErr: c[11],
+      borderHairline: c[12],
+      borderControl: c[13],
+      selectionFill: c[14],
+      hoverTint: c[15],
+      scrim: c[16],
+      windowBorder: c[17],
+      codeBg: c[18],
+    );
+  }
 
   final bool isDark;
   final Color bgCanvas, bgSurface, bgElevated;
@@ -485,11 +491,11 @@ class BistreThemeData {
     statusOk: Color(0xFF235739),
     statusWarn: Color(0xFF7A4809),
     statusErr: Color(0xFF942316),
-    borderHairline: Color(0x2E6B4B32), // #6B4B32 @ 18%
+    borderHairline: Color(0x2E6B4B32),
     borderControl: Color(0xFF836F5B),
-    selectionFill: Color(0x42DA8F3D), // #DA8F3D @ 26%
-    hoverTint: Color(0x146B4B32), // #6B4B32 @ 8%
-    scrim: Color(0x5224160E), // #24160E @ 32%
+    selectionFill: Color(0x42DA8F3D),
+    hoverTint: Color(0x146B4B32),
+    scrim: Color(0x5224160E),
     windowBorder: Color(0xFFD8C8B2),
     codeBg: Color(0xFFEBE4D8),
   );
@@ -508,11 +514,11 @@ class BistreThemeData {
     statusOk: Color(0xFF74B88E),
     statusWarn: Color(0xFFE6A856),
     statusErr: Color(0xFFF07D6D),
-    borderHairline: Color(0x29E8D7BC), // #E8D7BC @ 16%
+    borderHairline: Color(0x29E8D7BC),
     borderControl: Color(0xFF887663),
-    selectionFill: Color(0x47E8A955), // #E8A955 @ 28%
-    hoverTint: Color(0x14E8D7BC), // #E8D7BC @ 8%
-    scrim: Color(0x8F0D0906), // #0D0906 @ 56%
+    selectionFill: Color(0x47E8A955),
+    hoverTint: Color(0x14E8D7BC),
+    scrim: Color(0x8F0D0906),
     windowBorder: Color(0xFF3D2F24),
     codeBg: Color(0xFF201914),
   );
@@ -526,37 +532,7 @@ class BistreThemeData {
                 : BistreSyntaxPalette.sepiaWarm.background))
       : BistreSyntaxPalette.forId(syntaxThemeId, isDark: isDark).background;
 
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is BistreThemeData &&
-          other.isDark == isDark &&
-          other.bgCanvas == bgCanvas &&
-          other.bgSurface == bgSurface &&
-          other.bgElevated == bgElevated &&
-          other.inkPrimary == inkPrimary &&
-          other.inkSecondary == inkSecondary &&
-          other.inkMuted == inkMuted &&
-          other.accentWax == accentWax &&
-          other.onAccentWax == onAccentWax &&
-          other.accentBrass == accentBrass &&
-          other.statusOk == statusOk &&
-          other.statusWarn == statusWarn &&
-          other.statusErr == statusErr &&
-          other.borderHairline == borderHairline &&
-          other.borderControl == borderControl &&
-          other.selectionFill == selectionFill &&
-          other.hoverTint == hoverTint &&
-          other.scrim == scrim &&
-          other.windowBorder == windowBorder &&
-          other.typography == typography &&
-          other.reducedEffects == reducedEffects &&
-          other.syntaxThemeId == syntaxThemeId &&
-          other.defaultSyntaxThemeId == defaultSyntaxThemeId &&
-          other.codeBg == codeBg);
-
-  @override
-  int get hashCode => Object.hashAll(<Object?>[
+  List<Object?> get _props => <Object?>[
     isDark,
     bgCanvas,
     bgSurface,
@@ -581,7 +557,15 @@ class BistreThemeData {
     syntaxThemeId,
     defaultSyntaxThemeId,
     codeBg,
-  ]);
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BistreThemeData && listEquals(_props, other._props));
+
+  @override
+  int get hashCode => Object.hashAll(_props);
 }
 
 /// Curated color themes with plain everyday names and WCAG-verified contrast ratios.
@@ -593,185 +577,74 @@ class BistreThemePreset {
   final String id;
   final BistreThemeData theme;
 
-  static const List<BistreThemePreset> presets = <BistreThemePreset>[
-    BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
-    BistreThemePreset(
-      id: 'blue_cream',
-      theme: BistreThemeData(
-        isDark: false,
-        bgCanvas: Color(0xFFEFEEE3),
-        bgSurface: Color(0xFFE6E5D8),
-        bgElevated: Color(0xFFF8F7EF),
-        inkPrimary: Color(0xFF1D2230),
-        inkSecondary: Color(0xFF4A4F5C),
-        inkMuted: Color(0xFF595D66),
-        accentWax: Color(0xFF2A4A9E),
-        onAccentWax: Color(0xFFFFFDF8),
-        accentBrass: Color(0xFF234C96),
-        statusOk: Color(0xFF1F543B),
-        statusWarn: Color(0xFF73540A),
-        statusErr: Color(0xFFA2211A),
-        borderHairline: Color(0x2E4A4F5C),
-        borderControl: Color(0xFF6E7178),
-        selectionFill: Color(0x382A4A9E),
-        hoverTint: Color(0x141D2230),
-        scrim: Color(0x521D2230),
-        windowBorder: Color(0xFFD4D3C2),
-        codeBg: Color(0xFFE4E3D9),
-      ),
-    ),
-    BistreThemePreset(
-      id: 'night_blue',
-      theme: BistreThemeData(
-        isDark: true,
-        bgCanvas: Color(0xFF12151C),
-        bgSurface: Color(0xFF0E1117),
-        bgElevated: Color(0xFF191D26),
-        inkPrimary: Color(0xFFE6E4D8),
-        inkSecondary: Color(0xFFA9ACB3),
-        inkMuted: Color(0xFF959AA6),
-        accentWax: Color(0xFF8FA6E8),
-        onAccentWax: Color(0xFF12151C),
-        accentBrass: Color(0xFFD4B25A),
-        statusOk: Color(0xFF74C29A),
-        statusWarn: Color(0xFFD4B25A),
-        statusErr: Color(0xFFF0857A),
-        borderHairline: Color(0x38A9ACB3),
-        borderControl: Color(0xFF6B717D),
-        selectionFill: Color(0x428FA6E8),
-        hoverTint: Color(0x14E6E4D8),
-        scrim: Color(0x8F090B10),
-        windowBorder: Color(0xFF2C3240),
-        codeBg: Color(0xFF151820),
-      ),
-    ),
-    BistreThemePreset(
-      id: 'warm_ivory',
-      theme: BistreThemeData(
-        isDark: false,
-        bgCanvas: Color(0xFFF8F7F4),
-        bgSurface: Color(0xFFEFECE6),
-        bgElevated: Color(0xFFFFFFFF),
-        inkPrimary: Color(0xFF1E1B18),
-        inkSecondary: Color(0xFF5A524C),
-        inkMuted: Color(0xFF675F58),
-        accentWax: Color(0xFF7A5216),
-        onAccentWax: Color(0xFFFFFDF8),
-        accentBrass: Color(0xFF7E5316),
-        statusOk: Color(0xFF275A3C),
-        statusWarn: Color(0xFF7E4B0C),
-        statusErr: Color(0xFFA02626),
-        borderHairline: Color(0x2E5A524C),
-        borderControl: Color(0xFF807972),
-        selectionFill: Color(0x389E6B24),
-        hoverTint: Color(0x121E1B18),
-        scrim: Color(0x521E1B18),
-        windowBorder: Color(0xFFE2DDD5),
-        codeBg: Color(0xFFEDECEA),
-      ),
-    ),
-    BistreThemePreset(
-      id: 'deep_sepia',
-      theme: BistreThemeData(
-        isDark: false,
-        bgCanvas: Color(0xFFEADBC0),
-        bgSurface: Color(0xFFDECBA8),
-        bgElevated: Color(0xFFF3E7D0),
-        inkPrimary: Color(0xFF1F160F),
-        inkSecondary: Color(0xFF4B3828),
-        inkMuted: Color(0xFF564332),
-        accentWax: Color(0xFF7C2D1A),
-        onAccentWax: Color(0xFFFFFDF8),
-        accentBrass: Color(0xFF64400C),
-        statusOk: Color(0xFF1F4B31),
-        statusWarn: Color(0xFF6B3D08),
-        statusErr: Color(0xFF8A1E12),
-        borderHairline: Color(0x33523F2E),
-        borderControl: Color(0xFF715D47),
-        selectionFill: Color(0x3D9E6B24),
-        hoverTint: Color(0x141F160F),
-        scrim: Color(0x521F160F),
-        windowBorder: Color(0xFFC4AE88),
-        codeBg: Color(0xFFDFD1B7),
-      ),
-    ),
-    BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
-    BistreThemePreset(
-      id: 'pure_black',
-      theme: BistreThemeData(
-        isDark: true,
-        bgCanvas: Color(0xFF0A0908),
-        bgSurface: Color(0xFF12100E),
-        bgElevated: Color(0xFF181512),
-        inkPrimary: Color(0xFFE5DDD0),
-        inkSecondary: Color(0xFFB3A48E),
-        inkMuted: Color(0xFF9B8D79),
-        accentWax: Color(0xFFD48448),
-        onAccentWax: Color(0xFF0A0908),
-        accentBrass: Color(0xFFCFA054),
-        statusOk: Color(0xFF74B88E),
-        statusWarn: Color(0xFFE0A450),
-        statusErr: Color(0xFFEE7463),
-        borderHairline: Color(0x2EE5DDD0),
-        borderControl: Color(0xFF7A7062),
-        selectionFill: Color(0x47C97A3E),
-        hoverTint: Color(0x14E5DDD0),
-        scrim: Color(0xA6000000),
-        windowBorder: Color(0xFF2E2822),
-        codeBg: Color(0xFF11100F),
-      ),
-    ),
-    BistreThemePreset(
-      id: 'clean_paper',
-      theme: BistreThemeData(
-        isDark: false,
-        bgCanvas: Color(0xFFF7F7F5),
-        bgSurface: Color(0xFFEFEFED),
-        bgElevated: Color(0xFFFFFFFF),
-        inkPrimary: Color(0xFF18181B),
-        inkSecondary: Color(0xFF52525B),
-        inkMuted: Color(0xFF61616A),
-        accentWax: Color(0xFF4F46E5),
-        onAccentWax: Color(0xFFFFFFFF),
-        accentBrass: Color(0xFF086960),
-        statusOk: Color(0xFF1B6140),
-        statusWarn: Color(0xFF824A0B),
-        statusErr: Color(0xFFB42318),
-        borderHairline: Color(0x2618181B),
-        borderControl: Color(0xFF7D7D85),
-        selectionFill: Color(0x334F46E5),
-        hoverTint: Color(0x1018181B),
-        scrim: Color(0x5218181B),
-        windowBorder: Color(0xFFE4E4E0),
-        codeBg: Color(0xFFECECEA),
-      ),
-    ),
-    BistreThemePreset(
-      id: 'dark_slate',
-      theme: BistreThemeData(
-        isDark: true,
-        bgCanvas: Color(0xFF0E0F12),
-        bgSurface: Color(0xFF131519),
-        bgElevated: Color(0xFF17191E),
-        inkPrimary: Color(0xFFECECEE),
-        inkSecondary: Color(0xFFA0A6B2),
-        inkMuted: Color(0xFF8F96A3),
-        accentWax: Color(0xFF8B97F2),
-        onAccentWax: Color(0xFF0E0F12),
-        accentBrass: Color(0xFF38BDF8),
-        statusOk: Color(0xFF6EE7B7),
-        statusWarn: Color(0xFFFBBF24),
-        statusErr: Color(0xFFF87171),
-        borderHairline: Color(0x2EECECEE),
-        borderControl: Color(0xFF707784),
-        selectionFill: Color(0x425E6AD2),
-        hoverTint: Color(0x14ECECEE),
-        scrim: Color(0x99060709),
-        windowBorder: Color(0xFF2A2E37),
-        codeBg: Color(0xFF151619),
-      ),
-    ),
-  ];
+  static final List<BistreThemePreset> presets =
+      List<BistreThemePreset>.unmodifiable(<BistreThemePreset>[
+        const BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
+        BistreThemePreset(
+          id: 'blue_cream',
+          theme: BistreThemeData._p(
+            false,
+            'FFEFEEE3,FFE6E5D8,FFF8F7EF,FF1D2230,FF4A4F5C,FF595D66,FF2A4A9E,'
+            'FFFFFDF8,FF234C96,FF1F543B,FF73540A,FFA2211A,2E4A4F5C,FF6E7178,'
+            '382A4A9E,141D2230,521D2230,FFD4D3C2,FFE4E3D9',
+          ),
+        ),
+        BistreThemePreset(
+          id: 'night_blue',
+          theme: BistreThemeData._p(
+            true,
+            'FF12151C,FF0E1117,FF191D26,FFE6E4D8,FFA9ACB3,FF959AA6,FF8FA6E8,'
+            'FF12151C,FFD4B25A,FF74C29A,FFD4B25A,FFF0857A,38A9ACB3,FF6B717D,'
+            '428FA6E8,14E6E4D8,8F090B10,FF2C3240,FF151820',
+          ),
+        ),
+        BistreThemePreset(
+          id: 'warm_ivory',
+          theme: BistreThemeData._p(
+            false,
+            'FFF8F7F4,FFEFECE6,FFFFFFFF,FF1E1B18,FF5A524C,FF675F58,FF7A5216,'
+            'FFFFFDF8,FF7E5316,FF275A3C,FF7E4B0C,FFA02626,2E5A524C,FF807972,'
+            '389E6B24,121E1B18,521E1B18,FFE2DDD5,FFEDECEA',
+          ),
+        ),
+        BistreThemePreset(
+          id: 'deep_sepia',
+          theme: BistreThemeData._p(
+            false,
+            'FFEADBC0,FFDECBA8,FFF3E7D0,FF1F160F,FF4B3828,FF564332,FF7C2D1A,'
+            'FFFFFDF8,FF64400C,FF1F4B31,FF6B3D08,FF8A1E12,33523F2E,FF715D47,'
+            '3D9E6B24,141F160F,521F160F,FFC4AE88,FFDFD1B7',
+          ),
+        ),
+        const BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
+        BistreThemePreset(
+          id: 'pure_black',
+          theme: BistreThemeData._p(
+            true,
+            'FF0A0908,FF12100E,FF181512,FFE5DDD0,FFB3A48E,FF9B8D79,FFD48448,'
+            'FF0A0908,FFCFA054,FF74B88E,FFE0A450,FFEE7463,2EE5DDD0,FF7A7062,'
+            '47C97A3E,14E5DDD0,A6000000,FF2E2822,FF11100F',
+          ),
+        ),
+        BistreThemePreset(
+          id: 'clean_paper',
+          theme: BistreThemeData._p(
+            false,
+            'FFF7F7F5,FFEFEFED,FFFFFFFF,FF18181B,FF52525B,FF61616A,FF4F46E5,'
+            'FFFFFFFF,FF086960,FF1B6140,FF824A0B,FFB42318,2618181B,FF7D7D85,'
+            '334F46E5,1018181B,5218181B,FFE4E4E0,FFECECEA',
+          ),
+        ),
+        BistreThemePreset(
+          id: 'dark_slate',
+          theme: BistreThemeData._p(
+            true,
+            'FF0E0F12,FF131519,FF17191E,FFECECEE,FFA0A6B2,FF8F96A3,FF8B97F2,'
+            'FF0E0F12,FF38BDF8,FF6EE7B7,FFFBBF24,FFF87171,2EECECEE,FF707784,'
+            '425E6AD2,14ECECEE,99060709,FF2A2E37,FF151619',
+          ),
+        ),
+      ]);
 
   static BistreThemePreset? tryById(String id) =>
       presets.where((p) => p.id == id).firstOrNull;
@@ -798,47 +671,37 @@ class BistreSyntaxPalette {
     required this.typeOrNumber,
   });
 
+  factory BistreSyntaxPalette._p(String id, String hex) {
+    final c = _hexColors(hex);
+    return BistreSyntaxPalette(
+      id: id,
+      background: c[0],
+      base: c[1],
+      comment: c[2],
+      string: c[3],
+      keyword: c[4],
+      typeOrNumber: c[5],
+    );
+  }
+
   final String id;
   final Color background, base, comment, string, keyword, typeOrNumber;
 
-  static const BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette(
-    id: 'sepia_warm',
-    background: Color(0xFFF6F1E6),
-    base: Color(0xFF2B241D),
-    comment: Color(0xFF695E4F),
-    string: Color(0xFF2A6F4E),
-    keyword: Color(0xFFA83625),
-    typeOrNumber: Color(0xFF7C4F19),
+  static final BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette._p(
+    'sepia_warm',
+    'FFF6F1E6,FF2B241D,FF695E4F,FF2A6F4E,FFA83625,FF7C4F19',
   );
-
-  static const BistreSyntaxPalette githubLight = BistreSyntaxPalette(
-    id: 'github_light',
-    background: Color(0xFFF6F8FA),
-    base: Color(0xFF1F2328),
-    comment: Color(0xFF5C656F),
-    string: Color(0xFF0A3069),
-    keyword: Color(0xFFCF222E),
-    typeOrNumber: Color(0xFF0550AE),
+  static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
+    'github_light',
+    'FFF6F8FA,FF1F2328,FF5C656F,FF0A3069,FFCF222E,FF0550AE',
   );
-
-  static const BistreSyntaxPalette espressoAmber = BistreSyntaxPalette(
-    id: 'espresso_amber',
-    background: Color(0xFF1E1915),
-    base: Color(0xFFEDE4D4),
-    comment: Color(0xFF968978),
-    string: Color(0xFF7CC494),
-    keyword: Color(0xFFE8865C),
-    typeOrNumber: Color(0xFFE0B45A),
+  static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
+    'espresso_amber',
+    'FF1E1915,FFEDE4D4,FF968978,FF7CC494,FFE8865C,FFE0B45A',
   );
-
-  static const BistreSyntaxPalette slateDark = BistreSyntaxPalette(
-    id: 'slate_dark',
-    background: Color(0xFF141820),
-    base: Color(0xFFE6EDF3),
-    comment: Color(0xFF8B949E),
-    string: Color(0xFFA5D6FF),
-    keyword: Color(0xFFFF7B72),
-    typeOrNumber: Color(0xFF79C0FF),
+  static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
+    'slate_dark',
+    'FF141820,FFE6EDF3,FF8B949E,FFA5D6FF,FFFF7B72,FF79C0FF',
   );
 
   static BistreSyntaxPalette forId(String id, {required bool isDark}) =>
@@ -887,3 +750,7 @@ class BistreTheme extends InheritedWidget {
   @override
   bool updateShouldNotify(BistreTheme oldWidget) => data != oldWidget.data;
 }
+
+List<Color> _hexColors(String csv) => <Color>[
+  for (final part in csv.split(',')) Color(int.parse(part, radix: 16)),
+];
