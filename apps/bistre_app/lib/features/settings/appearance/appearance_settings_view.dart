@@ -108,6 +108,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     super.deactivate();
   }
 
+  void _clearHexInvalid() =>
+      _hexInvalid ? setState(() => _hexInvalid = false) : null;
+
   void _onControllerChanged() {
     if (!mounted) return;
     _syncFieldsFromSettings();
@@ -357,7 +360,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         onChanged: (v) => _commitFontSizePx(v.round()),
                       ),
                     ),
-                    _sliderSettingRow(
+                    appearanceSliderSettingRow(
                       theme: theme,
                       l10n: l10n,
                       anchorKey: 'appearance.line_spacing',
@@ -376,7 +379,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                         s.copyWith(lineHeightBps: (v * 10000).round()),
                       ),
                     ),
-                    _sliderSettingRow(
+                    appearanceSliderSettingRow(
                       theme: theme,
                       l10n: l10n,
                       anchorKey: 'appearance.reading_width',
@@ -527,7 +530,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                             children: [
                               for (final opt in BistreAccentOption.presets)
                                 AccentSwatchPill(
-                                  label: _accentLabel(l10n, opt.id),
+                                  label: appearanceAccentLabel(l10n, opt.id),
                                   swatch: theme.isDark
                                       ? opt.nightPrimary
                                       : opt.dayPrimary,
@@ -561,9 +564,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                 contrastAgainst: theme.bgCanvas,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onChanged: (hex) {
-                                  if (_hexInvalid) {
-                                    setState(() => _hexInvalid = false);
-                                  }
+                                  _clearHexInvalid();
                                   if (!_hexFocus.hasFocus &&
                                       !isImeComposing(_hexCtrl.value)) {
                                     _hexCtrl.text = hex;
@@ -597,9 +598,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
                                       : null,
                                   maxLines: 1,
                                   submitOnEnter: false,
-                                  onChanged: (_) => _hexInvalid
-                                      ? setState(() => _hexInvalid = false)
-                                      : null,
+                                  onChanged: (_) => _clearHexInvalid(),
                                   onSubmitted: _applyCustomHex,
                                 ),
                               ),
@@ -760,50 +759,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
   }
 
-  /// A slider setting row showing its formatted value and optional Reset button.
-  Widget _sliderSettingRow({
-    required BistreThemeData theme,
-    required BistreLocalizationController l10n,
-    required String label,
-    required String valueText,
-    required double value,
-    required double min,
-    required double max,
-    required double step,
-    required VoidCallback? onReset,
-    required ValueChanged<double> onChanged,
-    String? anchorKey,
-  }) => BistreSettingRow(
-    anchorKey: anchorKey,
-    label: label,
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkText(
-          valueText,
-          role: InkTextRole.captionMeta,
-          color: theme.inkSecondary,
-        ),
-        if (onReset != null) ...[
-          const SizedBox(width: 8),
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAppearanceFontReset),
-            compact: true,
-            onPressed: onReset,
-          ),
-        ],
-      ],
-    ),
-    bottom: BistreSlider(
-      value: value,
-      min: min,
-      max: max,
-      step: step,
-      semanticsLabel: label,
-      onChanged: onChanged,
-    ),
-  );
-
   Widget _buildFontRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -833,7 +788,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
     }),
     onBrowse: () => unawaited(_browseLocalFont(isMono: isMono)),
   );
-
   static List<BistreDropdownOption<String>> _iconDropdownOptions(
     BistreLocalizationController l10n,
     List<(String, L10nKey, BistreUiIcon)> items,
@@ -845,13 +799,4 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView> {
         leading: BistreIcon(icon, size: 13),
       ),
   ];
-
-  static String _accentLabel(BistreLocalizationController l10n, String id) =>
-      switch (id) {
-        'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),
-        'pine' => l10n.t(L10nKey.settingsAppearanceAccentPine),
-        'cobalt' => l10n.t(L10nKey.settingsAppearanceAccentCobalt),
-        'plum' => l10n.t(L10nKey.settingsAppearanceAccentPlum),
-        _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
-      };
 }

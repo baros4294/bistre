@@ -611,4 +611,50 @@ void main() {
       expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
     },
   );
+
+  testWidgets(
+    'StreamingPulseDot exposes Semantics when labeled and ExcludeSemantics when null',
+    (tester) async {
+      await _withSemantics(tester, () async {
+        await pumpFresh(
+          tester,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('labeled-dot'),
+                  reduceMotionOverride: true,
+                  semanticsLabel: 'Replying',
+                ),
+              ),
+              Semantics(
+                container: true,
+                child: const StreamingPulseDot(
+                  key: ValueKey<String>('decorative-dot'),
+                  reduceMotionOverride: true,
+                ),
+              ),
+            ],
+          ),
+        );
+        final labeled = find.byKey(const ValueKey<String>('labeled-dot'));
+        final decorative = find.byKey(const ValueKey<String>('decorative-dot'));
+        expect(
+          find.descendant(of: labeled, matching: find.byType(Semantics)),
+          findsOneWidget,
+        );
+        expect(_dataOf(tester, labeled).label, 'Replying');
+        expect(
+          find.descendant(
+            of: decorative,
+            matching: find.byType(ExcludeSemantics),
+          ),
+          findsOneWidget,
+        );
+        expect(_dataOf(tester, decorative).label, isEmpty);
+      });
+    },
+  );
 }

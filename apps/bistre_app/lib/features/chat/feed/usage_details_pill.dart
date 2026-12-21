@@ -258,6 +258,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                         children: [
                           InkChip(
                             label: l10n.t(L10nKey.usageScopeLastRequest),
+                            tooltip: l10n.t(L10nKey.usageScopeLastRequestHint),
                             selected: !_showWholeTurn,
                             onSelected: () {
                               _showWholeTurn = false;
@@ -269,6 +270,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                               L10nKey.usageScopeWholeTurn,
                               <String, Object?>{'count': turn.requestCount},
                             ),
+                            tooltip: l10n.t(L10nKey.usageScopeWholeTurnHint),
                             selected: _showWholeTurn,
                             onSelected: () {
                               _showWholeTurn = true;
