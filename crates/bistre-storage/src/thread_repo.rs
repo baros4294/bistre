@@ -284,7 +284,7 @@ impl StorageHandle {
     /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
     /// background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
-        let purge_id = thread_id.clone();
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
             let has_runs: bool = tx
@@ -314,12 +314,11 @@ impl StorageHandle {
             if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            for prefix in THREAD_KV_PREFIXES {
-                crate::boot_snapshot::delete_kv_meta_on(&tx, &format!("{prefix}{thread_id}"))?;
-            }
-            commit_node_delete_tx(tx, had_nodes)
+            crate::boot_snapshot::delete_thread_kv_meta_batched(&tx, &thread_id)?;
+            let committed = commit_node_delete_tx(tx, had_nodes)?;
+            event_ring.purge_thread(&thread_id);
+            Ok(committed)
         })?;
-        self.event_ring.purge_thread(&purge_id);
         self.finish_node_delete(removed_nodes);
         Ok(())
     }
