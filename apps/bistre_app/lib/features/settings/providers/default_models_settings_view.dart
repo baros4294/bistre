@@ -11,7 +11,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
-    show disposeNotifiers, settingsScrollPage;
+    show SettingsTextFields, settingsScrollPage;
 import '../shell/settings_rows.dart';
 import 'auto_compact_row.dart';
 import 'default_model_slot_row.dart';
@@ -51,19 +51,10 @@ enum _DmSlot {
 }
 
 class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
-  final _ctrls = List.generate(
-    _DmSlot.values.length,
-    (_) => TextEditingController(),
-    growable: false,
-  );
-  final _focus = List.generate(
-    _DmSlot.values.length,
-    (_) => FocusNode(),
-    growable: false,
-  );
+  final SettingsTextFields _fields = SettingsTextFields(_DmSlot.values.length);
 
-  TextEditingController _ctrl(_DmSlot slot) => _ctrls[slot.index];
-  FocusNode _node(_DmSlot slot) => _focus[slot.index];
+  TextEditingController _ctrl(_DmSlot slot) => _fields.ctrl(slot);
+  FocusNode _node(_DmSlot slot) => _fields.node(slot);
 
   @override
   void initState() {
@@ -94,8 +85,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       dm.sttModelId,
     ];
     for (var i = 0; i < desired.length; i++) {
-      final ctrl = _ctrls[i];
-      if (!force && (_focus[i].hasFocus || isImeComposing(ctrl.value))) {
+      final ctrl = _fields.ctrls[i];
+      if (!force && (_fields.focus[i].hasFocus || isImeComposing(ctrl.value))) {
         continue;
       }
       if (ctrl.text != desired[i]) ctrl.text = desired[i];
@@ -111,7 +102,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 

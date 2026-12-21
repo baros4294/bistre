@@ -297,8 +297,9 @@ class ProviderCreatePanel extends StatefulWidget {
 }
 
 class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
-  final _ctrls = List.generate(4, (_) => TextEditingController());
-  final _focus = List.generate(4, (_) => FocusNode());
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
   String _dialect = 'custom_openai';
   String _iconSlug = 'openai';
   bool _iconPickerOpen = false;
@@ -320,7 +321,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -458,7 +459,7 @@ List<Widget> buildProviderFooterActions({
   required bool shareWithKey,
   required ValueChanged<bool> onShareWithKeyChanged,
   required VoidCallback onSave,
-  required VoidCallback onDeletePressed,
+  required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
   if (provider.hasApiKey)
     SettingsToggleRow(
@@ -501,7 +502,7 @@ List<Widget> buildProviderFooterActions({
           icon: BistreUiIcon.trash,
           iconSize: 13,
           compact: false,
-          onConfirmed: onDeletePressed,
+          onConfirmed: onDeleteConfirmed,
         ),
       ],
     ),
