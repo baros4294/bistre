@@ -400,7 +400,7 @@ pub(crate) async fn execute_tool_batch(
                 },
             );
             match response.decision {
-                ToolApprovalDecision::ApproveOnce => {
+                ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                     if response.save_allowlist
                         && let (Some(ws), Some(prefix)) =
                             (primary_ws, eligible_allowlist_prefix.as_deref())
@@ -413,22 +413,8 @@ pub(crate) async fn execute_tool_batch(
                             .map(|_| ()),
                         );
                     }
-                    services.broker.issue(thread_id, &call.name, &parsed_args)
-                }
-                ToolApprovalDecision::ApproveForThread => {
-                    if response.save_allowlist
-                        && let (Some(ws), Some(prefix)) =
-                            (primary_ws, eligible_allowlist_prefix.as_deref())
-                    {
-                        note_write(
-                            "save_shell_prefix_allowlist",
-                            crate::agent::shell_prefix_allowlist::save_shell_prefix_allowlist_entry(
-                                storage, ws, prefix,
-                            )
-                            .map(|_| ()),
-                        );
-                    }
-                    if call.name != "computer_use"
+                    if response.decision == ToolApprovalDecision::ApproveForThread
+                        && call.name != "computer_use"
                         && !lock_or_recover(&services.thread_auto_approvals, "approval_memory")
                             .grant(thread_id, &call.name, &parsed_args, risk, primary_ws)
                     {
@@ -447,30 +433,26 @@ pub(crate) async fn execute_tool_batch(
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .map(|s| s.chars().take(2000).collect::<String>());
-                    let msg =
+                    let base =
                         if response.decision == ToolApprovalDecision::Stop {
                             crate::providers::trigger_cancel(cancel_flag);
                             cancelled = true;
-                            match feedback {
-                                Some(fb) => {
-                                    format!(
-                                        "Run stopped by user at this tool call. User feedback: {fb}"
-                                    )
-                                }
-                                None => "Run stopped by user at this tool call.".to_owned(),
-                            }
+                            "Run stopped by user at this tool call."
                         } else if cancelled {
-                            "Cancelled by user while awaiting approval.".to_owned()
+                            "Cancelled by user while awaiting approval."
                         } else {
                             lock_or_recover(&services.thread_auto_approvals, "approval_memory")
                                 .deny(run_id, &call.name, &parsed_args);
-                            match feedback {
-                                Some(fb) => {
-                                    format!("Tool execution denied by user. User feedback: {fb}")
-                                }
-                                None => "Tool execution denied by user.".to_owned(),
-                            }
+                            "Tool execution denied by user."
                         };
+                    let msg = match feedback {
+                        Some(fb)
+                            if !cancelled || response.decision == ToolApprovalDecision::Stop =>
+                        {
+                            format!("{base} User feedback: {fb}")
+                        }
+                        _ => base.to_owned(),
+                    };
                     parent_id = commit_rejected(&parent_id, call, risk, &msg);
                     continue;
                 }

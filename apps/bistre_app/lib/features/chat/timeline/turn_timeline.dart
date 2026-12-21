@@ -366,12 +366,13 @@ GroupedVisibleFeed groupVisibleNodes(
         i++;
       }
 
-      if (finalReply != null) {
+      if (finalReply != null ||
+          (!(isStreaming && i == nodes.length) && steps.isNotEmpty)) {
         entries.add(
           AssistantTurnFeedEntry(
             group: TurnGroup(
-              anchorNode: finalReply,
-              anchorIndex: finalIndex,
+              anchorNode: finalReply ?? nodes[start],
+              anchorIndex: finalReply != null ? finalIndex : start,
               steps: steps,
               turnUsage: TurnUsageSummary.aggregate(usages),
               totalDurationMs: totalDurationMs,
@@ -385,21 +386,6 @@ GroupedVisibleFeed groupVisibleNodes(
         trailingSteps = steps;
         trailingDurationMs = totalDurationMs;
         trailingHasSignature = hasSig;
-      } else if (steps.isNotEmpty) {
-        // Standalone completed tool steps with no final assistant text (e.g. stopped mid-run).
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: nodes[start],
-              anchorIndex: start,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
       }
       continue;
     }

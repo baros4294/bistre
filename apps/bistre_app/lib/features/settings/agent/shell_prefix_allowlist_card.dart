@@ -17,53 +17,14 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
 
   final FolioController controller;
 
-  Widget _row(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String ws,
-    String prefix,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
-      children: [
-        BistreIcon(BistreUiIcon.terminal, size: 13, color: theme.accentBrass),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OwnDirection(
-                text: prefix,
-                child: InkText(
-                  prefix,
-                  role: InkTextRole.codeBlock,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              OwnDirection(
-                text: ws,
-                child: InkText(
-                  ws,
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 12,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.settingsAgentShellAllowlistRemove),
-          onPressed: () =>
-              unawaited(controller.removeShellPrefixAllowlistEntry(ws, prefix)),
-        ),
-      ],
+  Widget _line(String text, InkTextRole role, Color? color) => OwnDirection(
+    text: text,
+    child: InkText(
+      text,
+      role: role,
+      color: color,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     ),
   );
 
@@ -71,11 +32,10 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final entries = <(String, String)>[
+    final entries = [
       for (final ws in controller.shellPrefixAllowlist.entries)
         for (final prefix in ws.value) (ws.key, prefix),
     ];
-
     return BistreSettingsSection(
       anchorKey: 'agent.shell_allowlist',
       title: l10n.t(L10nKey.settingsAgentShellAllowlistTitle),
@@ -93,7 +53,47 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                 )
               else ...[
                 for (final (ws, prefix) in entries)
-                  _row(theme, l10n, ws, prefix),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        BistreIcon(
+                          BistreUiIcon.terminal,
+                          size: 13,
+                          color: theme.accentBrass,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _line(prefix, InkTextRole.codeBlock, null),
+                              _line(
+                                ws,
+                                InkTextRole.captionMeta,
+                                theme.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                        BistreIconButton(
+                          icon: BistreUiIcon.close,
+                          size: 12,
+                          dimension: 28,
+                          semanticsLabel: l10n.t(
+                            L10nKey.settingsAgentShellAllowlistRemove,
+                          ),
+                          onPressed: () => unawaited(
+                            controller.removeShellPrefixAllowlistEntry(
+                              ws,
+                              prefix,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 4),
                 EngravedButton(
                   label: l10n.t(L10nKey.settingsAgentShellAllowlistClear),

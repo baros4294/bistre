@@ -12,6 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'usage_by_purpose_section.dart' show spendPurposeLabelKey;
 
 enum SpendBreakdownRange { today, week, month, allTime }
 
@@ -102,16 +103,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     SpendBreakdownGrouping.purpose => 'spend_group_purpose',
   };
 
-  static L10nKey _purposeLabel(EngineSpendPurpose p) => switch (p) {
-    EngineSpendPurpose.chat => L10nKey.settingsDefaultModelsUsageChat,
-    EngineSpendPurpose.helper => L10nKey.settingsDefaultModelsUsageHelper,
-    EngineSpendPurpose.title => L10nKey.settingsDefaultModelsUsageTitle,
-    EngineSpendPurpose.summary => L10nKey.settingsDefaultModelsUsageSummary,
-    EngineSpendPurpose.translation =>
-      L10nKey.settingsDefaultModelsUsageTranslation,
-    EngineSpendPurpose.voice => L10nKey.settingsDefaultModelsUsageVoice,
-  };
-
   String _providerName(String providerId) {
     for (final p in widget.controller.providers) {
       if (p.id == providerId && p.name.isNotEmpty) return p.name;
@@ -150,7 +141,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       data.byPurpose
           .map(
             (u) => (
-              label: l10n.t(_purposeLabel(u.purpose)),
+              label: l10n.t(spendPurposeLabelKey(u.purpose)),
               requests: u.requests,
               tokens: u.totalTokens,
               costMicros: u.costMicros,

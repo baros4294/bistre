@@ -36,21 +36,19 @@ class ToolApprovalControls extends StatefulWidget {
   final ToolActivityEntry entry;
   final bool isActiveApproval;
   final ToolApprovalResponder? onToolApproval;
-  final FutureOr<void> Function(String)? onApproveOnce;
-  final FutureOr<void> Function(String)? onApproveChat;
-  final FutureOr<void> Function(String)? onDeny;
-  final FutureOr<void> Function(String)? onStop;
+  final FutureOr<void> Function(String)? onApproveOnce,
+      onApproveChat,
+      onDeny,
+      onStop;
 
   @override
   State<ToolApprovalControls> createState() => _ToolApprovalControlsState();
 }
 
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
-  final TextEditingController _feedbackCtrl = TextEditingController();
-  final FocusNode _feedbackFocus = FocusNode();
-  bool _commentOpen = false;
-  bool _submitting = false;
-  bool _keyAttached = false;
+  final _feedbackCtrl = TextEditingController();
+  final _feedbackFocus = FocusNode();
+  bool _commentOpen = false, _submitting = false, _keyAttached = false;
 
   @override
   void initState() {
@@ -79,25 +77,36 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   void _syncKeys() {
     final active =
         widget.isActiveApproval && widget.entry.status == 'awaiting_approval';
-    if (active && !_keyAttached) {
+    if (active == _keyAttached) return;
+    if (active) {
       HardwareKeyboard.instance.addHandler(_onKey);
-      _keyAttached = true;
-    } else if (!active && _keyAttached) {
+    } else {
       HardwareKeyboard.instance.removeHandler(_onKey);
-      _keyAttached = false;
     }
+    _keyAttached = active;
   }
 
   bool _blocked() {
     if (!mounted || _submitting || !widget.isActiveApproval) return true;
-    final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent) return true;
+    if (ModalRoute.of(context)?.isCurrent == false) return true;
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx == null || !ctx.mounted) return false;
     return ctx.widget is EditableText ||
         ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
         ctx.findAncestorWidgetOfExactType<BistreOverlayFocusTrap>() != null;
   }
+
+  FutureOr<void> Function(String)? _fallback(String decision) =>
+      switch (decision) {
+        'approve_once' => widget.onApproveOnce,
+        'approve_for_thread' => widget.onApproveChat,
+        'deny' => widget.onDeny,
+        'stop' => widget.onStop,
+        _ => null,
+      };
+
+  bool _can(String decision) =>
+      widget.onToolApproval != null || _fallback(decision) != null;
 
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent || _blocked()) return false;
@@ -111,34 +120,18 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
         key == LogicalKeyboardKey.numpadEnter;
     if (enter && !kb.isShiftPressed && _can('approve_once')) {
       unawaited(_send('approve_once'));
-      return true;
-    }
-    if (key == LogicalKeyboardKey.tab &&
+    } else if (key == LogicalKeyboardKey.tab &&
         kb.isShiftPressed &&
         _can('approve_for_thread')) {
       unawaited(_send('approve_for_thread'));
-      return true;
-    }
-    if (key == LogicalKeyboardKey.tab && !kb.isShiftPressed) {
+    } else if (key == LogicalKeyboardKey.tab && !kb.isShiftPressed) {
       _toggleComment();
-      return true;
-    }
-    if (key == LogicalKeyboardKey.escape && _can('deny')) {
+    } else if (key == LogicalKeyboardKey.escape && _can('deny')) {
       unawaited(_sendDeny());
-      return true;
+    } else {
+      return false;
     }
-    return false;
-  }
-
-  bool _can(String decision) {
-    if (widget.onToolApproval != null) return true;
-    return switch (decision) {
-      'approve_once' => widget.onApproveOnce != null,
-      'approve_for_thread' => widget.onApproveChat != null,
-      'deny' => widget.onDeny != null,
-      'stop' => widget.onStop != null,
-      _ => false,
-    };
+    return true;
   }
 
   void _toggleComment() {
@@ -158,30 +151,20 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   }) async {
     if (_submitting) return;
     setState(() => _submitting = true);
-    if (decision == 'deny' || decision == 'stop') {
-      BistreHaptics.boundary();
-    } else {
-      BistreHaptics.confirm();
-    }
-    final id = widget.entry.id;
+    decision == 'deny' || decision == 'stop'
+        ? BistreHaptics.boundary()
+        : BistreHaptics.confirm();
     try {
       final responder = widget.onToolApproval;
       if (responder != null) {
         await responder(
-          id,
+          widget.entry.id,
           decision,
           feedback: feedback,
           saveAllowlist: saveAllowlist,
         );
       } else {
-        final fallback = switch (decision) {
-          'approve_once' => widget.onApproveOnce,
-          'approve_for_thread' => widget.onApproveChat,
-          'deny' => widget.onDeny,
-          'stop' => widget.onStop,
-          _ => null,
-        };
-        if (fallback != null) await fallback(id);
+        await _fallback(decision)?.call(widget.entry.id);
       }
     } catch (err, st) {
       FlutterError.reportError(
@@ -203,12 +186,12 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   }
 
   Widget _btn(
-    BistreThemeData theme, {
-    required String label,
+    BistreThemeData theme,
+    String label,
+    VoidCallback onPressed, {
     String? hint,
     bool primary = false,
     bool destructive = false,
-    required VoidCallback onPressed,
   }) => EngravedButton(
     label: label,
     primary: primary,
@@ -237,10 +220,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final prefix = widget.entry.allowlistPrefix?.trim();
-    final showPrefix =
-        prefix != null && prefix.isNotEmpty && widget.onToolApproval != null;
-    final showHints = widget.isActiveApproval;
-
+    final hints = widget.isActiveApproval;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -252,46 +232,45 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             if (_can('approve_once'))
               _btn(
                 theme,
-                label: l10n.t(L10nKey.toolApproveOnce),
-                hint: showHints ? 'Enter' : null,
+                l10n.t(L10nKey.toolApproveOnce),
+                () => unawaited(_send('approve_once')),
+                hint: hints ? 'Enter' : null,
                 primary: true,
-                onPressed: () => unawaited(_send('approve_once')),
               ),
             if (_can('approve_for_thread'))
               _btn(
                 theme,
-                label: l10n.t(L10nKey.toolApproveChat),
-                hint: showHints ? 'Shift+Tab' : null,
-                onPressed: () => unawaited(_send('approve_for_thread')),
+                l10n.t(L10nKey.toolApproveChat),
+                () => unawaited(_send('approve_for_thread')),
+                hint: hints ? 'Shift+Tab' : null,
               ),
-            if (showPrefix)
+            if (prefix != null &&
+                prefix.isNotEmpty &&
+                widget.onToolApproval != null)
               _btn(
                 theme,
-                label: l10n.t(L10nKey.toolAlwaysAllowPrefix, {
-                  'prefix': prefix,
-                }),
-                onPressed: () =>
-                    unawaited(_send('approve_once', saveAllowlist: true)),
+                l10n.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefix}),
+                () => unawaited(_send('approve_once', saveAllowlist: true)),
               ),
             _btn(
               theme,
-              label: l10n.t(L10nKey.toolComment),
-              hint: showHints ? 'Tab' : null,
-              onPressed: _toggleComment,
+              l10n.t(L10nKey.toolComment),
+              _toggleComment,
+              hint: hints ? 'Tab' : null,
             ),
             if (_can('deny'))
               _btn(
                 theme,
-                label: l10n.t(L10nKey.toolDeny),
-                hint: showHints ? 'Esc' : null,
-                onPressed: () => unawaited(_sendDeny()),
+                l10n.t(L10nKey.toolDeny),
+                () => unawaited(_sendDeny()),
+                hint: hints ? 'Esc' : null,
               ),
             if (_can('stop'))
               _btn(
                 theme,
-                label: l10n.t(L10nKey.toolStop),
+                l10n.t(L10nKey.toolStop),
+                () => unawaited(_send('stop')),
                 destructive: true,
-                onPressed: () => unawaited(_send('stop')),
               ),
           ],
         ),

@@ -280,36 +280,12 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               ],
               const SizedBox(height: BistreSpacing.s12),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: InkText(
-                    l10n.t(L10nKey.chatTurnRawMetadata),
-                    role: InkTextRole.labelStrong,
-                  ),
-                ),
-                BistreIconButton(
-                  icon: _showRaw
-                      ? BistreUiIcon.chevronUp
-                      : BistreUiIcon.chevronDown,
-                  size: 14,
-                  expanded: _showRaw,
-                  semanticsLabel: l10n.t(L10nKey.chatTurnRawMetadata),
-                  onPressed: () => setState(() => _showRaw = !_showRaw),
-                ),
-              ],
-            ),
-            DisclosureReveal(
-              open: _showRaw,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(
-                  top: BistreSpacing.s8,
-                ),
-                child: FolioSurface(
-                  borderRadius: 8,
-                  child: InkText(pretty, role: InkTextRole.codeBlock),
-                ),
-              ),
+            _foldableCodeBlock(
+              l10n,
+              L10nKey.chatTurnRawMetadata,
+              pretty,
+              _showRaw,
+              () => setState(() => _showRaw = !_showRaw),
             ),
             if (_exchange case final exchange?)
               FutureBuilder<EngineRawExchange?>(
@@ -348,47 +324,6 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
   bool _requestOpen = false;
   bool _responseOpen = false;
 
-  Widget _fold(
-    BistreLocalizationController l10n,
-    L10nKey title,
-    String text,
-    bool open,
-    VoidCallback onToggle,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Row(
-        children: [
-          Expanded(
-            child: InkText(l10n.t(title), role: InkTextRole.labelStrong),
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            onPressed: () => widget.onCopy(text),
-          ),
-          BistreIconButton(
-            icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-            size: 14,
-            semanticsLabel: l10n.t(title),
-            onPressed: onToggle,
-          ),
-        ],
-      ),
-      DisclosureReveal(
-        open: open,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-          child: FolioSurface(
-            borderRadius: 8,
-            child: InkText(text, role: InkTextRole.codeBlock),
-          ),
-        ),
-      ),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -405,20 +340,22 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _fold(
+                _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawRequest,
                   '${exchange.url}\n\n${exchange.requestBody}',
                   _requestOpen,
                   () => setState(() => _requestOpen = !_requestOpen),
+                  onCopy: widget.onCopy,
                 ),
                 const SizedBox(height: BistreSpacing.s8),
-                _fold(
+                _foldableCodeBlock(
                   l10n,
                   L10nKey.chatTurnRawResponse,
                   exchange.response,
                   _responseOpen,
                   () => setState(() => _responseOpen = !_responseOpen),
+                  onCopy: widget.onCopy,
                 ),
                 if (exchange.truncated)
                   Padding(
@@ -435,6 +372,48 @@ class _RawExchangeRowsState extends State<_RawExchangeRows> {
     );
   }
 }
+
+Widget _foldableCodeBlock(
+  BistreLocalizationController l10n,
+  L10nKey title,
+  String text,
+  bool open,
+  VoidCallback onToggle, {
+  ValueChanged<String>? onCopy,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Row(
+      children: [
+        Expanded(child: InkText(l10n.t(title), role: InkTextRole.labelStrong)),
+        if (onCopy != null)
+          BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 13,
+            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+            onPressed: () => onCopy(text),
+          ),
+        BistreIconButton(
+          icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+          size: 14,
+          expanded: open,
+          semanticsLabel: l10n.t(title),
+          onPressed: onToggle,
+        ),
+      ],
+    ),
+    DisclosureReveal(
+      open: open,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
+        child: FolioSurface(
+          borderRadius: 8,
+          child: InkText(text, role: InkTextRole.codeBlock),
+        ),
+      ),
+    ),
+  ],
+);
 
 /// Modal previewing a local image or text attachment cleanly with Escape and Android back support.
 /// One action in the file viewer's action row.
