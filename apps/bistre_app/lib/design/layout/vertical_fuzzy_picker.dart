@@ -6,6 +6,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
+import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'fuzzy_search.dart';
@@ -202,15 +203,13 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
                 const SizedBox(height: 6),
               ],
               if (filtered.isEmpty)
-                Padding(
+                BistreLiveStatus.text(
+                  l10n.t(L10nKey.commonNoMatches),
                   padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: 8,
                     vertical: 10,
                   ),
-                  child: InkText(
-                    l10n.t(L10nKey.commonNoMatches),
-                    role: InkTextRole.captionMeta,
-                  ),
+                  debounce: BistreLiveStatus.defaultDebounce,
                 )
               else
                 ConstrainedBox(
