@@ -43,7 +43,7 @@ String scheduleInWords(
       'd' => L10nKey.automationsEveryDays,
       _ => null,
     };
-    return key == null ? raw : l10n.t(key, <String, Object?>{'count': count});
+    return key == null ? raw : l10n.t(key, {'count': count});
   }
   final f = norm.split(RegExp(r'\s+'));
   if (f.length != 5 || f[2] != '*' || f[3] != '*' || f[4] != '*') return raw;

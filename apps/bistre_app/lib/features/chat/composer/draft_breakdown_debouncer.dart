@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/kv_persistence_helper.dart';
 
 /// Debounces live composer draft text changes by 250 ms before asking core for
 /// an updated context breakdown, dropping out-of-order and stale-thread replies.

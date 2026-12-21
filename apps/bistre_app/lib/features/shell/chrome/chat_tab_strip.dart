@@ -153,22 +153,18 @@ class _ChatTab extends StatelessWidget {
           onTertiaryTapUp: (_) => onClose(),
           child: BistreActionRow(
             selected: selected,
-            builder: (_, hovered, hasFocusWithin) => DecoratedBox(
+            builder: (_, hovered, hasFocusWithin) => bistrePanel(
               // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-              decoration: BoxDecoration(
-                color: selected
-                    ? theme.bgElevated
-                    : (hovered ? theme.hoverTint : null),
-                borderRadius: BistreRadius.chip,
-                border: hasFocusWithin
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : (selected
-                          ? Border.all(color: theme.borderHairline)
-                          : null),
-              ),
+              selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+              radius: BistreRadius.chip,
+              border: hasFocusWithin
+                  ? theme.accentBrass
+                  : (selected ? theme.borderHairline : null),
+              borderWidth: hasFocusWithin ? 2 : 1,
               child: BistreSpacing.steb(10, 2, 2, 2).pad(
                 Row(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
                   children: [
                     BistreInteractive(
                       focusNode: focusNode,
@@ -178,15 +174,14 @@ class _ChatTab extends StatelessWidget {
                       onTap: onSelect,
                       builder: (_, _, _) => Row(
                         mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
                         children: [
-                          if (streaming) ...[
+                          if (streaming)
                             StreamingPulseDot(
                               color: theme.accentBrass,
                               reduceMotionOverride: reduceMotionOverride,
                               semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
                             ),
-                            const SizedBox(width: 6),
-                          ],
                           ExcludeSemantics(
                             child: OwnDirection(
                               text: thread.title,
@@ -202,7 +197,6 @@ class _ChatTab extends StatelessWidget {
                         ],
                       ).constrain(minHeight: 24),
                     ),
-                    const SizedBox(width: 4),
                     bistreCloseButton(
                       l10n.t(L10nKey.shellCloseTabNamed, {
                         'title': thread.title,

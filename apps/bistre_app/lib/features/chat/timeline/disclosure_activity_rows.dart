@@ -52,7 +52,8 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
           })
         : l10n.t(L10nKey.chatThinkingLabel);
 
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -108,7 +109,8 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return _DisclosureActivityRow(
+    return _disclosureActivityRow(
+      theme,
       label: widget.label,
       open: _open,
       onToggle: () => setState(() => _open = !_open),
@@ -132,57 +134,42 @@ class GroupedActionRowState extends State<GroupedActionRow> {
   }
 }
 
-class _DisclosureActivityRow extends StatelessWidget {
-  const _DisclosureActivityRow({
-    required this.label,
-    required this.open,
-    required this.onToggle,
-    required this.color,
-    required this.child,
-    this.leadingIcon,
-  });
-
-  final String label;
-  final bool open;
-  final VoidCallback onToggle;
-  final Color color;
-  final Widget child;
-  final BistreUiIcon? leadingIcon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-        .glyph(11, theme.inkMuted);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ActivityRowTap(
-          semanticsLabel: label,
-          expanded: open,
-          onPressed: onToggle,
-          child: BistreSpacing.symV(2).pad(
-            Row(
-              children: [
-                if (leadingIcon case final icon?)
-                  BistreIcon(icon, size: 12, color: theme.inkMuted)
-                else
-                  chevron,
-                const SizedBox(width: 6),
-                InkText.caption(label, color: color, singleLine: true).exp,
-                if (leadingIcon != null) chevron,
-              ],
-            ),
+Widget _disclosureActivityRow(
+  BistreThemeData theme, {
+  required String label,
+  required bool open,
+  required VoidCallback onToggle,
+  required Color color,
+  required Widget child,
+  BistreUiIcon? leadingIcon,
+}) {
+  final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+      .glyph(11, theme.inkMuted);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      ActivityRowTap(
+        semanticsLabel: label,
+        expanded: open,
+        onPressed: onToggle,
+        child: BistreSpacing.symV(2).pad(
+          Row(
+            spacing: 6,
+            children: [
+              leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+              InkText.caption(label, color: color, singleLine: true).exp,
+              if (leadingIcon != null) chevron,
+            ],
           ),
         ),
-        DisclosureReveal(
-          open: open,
-          child: const EdgeInsetsDirectional.only(start: 16, top: 4).pad(child),
-        ),
-      ],
-    );
-  }
+      ),
+      DisclosureReveal(
+        open: open,
+        child: BistreSpacing.only(s: 16, t: 4).pad(child),
+      ),
+    ],
+  );
 }
 
 /// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.

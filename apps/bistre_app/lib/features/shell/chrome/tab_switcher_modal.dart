@@ -91,15 +91,10 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
         : (media.width * 0.92).clamp(280.0, 860.0);
     final modalMaxH = media.height * (compact ? 0.84 : 0.80);
     final columns = (modalMaxW / scale) < 420 ? 1 : 2;
-    final rows = <List<EngineThread>>[];
-    for (var i = 0; i < filtered.length; i += columns) {
-      rows.add(
-        filtered.sublist(
-          i,
-          i + columns > filtered.length ? filtered.length : i + columns,
-        ),
-      );
-    }
+    final rows = [
+      for (var i = 0; i < filtered.length; i += columns)
+        filtered.sublist(i, (i + columns).clamp(0, filtered.length)),
+    ];
 
     final headingParts = <String>[
       l10n.t(L10nKey.shellTabsOpenHeading, {'count': tabs.length}),
@@ -221,54 +216,35 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: BistreSpacing.s8,
                     children: [
-                      for (
-                        var rowIndex = 0;
-                        rowIndex < rows.length;
-                        rowIndex++
-                      ) ...[
-                        if (rowIndex > 0)
-                          const SizedBox(height: BistreSpacing.s8),
+                      for (final row in rows)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: BistreSpacing.s8,
                           children: [
-                            for (var c = 0; c < rows[rowIndex].length; c++) ...[
-                              if (c > 0)
-                                const SizedBox(width: BistreSpacing.s8),
-                              _TabCard(
-                                thread: rows[rowIndex][c],
+                            for (final tab in row)
+                              _tabCard(
+                                theme,
+                                l10n,
+                                thread: tab,
                                 assistantName:
-                                    ctrl.assistantNameFor(
-                                      rows[rowIndex][c].assistantId,
-                                    ) ??
+                                    ctrl.assistantNameFor(tab.assistantId) ??
                                     l10n.t(L10nKey.shellRoleAssistant),
-                                modelLabel: _modelLabelFor(
-                                  rows[rowIndex][c],
-                                  ctrl,
-                                ),
-                                selected: rows[rowIndex][c].id == activeId,
-                                streaming: ctrl.isThreadStreaming(
-                                  rows[rowIndex][c].id,
-                                ),
+                                modelLabel: _modelLabelFor(tab, ctrl),
+                                selected: tab.id == activeId,
+                                streaming: ctrl.isThreadStreaming(tab.id),
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onSelect: () {
                                   widget.onClose();
-                                  unawaited(
-                                    ctrl.selectThread(rows[rowIndex][c].id),
-                                  );
+                                  unawaited(ctrl.selectThread(tab.id));
                                 },
-                                onClose: () => unawaited(
-                                  ctrl.closeTab(rows[rowIndex][c].id),
-                                ),
+                                onClose: () => unawaited(ctrl.closeTab(tab.id)),
                               ).exp,
-                            ],
-                            if (columns == 2 && rows[rowIndex].length == 1) ...[
-                              const SizedBox(width: BistreSpacing.s8),
+                            if (columns == 2 && row.length == 1)
                               const Expanded(child: SizedBox.shrink()),
-                            ],
                           ],
                         ),
-                      ],
                     ],
                   ),
                 ).flexible,
@@ -281,124 +257,99 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
 
   String _modelLabelFor(EngineThread thread, FolioController ctrl) {
     final override = thread.modelIdOverride?.trim() ?? '';
-    if (override.isNotEmpty) {
-      return override.contains('/') ? override.split('/').last : override;
-    }
-    final activeModel = ctrl.activeModelId;
-    if (activeModel.isEmpty) return '';
-    return activeModel.contains('/')
-        ? activeModel.split('/').last
-        : activeModel;
+    final raw = override.isNotEmpty ? override : ctrl.activeModelId;
+    return raw.isEmpty ? '' : raw.split('/').last;
   }
 }
 
-class _TabCard extends StatelessWidget {
-  const _TabCard({
-    required this.thread,
-    required this.assistantName,
-    required this.modelLabel,
-    required this.selected,
-    required this.streaming,
-    required this.reduceMotionOverride,
-    required this.onSelect,
-    required this.onClose,
-  });
-
-  final EngineThread thread;
-  final String assistantName, modelLabel;
-  final bool selected, streaming, reduceMotionOverride;
-  final VoidCallback onSelect, onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreActionRow(
-      selected: selected,
-      builder: (_, hovered, hasFocusWithin) {
-        final borderColor = hasFocusWithin || selected || hovered
-            ? theme.accentBrass
-            : theme.borderControl;
-        return bistrePanel(
-          selected
-              ? theme.bgSurface
-              : (hovered ? theme.hoverTint : theme.bgCanvas),
-          radius: BistreRadius.surface,
-          border: borderColor,
-          borderWidth: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
-          child: Stack(
-            children: [
-              BistreInteractive(
-                selected: selected,
-                showDefaultFocusRing: false,
-                semanticsLabel: thread.title,
-                onTap: onSelect,
-                builder: (_, _, _) =>
-                    (const EdgeInsetsDirectional.all(BistreSpacing.s12)).pad(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          (const EdgeInsetsDirectional.only(end: 30)).pad(
-                            InkText.label(
-                              thread.title,
-                              color: selected
-                                  ? theme.accentBrass
-                                  : theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(height: BistreSpacing.s4),
-                          InkText.caption(
-                            assistantName,
-                            color: theme.accentBrass,
-                            singleLine: true,
-                          ),
-                          if (modelLabel.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            InkText.caption(
-                              modelLabel,
-                              color: theme.inkMuted,
-                              singleLine: true,
-                            ),
-                          ],
-                          if (streaming) ...[
-                            const SizedBox(height: BistreSpacing.s8),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                StreamingPulseDot(
-                                  color: theme.accentBrass,
-                                  reduceMotionOverride: reduceMotionOverride,
-                                ),
-                                const SizedBox(width: 6),
-                                InkText.caption(
-                                  l10n.t(L10nKey.shellTabsReplyingBackground),
-                                  color: theme.accentBrass,
-                                  singleLine: true,
-                                ).flexible,
-                              ],
-                            ),
-                          ],
-                        ],
+Widget _tabCard(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineThread thread,
+  required String assistantName,
+  required String modelLabel,
+  required bool selected,
+  required bool streaming,
+  required bool reduceMotionOverride,
+  required VoidCallback onSelect,
+  required VoidCallback onClose,
+}) => BistreActionRow(
+  selected: selected,
+  builder: (_, hovered, hasFocusWithin) => bistrePanel(
+    selected ? theme.bgSurface : (hovered ? theme.hoverTint : theme.bgCanvas),
+    radius: BistreRadius.surface,
+    border: hasFocusWithin || selected || hovered
+        ? theme.accentBrass
+        : theme.borderControl,
+    borderWidth: hasFocusWithin ? 2 : (selected ? 1.8 : 1),
+    child: Stack(
+      children: [
+        BistreInteractive(
+          selected: selected,
+          showDefaultFocusRing: false,
+          semanticsLabel: thread.title,
+          onTap: onSelect,
+          builder: (_, _, _) =>
+              const EdgeInsetsDirectional.all(BistreSpacing.s12).pad(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BistreSpacing.only(e: 30).pad(
+                      InkText.label(
+                        thread.title,
+                        color: selected ? theme.accentBrass : theme.inkPrimary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-              ),
-              PositionedDirectional(
-                top: 8,
-                end: 8,
-                child: bistreCloseButton(
-                  l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
-                  onClose,
-                  size: 12,
-                  dimension: 26,
+                    const SizedBox(height: BistreSpacing.s4),
+                    InkText.caption(
+                      assistantName,
+                      color: theme.accentBrass,
+                      singleLine: true,
+                    ),
+                    if (modelLabel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      InkText.caption(
+                        modelLabel,
+                        color: theme.inkMuted,
+                        singleLine: true,
+                      ),
+                    ],
+                    if (streaming) ...[
+                      const SizedBox(height: BistreSpacing.s8),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          StreamingPulseDot(
+                            color: theme.accentBrass,
+                            reduceMotionOverride: reduceMotionOverride,
+                          ),
+                          InkText.caption(
+                            l10n.t(L10nKey.shellTabsReplyingBackground),
+                            color: theme.accentBrass,
+                            singleLine: true,
+                          ).flexible,
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
+        ),
+        PositionedDirectional(
+          top: 8,
+          end: 8,
+          child: bistreCloseButton(
+            l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
+            onClose,
+            size: 12,
+            dimension: 26,
           ),
-        );
-      },
-    );
-  }
-}
+        ),
+      ],
+    ),
+  ),
+);

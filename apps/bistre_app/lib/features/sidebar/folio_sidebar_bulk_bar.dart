@@ -73,7 +73,7 @@ class SidebarSelectionCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return (const EdgeInsetsDirectional.only(end: 8)).pad(
+    return BistreSpacing.only(e: 8).pad(
       SizedBox.square(
         dimension: 16,
         child: bistrePanel(
@@ -242,14 +242,12 @@ Widget _bulkChipButton(
           ? theme.statusErr
           : theme.borderHairline,
       borderWidth: focused ? 1.4 : 1,
-      child: (const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5)).pad(
+      child: BistreSpacing.steb(8, 5, 8, 5).pad(
         Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 5,
           children: [
-            if (icon != null) ...[
-              BistreIcon(icon, size: 12, color: fg),
-              const SizedBox(width: 5),
-            ],
+            if (icon != null) BistreIcon(icon, size: 12, color: fg),
             InkText.caption(label, color: fg),
           ],
         ),
@@ -306,7 +304,7 @@ class SidebarProjectPickerDialog extends StatelessWidget {
                 onTap: () => onSelect(project.id),
               ),
             if (projects.isEmpty)
-              (const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4)).pad(
+              BistreSpacing.steb(10, 8, 10, 4).pad(
                 InkText.caption(
                   l10n.t(L10nKey.chatInspectorNoProject),
                   color: theme.inkMuted,
@@ -326,7 +324,7 @@ Widget _projectPickerRow(
   required bool selected,
   required VoidCallback onTap,
   bool autofocus = false,
-}) => (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+}) => BistreSpacing.only(b: 4).pad(
   BistreInteractive(
     selected: selected,
     autofocus: autofocus,
@@ -342,14 +340,13 @@ Widget _projectPickerRow(
           ? theme.borderHairline
           : theme.hoverTint.withValues(alpha: 0),
       borderWidth: focused ? 1.4 : 1,
-      child: (const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6))
+      child: BistreSpacing.steb(10, 6, 10, 6)
           .pad(
             Row(
               children: [
-                BistreIcon(
-                  icon,
-                  size: 14,
-                  color: selected ? theme.accentBrass : theme.inkSecondary,
+                icon.glyph(
+                  14,
+                  selected ? theme.accentBrass : theme.inkSecondary,
                 ),
                 const SizedBox(width: 8),
                 InkText(

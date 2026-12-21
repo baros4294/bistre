@@ -207,6 +207,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       bottom: false,
       child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
         Row(
+          spacing: 14,
           children: [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
@@ -216,13 +217,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               iconColor: theme.inkPrimary,
               onPressed: ctrl.closeSettings,
             ),
-            const SizedBox(width: 14),
             SizedBox(
               height: 18,
               width: 1,
               child: ColoredBox(color: theme.borderHairline),
             ),
-            const SizedBox(width: 14),
             SettingsPageHeader(
               title: l10n.t(L10nKey.settingsTitle),
               role: InkTextRole.titleMedium,
@@ -311,7 +310,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       fadeColor: theme.bgSurface,
       child: ListView(
         primary: false,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 16, 12, 20),
+        padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
           SettingsSearchField(
             controller: _query,
@@ -404,23 +403,17 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         Row(
           children: [
             if (selected)
-              (const EdgeInsetsDirectional.only(end: 8)).pad(
+              BistreSpacing.only(e: 8).pad(
                 SizedBox(
                   width: kRubricMarkWidth,
                   height: 16,
-                  child: DecoratedBox(
-                    decoration: bistreBox(
-                      color: theme.accentWax,
-                      radius: BistreRadius.tiny,
-                    ),
+                  child: bistrePanel(
+                    theme.accentWax,
+                    radius: BistreRadius.tiny,
                   ),
                 ),
               ),
-            BistreIcon(
-              icon,
-              size: 15,
-              color: selected ? theme.accentBrass : theme.inkSecondary,
-            ),
+            icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
             const SizedBox(width: 10),
             InkText(
               label,

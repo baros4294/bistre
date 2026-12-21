@@ -207,7 +207,7 @@ class ProjectHeaderRow extends StatelessWidget {
     return BistreActionRow(
       builder: (_, hovered, hasFocusWithin) {
         final showActions = hovered || hasFocusWithin || isTouchPlatform;
-        return (const EdgeInsetsDirectional.only(top: 2, bottom: 2)).pad(
+        return BistreSpacing.only(t: 2, b: 2).pad(
           Row(
             children: [
               BistreInteractive(
@@ -222,13 +222,10 @@ class ProjectHeaderRow extends StatelessWidget {
                   child: BistreSpacing.steb(8, 6, 6, 6).pad(
                     Row(
                       children: [
-                        BistreIcon(
-                          isCollapsed
-                              ? BistreUiIcon.chevronEnd
-                              : BistreUiIcon.chevronDown,
-                          size: 11,
-                          color: theme.inkMuted,
-                        ),
+                        (isCollapsed
+                                ? BistreUiIcon.chevronEnd
+                                : BistreUiIcon.chevronDown)
+                            .glyph(11, theme.inkMuted),
                         const SizedBox(width: 6),
                         const BistreIcon.accent(BistreUiIcon.folder, size: 14),
                         const SizedBox(width: 8),

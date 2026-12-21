@@ -190,9 +190,10 @@ class _FocusableHorizontalScrollerState
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: _focused && _canScroll
-              ? BoxDecoration(
-                  borderRadius: widget.borderRadius,
-                  border: Border.all(color: theme.accentBrass, width: 2),
+              ? bistreBox(
+                  radius: widget.borderRadius,
+                  borderColor: theme.accentBrass,
+                  borderWidth: 2,
                 )
               : const BoxDecoration(),
           child: scrollView,

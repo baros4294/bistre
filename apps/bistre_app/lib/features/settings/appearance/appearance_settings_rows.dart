@@ -47,7 +47,7 @@ class AccentSwatchPill extends StatelessWidget {
               : (hovered ? theme.hoverTint : theme.bgCanvas),
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+          padding: BistreSpacing.steb(10, 6, 10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -387,16 +387,15 @@ Widget appearanceSliderSettingRow({
   label: label,
   trailing: Row(
     mainAxisSize: MainAxisSize.min,
+    spacing: 8,
     children: [
       InkText.caption(valueText, color: theme.inkSecondary),
-      if (onReset != null) ...[
-        const SizedBox(width: 8),
+      if (onReset != null)
         EngravedButton(
           label: l10n.t(L10nKey.settingsAppearanceFontReset),
           compact: true,
           onPressed: onReset,
         ),
-      ],
     ],
   ),
   bottom: BistreSlider(

@@ -334,15 +334,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   valueListenable: ctrl.updateDownloadProgress,
                   builder: (_, progress, _) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
                     children: [
                       BistreActionBar(
                         primary: checkButton,
                         secondary: [?reinstallButton],
                       ),
-                      if (ctrl.stagingUpdate || progress != null) ...[
-                        const SizedBox(height: 10),
+                      if (ctrl.stagingUpdate || progress != null)
                         _buildOtaProgressPanel(progress),
-                      ],
                     ],
                   ),
                 )

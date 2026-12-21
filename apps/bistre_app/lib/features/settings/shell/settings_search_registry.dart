@@ -366,6 +366,6 @@ String settingsSearchOverflowLabel(
   required bool expanded,
 }) => expanded
     ? l10n.t(L10nKey.settingsSearchShowLess)
-    : l10n.t(L10nKey.settingsSearchShowMore, <String, Object?>{
+    : l10n.t(L10nKey.settingsSearchShowMore, {
         'count': totalCount - kSettingsSearchCollapsedLimit,
       });

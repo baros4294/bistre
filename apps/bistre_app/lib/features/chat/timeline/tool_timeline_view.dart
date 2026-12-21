@@ -287,7 +287,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (canSplit)
-              (const EdgeInsetsDirectional.only(bottom: 6))
+              BistreSpacing.only(b: 6)
                   .pad(
                     EngravedButton(
                       label: split

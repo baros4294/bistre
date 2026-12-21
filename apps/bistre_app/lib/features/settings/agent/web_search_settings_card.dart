@@ -121,6 +121,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
         boxShadow: theme.cardShadow,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
           children: [
             LabelControlLayout(
               label: Row(
@@ -147,8 +148,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 ]),
               ),
             ),
-            if (showUrlInput) ...[
-              const SizedBox(height: 10),
+            if (showUrlInput)
               SettingsInputActionBar(
                 controller: _urlCtrl,
                 focusNode: _urlFocus,
@@ -165,7 +165,6 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 },
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
-            ],
           ],
         ),
       ),

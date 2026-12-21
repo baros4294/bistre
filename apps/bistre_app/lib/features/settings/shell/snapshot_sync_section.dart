@@ -168,7 +168,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     _SyncField field, {
     String placeholder = '',
     bool obscure = false,
-  }) => (const EdgeInsetsDirectional.only(bottom: 10)).pad(
+  }) => BistreSpacing.only(b: 10).pad(
     SettingsLabeledInput(
       inputKey: Key(keyName),
       label: label,
@@ -352,7 +352,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     final ctrl = widget.controller;
     final cfg = _sync.config;
     final statusText = cfg.lastSyncedRevision > 0
-        ? l10n.t(L10nKey.settingsSyncStatusSynced, <String, Object?>{
+        ? l10n.t(L10nKey.settingsSyncStatusSynced, {
             'rev': cfg.lastSyncedRevision,
             'time': _formatSyncTime(cfg.lastSyncedAtMs),
           })

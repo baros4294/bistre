@@ -9,6 +9,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
+import '../../settings/providers/provider_verify_helper.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
@@ -110,6 +111,34 @@ mixin FolioCatalogMixin on FolioControllerBase {
     defaultModel: defaultModel,
     iconSlug: 'server',
     apiKey: apiKey,
+  );
+
+  /// Persists [rawKey], verifies it live via `fetchProviderModels`, and rolls it back on failure.
+  Future<bool> verifyAndSaveProviderApiKey(String providerId, String rawKey) =>
+      verifyProviderApiKeyFlow(
+        this,
+        providerId,
+        rawKey,
+        _autoSelectFetchedModelIfUnset,
+      );
+
+  /// Creates a local/custom provider and verifies connectivity live, deleting it on failure.
+  Future<EngineProvider?> verifyAndCreateCustomProvider({
+    required String name,
+    required String baseUrl,
+    required String defaultModel,
+    String dialect = 'custom_openai',
+    String iconSlug = 'server',
+    String? apiKey,
+  }) => verifyCustomProviderFlow(
+    this,
+    name: name,
+    dialect: dialect,
+    baseUrl: baseUrl,
+    defaultModel: defaultModel,
+    iconSlug: iconSlug,
+    apiKey: apiKey,
+    autoSelect: _autoSelectFetchedModelIfUnset,
   );
 
   Future<bool> saveProviderApiKey(String providerId, String rawKey) async {

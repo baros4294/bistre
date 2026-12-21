@@ -127,16 +127,14 @@ class _BootFailedPageState extends State<BootFailedPage> {
                   liveRegion: true,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    spacing: BistreSpacing.s8,
                     children: [
                       InkText(
                         l10n.t(L10nKey.bootFailed),
                         role: InkTextRole.titleMedium,
                         textAlign: TextAlign.center,
                       ),
-                      if (detail != null) ...[
-                        const SizedBox(height: BistreSpacing.s8),
-                        cap(detail),
-                      ],
+                      if (detail != null) cap(detail),
                     ],
                   ),
                 ),

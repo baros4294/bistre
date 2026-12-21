@@ -2374,12 +2374,30 @@
         }
       }
     },
+    "chat.model.refresh": {
+      "message": "تحديث النماذج",
+      "context": "Inline button in the model picker to reload models for the active or filtered provider",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.model.stored": {
       "message": "محفوظ",
       "context": "Privacy badge when provider stores responses server-side",
       "tone": "diagnostic",
       "max_chars": 16,
       "placeholders": {}
+    },
+    "chat.model.unconfigured_disclosure": {
+      "message": "إعداد المزيد من المزودين ({count})",
+      "context": "Collapsed footer disclosure in the model picker listing unconfigured providers",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int"
+        }
+      }
     },
     "chat.model_local": {
       "message": "على الجهاز",
@@ -4884,8 +4902,8 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "اربط وابدأ المحادثة",
-      "context": "Primary onboarding CTA button saving the first provider inline",
+      "message": "تحقق واربط",
+      "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
@@ -4903,6 +4921,20 @@
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
+    },
+    "provider.setup.error_unreachable": {
+      "message": "تعذر الوصول إلى {provider} على {host}. شغّل {provider} وحاول مرة أخرى.",
+      "context": "Inline error when verifying a local server preset fails to connect",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        },
+        "host": {
+          "type": "String"
+        }
+      }
     },
     "provider.setup.error_url": {
       "message": "أدخل عنوان خادم صالح يبدأ بـ http:// أو https://.",
@@ -4943,9 +4975,30 @@
       "max_chars": 84,
       "placeholders": {}
     },
+    "provider.setup.models_auto_hint": {
+      "message": "تُحمَّل النماذج تلقائيًا بعد التحقق من الاتصال.",
+      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "مفتاح API (اختياري)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.save_without_verifying": {
+      "message": "الحفظ بدون تحقق",
+      "context": "Secondary action shown after setup verification fails to save credentials anyway",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.server_preset": {
+      "message": "إعداد الخادم المسبق",
+      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -4974,6 +5027,13 @@
       "context": "Onboarding card title when no API key is saved yet",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.verifying": {
+      "message": "جارٍ التحقق...",
+      "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "provider.share_config": {

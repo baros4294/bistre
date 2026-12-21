@@ -30,7 +30,7 @@ class PinnedContextBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return const EdgeInsetsDirectional.only(top: 4, bottom: 6).pad(
+    return BistreSpacing.only(t: 4, b: 6).pad(
       Row(
         children: [
           const Expanded(child: FolioDivider()),
@@ -249,15 +249,14 @@ class StreamingPassageCard extends StatelessWidget {
     final phone = isPhoneWidth(context);
     final staticHeaderPrefix = Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s8,
       children: [
         providerLabIcon(provider, modelId: modelId, size: 15),
-        const SizedBox(width: BistreSpacing.s8),
         InkText.label(
           assistantName,
           color: theme.inkPrimary,
           singleLine: true,
         ).flexible,
-        const SizedBox(width: BistreSpacing.s8),
         FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
       ],
     );
@@ -425,10 +424,8 @@ class GoalCheckNote extends StatelessWidget {
   const GoalCheckNote({super.key});
 
   @override
-  Widget build(BuildContext context) => const _FeedSystemNote(
-    icon: BistreUiIcon.check,
-    labelKey: L10nKey.chatGoalCheckNote,
-  );
+  Widget build(BuildContext context) =>
+      _feedSystemNote(context, BistreUiIcon.check, L10nKey.chatGoalCheckNote);
 }
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
@@ -436,33 +433,26 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
   const BackgroundTaskWakeupNote({super.key});
 
   @override
-  Widget build(BuildContext context) => const _FeedSystemNote(
-    icon: BistreUiIcon.terminal,
-    labelKey: L10nKey.chatBgTaskWakeupNote,
+  Widget build(BuildContext context) => _feedSystemNote(
+    context,
+    BistreUiIcon.terminal,
+    L10nKey.chatBgTaskWakeupNote,
   );
 }
 
-class _FeedSystemNote extends StatelessWidget {
-  const _FeedSystemNote({required this.icon, required this.labelKey});
-
-  final BistreUiIcon icon;
-  final L10nKey labelKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.symV(BistreSpacing.s8).pad(
-      Row(
-        children: [
-          BistreIcon(icon, size: 12, color: theme.inkMuted),
-          const SizedBox(width: BistreSpacing.s8),
-          InkText.caption(l10n.t(labelKey)).exp,
-        ],
-      ),
-    );
-  }
-}
+Widget _feedSystemNote(
+  BuildContext context,
+  BistreUiIcon icon,
+  L10nKey labelKey,
+) => BistreSpacing.symV(BistreSpacing.s8).pad(
+  Row(
+    spacing: BistreSpacing.s8,
+    children: [
+      icon.glyph(12, BistreTheme.of(context).inkMuted),
+      InkText.caption(BistreLocalizations.of(context).t(labelKey)).exp,
+    ],
+  ),
+);
 
 /// Mutes ink and accents for excluded messages without allocating an `Opacity` `saveLayer`.
 BistreThemeData excludedMutedTheme(BistreThemeData theme) => BistreThemeData(

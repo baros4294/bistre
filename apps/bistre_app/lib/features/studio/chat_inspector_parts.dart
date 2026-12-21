@@ -117,11 +117,8 @@ class InspectorDisclosureSection extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(width: 6),
-                  BistreIcon(
-                    open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                    size: 12,
-                    color: theme.inkMuted,
-                  ),
+                  (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                      .glyph(12, theme.inkMuted),
                 ],
               ),
             ),
@@ -196,6 +193,7 @@ class InspectorUsageSpendSection extends StatelessWidget {
     borderRadius: 9,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
       children: [
         InkText.caption(
           l10n.t(L10nKey.chatTokensMeta, {
@@ -204,13 +202,11 @@ class InspectorUsageSpendSection extends StatelessWidget {
           }),
           color: theme.inkSecondary,
         ),
-        if (totalCostMicros > 0) ...[
-          const SizedBox(height: 2),
+        if (totalCostMicros > 0)
           InkText.label(
             formatLocalizedUsd(l10n, totalCostMicros),
             color: theme.accentBrass,
           ),
-        ],
       ],
     ),
   );

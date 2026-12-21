@@ -412,12 +412,13 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
         key: _targetKey,
         child: DecoratedBox(
           key: ValueKey('setting_highlight_static_${widget.anchorKey}'),
-          decoration: BoxDecoration(
+          decoration: bistreBox(
             color: theme.accentBrass.withValues(
               alpha: theme.isDark ? 0.16 : 0.11,
             ),
-            borderRadius: widget.borderRadius,
-            border: Border.all(color: theme.accentBrass, width: 1.5),
+            radius: widget.borderRadius,
+            borderColor: theme.accentBrass,
+            borderWidth: 1.5,
           ),
           child: widget.child,
         ),

@@ -405,7 +405,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
-            children: <Widget>[
+            spacing: 6,
+            children: [
               BistreIconButton(
                 icon: BistreUiIcon.paperclip,
                 dimension: 32,
@@ -416,7 +417,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                     ? null
                     : () => unawaited(_attachFromClipboard()),
               ),
-              const SizedBox(width: 6),
               QuillInput(
                 controller: _textController,
                 focusNode: _composerFocus,
@@ -427,7 +427,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 submitOnEnter: ctrl.sendOnEnter,
                 onSubmitted: () => unawaited(_submit()),
               ).exp,
-              const SizedBox(width: 6),
               BistreIconButton(
                 icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
                 dimension: 32,

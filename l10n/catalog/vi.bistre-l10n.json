@@ -2374,12 +2374,30 @@
         }
       }
     },
+    "chat.model.refresh": {
+      "message": "Làm mới mô hình",
+      "context": "Inline button in the model picker to reload models for the active or filtered provider",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.model.stored": {
       "message": "Có lưu",
       "context": "Privacy badge when provider stores responses server-side",
       "tone": "diagnostic",
       "max_chars": 16,
       "placeholders": {}
+    },
+    "chat.model.unconfigured_disclosure": {
+      "message": "Thiết lập thêm nhà cung cấp ({count})",
+      "context": "Collapsed footer disclosure in the model picker listing unconfigured providers",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int"
+        }
+      }
     },
     "chat.model_local": {
       "message": "Trên máy",
@@ -4884,8 +4902,8 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Kết nối và bắt đầu trò chuyện",
-      "context": "Primary onboarding CTA button saving the first provider inline",
+      "message": "Xác minh & kết nối",
+      "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
@@ -4903,6 +4921,20 @@
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
+    },
+    "provider.setup.error_unreachable": {
+      "message": "Không thể kết nối tới {provider} tại {host}. Khởi chạy {provider} và thử lại.",
+      "context": "Inline error when verifying a local server preset fails to connect",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        },
+        "host": {
+          "type": "String"
+        }
+      }
     },
     "provider.setup.error_url": {
       "message": "Nhập địa chỉ máy chủ hợp lệ bắt đầu bằng http:// hoặc https://.",
@@ -4943,9 +4975,30 @@
       "max_chars": 84,
       "placeholders": {}
     },
+    "provider.setup.models_auto_hint": {
+      "message": "Mô hình sẽ được tải tự động sau khi kết nối được xác minh.",
+      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "Khóa API (tùy chọn)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.save_without_verifying": {
+      "message": "Lưu không cần xác minh",
+      "context": "Secondary action shown after setup verification fails to save credentials anyway",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.server_preset": {
+      "message": "Cấu hình máy chủ",
+      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -4974,6 +5027,13 @@
       "context": "Onboarding card title when no API key is saved yet",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.verifying": {
+      "message": "Đang xác minh...",
+      "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "provider.share_config": {

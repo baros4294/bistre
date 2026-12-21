@@ -229,14 +229,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildBrandHeader(theme, l10n, ctrl),
-                (const EdgeInsetsDirectional.fromSTEB(
+                BistreSpacing.steb(
                   12,
                   0,
                   12,
                   12,
-                )).pad(_buildTabSwitch(ctrl, l10n)),
+                ).pad(_buildTabSwitch(ctrl, l10n)),
                 if (ctrl.sidebarTab != SidebarTab.assistant)
-                  (const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8)).pad(
+                  BistreSpacing.steb(12, 0, 12, 8).pad(
                     bistrePanel(
                       theme.bgCanvas.withValues(
                         alpha: theme.isDark ? 0.55 : 0.65,
@@ -492,25 +492,23 @@ class _FolioSidebarState extends State<FolioSidebar> {
             10,
             4,
           ).pad(sidebarSectionHeader(theme, l10n.t(labelKey))),
-          ChatListProjectsHeader() =>
-            (const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 2)).pad(
-              Row(
-                children: [
-                  sidebarSectionHeader(
-                    theme,
-                    l10n.t(L10nKey.settingsTabProjects),
-                  ).exp,
-                  BistreIconButton(
-                    icon: BistreUiIcon.plus,
-                    size: 12,
-                    dimension: 24,
-                    semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
-                    onPressed: () =>
-                        _closeThen(() => ctrl.openProjectEditor('')),
-                  ),
-                ],
-              ),
+          ChatListProjectsHeader() => BistreSpacing.steb(10, 4, 0, 2).pad(
+            Row(
+              children: [
+                sidebarSectionHeader(
+                  theme,
+                  l10n.t(L10nKey.settingsTabProjects),
+                ).exp,
+                BistreIconButton(
+                  icon: BistreUiIcon.plus,
+                  size: 12,
+                  dimension: 24,
+                  semanticsLabel: l10n.t(L10nKey.settingsProjectsNew),
+                  onPressed: () => _closeThen(() => ctrl.openProjectEditor('')),
+                ),
+              ],
             ),
+          ),
           ChatListProject(:final project, :final isCollapsed) =>
             ProjectHeaderRow(
               project: project,
@@ -554,7 +552,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
 
     if (isRenaming) {
-      return (const EdgeInsetsDirectional.only(bottom: 4)).pad(
+      return BistreSpacing.only(b: 4).pad(
         Row(
           children: [
             QuillInput(

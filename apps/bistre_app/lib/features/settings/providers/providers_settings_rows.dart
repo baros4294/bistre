@@ -179,11 +179,8 @@ class ProviderIconRow extends StatelessWidget {
           providerName: providerName,
           size: 15,
         ),
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkMuted,
-        ),
+        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkMuted),
         onPressed: onToggle,
       ),
       bottom: !open

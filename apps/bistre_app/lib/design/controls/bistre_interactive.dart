@@ -79,9 +79,10 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       final theme = BistreTheme.of(context);
       content = DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(widget.focusBorderRadius),
-          border: Border.all(color: theme.accentBrass, width: 2),
+        decoration: bistreBox(
+          radius: BorderRadius.circular(widget.focusBorderRadius),
+          borderColor: theme.accentBrass,
+          borderWidth: 2,
         ),
         child: content,
       );

@@ -347,9 +347,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               ),
         ),
       ),
-      MdRule() => const Padding(
-        padding: EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s4),
-        child: FolioDivider(),
+      MdRule() => Padding(
+        padding: BistreSpacing.xy(0, BistreSpacing.s4),
+        child: const FolioDivider(),
       ),
       MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
       MdList() => _buildList(
@@ -568,7 +568,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   }) {
     final markerWidget = item.checked != null
         ? TaskCheckbox(checked: item.checked!)
-        : (const EdgeInsetsDirectional.only(end: 6))
+        : BistreSpacing.only(e: 6)
               .pad(
                 Text(
                   ordered ? item.marker : bulletGlyph,

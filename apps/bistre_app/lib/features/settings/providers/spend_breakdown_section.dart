@@ -219,7 +219,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                 ),
             ]),
             WaxSealBadge(
-              key: const ValueKey<String>('spend_breakdown_total_badge'),
+              key: const ValueKey('spend_breakdown_total_badge'),
               label: totalLabel,
               status: badgeStatus,
             ),
@@ -286,13 +286,10 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             if (i > 0) const FolioDivider(),
             BistreSettingRow(
               label: rows[i].$1,
-              description: l10n.t(
-                L10nKey.settingsBudgetBreakdownRowMeta,
-                <String, Object?>{
-                  'requests': rows[i].$2,
-                  'tokens': l10n.compactCount(rows[i].$3),
-                },
-              ),
+              description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+                'requests': rows[i].$2,
+                'tokens': l10n.compactCount(rows[i].$3),
+              }),
               trailing: InkText.compact(
                 formatLocalizedUsd(l10n, rows[i].$4),
                 color: theme.inkPrimary,
@@ -437,6 +434,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
       boxShadow: theme.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           Wrap(
             spacing: 8,
@@ -465,15 +463,13 @@ class BudgetTodaySpendCard extends StatelessWidget {
               ),
             ],
           ),
-          if (!isUnlimited) ...[
-            const SizedBox(height: 12),
+          if (!isUnlimited)
             FolioProgressBar(
               progress: ratio,
               height: 6,
               color: warn ? theme.statusErr : theme.accentBrass,
               reduceMotionOverride: reduceMotionOverride,
             ),
-          ],
         ],
       ),
     );

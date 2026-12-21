@@ -766,7 +766,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             ChatTabStrip(controller: ctrl),
           ],
           if (ctrl.searchPanelOpen)
-            (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
+            BistreSpacing.only(t: BistreSpacing.s8).pad(
               FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,

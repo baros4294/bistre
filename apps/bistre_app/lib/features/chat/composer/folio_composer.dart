@@ -766,9 +766,10 @@ class _FolioComposerState extends State<FolioComposer> {
                                                   ctrl.attachments.isNotEmpty;
                                               return Row(
                                                 mainAxisSize: MainAxisSize.min,
+                                                spacing: 4,
                                                 children: [
                                                   if (ctrl.isStreaming &&
-                                                      hasText) ...[
+                                                      hasText)
                                                     EngravedButton(
                                                       label: l10n.t(
                                                         L10nKey
@@ -780,8 +781,6 @@ class _FolioComposerState extends State<FolioComposer> {
                                                             _steerNow(),
                                                           ),
                                                     ),
-                                                    const SizedBox(width: 4),
-                                                  ],
                                                   ComposerSendActions(
                                                     streaming: ctrl.isStreaming,
                                                     hasText: hasText,

@@ -58,14 +58,11 @@ class CollapsibleStudioSection extends StatelessWidget {
           expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
-          child: (const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10)).pad(
+          child: BistreSpacing.steb(14, 10, 12, 10).pad(
             Row(
               children: [
-                BistreIcon(
-                  open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd,
-                  size: 13,
-                  color: theme.inkMuted,
-                ),
+                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                    .glyph(13, theme.inkMuted),
                 const SizedBox(width: 8),
                 InkText.label(
                   title,
@@ -83,12 +80,7 @@ class CollapsibleStudioSection extends StatelessWidget {
         ),
         DisclosureReveal(
           open: open,
-          child: (const EdgeInsetsDirectional.fromSTEB(
-            14,
-            0,
-            14,
-            12,
-          )).pad(child),
+          child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
         ),
       ],
     );

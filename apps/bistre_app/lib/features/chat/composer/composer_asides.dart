@@ -37,10 +37,7 @@ class ComposerAsides extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (goal != null)
-          _GoalStrip(
-            goal: goal,
-            onClear: () => unawaited(ctrl.setThreadGoal('')),
-          ),
+          _goalStrip(context, goal, () => unawaited(ctrl.setThreadGoal(''))),
         if (goal != null && ctrl.sideQuestion.isNotEmpty)
           const SizedBox(height: BistreSpacing.s8),
         if (ctrl.sideQuestion.isNotEmpty) _SideAnswerCard(controller: ctrl),
@@ -62,65 +59,61 @@ class ComposerAsides extends StatelessWidget {
       _ => (L10nKey.studioGoalStatusActive, WaxSealStatus.neutral),
     };
 
-class _GoalStrip extends StatelessWidget {
-  const _GoalStrip({required this.goal, required this.onClear});
-
-  final EngineThreadGoal goal;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final completed = goal.completed;
-    final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
-    return FolioSurface(
-      borderRadius: 11,
-      padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
-      child: Row(
-        children: [
-          (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
-            13,
-            completed ? theme.statusOk : theme.accentBrass,
-          ),
-          const SizedBox(width: BistreSpacing.s8),
-          Semantics(
-            liveRegion: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    InkText.compact(
-                      l10n.t(
-                        completed
-                            ? L10nKey.composerGoalDone
-                            : L10nKey.composerGoalOpen,
-                        <String, Object?>{'goal': goal.objective},
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ).exp,
-                    const SizedBox(width: 6),
-                    WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-                  ],
-                ),
-                if (completed && goal.summary.isNotEmpty)
-                  InkText.caption(
-                    goal.summary,
-                    color: theme.inkSecondary,
-                    maxLines: 3,
+Widget _goalStrip(
+  BuildContext context,
+  EngineThreadGoal goal,
+  VoidCallback onClear,
+) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final completed = goal.completed;
+  final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
+  return FolioSurface(
+    borderRadius: 11,
+    padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
+    child: Row(
+      children: [
+        (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
+          13,
+          completed ? theme.statusOk : theme.accentBrass,
+        ),
+        const SizedBox(width: BistreSpacing.s8),
+        Semantics(
+          liveRegion: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                spacing: 6,
+                children: [
+                  InkText.compact(
+                    l10n.t(
+                      completed
+                          ? L10nKey.composerGoalDone
+                          : L10nKey.composerGoalOpen,
+                      {'goal': goal.objective},
+                    ),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                  ),
-              ],
-            ),
-          ).exp,
-          bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
-        ],
-      ),
-    );
-  }
+                  ).exp,
+                  WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+                ],
+              ),
+              if (completed && goal.summary.isNotEmpty)
+                InkText.caption(
+                  goal.summary,
+                  color: theme.inkSecondary,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ).exp,
+        bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
+      ],
+    ),
+  );
 }
 
 class ComposerQuoteBanner extends StatelessWidget {

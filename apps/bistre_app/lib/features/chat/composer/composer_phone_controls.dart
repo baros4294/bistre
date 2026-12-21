@@ -162,17 +162,16 @@ class ComposerGhostChip extends StatelessWidget {
                 ).pad(
                   Row(
                     mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
                     children: [
                       leading,
-                      if (hasText) ...[
-                        const SizedBox(width: 6),
+                      if (hasText)
                         InkText.label(
                           label,
                           softWrap: false,
                           color: active ? theme.inkPrimary : theme.inkSecondary,
                           singleLine: true,
                         ).flexible,
-                      ],
                     ],
                   ),
                 ),

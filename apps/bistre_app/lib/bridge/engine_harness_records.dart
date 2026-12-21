@@ -78,18 +78,11 @@ class EngineMcpServerConfig {
   /// Returns a heap-safe copy after `agent.mcp_servers` has been saved to core: folds newly
   /// submitted non-empty `env` keys into sorted `envSecretKeys` and drops plaintext values.
   EngineMcpServerConfig withoutPlaintextEnv() {
-    final keys = <String>{...envSecretKeys};
-    for (final entry in env.entries) {
-      if (entry.value.isEmpty) {
-        keys.remove(entry.key);
-      } else {
-        keys.add(entry.key);
-      }
+    final keys = {...envSecretKeys};
+    for (final e in env.entries) {
+      e.value.isEmpty ? keys.remove(e.key) : keys.add(e.key);
     }
-    return copyWith(
-      env: const <String, String>{},
-      envSecretKeys: keys.toList()..sort(),
-    );
+    return copyWith(env: const {}, envSecretKeys: keys.toList()..sort());
   }
 
   Map<String, Object?> toJson() => {
@@ -341,12 +334,11 @@ class EngineModelCatalogInfo {
       defaultVoice: m['default_voice'] as String?,
       aspectRatios: jsonStrList(m, 'aspect_ratios'),
       resolutions: jsonStrList(m, 'resolutions'),
-      durationsS: rawDur is List<Object?>
-          ? rawDur
-                .whereType<num>()
-                .map((n) => n.toInt())
-                .toList(growable: false)
-          : const <int>[],
+      durationsS: [
+        if (rawDur is List<Object?>)
+          for (final n in rawDur)
+            if (n is num) n.toInt(),
+      ],
       readsImages: m['reads_images'] as bool?,
       readsAudio: m['reads_audio'] as bool?,
       readsVideo: m['reads_video'] as bool?,

@@ -232,6 +232,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      runNonFatal<void>(where, action, null);
+
   Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) =>
       guardOr<T?>(null, run, threadId: tid);
 
@@ -377,6 +380,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   void dismissToast({bool triggerExpire = false});
   void openSettings([SettingsTab? tab]);
+  void openSettingsAt(
+    SettingsTab tab, {
+    String? sectionKey,
+    String? anchorKey,
+    String? disclosureId,
+    String? settingKey,
+    String? providerId,
+  });
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);

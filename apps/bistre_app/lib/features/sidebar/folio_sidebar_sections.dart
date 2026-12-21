@@ -40,11 +40,7 @@ class SidebarEmptyListState extends StatelessWidget {
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            BistreIcon(
-              icon,
-              size: 20,
-              color: theme.inkMuted.withValues(alpha: 0.6),
-            ),
+            icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
             const SizedBox(height: 8),
             BistreLiveStatus.text(
               emptyText,
@@ -130,7 +126,7 @@ Widget _buildPinnedNodeTile(
   FolioController ctrl,
   void Function(VoidCallback action) onCloseThen,
   EngineNode node,
-) => const EdgeInsetsDirectional.only(bottom: 4).pad(
+) => BistreSpacing.only(b: 4).pad(
   // A pinned reply opens at that exact message.
   BistreInteractive(
     semanticsLabel: plainPreview(node.content),

@@ -72,8 +72,9 @@ Widget buildProjectFolderRow({
   description: l10n.t(L10nKey.settingsProjectsFolderHint),
   bottom: Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s8,
     children: [
-      if (folder.isNotEmpty) ...[
+      if (folder.isNotEmpty)
         OwnDirection(
           text: folder,
           child: InkText(
@@ -82,8 +83,6 @@ Widget buildProjectFolderRow({
             color: theme.inkPrimary,
           ),
         ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
       Wrap(
         spacing: BistreSpacing.s8,
         runSpacing: BistreSpacing.s8,

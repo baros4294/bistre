@@ -216,12 +216,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       isImeComposing(_ctrl(_ProviderField.apiKey).value);
 
   void _applyProviderFields(EngineProvider p) {
-    _syncedName = p.name;
-    _syncedBaseUrl = p.baseUrl;
-    _syncedModel = p.defaultModel;
-    _ctrl(_ProviderField.name).text = p.name;
-    _ctrl(_ProviderField.baseUrl).text = p.baseUrl;
-    _ctrl(_ProviderField.model).text = p.defaultModel;
+    _ctrl(_ProviderField.name).text = _syncedName = p.name;
+    _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = p.baseUrl;
+    _ctrl(_ProviderField.model).text = _syncedModel = p.defaultModel;
   }
 
   bool _syncSelection() {
@@ -230,6 +227,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       if (_selectedId == null) return false;
       _selectedId = null;
       return true;
+    }
+    final requestedId = widget.controller.prefs.pendingSettingsProviderId;
+    if (requestedId != null) {
+      widget.controller.prefs.pendingSettingsProviderId = null;
+      final match = providers.where((p) => p.id == requestedId).firstOrNull;
+      if (match != null) {
+        _flushIfDirty(exceptId: match.id);
+        _loadProviderIntoForm(match);
+        if (!_lastWide) _mobileShowingDetail = true;
+        return true;
+      }
     }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
       if (_isComposingAny()) return false;
@@ -736,21 +744,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               controller: _ctrl(_ProviderField.baseUrl),
               focusNode: _node(_ProviderField.baseUrl),
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
-              trailing: EngravedButton(
-                label: l10n.t(L10nKey.settingsAppearanceFontReset),
-                compact: true,
-                onPressed: () {
-                  final def =
-                      ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                  setState(() {
-                    _ctrl(_ProviderField.baseUrl).text = def;
-                    _syncedBaseUrl = def;
-                  });
-                  unawaited(
-                    ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
-                  );
-                },
-              ),
+              trailing: buildProviderBaseUrlResetButton(l10n, () {
+                final def =
+                    ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
+                setState(() {
+                  _ctrl(_ProviderField.baseUrl).text = def;
+                  _syncedBaseUrl = def;
+                });
+                unawaited(
+                  ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
+                );
+              }),
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),

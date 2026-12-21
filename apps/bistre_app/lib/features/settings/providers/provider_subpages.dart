@@ -216,7 +216,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                 ctrl.settings.isWalletUnlimited
                     ? L10nKey.settingsProviderOwnToolsHint
                     : L10nKey.settingsProviderOwnToolsCapped,
-                <String, Object?>{'name': p.name},
+                {'name': p.name},
               ),
             ),
           if (isAnthropic || isGemini || wire == 'openai_responses') ...[
@@ -303,14 +303,13 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           BistreSpacing.xy(BistreSpacing.s16, 14).pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
               children: [
-                if (isExplicitThinkingValue(_cfg.defaultThinkingEffort)) ...[
+                if (isExplicitThinkingValue(_cfg.defaultThinkingEffort))
                   InkText.caption(
                     thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
                     color: theme.accentBrass,
                   ).align(AlignmentDirectional.centerEnd),
-                  const SizedBox(height: 6),
-                ],
                 ThinkingEffortPicker(
                   value: _cfg.defaultThinkingEffort,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -580,6 +579,7 @@ class _ProviderModelConfigSubpageState
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s16,
       children: [
         SettingsSubpageHeader(
           onBack: widget.onBack,
@@ -592,7 +592,6 @@ class _ProviderModelConfigSubpageState
                 : () => unawaited(_fillFromCatalog()),
           ),
         ),
-        const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsModelLimitsHeading),
           children: [
@@ -617,7 +616,6 @@ class _ProviderModelConfigSubpageState
             ),
           ],
         ),
-        const SizedBox(height: BistreSpacing.s16),
         BistreSettingsSection(
           title: l10n.t(L10nKey.settingsModelPricingHeading),
           children: [

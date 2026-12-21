@@ -23,7 +23,6 @@ import 'folio_controller_runs.dart';
 import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
@@ -322,27 +321,25 @@ class FolioController extends FolioControllerBase
       ..contextLimitModel = key
       ..contextLimit = null
       ..modelInfo = null;
-    unawaited(
-      gateway
-          .lookupModelCatalogInfo(pid, model)
-          .then((info) {
-            if (catalog.contextLimitModel == key) {
-              catalog.modelInfo = info;
-              notify(StoreMask.provider);
-            }
-          })
-          .catchError((Object e) => noteNonFatal('model_info', e)),
+    void fetch<T>(String tag, Future<T> future, void Function(T) assign) =>
+        unawaited(
+          future
+              .then((v) {
+                if (catalog.contextLimitModel != key) return;
+                assign(v);
+                notify(StoreMask.provider);
+              })
+              .catchError((Object e) => noteNonFatal(tag, e)),
+        );
+    fetch(
+      'model_info',
+      gateway.lookupModelCatalogInfo(pid, model),
+      (v) => catalog.modelInfo = v,
     );
-    unawaited(
-      gateway
-          .modelContextTokens(pid, model)
-          .then((limit) {
-            if (catalog.contextLimitModel == key) {
-              catalog.contextLimit = limit;
-              notify(StoreMask.provider);
-            }
-          })
-          .catchError((Object e) => noteNonFatal('context_limit', e)),
+    fetch(
+      'context_limit',
+      gateway.modelContextTokens(pid, model),
+      (v) => catalog.contextLimit = v,
     );
   }
 

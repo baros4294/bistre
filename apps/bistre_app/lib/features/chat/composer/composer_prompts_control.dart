@@ -333,6 +333,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
+                    spacing: 6,
                     children: [
                       InkText.label(
                         prompt.title,
@@ -341,15 +342,13 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                             : theme.inkPrimary,
                         singleLine: true,
                       ).exp,
-                      if (varCount > 0) ...[
-                        const SizedBox(width: 6),
+                      if (varCount > 0)
                         InkText.caption(
                           l10n.t(L10nKey.composerPromptsVarsBadge, {
                             'count': varCount,
                           }),
                           color: theme.accentBrass,
                         ),
-                      ],
                     ],
                   ),
                   if (subtitle.isNotEmpty)

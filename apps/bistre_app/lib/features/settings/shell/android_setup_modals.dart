@@ -31,8 +31,7 @@ Future<void> showAndroidPhoneUseSetupModal(
   required FolioController controller,
 }) => pushSettingsModal(
   context,
-  (onClose) =>
-      _AndroidPhoneUseSetupModal(controller: controller, onClose: onClose),
+  (onClose) => _androidPhoneUseSetupModal(controller, onClose),
 );
 
 /// Opens the guided Android Termux `RUN_COMMAND` permission and `allow-external-apps` modal.
@@ -108,68 +107,58 @@ Widget buildSettingsModalDialog(
   );
 }
 
-class _AndroidPhoneUseSetupModal extends StatelessWidget {
-  const _AndroidPhoneUseSetupModal({
-    required this.controller,
-    required this.onClose,
-  });
-
-  final FolioController controller;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
+Widget _androidPhoneUseSetupModal(
+  FolioController controller,
+  VoidCallback onClose,
+) => ListenableBuilder(
+  listenable: controller,
+  builder: (context, _) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final a11y = controller.androidAccessibilityStatus;
-        final showRestrictedNote =
-            a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
-        return buildSettingsModalDialog(
-          context,
-          controller: controller,
-          title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
-          onClose: onClose,
-          maxWidthCap: 460,
-          maxHeightFactor: 0.82,
-          body: [
-            InkText.compact(
-              l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
+    final a11y = controller.androidAccessibilityStatus;
+    final showRestrictedNote =
+        a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
+    return buildSettingsModalDialog(
+      context,
+      controller: controller,
+      title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
+      onClose: onClose,
+      maxWidthCap: 460,
+      maxHeightFactor: 0.82,
+      body: [
+        InkText.compact(
+          l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
+          color: theme.inkSecondary,
+        ),
+        if (showRestrictedNote) ...[
+          const SizedBox(height: BistreSpacing.s12),
+          FolioSurface(
+            child: InkText.caption(
+              l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
             ),
-            if (showRestrictedNote) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(
-                child: InkText.caption(
-                  l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
-                  color: theme.inkSecondary,
-                ),
-              ),
-            ],
-          ],
-          actions: [
-            if (showRestrictedNote)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
-                compact: true,
-                onPressed: () =>
-                    unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
-              ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
-              primary: true,
-              compact: true,
-              onPressed: () =>
-                  unawaited(BistrePowerGuardHost.openAccessibilitySettings()),
-            ),
-          ],
-        );
-      },
+          ),
+        ],
+      ],
+      actions: [
+        if (showRestrictedNote)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+            compact: true,
+            onPressed: () =>
+                unawaited(BistrePowerGuardHost.openAndroidAppSettings()),
+          ),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
+          primary: true,
+          compact: true,
+          onPressed: () =>
+              unawaited(BistrePowerGuardHost.openAccessibilitySettings()),
+        ),
+      ],
     );
-  }
-}
+  },
+);
 
 class _AndroidTermuxSetupModal extends StatefulWidget {
   const _AndroidTermuxSetupModal({

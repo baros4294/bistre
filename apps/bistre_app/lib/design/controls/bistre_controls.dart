@@ -802,11 +802,9 @@ class _SegmentTile<T> extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 5,
                 children: [
-                  if (option.leading != null) ...[
-                    option.leading!,
-                    const SizedBox(width: 5),
-                  ],
+                  if (option.leading != null) option.leading!,
                   InkText.caption(
                     option.label,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,

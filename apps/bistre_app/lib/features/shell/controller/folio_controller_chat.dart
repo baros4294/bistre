@@ -320,20 +320,19 @@ mixin FolioChatMixin on FolioControllerBase {
 
   /// Appends one secret-redacted UI diagnostic line to the in-memory ring buffer.
   void recordUiLog(String level, String category, String message) {
-    final now = clock().toUtc();
-    String p(int n, [int w = 2]) => n.toString().padLeft(w, '0');
     final clean = CrashRecorder.redactSecrets(message)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (clean.isEmpty) return;
+    final now = clock().toUtc();
+    String pad(int n, [int w = 2]) => '$n'.padLeft(w, '0');
     final capped = clean.length > 512 ? '${clean.substring(0, 512)}...' : clean;
     final entries = session.chatState.uiLogEntries;
     if (entries.length >= FolioChatActionState.maxUiLogEntries) {
       entries.removeAt(0);
     }
     entries.add(
-      '${p(now.hour)}:${p(now.minute)}:${p(now.second)}.${p(now.millisecond, 3)} '
-      '[ui] [$level] $category: $capped',
+      '${pad(now.hour)}:${pad(now.minute)}:${pad(now.second)}.${pad(now.millisecond, 3)} [ui] [$level] $category: $capped',
     );
   }
 

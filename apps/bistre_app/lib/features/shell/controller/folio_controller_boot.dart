@@ -10,7 +10,6 @@ import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'kv_persistence_helper.dart';
 import 'session_store.dart';
 import 'thread_store.dart';
 
@@ -325,8 +324,7 @@ mixin FolioBootMixin on FolioControllerBase {
       await persistCurrentWindowBounds();
       final unsaved = prefs.pendingQuietSettings;
       prefs.pendingQuietSettings = null;
-      final pendingSave = prefs.settingsSaveChain;
-      if (pendingSave != null) await pendingSave;
+      await prefs.settingsSaveChain;
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);

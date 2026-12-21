@@ -336,7 +336,7 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
             context,
             controller: _masterCtrl,
             padding: wide
-                ? const EdgeInsetsDirectional.fromSTEB(16, 18, 12, 24)
+                ? BistreSpacing.steb(16, 18, 12, 24)
                 : const EdgeInsetsDirectional.all(BistreSpacing.s16),
             children: widget.masterChildrenBuilder(context, wide),
           ),

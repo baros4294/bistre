@@ -254,11 +254,9 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     final ctrl = widget.controller;
     final saved = await ctrl.saveProject(_draftProject(ctrl));
     if (saved == null || !mounted) return;
-    if (widget.inlineModal) {
-      ctrl.closeInlineEditor(project: true);
-    } else {
-      setState(() => _load(saved));
-    }
+    widget.inlineModal
+        ? ctrl.closeInlineEditor(project: true)
+        : setState(() => _load(saved));
   }
 
   Future<void> _pickFolder(BistreLocalizationController l10n) async {
@@ -283,13 +281,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     }
     setState(() {
       final next = ctrl.projects.firstOrNull;
-      if (next != null) {
-        _load(next);
-        _mobileShowingDetail = false;
-      } else {
-        _startNew();
-        _mobileShowingDetail = true;
-      }
+      next != null ? _load(next) : _startNew();
+      _mobileShowingDetail = next == null;
     });
   }
 
@@ -332,6 +325,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
     bool phone = false,
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s12,
     children: [
       EngravedButton(
         label: l10n.t(L10nKey.settingsProjectsNew),
@@ -345,8 +339,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
           });
         },
       ),
-      if (ctrl.projects.isNotEmpty) ...[
-        const SizedBox(height: BistreSpacing.s12),
+      if (ctrl.projects.isNotEmpty)
         ...buildSettingsEntityList<EngineProject>(
           ctrl.projects,
           phone: phone,
@@ -370,7 +363,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
             },
           ),
         ),
-      ],
     ],
   );
 
@@ -490,7 +482,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
             },
           ),
           BistreTwoPressConfirmButton.labeled(
-            key: ValueKey<String>('project_delete_$_selectedId'),
+            key: ValueKey('project_delete_$_selectedId'),
             label: l10n.t(L10nKey.settingsProjectsDelete),
             confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
             icon: BistreUiIcon.trash,
