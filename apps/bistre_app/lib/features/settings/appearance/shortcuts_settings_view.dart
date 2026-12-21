@@ -122,7 +122,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       key == LogicalKeyboardKey.arrowLeft ||
       key == LogicalKeyboardKey.arrowRight;
 
-  bool get _showQuickEntry => widget.showQuickEntry ?? Platform.isWindows;
+  bool get _showQuickEntry =>
+      widget.showQuickEntry ?? (Platform.isWindows || Platform.isLinux);
 
   KeyEventResult _handleKeyCapture(FocusNode node, KeyEvent event) {
     if (_recordingActionId == null || event is! KeyDownEvent) {
@@ -383,22 +384,28 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                     l10n.t(L10nKey.shortcutsQuickEntryHint),
                     role: InkTextRole.captionMeta,
                   ),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: BistreDesktopHost.quickEntryRefused,
-                    builder: (context, refused, _) =>
-                        refused && combo.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsetsDirectional.only(top: 6),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: InkText(
-                                l10n.t(L10nKey.shortcutsQuickEntryRefused),
-                                role: InkTextRole.captionMeta,
-                                color: theme.statusWarn,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+                  ListenableBuilder(
+                    listenable: BistreQuickAskHost.quickEntryNoticeListenable(
+                      BistreDesktopHost.quickEntryRefused,
+                    ),
+                    builder: (_, _) {
+                      final key = BistreQuickAskHost.quickEntryNoticeKey(
+                        combo,
+                        BistreDesktopHost.quickEntryRefused.value,
+                      );
+                      if (key == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsetsDirectional.only(top: 6),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: InkText(
+                            l10n.t(key),
+                            role: InkTextRole.captionMeta,
+                            color: theme.statusWarn,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   if (combo.isNotEmpty) ...[
                     const SizedBox(height: 10),

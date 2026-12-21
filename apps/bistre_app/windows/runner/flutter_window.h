@@ -17,6 +17,7 @@
 
 #include "host_media.h"
 #include "host_speech.h"
+#include "quick_ask_window.h"
 #include "win32_window.h"
 
 // Window property tagging Bistre's primary top-level HWND for single-instance activation.
@@ -102,11 +103,15 @@ class FlutterWindow : public Win32Window {
   // The icon was added only to show a notification; it goes when the balloon closes.
   bool tray_for_balloon_only_ = false;
   // Tray menu labels from the app's catalog; Quit closes for real instead of hiding.
+  std::wstring tray_quick_ask_label_ = L"Quick Ask";
   std::wstring tray_open_label_ = L"Bistre";
   std::wstring tray_quit_label_;
   bool quitting_ = false;
+  std::unique_ptr<QuickAskWindow> quick_ask_window_;
   void ShowTrayMenu();
   void RestoreFromTray();
+  void ShowQuickAskWindow();
+  void OpenFromQuickAsk(const std::string& thread_id);
   struct PlayChunk {
     WAVEHDR hdr{};
     std::vector<uint8_t> pcm;

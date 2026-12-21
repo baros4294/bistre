@@ -8,6 +8,12 @@
 //! - Serves deterministic per-`data_dir` local IPC over Windows Named Pipe or Linux Unix Domain Socket
 //!   with lossless `resume_after_cursor` event replay.
 
+#[cfg(target_os = "linux")]
+mod hotkey_linux;
+#[cfg(any(target_os = "linux", test))]
+mod hotkey_spec;
+#[cfg(any(target_os = "linux", test))]
+mod hotkey_x11;
 mod housekeeping;
 mod ipc_server;
 #[cfg(any(target_os = "linux", test))]
@@ -336,6 +342,12 @@ async fn spawn_resident_tasks(
         Arc::clone(&tray_stop),
         Arc::clone(&tray_active),
     );
+    #[cfg(target_os = "linux")]
+    let hotkey_task = hotkey_linux::spawn_linux_hotkey_task(
+        Arc::clone(engine),
+        Arc::clone(&apps),
+        Arc::clone(&tray_stop),
+    );
     let idle_task = spawn_idle_and_cron_task(
         Arc::clone(engine),
         cli.data_dir.clone(),
@@ -355,9 +367,11 @@ async fn spawn_resident_tasks(
         #[cfg(target_os = "linux")]
         tray_stop,
         #[cfg(target_os = "linux")]
-        tray_task,
-        #[cfg(target_os = "linux")]
-        sleep_task,
+        linux_tasks: [
+            ("Linux tray", tray_task),
+            ("Linux global hotkey", hotkey_task),
+            ("Linux sleep watcher", sleep_task),
+        ],
     }
 }
 
@@ -410,9 +424,7 @@ struct ResidentTasks {
     #[cfg(target_os = "linux")]
     tray_stop: Arc<Notify>,
     #[cfg(target_os = "linux")]
-    tray_task: tokio::task::JoinHandle<()>,
-    #[cfg(target_os = "linux")]
-    sleep_task: tokio::task::JoinHandle<()>,
+    linux_tasks: [(&'static str, tokio::task::JoinHandle<()>); 3],
 }
 
 async fn drain_and_shutdown_daemon(
@@ -432,11 +444,8 @@ async fn drain_and_shutdown_daemon(
 
     #[cfg(target_os = "linux")]
     {
-        tasks.tray_stop.notify_one();
-        for (task, label) in [
-            (tasks.tray_task, "Linux tray"),
-            (tasks.sleep_task, "Linux sleep watcher"),
-        ] {
+        tasks.tray_stop.notify_waiters();
+        for (label, task) in tasks.linux_tasks {
             if tokio::time::timeout(Duration::from_secs(1), task)
                 .await
                 .is_err()

@@ -12,8 +12,10 @@ import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
+import 'quick_ask_host.dart';
 
 export 'desktop_window_bounds.dart';
+export 'quick_ask_host.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -125,8 +127,12 @@ class BistreDesktopHost {
       case 'onWindowBoundsChanged':
         final bounds = _parseWindowBounds(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
+      default:
+        BistreQuickAskHost.handleHostCall(call);
     }
   }
+
+  static void ensureChannelHandler() => _ensureChannelHandler();
 
   static void _ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
@@ -212,7 +218,17 @@ class BistreDesktopHost {
   /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere
   /// nothing is registered.
   static Future<void> setQuickEntryHotkey(String combo) async {
+    if (Platform.isLinux) {
+      final status = await BistreQuickAskHost.readLinuxHotkeyStatus(combo);
+      if (combo.isEmpty) {
+        quickEntryRefused.value = false;
+      } else if (status != null) {
+        quickEntryRefused.value = status.refused;
+      }
+      return;
+    }
     if (!Platform.isWindows) return;
+    BistreQuickAskHost.quickEntryUnsupported.value = false;
     final ok = await _invoke<bool?>(
       'setQuickEntryHotkey',
       args: <String, Object?>{'combo': combo},
@@ -447,8 +463,9 @@ class BistreDesktopHost {
   static String linuxAutostartEntry(String executable) =>
       linuxAutostartEntryImpl(executable);
 
-  /// The tray menu's labels (Open, Quit) in the app's language.
+  /// The tray menu's labels (Quick Ask, Open, Quit) in the app's language.
   static Future<void> setTrayLabels({
+    required String quickAsk,
     required String open,
     required String quit,
   }) async {
@@ -458,7 +475,11 @@ class BistreDesktopHost {
           method: 'set_kv_meta',
           paramsJson: jsonEncode(<Object?>[
             'settings.tray_labels',
-            jsonEncode(<String, String>{'open': open, 'quit': quit}),
+            jsonEncode(<String, String>{
+              'quickAsk': quickAsk,
+              'open': open,
+              'quit': quit,
+            }),
           ]),
         );
       } on Object catch (e) {
@@ -467,7 +488,11 @@ class BistreDesktopHost {
       return;
     }
     if (!Platform.isWindows) return;
-    await _invokeBool('setTrayLabels', {'open': open, 'quit': quit});
+    await _invokeBool('setTrayLabels', {
+      'quickAsk': quickAsk,
+      'open': open,
+      'quit': quit,
+    });
   }
 
   /// Brings the desktop window to the foreground (Linux GTK honors Wayland [activationToken]).

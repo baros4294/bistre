@@ -71,6 +71,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
+  VoidCallback? _detachQuickAskOpen;
 
   @override
   void initState() {
@@ -121,6 +122,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       _onProviderReadinessChanged,
     );
     BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen =
+        BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
+          _onOpenThreadFromQuickAsk,
+        );
   }
 
   @override
@@ -172,12 +177,26 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
   }
 
-  /// The quick entry shortcut: the window is already in front; a new chat (the open one
-  /// when it has no messages yet) waits with the composer focused.
+  /// The quick entry shortcut: opens the dedicated floating Quick Ask mini-window on
+  /// desktop (fallback to focusing the main composer when unavailable).
   Future<void> _onQuickEntry() async {
+    if (await BistreQuickAskHost.showQuickAskWindow()) return;
     final ctrl = widget.controller;
     ctrl.closeSettings();
     if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
+    if (mounted) _composerFocus.requestFocus();
+  }
+
+  Future<void> _onOpenThreadFromQuickAsk(String threadId) async {
+    final ctrl = widget.controller;
+    ctrl.closeSettings();
+    if (threadId.isNotEmpty) {
+      final threads = await ctrl.gateway.listThreads();
+      if (!mounted || ctrl.disposed) return;
+      ctrl.threadStore.threads = threads;
+      final target = threads.where((t) => t.id == threadId).firstOrNull;
+      if (target != null) await ctrl.activateThread(target);
+    }
     if (mounted) _composerFocus.requestFocus();
   }
 
@@ -252,6 +271,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       _onProviderReadinessChanged,
     );
     BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
     _searchController.dispose();
