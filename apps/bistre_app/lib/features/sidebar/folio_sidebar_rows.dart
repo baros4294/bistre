@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
+import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/overlays/context_menu.dart';
@@ -19,20 +20,6 @@ import 'folio_sidebar_bulk_bar.dart';
 const Map<ShortcutActivator, Intent> _kEnterOnlyShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
 };
-
-Widget _rowActionBtn(
-  BistreUiIcon icon,
-  String label,
-  VoidCallback? onPressed, {
-  Color? color,
-}) => BistreIconButton(
-  icon: icon,
-  size: 13,
-  dimension: 24,
-  color: color,
-  semanticsLabel: label,
-  onPressed: onPressed,
-);
 
 Widget _sidebarRowFrame(
   BistreThemeData theme, {
@@ -170,17 +157,21 @@ class AssistantListTile extends StatelessWidget {
           ],
         ),
         actions: [
-          _rowActionBtn(
-            BistreUiIcon.edit,
-            aLabel(L10nKey.settingsAssistantsEditNamed),
-            onEdit,
+          BistreIconButton(
+            icon: BistreUiIcon.edit,
+            size: 13,
+            dimension: 24,
+            semanticsLabel: aLabel(L10nKey.settingsAssistantsEditNamed),
+            onPressed: onEdit,
           ),
           if (canDelete && onDelete != null)
-            _rowActionBtn(
-              BistreUiIcon.trash,
-              aLabel(L10nKey.settingsAssistantsDeleteNamed),
-              onDelete,
+            BistreIconButton(
+              icon: BistreUiIcon.trash,
+              size: 13,
+              dimension: 24,
               color: theme.inkMuted,
+              semanticsLabel: aLabel(L10nKey.settingsAssistantsDeleteNamed),
+              onPressed: onDelete,
             ),
         ],
         restBadge: isSelected
@@ -191,7 +182,7 @@ class AssistantListTile extends StatelessWidget {
   }
 }
 
-class ThreadListTile extends StatelessWidget {
+class ThreadListTile extends StatefulWidget {
   const ThreadListTile({
     super.key,
     required this.thread,
@@ -207,6 +198,9 @@ class ThreadListTile extends StatelessWidget {
     required this.onRequestDelete,
     this.onMoveToProject,
     this.onOpenInSplitView,
+    this.confirmBeforeDelete = false,
+    this.onCancelDelete,
+    this.reduceMotionOverride = false,
     this.focusNode,
     this.selectionMode = false,
     this.isChecked = false,
@@ -221,236 +215,209 @@ class ThreadListTile extends StatelessWidget {
   final String? subtitle;
   final VoidCallback onTap, onTogglePin, onRename, onRegenerateTitle;
   final VoidCallback onRequestDelete;
-  final VoidCallback? onMoveToProject, onOpenInSplitView;
+  final VoidCallback? onMoveToProject, onOpenInSplitView, onCancelDelete;
+  final bool confirmBeforeDelete, reduceMotionOverride;
   final FocusNode? focusNode;
 
   @override
+  State<ThreadListTile> createState() => _ThreadListTileState();
+}
+
+class _ThreadListTileState extends State<ThreadListTile> {
+  final FolioOverlayController _menu = FolioOverlayController();
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    String tLabel(L10nKey k) => l10n.t(k, {'title': thread.title});
+    final entries = widget.selectionMode
+        ? const <ContextMenuEntry>[]
+        : buildThreadContextMenuEntries(
+            l10n: l10n,
+            isPinned: widget.thread.isPinned,
+            onTogglePin: widget.onTogglePin,
+            onMoveToProject: widget.onMoveToProject,
+            onOpenInSplitView: widget.onOpenInSplitView,
+            onRename: widget.onRename,
+            onRegenerateTitle: widget.onRegenerateTitle,
+            onRequestDelete: widget.onRequestDelete,
+            isGeneratingTitle: widget.isGeneratingTitle,
+            isConfirmingDelete: widget.isConfirmingDelete,
+          );
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 2),
       child: ContextMenuRegion(
-        entries: selectionMode
-            ? const <ContextMenuEntry>[]
-            : buildThreadContextMenuEntries(
-                l10n: l10n,
-                isPinned: thread.isPinned,
-                onTogglePin: onTogglePin,
-                onMoveToProject: onMoveToProject,
-                onOpenInSplitView: onOpenInSplitView,
-                onRename: onRename,
-                onRegenerateTitle: onRegenerateTitle,
-                onRequestDelete: onRequestDelete,
-              ),
-        child: _sidebarRowFrame(
-          theme,
-          focusNode: focusNode,
-          isSelected: selectionMode ? isChecked : isSelected,
-          forceShowActions: isConfirmingDelete,
-          hideActions: selectionMode,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
-          semanticsLabel: thread.title,
-          onTap: onTap,
-          leading: Row(
-            children: [
-              if (selectionMode)
-                SidebarSelectionCheckbox(checked: isChecked)
-              // The single bold rubric mark (`docs/DESIGN.md` §1.1).
-              else if (isSelected)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: SizedBox(
-                    width: kRubricMarkWidth,
-                    height: 18,
-                    child: DecoratedBox(
-                      decoration: bistreBox(
-                        color: theme.accentWax,
-                        radius: BistreRadius.tiny,
+        entries: entries,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _menu.openListenable,
+          builder: (_, menuOpen, _) => _sidebarRowFrame(
+            theme,
+            focusNode: widget.focusNode,
+            isSelected: widget.selectionMode
+                ? widget.isChecked
+                : widget.isSelected,
+            forceShowActions: widget.isConfirmingDelete || menuOpen,
+            hideActions: widget.selectionMode,
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+            semanticsLabel: widget.thread.title,
+            onTap: widget.onTap,
+            leading: Row(
+              children: [
+                if (widget.selectionMode)
+                  SidebarSelectionCheckbox(checked: widget.isChecked)
+                // The single bold rubric mark (`docs/DESIGN.md` §1.1).
+                else if (widget.isSelected)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: SizedBox(
+                      width: kRubricMarkWidth,
+                      height: 18,
+                      child: DecoratedBox(
+                        decoration: bistreBox(
+                          color: theme.accentWax,
+                          radius: BistreRadius.tiny,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    OwnDirection(
-                      text: thread.title,
-                      child: InkText(
-                        thread.title,
-                        role: isSelected
-                            ? InkTextRole.labelStrong
-                            : InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        singleLine: true,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OwnDirection(
+                        text: widget.thread.title,
+                        child: InkText(
+                          widget.thread.title,
+                          role: widget.isSelected
+                              ? InkTextRole.labelStrong
+                              : InkTextRole.bodyCompact,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                        ),
                       ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
-                      InkText.caption(subtitle!, singleLine: true),
-                  ],
-                ),
-              ),
-              if (runState != ThreadRunState.idle)
-                _RunStateMark(state: runState),
-            ],
-          ),
-          actions: [
-            _rowActionBtn(
-              thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              tLabel(
-                thread.isPinned
-                    ? L10nKey.threadUnpinNamed
-                    : L10nKey.threadPinNamed,
-              ),
-              onTogglePin,
-              color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
-            ),
-            if (onMoveToProject != null)
-              _rowActionBtn(
-                BistreUiIcon.folder,
-                tLabel(L10nKey.threadMoveToProjectNamed),
-                onMoveToProject,
-                color: theme.inkMuted,
-              ),
-            _rowActionBtn(
-              BistreUiIcon.edit,
-              tLabel(L10nKey.threadRenameNamed),
-              onRename,
-            ),
-            _rowActionBtn(
-              BistreUiIcon.refresh,
-              tLabel(L10nKey.threadRegenerateTitleNamed),
-              isGeneratingTitle ? null : onRegenerateTitle,
-              color: isGeneratingTitle ? theme.accentBrass : theme.inkMuted,
-            ),
-            _rowActionBtn(
-              BistreUiIcon.trash,
-              tLabel(
-                isConfirmingDelete
-                    ? L10nKey.threadConfirmDeleteNamed
-                    : L10nKey.threadDeleteNamed,
-              ),
-              onRequestDelete,
-              color: isConfirmingDelete ? theme.statusErr : theme.inkMuted,
-            ),
-          ],
-          restBadge: thread.isPinned
-              ? Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 4),
-                  child: BistreIcon(
-                    BistreUiIcon.pinFilled,
-                    size: 12,
-                    color: theme.accentBrass.withValues(alpha: 0.78),
+                      if (widget.subtitle case final sub? when sub.isNotEmpty)
+                        InkText.caption(sub, singleLine: true),
+                    ],
                   ),
-                )
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
-class QuietSidebarAction extends StatelessWidget {
-  const QuietSidebarAction({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.selected = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      selected: selected,
-      semanticsLabel: label,
-      excludeSemantics: true,
-      onTap: onTap,
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.control,
-        ),
-        child: Padding(
-          padding: BistreSpacing.xy(10, 8),
-          child: Row(
-            children: [
-              BistreIcon(
-                icon,
-                size: 15,
-                color: selected ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: InkText.compact(
-                  label,
-                  color: theme.inkPrimary,
-                  singleLine: true,
                 ),
+                if (widget.runState != ThreadRunState.idle)
+                  _runStateMark(theme, l10n, widget.runState),
+              ],
+            ),
+            actions: [
+              BistreOverflowMenuButton(
+                controller: _menu,
+                semanticsLabel: l10n.t(L10nKey.shellHeaderChatActions),
+                idleColor: theme.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                onDismiss: widget.onCancelDelete,
+                menuBuilder: (_, close) => contextMenuEntryList(entries, (e) {
+                  if (e.destructive) BistreHaptics.destructive();
+                  if (!e.destructive ||
+                      !widget.confirmBeforeDelete ||
+                      widget.isConfirmingDelete) {
+                    close(immediate: true);
+                  }
+                  e.onSelected!();
+                }, autofocusFirst: true),
               ),
             ],
+            restBadge: widget.thread.isPinned
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 4),
+                    child: BistreIcon(
+                      BistreUiIcon.pinFilled,
+                      size: 12,
+                      color: theme.accentBrass.withValues(alpha: 0.78),
+                    ),
+                  )
+                : null,
           ),
         ),
       ),
     );
   }
 }
+
+Widget quietSidebarAction(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  required VoidCallback onTap,
+  bool selected = false,
+}) => BistreInteractive(
+  selected: selected,
+  semanticsLabel: label,
+  excludeSemantics: true,
+  onTap: onTap,
+  builder: (_, hovered, _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      borderRadius: BistreRadius.control,
+    ),
+    child: Padding(
+      padding: BistreSpacing.xy(10, 8),
+      child: Row(
+        children: [
+          BistreIcon(
+            icon,
+            size: 15,
+            color: selected ? theme.accentBrass : theme.inkSecondary,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: InkText.compact(
+              label,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
 
 /// The sidebar's run mark: a distinct geometric glyph and spoken label saying whether the
 /// chat is replying, waiting for an approval, has a new reply, or stopped with a problem.
-class _RunStateMark extends StatelessWidget {
-  const _RunStateMark({required this.state});
-
-  final ThreadRunState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final (shape, color, label) = switch (state) {
-      ThreadRunState.running => (
-        BistreStatusShape.ring,
-        theme.accentBrass,
-        l10n.t(L10nKey.sidebarRunRunning),
-      ),
-      ThreadRunState.awaitingApproval => (
-        BistreStatusShape.triangle,
-        theme.statusWarn,
-        l10n.t(L10nKey.sidebarRunAwaiting),
-      ),
-      ThreadRunState.doneUnread => (
-        BistreStatusShape.dot,
-        theme.accentWax,
-        l10n.t(L10nKey.sidebarRunDoneUnread),
-      ),
-      ThreadRunState.failed => (
-        BistreStatusShape.cross,
-        theme.statusErr,
-        l10n.t(L10nKey.sidebarRunFailed),
-      ),
-      ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, ''),
-    };
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-      child: BistreStatusMark(
-        shape: shape,
-        color: color,
-        size: 9,
-        semanticsLabel: label,
-      ),
-    );
-  }
+Widget _runStateMark(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  ThreadRunState state,
+) {
+  final (shape, color, key) = switch (state) {
+    ThreadRunState.running => (
+      BistreStatusShape.ring,
+      theme.accentBrass,
+      L10nKey.sidebarRunRunning,
+    ),
+    ThreadRunState.awaitingApproval => (
+      BistreStatusShape.triangle,
+      theme.statusWarn,
+      L10nKey.sidebarRunAwaiting,
+    ),
+    ThreadRunState.doneUnread => (
+      BistreStatusShape.dot,
+      theme.accentWax,
+      L10nKey.sidebarRunDoneUnread,
+    ),
+    ThreadRunState.failed => (
+      BistreStatusShape.cross,
+      theme.statusErr,
+      L10nKey.sidebarRunFailed,
+    ),
+    ThreadRunState.idle => (BistreStatusShape.dot, theme.inkMuted, null),
+  };
+  return Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
+    child: BistreStatusMark(
+      shape: shape,
+      color: color,
+      size: 9,
+      semanticsLabel: key == null ? '' : l10n.t(key),
+    ),
+  );
 }
 
 /// The assistant under a chat's title, only when it is not the default one (a subtitle that

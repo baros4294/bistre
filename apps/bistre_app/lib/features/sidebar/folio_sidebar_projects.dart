@@ -42,25 +42,6 @@ final class ChatListProject extends ChatListEntry {
   final bool isCollapsed;
 }
 
-sealed class PinnedSidebarEntry {
-  const PinnedSidebarEntry();
-}
-
-final class PinnedSidebarHeader extends PinnedSidebarEntry {
-  const PinnedSidebarHeader({required this.isReplies, required this.isFirst});
-  final bool isReplies, isFirst;
-}
-
-final class PinnedSidebarThread extends PinnedSidebarEntry {
-  const PinnedSidebarThread(this.thread);
-  final EngineThread thread;
-}
-
-final class PinnedSidebarNode extends PinnedSidebarEntry {
-  const PinnedSidebarNode(this.node);
-  final EngineNode node;
-}
-
 /// The Chats tab's project groups: a `Projects` caption with New project, then each project
 /// with its chats. With a filter on, the caption goes and so does a project none of whose
 /// chats match.
@@ -101,19 +82,12 @@ final class SidebarChatEntriesCache {
   Object? _sig;
   List<ChatListEntry> _entries = const [];
 
+  static Object _threadSig(EngineThread t) =>
+      (t.id, t.workspaceId, t.isPinned, t.updatedAtMs);
+
   static Object _threadsHead(List<EngineThread> threads) => threads.isEmpty
       ? 0
-      : (
-          threads.length,
-          threads.first.id,
-          threads.first.workspaceId,
-          threads.first.isPinned,
-          threads.first.updatedAtMs,
-          threads.last.id,
-          threads.last.workspaceId,
-          threads.last.isPinned,
-          threads.last.updatedAtMs,
-        );
+      : (threads.length, _threadSig(threads.first), _threadSig(threads.last));
 
   List<ChatListEntry> resolve({
     required FolioController ctrl,
@@ -221,7 +195,9 @@ class ProjectHeaderRow extends StatelessWidget {
 
   final EngineProject project;
   final bool isCollapsed;
-  final VoidCallback onToggle, onNewChat, onEdit;
+  final VoidCallback onToggle;
+  final VoidCallback onNewChat;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {

@@ -269,13 +269,16 @@ void main() {
         final missing = <String>[];
         for (final entry in kSettingsSearchRegistry) {
           if (!entry.platform.isVisibleOnCurrentPlatform) continue;
-          s.controller.openSettingsAt(
-            entry.tab,
-            sectionKey: entry.sectionKey,
-            anchorKey: entry.anchorKey,
-            disclosureId: entry.disclosureId,
-          );
-          await t.pumpAndSettle();
+          if (s.controller.settingsTab != entry.tab ||
+              _anchorFinder(entry.anchorKey).evaluate().isEmpty) {
+            s.controller.openSettingsAt(
+              entry.tab,
+              sectionKey: entry.sectionKey,
+              anchorKey: entry.anchorKey,
+              disclosureId: entry.disclosureId,
+            );
+            await t.pumpAndSettle();
+          }
           if (_anchorFinder(entry.anchorKey).evaluate().isEmpty) {
             missing.add('${entry.tab.name}:${entry.anchorKey}');
           }

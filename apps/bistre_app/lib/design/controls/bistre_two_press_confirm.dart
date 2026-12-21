@@ -165,7 +165,7 @@ class _BistreTwoPressConfirmButtonState
     final onPressed = widget.enabled ? _handlePress : null;
     final trigger = !_armed && widget.idleLabel == null
         ? BistreIconButton(
-            icon: widget.icon!,
+            icon: widget.icon,
             size: widget.iconSize,
             dimension: widget.dimension,
             semanticsLabel: widget.semanticsLabel ?? widget.confirmLabel,
