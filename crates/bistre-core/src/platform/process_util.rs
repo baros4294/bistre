@@ -43,19 +43,22 @@ const SCRUBBED_ENV_VARS_ARRAY: [&str; 1 + bistre_crypto::env_scrub::SCRUBBED_EXA
 /// Environment variables never inherited by tool, hook, MCP, or subagent children.
 pub const SCRUBBED_ENV_VARS: &[&str] = &SCRUBBED_ENV_VARS_ARRAY;
 
+fn should_scrub_child_env_key(key: &OsStr) -> bool {
+    let upper = key.to_string_lossy().to_ascii_uppercase();
+    upper.starts_with("BISTRE_")
+        || upper.ends_with("_PASSPHRASE")
+        || bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES
+            .iter()
+            .any(|s| upper.ends_with(s))
+}
+
 /// Removes sensitive Bistre, provider, cloud, and dynamic-linker variables from `cmd`.
 pub(crate) fn scrub_child_env(cmd: &mut Command) {
     for var in SCRUBBED_ENV_VARS {
         cmd.env_remove(var);
     }
     for (k, _) in std::env::vars_os() {
-        let upper = k.to_string_lossy().to_ascii_uppercase();
-        if upper.starts_with("BISTRE_")
-            || upper.ends_with("_PASSPHRASE")
-            || bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES
-                .iter()
-                .any(|s| upper.ends_with(s))
-        {
+        if should_scrub_child_env_key(&k) {
             cmd.env_remove(&k);
         }
     }
@@ -608,202 +611,5 @@ pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scrubbed_env_vars_composes_passphrase_with_canonical_crypto_list() {
-        assert_eq!(
-            SCRUBBED_ENV_VARS.len(),
-            1 + bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS.len()
-        );
-        assert_eq!(SCRUBBED_ENV_VARS.first(), Some(&"BISTRE_VAULT_PASSPHRASE"));
-        assert_eq!(
-            SCRUBBED_ENV_VARS.get(1..),
-            Some(bistre_crypto::env_scrub::SCRUBBED_EXACT_ENV_VARS)
-        );
-    }
-
-    #[test]
-    fn clixml_error_stream_decodes_to_plain_text() {
-        let raw = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Get-Item : Cannot find path_x000D__x000A_</S><S S=\"Error\">&lt;x&gt; &amp; y_x000D__x000A_</S></Objs>";
-        assert_eq!(decode_clixml(raw), "Get-Item : Cannot find path\n<x> & y");
-        assert_eq!(decode_clixml("plain error\n"), "plain error\n");
-    }
-
-    #[test]
-    fn blocked_open_paths_reject_dangerous_extensions_and_ads() {
-        assert!(is_blocked_open_path("C:/Users/me/Downloads/setup.EXE"));
-        assert!(is_blocked_open_path("notes/run.ps1"));
-        assert!(is_blocked_open_path("notes/run.py"));
-        assert!(is_blocked_open_path("notes/installer.msix"));
-        assert!(is_blocked_open_path("notes/disk.iso"));
-        assert!(is_blocked_open_path("notes/image.vhdx"));
-        assert!(is_blocked_open_path("notes/page.HTML "));
-        assert!(is_blocked_open_path("notes/sheet.xlsm."));
-        assert!(is_blocked_open_path("notes/script.bash"));
-        assert!(is_blocked_open_path("notes/safe.txt::$DATA"));
-        assert!(is_blocked_open_path(r"\\attacker\share\doc.pdf"));
-        assert!(!is_blocked_open_path("C:/Users/me/Documents"));
-        assert!(!is_blocked_open_path("report.pdf"));
-        assert_eq!(BLOCKED_OPEN_EXTENSIONS.len(), 49);
-    }
-
-    #[test]
-    fn validate_web_link_accepts_http_and_rejects_dangerous_schemes() {
-        assert!(validate_web_link("https://example.com/a").is_ok());
-        assert!(validate_web_link(" HTTP://example.com ").is_ok());
-        assert!(validate_web_link("file:///etc/passwd").is_err());
-        assert!(validate_web_link("javascript:alert(1)").is_err());
-        assert!(validate_web_link("ms-settings:privacy").is_err());
-        assert!(validate_web_link("https://user:pass@example.com").is_err());
-        assert!(validate_web_link("https://user@example.com").is_err());
-        assert!(validate_web_link("example.com").is_err());
-    }
-
-    /// A running command's output reaches the progress channel while it runs, not only
-    /// when it ends.
-    #[tokio::test]
-    async fn output_arrives_while_the_command_still_runs() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let dir = tempfile::tempdir()?;
-        let shell = preferred_shell();
-        let script = match shell {
-            ShellKind::Pwsh | ShellKind::PowerShell => {
-                "Write-Output first; Start-Sleep -Seconds 2; Write-Output second"
-            }
-            ShellKind::Cmd => "echo first && ping -n 3 127.0.0.1 > NUL && echo second",
-            ShellKind::Sh => "echo first; sleep 2; echo second",
-        };
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
-        let run = run_bounded_with_progress(
-            shell_command(shell, script, dir.path()),
-            Duration::from_secs(30),
-            Some(tx),
-        );
-        let watch = async {
-            let mut first_seen = None;
-            while let Some(chunk) = rx.recv().await {
-                if first_seen.is_none() && String::from_utf8_lossy(&chunk).contains("first") {
-                    first_seen = Some(std::time::Instant::now());
-                }
-            }
-            first_seen
-        };
-        let (out, first_seen) = tokio::join!(run, watch);
-        let finished = std::time::Instant::now();
-        let out = out?;
-        assert!(String::from_utf8_lossy(&out.stdout).contains("second"));
-        let first_seen = first_seen.ok_or("no progress arrived")?;
-        assert!(
-            finished.duration_since(first_seen) >= Duration::from_millis(800),
-            "the first line arrived only at the end"
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn bounded_run_captures_output_and_kills_on_timeout()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let shell = preferred_shell();
-        let cmd = shell_command(shell, "echo bistre", dir.path());
-        let out = run_bounded(cmd, Duration::from_secs(30)).await?;
-        assert!(String::from_utf8_lossy(&out.stdout).contains("bistre"));
-
-        let sleeper = match shell {
-            ShellKind::Pwsh | ShellKind::PowerShell => "Start-Sleep -Seconds 30",
-            ShellKind::Cmd => "ping -n 30 127.0.0.1 > NUL",
-            ShellKind::Sh => "sleep 30",
-        };
-        let started = std::time::Instant::now();
-        let cmd = shell_command(shell, sleeper, dir.path());
-        assert!(run_bounded(cmd, Duration::from_millis(300)).await.is_err());
-        assert!(started.elapsed() < Duration::from_secs(15));
-        Ok(())
-    }
-
-    #[test]
-    fn windows_app_exec_alias_detection_rejects_store_shims() {
-        assert!(is_windows_app_exec_alias(Path::new(
-            r"C:\Users\alice\AppData\Local\Microsoft\WindowsApps\pwsh.exe"
-        )));
-        assert!(is_windows_app_exec_alias(Path::new(
-            r"C:\Program Files\WindowsApps\Microsoft.PowerShell_7.7.0.0_x64__8wekyb3d8bbwe\pwsh.exe"
-        )));
-        assert!(!is_windows_app_exec_alias(Path::new(
-            r"C:\Program Files\PowerShell\7\pwsh.exe"
-        )));
-    }
-
-    #[test]
-    fn shell_kind_metadata_matches_powershell_and_display_names() {
-        assert_eq!(ShellKind::Pwsh.display_name(), "pwsh");
-        assert_eq!(ShellKind::PowerShell.display_name(), "powershell");
-        assert_eq!(ShellKind::Cmd.display_name(), "cmd");
-        assert_eq!(ShellKind::Sh.display_name(), "sh");
-        assert!(ShellKind::Pwsh.is_powershell());
-        assert!(ShellKind::PowerShell.is_powershell());
-        assert!(!ShellKind::Cmd.is_powershell());
-        assert!(!ShellKind::Sh.is_powershell());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn preferred_shell_on_windows_prefers_containable_powershell_over_cmd() {
-        let shell = preferred_shell();
-        assert!(
-            shell.is_powershell(),
-            "Windows should select containable pwsh or powershell over cmd, got {shell:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let scratch = tempfile::tempdir()?;
-        let marker = scratch.path().join("leaked.txt");
-        let shell = preferred_shell();
-        // The shell starts a grandchild that writes the marker ~3 s later unless the tree dies.
-        let script = match shell {
-            ShellKind::Pwsh | ShellKind::PowerShell => format!(
-                "cmd /C \"ping -n 4 127.0.0.1 >NUL & echo leaked> {}\"",
-                marker.display()
-            ),
-            ShellKind::Cmd => format!(
-                "cmd /C ping -n 4 127.0.0.1 ^>NUL ^& echo leaked^> {}",
-                marker.display()
-            ),
-            ShellKind::Sh => format!("sh -c 'sleep 3; echo leaked > {}'", marker.display()),
-        };
-        let timed_out = run_bounded(
-            shell_command(shell, &script, scratch.path()),
-            Duration::from_millis(1500),
-        )
-        .await;
-        assert!(timed_out.is_err());
-        tokio::time::sleep(Duration::from_secs(4)).await;
-        assert!(
-            std::fs::symlink_metadata(&marker).is_err(),
-            "a grandchild outlived the timed-out shell"
-        );
-        Ok(())
-    }
-
-    #[cfg(windows)]
-    #[tokio::test]
-    async fn spawned_children_join_the_kill_on_close_job() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let dir = tempfile::tempdir()?;
-        let mut cmd = shell_command(preferred_shell(), "ping -n 30 127.0.0.1 > NUL", dir.path());
-        let spawned = spawn_contained(&mut cmd);
-        assert!(spawned.is_ok());
-        if let Ok((mut child, containment)) = spawned {
-            let in_job = containment.holds(&child);
-            assert!(containment.kill_tree());
-            assert!(child.wait().await.is_ok());
-            assert!(in_job);
-        }
-        Ok(())
-    }
-}
+#[path = "process_util_tests.rs"]
+mod tests;
