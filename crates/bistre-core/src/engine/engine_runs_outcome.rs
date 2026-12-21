@@ -281,13 +281,15 @@ impl DurableRun<'_> {
             dialect: self.provider.dialect,
             is_openrouter: bistre_protocol::dialect::is_openrouter_base(&self.provider.base_url),
             store_enabled: step.store_enabled,
-            background_long_decode: false,
+            background_long_decode: step.prov_adv.background_long_decode,
             acc: combined,
             reason,
             auto_continue_count: self.auto_continue_count,
             max_auto_continuations: MAX_AUTO_CONTINUATIONS,
             short_retry_count: self.short_retry_count,
-            remaining_context_tokens: step.ctx_window,
+            remaining_context_tokens: step
+                .ctx_window
+                .map(|win| win.saturating_sub(step.estimated_input_tokens)),
             can_use_server_chain: step.prov_adv.use_stateful_chaining
                 && !self.disable_chain_next_step,
             server_id: combined.provider_response_id.as_deref(),
