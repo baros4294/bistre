@@ -621,14 +621,17 @@ void main() {
           of: row,
           matching: find.text(title),
         );
-        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+        final titleSlot = find
+            .ancestor(of: titleFinder, matching: find.byType(Column))
+            .first;
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
 
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer(location: Offset.zero);
         await mouse.moveTo(tester.getCenter(row));
         await tester.pumpAndSettle();
-        expect(tester.getSize(titleFinder).width, greaterThanOrEqualTo(180));
+        expect(tester.getSize(titleSlot).width, greaterThanOrEqualTo(180));
       });
     },
   );
