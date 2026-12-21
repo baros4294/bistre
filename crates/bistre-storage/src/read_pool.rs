@@ -210,7 +210,7 @@ impl Drop for PooledReader {
         let conn = self.conn.take();
         let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            let keep = state.quiescing == 0 && state.idle.len() < MAX_READ_POOL_SIZE;
+            let keep = state.quiescing == 0 && state.idle.len() != MAX_READ_POOL_SIZE;
             if keep {
                 if let Some(c) = conn {
                     state.idle.push(c);

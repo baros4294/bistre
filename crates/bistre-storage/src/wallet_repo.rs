@@ -15,14 +15,14 @@ struct OpenReservationRow {
     created_at_ms: i64,
 }
 
-struct CommittedMetaSpend {
+pub(crate) struct CommittedMetaSpend {
     request_id: String,
     cost_micros: i64,
     input_tokens: i64,
     output_tokens: i64,
 }
 
-fn extract_committed_meta_spend(
+pub(crate) fn extract_committed_meta_spend(
     meta_json: &str,
     expected_provider: &str,
     expected_model: &str,
