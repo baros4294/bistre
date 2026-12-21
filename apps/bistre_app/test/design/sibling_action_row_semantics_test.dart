@@ -157,9 +157,7 @@ void main() {
         _assertNoNestedButtons(asstNode);
 
         final threadLabels = _collectSemanticsLabels(threadNode);
-        expect(threadLabels, contains(l10n.t(L10nKey.threadPin)));
-        expect(threadLabels, contains(l10n.t(L10nKey.threadRename)));
-        expect(threadLabels, contains(l10n.t(L10nKey.threadDelete)));
+        expect(threadLabels, contains(l10n.t(L10nKey.shellHeaderChatActions)));
 
         final asstLabels = _collectSemanticsLabels(asstNode);
         expect(
@@ -184,7 +182,9 @@ void main() {
           tester,
           find.descendant(
             of: find.byType(ThreadListTile),
-            matching: iconButtonByLabel(l10n.t(L10nKey.threadRename)),
+            matching: find.bySemanticsLabel(
+              l10n.t(L10nKey.shellHeaderChatActions),
+            ),
           ),
         );
         await tester.pumpAndSettle();

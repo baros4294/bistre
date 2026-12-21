@@ -149,8 +149,10 @@ void main() {
       );
       await hoverAndClickThreadDelete(t, mouse, s, 'Squares');
       expect(find.text('Squares'), findsWidgets);
-      final cDel = iconButtonByLabel(s.t(L10nKey.threadConfirmDelete));
+      final cDel = find.text(s.t(L10nKey.threadConfirmDelete));
       expect(cDel, findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
       final s2 = await pumpRichPrefsChat(
         t,
         const UiDisplayPrefs(),

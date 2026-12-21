@@ -434,20 +434,13 @@ void main() {
             of: find.text('Trip notes'),
             matching: find.byType(ThreadListTile),
           );
-          expect(
-            find.descendant(
-              of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadRename)),
+          final overflowBtn = find.descendant(
+            of: selectedRow,
+            matching: find.bySemanticsLabel(
+              desk.t(L10nKey.shellHeaderChatActions),
             ),
-            findsOneWidget,
           );
-          expect(
-            find.descendant(
-              of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadDelete)),
-            ),
-            findsOneWidget,
-          );
+          expect(overflowBtn, findsOneWidget);
           expect(
             tester
                 .widget<RestAccessibleActions>(
@@ -459,6 +452,12 @@ void main() {
                 .visible,
             isTrue,
           );
+          await tester.tap(overflowBtn);
+          await tester.pumpAndSettle();
+          expect(find.text(desk.t(L10nKey.threadRename)), findsOneWidget);
+          expect(find.text(desk.t(L10nKey.threadDelete)), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
 
           desk.controller.addAttachment(
             const ComposerAttachment(

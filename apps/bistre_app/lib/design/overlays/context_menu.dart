@@ -25,7 +25,7 @@ class ContextMenuEntry {
 
   final String label;
   final BistreUiIcon icon;
-  final VoidCallback onSelected;
+  final VoidCallback? onSelected;
   final bool destructive;
 }
 
@@ -138,12 +138,14 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 
   void _chooseEntry(ContextMenuEntry entry) {
+    final action = entry.onSelected;
+    if (action == null) return;
     if (entry.destructive) BistreHaptics.destructive();
     AnchoredPopoverRegistry.unregister(_dismiss);
     final prev = _returnFocus;
     _returnFocus = null;
     _menu.hideNow();
-    entry.onSelected();
+    action();
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
 
@@ -190,21 +192,10 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
                   borderRadius: 10,
                   boxShadow: theme.floatingShadow,
                   child: ScrollEdgeFade(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final (i, e) in widget.entries.indexed)
-                            ContextMenuRow(
-                              icon: e.icon,
-                              label: e.label,
-                              destructive: e.destructive,
-                              autofocus: _openedByKeyboard && i == 0,
-                              onSelected: () => _chooseEntry(e),
-                            ),
-                        ],
-                      ),
+                    child: contextMenuEntryList(
+                      widget.entries,
+                      _chooseEntry,
+                      autofocusFirst: _openedByKeyboard,
                     ),
                   ),
                 ),
@@ -362,6 +353,125 @@ class ContextMenuRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Builds a scrollable column of [ContextMenuRow] items from [ContextMenuEntry] records.
+Widget contextMenuEntryList(
+  List<ContextMenuEntry> entries,
+  ValueChanged<ContextMenuEntry> onSelect, {
+  bool autofocusFirst = false,
+}) {
+  var autofocused = false;
+  return SingleChildScrollView(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final e in entries)
+          ContextMenuRow(
+            icon: e.icon,
+            label: e.label,
+            destructive: e.destructive,
+            autofocus:
+                autofocusFirst &&
+                !autofocused &&
+                e.onSelected != null &&
+                (autofocused = true),
+            onSelected: e.onSelected == null ? null : () => onSelect(e),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Three-dot trigger opening a [BistreAnchoredPopover] with keyboard focus restoration.
+class BistreOverflowMenuButton extends StatefulWidget {
+  const BistreOverflowMenuButton({
+    super.key,
+    required this.semanticsLabel,
+    required this.menuBuilder,
+    this.tooltip,
+    this.dimension = 24,
+    this.preferredWidth = 224,
+    this.idleColor,
+    this.reduceMotionOverride = false,
+    this.controller,
+    this.onDismiss,
+  });
+
+  final String semanticsLabel;
+  final Widget Function(
+    BuildContext context,
+    void Function({bool immediate}) close,
+  )
+  menuBuilder;
+  final String? tooltip;
+  final double dimension;
+  final double preferredWidth;
+  final Color? idleColor;
+  final bool reduceMotionOverride;
+  final FolioOverlayController? controller;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<BistreOverflowMenuButton> createState() =>
+      _BistreOverflowMenuButtonState();
+}
+
+class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
+  FolioOverlayController? _ownCtrl;
+  final LayerLink _link = LayerLink();
+
+  FolioOverlayController get _ctrl =>
+      widget.controller ?? (_ownCtrl ??= FolioOverlayController());
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = iconScaleOf(context);
+    final large = widget.dimension >= 30;
+    return anchoredPopoverTrigger(
+      controller: _ctrl,
+      link: _link,
+      overlayBuilder: (ctx) => BistreAnchoredPopover(
+        anchorContext: context,
+        link: _link,
+        onDismiss: () {
+          widget.onDismiss?.call();
+          _ctrl.hide();
+        },
+        preferredWidth: widget.preferredWidth,
+        alignStart: false,
+        preferBelow: true,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        padding: const EdgeInsetsDirectional.all(6),
+        child: widget.menuBuilder(
+          ctx,
+          ({bool immediate = false}) =>
+              immediate ? _ctrl.hideNow() : _ctrl.hide(),
+        ),
+      ),
+      builder: (_, open) => BistreIconButton(
+        semanticsLabel: widget.semanticsLabel,
+        tooltip: widget.tooltip,
+        dimension: widget.dimension,
+        color: open ? null : widget.idleColor,
+        active: open,
+        expanded: open,
+        onPressed: _ctrl.toggle,
+        iconBuilder: (fg) {
+          final dot = DecoratedBox(
+            decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+            child: SizedBox.square(dimension: (large ? 2.4 : 2.2) * scale),
+          );
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: (large ? 2.6 : 2.2) * scale,
+            children: [dot, dot, dot],
+          );
+        },
       ),
     );
   }

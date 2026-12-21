@@ -8,6 +8,7 @@ import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -16,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'settings_fixtures.dart';
 import 'shell_harness.dart';
 import 'studio_fixtures.dart';
-import 'test_helpers.dart';
 
 /// All 9 appearance preset keys verified in Appearance settings.
 const kAllAppearancePresetKeys = <L10nKey>[
@@ -83,7 +83,7 @@ Future<TestGesture> createHoverMouse(WidgetTester t) async {
   return mouse;
 }
 
-/// Hovers a sidebar thread row named [title] and clicks its delete icon button.
+/// Hovers a sidebar thread row named [title], opens its overflow menu, and clicks Delete.
 Future<void> hoverAndClickThreadDelete(
   WidgetTester t,
   TestGesture mouse,
@@ -92,14 +92,22 @@ Future<void> hoverAndClickThreadDelete(
 ) async {
   await mouse.moveTo(Offset.zero);
   await t.pump();
-  final row = find.descendant(
+  final label = find.descendant(
     of: find.byType(FolioSidebar),
     matching: find.text(title),
   );
-  await mouse.moveTo(t.getCenter(row));
+  await mouse.moveTo(t.getCenter(label));
   await t.pump(const Duration(milliseconds: 200));
-  await t.tap(iconButtonByLabel(s.t(L10nKey.threadDelete)));
-  await t.pump();
+  final tile = find.ancestor(of: label, matching: find.byType(ThreadListTile));
+  await t.tap(
+    find.descendant(
+      of: tile,
+      matching: find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions)),
+    ),
+  );
+  await t.pumpAndSettle();
+  await t.tap(find.text(s.t(L10nKey.threadDelete)));
+  await t.pumpAndSettle();
 }
 
 /// Writes a 1x1 PNG into a temp directory registered for tear-down cleanup.

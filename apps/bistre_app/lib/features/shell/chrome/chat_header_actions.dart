@@ -2,11 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/context_menu.dart';
-import '../../../design/overlays/hover_hint.dart';
-import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -29,7 +25,7 @@ String formatHeaderTooltip(
       });
 
 /// Adaptive trailing action cluster for the chat header (wide buttons + overflow menu).
-class ChatHeaderActions extends StatefulWidget {
+class ChatHeaderActions extends StatelessWidget {
   const ChatHeaderActions({
     super.key,
     required this.controller,
@@ -46,26 +42,6 @@ class ChatHeaderActions extends StatefulWidget {
   final bool sidebarOpen;
   final bool stacked;
   final VoidCallback onToggleSearch;
-
-  @override
-  State<ChatHeaderActions> createState() => _ChatHeaderActionsState();
-}
-
-class _ChatHeaderActionsState extends State<ChatHeaderActions> {
-  final FolioOverlayController _menuCtrl = FolioOverlayController();
-  final LayerLink _menuLink = LayerLink();
-  final GlobalKey _menuKey = GlobalKey();
-  bool _menuOpen = false;
-
-  void _setMenuOpen(bool open) {
-    if (_menuOpen != open && mounted) setState(() => _menuOpen = open);
-    open ? _menuCtrl.show() : _menuCtrl.hide();
-  }
-
-  void _runMenuAction(VoidCallback action) {
-    _setMenuOpen(false);
-    action();
-  }
 
   Widget _btn(
     BistreLocalizationController l10n,
@@ -88,7 +64,11 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
     );
   }
 
-  Widget _buildMenuList(BuildContext context, FolioController ctrl) {
+  Widget _buildMenuList(
+    BuildContext context,
+    FolioController ctrl,
+    void Function({bool immediate}) close,
+  ) {
     final l10n = BistreLocalizations.of(context);
     final thread = ctrl.activeThread;
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
@@ -113,7 +93,12 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           : '',
       active: active,
       autofocus: autofocus,
-      onSelected: action == null ? null : () => _runMenuAction(action),
+      onSelected: action == null
+          ? null
+          : () {
+              close();
+              action();
+            },
     );
     return SingleChildScrollView(
       child: Column(
@@ -123,7 +108,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           row(
             BistreUiIcon.search,
             L10nKey.shellHeaderSearchMessages,
-            widget.onToggleSearch,
+            onToggleSearch,
             shortcutId: 'search',
             active: ctrl.searchPanelOpen,
             autofocus: true,
@@ -166,81 +151,19 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
   }
 
   Widget _buildOverflowTrigger(
-    BuildContext context,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final theme = BistreTheme.of(context);
-    final scale = iconScaleOf(context);
     final label = l10n.t(L10nKey.shellHeaderChatActions);
-    final tooltip = formatHeaderTooltip(
-      l10n,
-      label,
-      ctrl.shortcutFor('palette'),
-    );
-    return FolioOverlay(
-      controller: _menuCtrl,
-      overlayBuilder: (ctx) => BistreAnchoredPopover(
-        anchorContext: _menuKey.currentContext ?? ctx,
-        link: _menuLink,
-        onDismiss: () => _setMenuOpen(false),
-        preferredWidth: textScaledWidth(ctx, 268),
-        alignStart: false,
-        preferBelow: true,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        padding: const EdgeInsetsDirectional.all(6),
-        child: ListenableBuilder(
-          listenable: ctrl,
-          builder: (c, _) => _buildMenuList(c, ctrl),
-        ),
-      ),
-      child: CompositedTransformTarget(
-        key: _menuKey,
-        link: _menuLink,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
-          child: SizedBox.square(
-            dimension: 34 * scale,
-            child: HoverHint(
-              message: tooltip,
-              child: PressFeedback(
-                child: BistreInteractive(
-                  semanticsLabel: label,
-                  excludeSemantics: true,
-                  onTap: () => _setMenuOpen(!_menuCtrl.isShowing),
-                  builder: (_, hovered, focused) {
-                    final fg = _menuOpen
-                        ? theme.accentBrass
-                        : (hovered ? theme.inkPrimary : theme.inkSecondary);
-                    final dot = DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: fg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: SizedBox.square(dimension: 2.4 * scale),
-                    );
-                    return EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: _menuOpen || hovered ? theme.hoverTint : null,
-                        borderRadius: BistreRadius.control,
-                        border: focused
-                            ? Border.all(color: theme.accentBrass, width: 1.6)
-                            : null,
-                      ),
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 2.6 * scale,
-                          children: [dot, dot, dot],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
+    return BistreOverflowMenuButton(
+      semanticsLabel: label,
+      tooltip: formatHeaderTooltip(l10n, label, ctrl.shortcutFor('palette')),
+      dimension: 34,
+      preferredWidth: 268,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      menuBuilder: (_, close) => ListenableBuilder(
+        listenable: ctrl,
+        builder: (c, _) => _buildMenuList(c, ctrl, close),
       ),
     );
   }
@@ -248,11 +171,11 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final ctrl = controller;
     final tabs = ctrl.openTabs.length;
     final bg = ctrl.backgroundStreamingCount;
     final items = <Widget>[
-      if (!widget.isWide && (tabs > 1 || bg > 0)) ...[
+      if (!isWide && (tabs > 1 || bg > 0)) ...[
         CompactTabBadge(
           count: tabs,
           backgroundStreaming: bg > 0,
@@ -262,7 +185,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
         ),
         const SizedBox(width: 4),
       ],
-      if (!widget.isWide || !widget.sidebarOpen)
+      if (!isWide || !sidebarOpen)
         _btn(
           l10n,
           ctrl,
@@ -271,13 +194,13 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           () => unawaited(ctrl.createNewFolio()),
           shortcutId: 'new_chat',
         ),
-      if (widget.isWide) ...[
+      if (isWide) ...[
         _btn(
           l10n,
           ctrl,
           BistreUiIcon.search,
           L10nKey.shellHeaderSearchMessages,
-          widget.onToggleSearch,
+          onToggleSearch,
           active: ctrl.searchPanelOpen,
           shortcutId: 'search',
         ),
@@ -289,7 +212,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           ctrl.toggleInspector,
           active: ctrl.inspectorOpen,
         ),
-        if (widget.canDockInspector)
+        if (canDockInspector)
           _btn(
             l10n,
             ctrl,
@@ -307,8 +230,8 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           active: ctrl.studioPaneOpen,
         ),
       ],
-      _buildOverflowTrigger(context, l10n, ctrl),
-      if (widget.isWide && !widget.sidebarOpen)
+      _buildOverflowTrigger(l10n, ctrl),
+      if (isWide && !sidebarOpen)
         _btn(
           l10n,
           ctrl,
@@ -318,7 +241,7 @@ class _ChatHeaderActionsState extends State<ChatHeaderActions> {
           shortcutId: 'settings',
         ),
     ];
-    return widget.stacked
+    return stacked
         ? Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
