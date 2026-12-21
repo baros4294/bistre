@@ -373,15 +373,8 @@ void main() {
       expect(find.byType(DailySpendStrip), findsOneWidget);
       expect(find.textContaining('2026-01-01'), findsOneWidget);
 
-      await tester.tap(_k('spend_export_csv'));
-      await tester.pump();
-      await tester.runAsync(() => File(csvPath).readAsString());
-      await tester.pumpAndSettle();
-
-      await tester.tap(_k('spend_export_json'));
-      await tester.pump();
-      await tester.runAsync(() => File(jsonPath).readAsString());
-      await tester.pumpAndSettle();
+      await _exportAndWait(tester, ctrl, 'spend_export_csv');
+      await _exportAndWait(tester, ctrl, 'spend_export_json');
 
       expect(requestedFormats, const <String>['csv', 'json']);
       expect(File(csvPath).readAsStringSync(), 'id,cost_micros\n1,6500\n');
@@ -568,6 +561,24 @@ const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
 
 Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _exportAndWait(
+  WidgetTester tester,
+  FolioController ctrl,
+  String keyName,
+) async {
+  final prevId = ctrl.toast.value?.id;
+  await tester.tap(_k(keyName));
+  for (var i = 0; i < 200; i++) {
+    await tester.pump();
+    final msg = ctrl.toast.value;
+    if (msg != null && msg.id != prevId && msg.key == L10nKey.toastExported) {
+      break;
+    }
+    await tester.runAsync(() => Future<void>(() {}));
+  }
   await tester.pumpAndSettle();
 }
 

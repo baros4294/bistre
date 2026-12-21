@@ -163,11 +163,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             showSubCent: true,
             isolateLtr: l10n.textDirection == TextDirection.rtl,
           );
-    final labelParts = <String>[
-      if (shortLabel != null) shortLabel,
-      if (costLabel != null) costLabel,
-    ];
-    final displayLabel = labelParts.isEmpty ? null : l10n.joinMeta(labelParts);
+    final displayLabel = switch ((shortLabel, costLabel)) {
+      (final String s, final String c) => l10n.joinMeta(<String>[s, c]),
+      (final String s, null) => s,
+      (null, final String c) => c,
+      (null, null) => null,
+    };
     return FolioOverlay(
       controller: _popover,
       overlayBuilder: _buildPopover,
