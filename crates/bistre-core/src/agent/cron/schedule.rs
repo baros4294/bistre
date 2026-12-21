@@ -3,7 +3,8 @@
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-use super::tz::{CronTimezone, LocalResolution, civil_from_days};
+use super::tz::{CronTimezone, LocalResolution};
+use crate::platform::civil_date::civil_from_days;
 
 /// How far ahead a cron schedule is searched (four years covers every Feb 29 leap day).
 const MAX_SEARCH_DAYS: i64 = 4 * 366;

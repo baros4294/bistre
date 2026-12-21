@@ -146,13 +146,14 @@ Widget _bistreContextMenu(
   }
   if (visible.isEmpty) return const SizedBox.shrink();
 
-  final mq = MediaQuery.of(context);
-  final mediaPadding = mq.padding;
-  final bottomInset = math.max(mediaPadding.bottom, mq.viewInsets.bottom);
-  final maxW = math.max(120.0, mq.size.width - 16.0);
+  final mediaPadding = MediaQuery.paddingOf(context);
+  final size = MediaQuery.sizeOf(context);
+  final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+  final bottomInset = math.max(mediaPadding.bottom, insetBottom);
+  final maxW = math.max(120.0, size.width - 16.0);
   final maxH = math.max(
     64.0,
-    (mq.size.height - mediaPadding.top - bottomInset - 16.0) * 0.6,
+    (size.height - mediaPadding.top - bottomInset - 16.0) * 0.6,
   );
 
   return CustomSingleChildLayout(
