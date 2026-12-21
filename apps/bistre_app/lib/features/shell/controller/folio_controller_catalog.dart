@@ -11,7 +11,6 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'folio_provider_configs.dart';
 import 'kv_persistence_helper.dart';
 
 /// Provider, OTA/storage, and assistant actions of [FolioController].

@@ -481,6 +481,30 @@ class ThreadStore extends ChangeNotifier {
     ];
   }
 
+  /// Fetches lightweight thread summary counters for [tid] when still active.
+  Future<bool> loadThreadSummary(
+    EngineThreadGateway gateway,
+    String tid,
+    bool Function() isCurrent,
+  ) async {
+    final summary = await gateway.listThreadSummary(tid);
+    if (!isCurrent()) return false;
+    activeThreadSummary = summary;
+    return true;
+  }
+
+  /// Fetches lightweight session tree outline nodes for [tid] when still active.
+  Future<bool> loadTreeOutline(
+    EngineThreadGateway gateway,
+    String tid,
+    bool Function() isCurrent,
+  ) async {
+    final outline = await gateway.listTreeOutline(tid);
+    if (!isCurrent()) return false;
+    treeOutline = outline;
+    return true;
+  }
+
   @override
   void dispose() {
     _disposed = true;

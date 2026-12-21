@@ -182,15 +182,6 @@ mixin FolioLibraryMixin on FolioControllerBase {
     await regenerateFromAssistantNode(last, guidance: direction.trim());
   }
 
-  void _failZipIo(Object e) {
-    fail(e);
-    showToast(
-      L10nKey.byKey[FolioControllerBase.extractDiagKey(e)] ??
-          L10nKey.diagStorageIoError,
-      tone: ToastTone.error,
-    );
-  }
-
   /// Writes every chat with its files to a zip at [destPath].
   Future<bool> exportChatsZip(String destPath, {bool notifySuccess = true}) =>
       guardControllerBoolToast(

@@ -1002,9 +1002,7 @@ void main() {
     expect(store.threads.map((t) => t.id).toList(), <String>['t2', 't3', 't1']);
     store.upsertThread(make('t2', 400), reorder: true);
     expect(store.threads.map((t) => t.id).toList(), <String>['t3', 't2', 't1']);
-    final timer = Timer(const Duration(seconds: 30), () {});
-    addTearDown(timer.cancel);
-    store.pendingThreadDeletes['t4'] = timer;
+    store.pendingThreadDeletes.register('t4');
     store.upsertThread(make('t4', 500), reorder: true);
     expect(store.threads.any((t) => t.id == 't4'), isFalse);
     store.dispose();

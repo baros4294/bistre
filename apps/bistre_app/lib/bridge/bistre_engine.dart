@@ -588,9 +588,9 @@ class FrbBistreEngineGateway
       ]);
   @override
   Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since) =>
-      _obj('wallet_spend_breakdown', [
+      _obj('wallet_spend_breakdown', EngineWalletSpendBreakdown.fromJson, [
         since?.toUtc().millisecondsSinceEpoch ?? 0,
-      ], EngineWalletSpendBreakdown.fromJson);
+      ]);
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       _obj('check_for_updates', EngineUpdateCheck.fromJson, [feedUrlOverride]);

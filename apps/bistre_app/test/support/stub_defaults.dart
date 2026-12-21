@@ -355,7 +355,6 @@ EngineProvider _createProvider(RecordingStubGateway gw, StubCall c) {
     customIconPath: c.named['customIconPath'] as String? ?? '',
     createdAtMs: ts,
     updatedAtMs: ts,
-    requiresApiKey: c.named['dialect'] != 'custom_openai',
   );
   return (gw.providers..add(p)).last;
 }

@@ -260,6 +260,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   List<EngineNode> get visibleBranchNodes => threadStore.visibleBranchNodes;
 
+  EngineNode? lastVisibleByRole(String role) =>
+      visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
+
   static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
   static final RegExp _diagDetailRe = RegExp(
     r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
