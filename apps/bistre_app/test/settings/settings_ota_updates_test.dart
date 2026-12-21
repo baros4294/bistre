@@ -1,11 +1,12 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
@@ -15,7 +16,6 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -489,121 +489,157 @@ void main() {
   });
 
   testWidgets(
-    'ModelPickerField keeps overlay open on Tab to Load models and Close, scrolls, and announces',
+    'McpRegistryBrowser debounces empty results and announces failures immediately',
     (tester) async {
-      final h = await _pumpModelPickerHarness(tester);
-      final popover = find.byKey(
-        const ValueKey<String>('model_picker_popover'),
-      );
-      await tester.tap(find.byType(EditableText));
-      await tester.pumpAndSettle();
-      String liveText() => tester
-          .widget<BistreLiveStatus>(
-            find.descendant(
-              of: find.byType(BistreListboxLiveAnnouncement),
-              matching: find.byType(BistreLiveStatus),
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        var shouldFail = false;
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
+            if (shouldFail) throw StateError('diag.network.unreachable');
+            return const EngineMcpRegistryPage(
+              entries: <EngineMcpRegistryEntry>[],
+            );
+          });
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 420,
+              child: McpRegistryBrowser(controller: ctrl),
             ),
-          )
-          .announcement;
-      expect(liveText(), 'test-model-00');
-      for (var i = 0; i < 11; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-      expect(h.focus.hasFocus, isTrue);
-      expect(liveText(), 'test-model-11');
-      final pos = tester
-          .state<ScrollableState>(
-            find.descendant(of: popover, matching: find.byType(Scrollable)),
-          )
-          .position;
-      expect(pos.pixels, greaterThan(0));
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(popover, findsOneWidget);
-      final loadBtn = find.descendant(
-        of: popover,
-        matching: find.text(h.l10n.t(L10nKey.providerActionLoadModels)),
-      );
-      expect(Focus.of(tester.element(loadBtn)).hasFocus, isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      final closeBtn = find.descendant(
-        of: popover,
-        matching: find.bySemanticsLabel(h.l10n.t(L10nKey.shellClose)),
-      );
-      expect(
-        Focus.of(
-          tester.element(
-            find.descendant(of: closeBtn, matching: find.byType(BistreIcon)),
           ),
-        ).hasFocus,
-        isTrue,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(popover, findsNothing);
-      expect(h.focus.hasFocus, isTrue);
-      await tester.tap(iconButtonByIcon(BistreUiIcon.chevronDown));
-      await tester.pumpAndSettle();
-      h.outsideFocus.requestFocus();
-      await tester.pumpAndSettle();
-      expect(popover, findsNothing);
+        );
+        await tester.pump();
+        final live = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(live), (true, ''));
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
+        ));
+
+        shouldFail = true;
+        final searchInput = find.descendant(
+          of: find.byType(McpRegistryBrowser),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await tester.tap(
+          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
+        );
+        await tester.pump();
+        expect(liveState(live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
     },
   );
-}
 
-Future<
-  ({BistreLocalizationController l10n, FocusNode focus, FocusNode outsideFocus})
->
-_pumpModelPickerHarness(WidgetTester tester) async {
-  final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-    ..on<List<EngineProviderModel>>(
-      'fetchProviderModels',
-      (_) => <EngineProviderModel>[
-        for (var i = 0; i < 16; i++)
-          EngineProviderModel(
-            id: 'test-model-${i.toString().padLeft(2, '0')}',
-            displayName: 'Test Model $i',
+  testWidgets(
+    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = tester.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
+
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        final searchCtrl = TextEditingController();
+        final searchFocus = FocusNode();
+        addTearDown(() async {
+          searchCtrl.dispose();
+          searchFocus.dispose();
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: SizedBox(
+                width: 320,
+                child: buildProviderSidebarList(
+                  theme: BistreTheme.of(context),
+                  l10n: BistreLocalizations.of(context),
+                  ctrl: ctrl,
+                  searchCtrl: searchCtrl,
+                  searchFocus: searchFocus,
+                  creating: false,
+                  subpage: 'list',
+                  selectedId: ctrl.providers.first.id,
+                  phone: false,
+                  onSearchChanged: () => setState(() {}),
+                  onOpenCreate: (_) {},
+                  onOpenImport: () {},
+                  onSelectProvider: (_) {},
+                ),
+              ),
+            ),
           ),
-      ],
-    );
-  final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-  final textCtrl = TextEditingController();
-  final focus = FocusNode();
-  final outsideFocus = FocusNode();
-  addTearDown(() async {
-    textCtrl.dispose();
-    focus.dispose();
-    outsideFocus.dispose();
-    c.dispose();
-    await gw.shutdown();
-  });
-  await c.bootstrap('memory');
-  await c.fetchModelsForProvider('openai');
-  final l10n = await pumpFresh(
-    tester,
-    Column(
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(16),
-          child: ModelPickerField(
-            controller: c,
-            providerId: 'openai',
-            textController: textCtrl,
-            focusNode: focus,
-            placeholder: 'Model',
-            onSelectedModel: (_) {},
+        );
+        final searchInput = find.descendant(
+          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.pump();
+        await tester.enterText(searchInput, 'zzzz_no_match');
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(find.byType(BistreLiveStatus)), (
+          true,
+          l10n.t(L10nKey.commonNoMatches),
+        ));
+        expect(searchFocus.hasFocus, isTrue);
+
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: SpendBreakdownSection(controller: ctrl),
+            ),
           ),
-        ),
-        Focus(
-          focusNode: outsideFocus,
-          child: const SizedBox(width: 40, height: 40),
-        ),
-      ],
-    ),
-    settle: true,
+        );
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(
+          liveState(
+            find.descendant(
+              of: find.byType(SpendBreakdownSection),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        );
+      } finally {
+        sem.dispose();
+      }
+    },
   );
-  return (l10n: l10n, focus: focus, outsideFocus: outsideFocus);
 }

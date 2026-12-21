@@ -38,6 +38,14 @@ abstract final class BistreListboxStep {
 /// Programmatic scroll-into-view utilities for `SingleChildScrollView` and lazy
 /// `ListView.builder` lists, honoring [BistreMotion.shouldReduceMotion].
 abstract final class BistreListboxScroll {
+  static Duration _scrollDuration(BuildContext context, bool reduceOverride) =>
+      BistreMotion.shouldReduceMotion(
+        context,
+        reduceMotionOverride: reduceOverride,
+      )
+      ? Duration.zero
+      : BistreMotion.leaving;
+
   static void revealKeyedItem(
     BuildContext context,
     GlobalKey? itemKey, {
@@ -51,9 +59,9 @@ abstract final class BistreListboxScroll {
       _ensureKeyedVisibleNow(
         context,
         itemKey,
+        reduceMotionOverride,
         alignment,
         alignmentPolicy,
-        reduceMotionOverride,
       );
     });
   }
@@ -61,22 +69,18 @@ abstract final class BistreListboxScroll {
   static void _ensureKeyedVisibleNow(
     BuildContext context,
     GlobalKey itemKey,
-    double alignment,
+    bool reduceMotionOverride, [
+    double alignment = 0.0,
     ScrollPositionAlignmentPolicy? alignmentPolicy,
-    bool reduceMotionOverride,
-  ) {
+  ]) {
     final itemCtx = itemKey.currentContext;
     if (itemCtx == null || !itemCtx.mounted) return;
     final policy = alignmentPolicy ?? _policyForItem(itemCtx);
     if (policy == null) return;
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    );
     unawaited(
       Scrollable.ensureVisible(
         itemCtx,
-        duration: reduce ? Duration.zero : BistreMotion.leaving,
+        duration: _scrollDuration(context, reduceMotionOverride),
         curve: BistreMotion.easeOut,
         alignment: alignment,
         alignmentPolicy: policy,
@@ -129,16 +133,14 @@ abstract final class BistreListboxScroll {
       if (next == null) return;
       final target = next.clamp(pos.minScrollExtent, pos.maxScrollExtent);
       if ((target - pos.pixels).abs() < 0.5) return;
-      if (BistreMotion.shouldReduceMotion(
-        context,
-        reduceMotionOverride: reduceMotionOverride,
-      )) {
+      final duration = _scrollDuration(context, reduceMotionOverride);
+      if (duration == Duration.zero) {
         controller.jumpTo(target);
       } else {
         unawaited(
           controller.animateTo(
             target,
-            duration: BistreMotion.leaving,
+            duration: duration,
             curve: BistreMotion.easeOut,
           ),
         );
@@ -193,20 +195,12 @@ class BistreRovingFocusList {
       BistreListboxScroll._ensureKeyedVisibleNow(
         context,
         key,
-        0.0,
-        null,
         reduceMotionOverride,
       );
     });
   }
 
-  void dispose() {
-    for (final node in _nodes) {
-      node.dispose();
-    }
-    _nodes.clear();
-    _keys.clear();
-  }
+  void dispose() => syncCount(0);
 }
 
 /// Shared Tab / Shift+Tab / Escape handler for input-driven combobox overlays
@@ -231,13 +225,12 @@ abstract final class BistreOverlayFocusNav {
     required VoidCallback onDismiss,
   }) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
       onDismiss();
       return KeyEventResult.handled;
     }
-    if (event.logicalKey != LogicalKeyboardKey.tab) {
-      return KeyEventResult.ignored;
-    }
+    if (key != LogicalKeyboardKey.tab) return KeyEventResult.ignored;
     final nodes = _actionNodes(scope);
     final cur = FocusManager.instance.primaryFocus;
     final idx = cur == null ? -1 : nodes.indexOf(cur);
