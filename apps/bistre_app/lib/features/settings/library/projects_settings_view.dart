@@ -50,7 +50,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   String _syncedInstructions = '';
   String _syncedFolder = '';
   bool _nameRequiredError = false;
-  bool _confirmDelete = false;
 
   /// The hooks file of the saved project's folder, for review; null when it has none.
   EngineWorkspaceHooksStatus? _hooks;
@@ -223,7 +222,7 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
     _folderPath = _syncedFolder = p?.folderPath ?? '';
     _syncedName = _nameCtrl.text = p?.name ?? '';
     _syncedInstructions = _instructionsCtrl.text = p?.instructions ?? '';
-    _nameRequiredError = _confirmDelete = false;
+    _nameRequiredError = false;
   }
 
   void _load(EngineProject p) {
@@ -272,10 +271,6 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
   }
 
   Future<void> _delete() async {
-    if (!_confirmDelete) {
-      setState(() => _confirmDelete = true);
-      return;
-    }
     final ctrl = widget.controller;
     await ctrl.deleteProject(_selectedId);
     if (!mounted) return;
@@ -518,18 +513,14 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
                   unawaited(ctrl.createChatInProject(_selectedId));
                 },
               ),
-              EngravedButton(
-                label: l10n.t(
-                  _confirmDelete
-                      ? L10nKey.settingsProjectsDeleteConfirm
-                      : L10nKey.settingsProjectsDelete,
-                ),
-                leading: BistreIcon(
-                  BistreUiIcon.trash,
-                  size: 13,
-                  color: theme.statusErr,
-                ),
-                onPressed: () => unawaited(_delete()),
+              BistreTwoPressConfirmButton.labeled(
+                key: ValueKey<String>('project_delete_$_selectedId'),
+                label: l10n.t(L10nKey.settingsProjectsDelete),
+                confirmLabel: l10n.t(L10nKey.settingsProjectsDeleteConfirm),
+                icon: BistreUiIcon.trash,
+                iconSize: 13,
+                compact: false,
+                onConfirmed: () => unawaited(_delete()),
               ),
             ],
           ],
