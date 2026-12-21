@@ -10,6 +10,9 @@ import 'stub_query_defaults.dart';
 
 export 'fake_context.dart' show scheduleSimulatedReply;
 
+typedef _Gw = RecordingStubGateway;
+typedef _Pt = EnginePromptTemplate;
+
 Future<List<T>> _empty<T>(RecordingStubGateway gw, String m) =>
     gw.gated<List<T>>(m, () => const []);
 Future<T> _val<T>(RecordingStubGateway gw, String m, T v) =>
@@ -104,15 +107,14 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'listAssistants' => g(
       () => List<EngineAssistant>.unmodifiable(gw.assistants),
     ),
-    'listPromptTemplates' => g(() {
-      final sc = c.named['scope'] as String?;
-      final inc = c.named['includeHidden'] as bool? ?? false;
-      return List<EnginePromptTemplate>.unmodifiable(
-        gw.promptTemplates.where(
-          (p) => (sc == null || p.scope == sc) && (inc || !p.isHidden),
-        ),
-      );
-    }),
+    'listPromptTemplates' => g(
+      () => [
+        for (final p in gw.promptTemplates)
+          if ((c.named['scope'] == null || p.scope == c.named['scope']) &&
+              (c.named['includeHidden'] == true || !p.isHidden))
+            p,
+      ],
+    ),
     'savePromptTemplate' => g(
       () => _savePrompt(gw, c.arg(0)! as EnginePromptTemplate),
     ),
@@ -434,14 +436,11 @@ EngineProvider _setApiKey(
   );
 }
 
-EnginePromptTemplate _savePrompt(
-  RecordingStubGateway gw,
-  EnginePromptTemplate p,
-) {
-  final now = ++gw.clock;
-  final id = p.id.trim().isEmpty
+_Pt _savePrompt(_Gw gw, _Pt p) {
+  final now = ++gw.clock, rawId = p.id.trim();
+  final id = rawId.isEmpty
       ? 'prompt-${gw.promptTemplates.length + 1}-$now'
-      : p.id.trim();
+      : rawId;
   final saved = p.copyWith(
     id: id,
     isBuiltin: false,
@@ -453,14 +452,9 @@ EnginePromptTemplate _savePrompt(
   return saved;
 }
 
-EnginePromptTemplate _patchPrompt(
-  RecordingStubGateway gw,
-  String id, {
-  bool? hidden,
-  bool bump = false,
-}) {
+_Pt _patchPrompt(_Gw gw, String id, {bool? hidden, bool bump = false}) {
   final i = gw.promptTemplates.indexWhere((p) => p.id == id);
-  if (i < 0) return const EnginePromptTemplate(title: '', body: '');
+  if (i < 0) return const _Pt(title: '', body: '');
   final cur = gw.promptTemplates[i];
   return gw.promptTemplates[i] = cur.copyWith(
     isHidden: hidden ?? cur.isHidden,
@@ -469,11 +463,13 @@ EnginePromptTemplate _patchPrompt(
   );
 }
 
-int _importPrompts(RecordingStubGateway gw, String raw) {
+int _importPrompts(_Gw gw, String raw) {
   final d = jsonDecode(raw);
   final items = d is Map<String, Object?> ? d['prompts'] : d;
   if (items is! List) return 0;
   final maps = items.whereType<Map<String, Object?>>().toList();
-  maps.forEach((e) => _savePrompt(gw, EnginePromptTemplate.fromJson(e)));
+  for (final e in maps) {
+    _savePrompt(gw, _Pt.fromJson(e));
+  }
   return maps.length;
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
@@ -125,6 +126,15 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
       if (!mounted || widget.navigationSeq != seq) return;
       final ctx = _anchors[anchorKey]?.currentContext;
       if (ctx != null) {
+        if (_isInsideCollapsedSliver(ctx) && attempt < 24) {
+          _scrollToAnchor(
+            anchorKey,
+            seq: seq,
+            attempt: attempt + 1,
+            wrappedFromTop: wrappedFromTop,
+          );
+          return;
+        }
         final reduceMotion = BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.reduceMotionOverride,
@@ -165,6 +175,17 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
         wrappedFromTop: nextWrapped,
       );
     });
+  }
+
+  static bool _isInsideCollapsedSliver(BuildContext ctx) {
+    RenderObject? node = ctx.findRenderObject();
+    while (node != null && node is! RenderViewportBase) {
+      if (node is RenderSliver && (node.geometry?.scrollExtent ?? 0.0) <= 0.0) {
+        return true;
+      }
+      node = node.parent;
+    }
+    return false;
   }
 
   void _activateHighlight(String anchorKey) {
