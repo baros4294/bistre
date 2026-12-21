@@ -430,3 +430,21 @@ impl WsFrameDecoder {
         }
     }
 }
+
+pub(crate) enum LiveOutbound {
+    PcmChunk(String),
+    Close,
+}
+
+/// Immutable session configuration passed into `LiveVoiceManager::start_session`.
+pub(crate) struct LiveVoiceSessionConfig {
+    pub provider: bistre_protocol::ProviderProfile,
+    pub keys: crate::credentials::KeyRing,
+    pub model: String,
+    pub voice: String,
+    pub system_prompt: String,
+    pub auth_mode: crate::providers::AuthMode,
+    pub extra_headers: Vec<crate::custom_headers::CustomHeader>,
+    pub allow_insecure_http: bool,
+    pub billing: Option<super::stt_billing::LiveVoiceBilling>,
+}

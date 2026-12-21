@@ -48,13 +48,16 @@ const MAX_SEARCH_TERMS: usize = 16;
 
 impl StorageHandle {
     /// Full-text searches canonical nodes via SQLite FTS5, returning ranked snippets.
+    /// Strips NUL bytes before FTS5 queries and falls back to a bounded scan on
+    /// `SQLITE_CORRUPT_VTAB` (`R2-S5`).
     pub fn search_nodes(
         &self,
         query: &str,
         thread_id: Option<&str>,
         limit: u32,
     ) -> BistreResult<Vec<SearchHit>> {
-        let trimmed = query.trim();
+        let cleaned = strip_nul_bytes(query);
+        let trimmed = cleaned.trim();
         let terms = split_mixed_terms(trimmed);
         if terms.is_empty() {
             return Ok(Vec::new());
@@ -69,22 +72,28 @@ impl StorageHandle {
         let has_cjk = trimmed.chars().any(is_cjk_char);
         if !has_cjk {
             let fts_query = sanitize_fts_query(trimmed);
-            let words = run_fts_search(
+            match run_fts_search(
                 &conn,
                 (SEARCH_IN_THREAD_SQL, SEARCH_ALL_SQL),
                 &fts_query,
                 thread_id,
                 capped_limit,
                 &needle,
-            )?;
-            if !words.is_empty() {
-                return Ok(words);
-            }
-            if trimmed.chars().count() < 3 {
-                return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
+            ) {
+                Ok(words) if !words.is_empty() => return Ok(words),
+                Ok(_) => {}
+                Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                    return search_nodes_by_scan(&conn, &terms, thread_id, capped_limit);
+                }
+                Err(err) => return Err(err),
             }
         }
-        search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit, &needle)
+        match search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, capped_limit, &needle) {
+            Err(err) if err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
+                search_nodes_by_scan(&conn, &terms, thread_id, capped_limit)
+            }
+            other => other,
+        }
     }
 }
 
@@ -104,7 +113,7 @@ fn is_cjk_char(ch: char) -> bool {
 }
 
 /// Splits queries on whitespace and Latin/CJK script boundaries (`"API設計"` -> `["API", "設計"]`).
-fn split_mixed_terms(raw: &str) -> Vec<String> {
+pub(crate) fn split_mixed_terms(raw: &str) -> Vec<String> {
     let mut terms = Vec::new();
     for word in raw.split_whitespace() {
         let mut cur = String::new();
@@ -192,7 +201,7 @@ fn search_nodes_trigram_or_hybrid(
     })
 }
 
-fn escape_like_pattern(term: &str) -> String {
+pub(crate) fn escape_like_pattern(term: &str) -> String {
     let mut escaped = String::with_capacity(term.len().saturating_add(4));
     escaped.push('%');
     for c in term.chars() {
@@ -205,9 +214,19 @@ fn escape_like_pattern(term: &str) -> String {
     escaped
 }
 
+pub(crate) fn strip_nul_bytes(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw.contains('\0') {
+        std::borrow::Cow::Owned(raw.replace('\0', " "))
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
 /// Quotes user terms safely for FTS5 MATCH so punctuation/operators never cause SQL errors.
-fn sanitize_fts_query(raw: &str) -> String {
-    raw.split_whitespace()
+pub(crate) fn sanitize_fts_query(raw: &str) -> String {
+    strip_nul_bytes(raw)
+        .split_whitespace()
+        .take(MAX_SEARCH_TERMS)
         .map(|token| {
             let escaped = token.replace('"', "\"\"");
             format!("\"{escaped}\"*")
@@ -216,9 +235,22 @@ fn sanitize_fts_query(raw: &str) -> String {
         .join(" ")
 }
 
+/// Quotes user terms as a ranked BM25 `OR` FTS5 query for fallback recall.
+pub(crate) fn sanitize_fts_or_query(raw: &str) -> String {
+    strip_nul_bytes(raw)
+        .split_whitespace()
+        .take(MAX_SEARCH_TERMS)
+        .map(|token| {
+            let escaped = token.replace('"', "\"\"");
+            format!("\"{escaped}\"*")
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ")
+}
+
 /// Multi-term bounded `LIKE` scan (`%` and `_` escaped) used when FTS is stale or all terms
 /// are shorter than a trigram (`< 3` chars).
-fn search_nodes_by_scan(
+pub(crate) fn search_nodes_by_scan(
     conn: &Connection,
     terms: &[String],
     thread_id: Option<&str>,
@@ -248,7 +280,7 @@ fn search_nodes_by_scan(
     })
 }
 
-fn map_search_hit(
+pub(crate) fn map_search_hit(
     row: &rusqlite::Row<'_>,
     needle_lower: &str,
     bracket_match: bool,
@@ -309,6 +341,12 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
                  INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');
                  DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
             )?;
+            if crate::durability::fts_table_exists(&tx, "memory_entries_fts").unwrap_or(false) {
+                tx.execute_batch(crate::schema_v19::MEMORY_FTS_TRIGGERS_SQL)?;
+                tx.execute_batch(
+                    "INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+                )?;
+            }
             tx.commit()
         });
     match rebuilt {

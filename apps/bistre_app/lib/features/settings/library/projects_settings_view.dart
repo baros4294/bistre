@@ -113,11 +113,10 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView> {
       return;
     }
     final ctrl = widget.controller;
-    final draft = _draftProject(ctrl);
-    _syncedName = draft.name;
-    _syncedInstructions = draft.instructions;
-    _syncedFolder = draft.folderPath;
-    unawaited(ctrl.saveProject(draft));
+    _syncedName = _nameCtrl.text;
+    _syncedInstructions = _instructionsCtrl.text;
+    _syncedFolder = _folderPath;
+    unawaited(ctrl.saveProject(_draftProject(ctrl)));
   }
 
   void _discardDirty() {

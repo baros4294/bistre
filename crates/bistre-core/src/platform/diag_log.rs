@@ -47,7 +47,7 @@ struct RedactionRule {
 }
 
 static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
-    let specs: [(&str, &'static str); 17] = [
+    let specs: [(&str, &'static str); 18] = [
         (
             r"sk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_\-]{12,}",
             "[REDACTED]",
@@ -69,11 +69,12 @@ static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
         (r"(?i)(https?://)[^/\s:@]+:[^/\s@]+@", "${1}[REDACTED]@"),
         (r#"(?i)([?&]key=)[^\s&;,"'\}]+"#, "${1}[REDACTED]"),
         (
-            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|token|secret|password|passphrase)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+"#,
+            r#"(?i)(["']?\b(?:api[_-]?key|x-api-key|x-goog-api-key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password|passphrase)\b["']?\s*[:=]\s*["']?)[^\s&;,"'\}]+"#,
             "${1}[REDACTED]",
         ),
+        (r#"[A-Za-z]:[\\/]Users[\\/][^\\/\r\n"']+([\\/])"#, "~${1}"),
         (
-            r#"(?:C:\\Users\\[^\\\s"']+|/(?:Users|home)/[^/\s"']+)"#,
+            r#"(?:[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+|/(?:Users|home)/[^/\s"']+)"#,
             "~",
         ),
         (
@@ -365,6 +366,17 @@ mod tests {
         assert!(!msg.contains(r"C:\Users\alice"), "{msg}");
         assert!(msg.contains("[REDACTED_EMAIL]"), "{msg}");
         assert!(msg.contains('~'), "{msg}");
+    }
+
+    #[test]
+    fn redact_secrets_covers_oauth_params_and_extended_windows_paths() {
+        let raw = r"oauth access_token=tok_abc123&client_secret=sec_xyz789 path1=D:\Users\Jane Doe\docs\a.txt path2=E:/Users/Jane Doe/repo/b.rs";
+        let out = redact_secrets(raw);
+        assert!(!out.contains("tok_abc123"), "{out}");
+        assert!(!out.contains("sec_xyz789"), "{out}");
+        assert!(!out.contains("Jane Doe"), "{out}");
+        assert!(out.contains(r"~\docs\a.txt"), "{out}");
+        assert!(out.contains("~/repo/b.rs"), "{out}");
     }
 
     #[test]
