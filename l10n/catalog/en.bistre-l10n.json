@@ -1388,6 +1388,20 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.fix.copy_details": {
+      "message": "Copy details",
+      "context": "Compact button on a failure notice above the composer that copies a redacted diagnostic snippet",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.copy_details_a11y": {
+      "message": "Copy redacted error details",
+      "context": "Screen-reader label for the Copy details button on a failure notice",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.fix.raise_and_retry": {
       "message": "Raise & retry",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
@@ -1414,6 +1428,20 @@
       "context": "Button on the spending-limit error that opens the limit setting",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.switch_model": {
+      "message": "Switch model",
+      "context": "Compact button on a recoverable failure notice that opens the model picker to switch and retry",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.switch_model_a11y": {
+      "message": "Switch model and retry this turn",
+      "context": "Screen-reader label for the Switch model button on a failure notice",
+      "tone": "concise_action",
+      "max_chars": 64,
       "placeholders": {}
     },
     "chat.goal_check_note": {
