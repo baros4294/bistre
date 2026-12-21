@@ -168,14 +168,12 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     ),
                     const SizedBox(width: BistreSpacing.s8),
                     Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: InkText(
-                          l10n.joinMeta(headingParts),
-                          role: InkTextRole.titleMedium,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      child: InkText(
+                        l10n.joinMeta(headingParts),
+                        role: InkTextRole.titleMedium,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        isHeader: true,
                       ),
                     ),
                     if (inlineActions) ...[

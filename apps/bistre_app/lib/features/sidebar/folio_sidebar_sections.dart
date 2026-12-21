@@ -15,6 +15,14 @@ import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_projects.dart';
 import 'folio_sidebar_rows.dart';
 
+/// Shared muted section header for sidebar groups (date buckets, Projects, Pinned).
+Widget sidebarSectionHeader(BistreThemeData theme, String label) => InkText(
+  label,
+  role: InkTextRole.captionMeta,
+  color: theme.inkMuted,
+  isHeader: true,
+);
+
 /// Empty-list placeholder shared by the Chats and Pinned sidebar tabs.
 class SidebarEmptyListState extends StatelessWidget {
   const SidebarEmptyListState({
@@ -102,21 +110,16 @@ class SidebarPinnedList extends StatelessWidget {
       itemBuilder: (context, index) => switch (items[index]) {
         PinnedSidebarHeader(isReplies: false) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 10, 4),
-          child: InkText(
-            l10n.t(L10nKey.sidebarTabChat),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
+          child: sidebarSectionHeader(theme, l10n.t(L10nKey.sidebarTabChat)),
         ),
         PinnedSidebarHeader(isReplies: true, :final isFirst) => Padding(
           padding: EdgeInsetsDirectional.fromSTEB(10, isFirst ? 4 : 12, 10, 4),
           child: Row(
             children: [
               Expanded(
-                child: InkText(
+                child: sidebarSectionHeader(
+                  theme,
                   l10n.t(L10nKey.chatPinnedRepliesTitle),
-                  role: InkTextRole.captionMeta,
-                  color: theme.inkMuted,
                 ),
               ),
               EngravedButton(

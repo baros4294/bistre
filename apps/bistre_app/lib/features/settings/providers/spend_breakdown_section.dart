@@ -305,8 +305,8 @@ class BudgetTodaySpendCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Flexible(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsBudgetTodaySpend),
+                    child: SettingsPageHeader(
+                      title: l10n.t(L10nKey.settingsBudgetTodaySpend),
                       role: InkTextRole.titleMedium,
                     ),
                   ),

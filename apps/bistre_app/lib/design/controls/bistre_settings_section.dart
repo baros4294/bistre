@@ -41,15 +41,13 @@ class SettingsPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heading = Semantics(
-      header: true,
-      child: InkText(
-        title,
-        role: role,
-        color: color,
-        maxLines: maxLines,
-        overflow: overflow,
-      ),
+    final heading = InkText(
+      title,
+      role: role,
+      color: color,
+      maxLines: maxLines,
+      overflow: overflow,
+      isHeader: true,
     );
     final node = focusNode;
     if (node == null) return heading;

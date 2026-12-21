@@ -16,7 +16,12 @@ import '../../l10n/l10n_keys.g.dart';
 Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
       children: [
-        InkText(title, role: InkTextRole.captionMeta, color: theme.inkMuted),
+        InkText(
+          title,
+          role: InkTextRole.captionMeta,
+          color: theme.inkMuted,
+          isHeader: true,
+        ),
         const SizedBox(width: 6),
         DecoratedBox(
           decoration: BoxDecoration(

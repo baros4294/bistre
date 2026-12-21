@@ -293,6 +293,7 @@ class _RunsDockPanelState extends State<RunsDockPanel> {
                       l10n.t(L10nKey.studioTitle),
                       role: InkTextRole.labelStrong,
                       color: theme.inkPrimary,
+                      isHeader: true,
                     ),
                   ),
                   BistreIconButton(
@@ -360,7 +361,6 @@ class _CollapsibleStudioSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         PressableArea(
-          label: title,
           expanded: open,
           onPressed: onToggle,
           borderRadius: BorderRadius.zero,
@@ -381,6 +381,7 @@ class _CollapsibleStudioSection extends StatelessWidget {
                     color: theme.inkPrimary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    isHeader: true,
                   ),
                 ),
                 if (count != null && count! > 0) ...[

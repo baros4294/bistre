@@ -402,7 +402,11 @@ class _CommandPaletteState extends State<CommandPalette> {
               10,
               4,
             ),
-            child: InkText(entry.section, role: InkTextRole.captionMeta),
+            child: InkText(
+              entry.section,
+              role: InkTextRole.captionMeta,
+              isHeader: true,
+            ),
           ),
         BistreInteractive(
           semanticsLabel: entry.label,

@@ -104,6 +104,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     if (id != null) edits[id] = text;
   }
 
+  Widget _groupHeading(String label) =>
+      InkText(label, role: InkTextRole.captionMeta, isHeader: true);
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -172,6 +175,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         l10n.t(L10nKey.chatInspectorTitle),
                         role: InkTextRole.labelStrong,
                         color: theme.inkPrimary,
+                        isHeader: true,
                       ),
                     ),
                     BistreIconButton(
@@ -217,10 +221,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         const SizedBox(height: 14),
                       ],
                       if (thread != null && ctrl.projects.isNotEmpty) ...[
-                        InkText(
-                          l10n.t(L10nKey.chatInspectorProject),
-                          role: InkTextRole.captionMeta,
-                        ),
+                        _groupHeading(l10n.t(L10nKey.chatInspectorProject)),
                         const SizedBox(height: 6),
                         InspectorOverrideChoiceList<EngineProject>(
                           items: ctrl.projects,
@@ -241,9 +242,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         const SizedBox(height: 16),
                       ],
                       // Provider override
-                      InkText(
+                      _groupHeading(
                         l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-                        role: InkTextRole.captionMeta,
                       ),
                       const SizedBox(height: 6),
                       InspectorOverrideChoiceList<EngineProvider>(
@@ -281,10 +281,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 16),
 
                       // Model override
-                      InkText(
-                        l10n.t(L10nKey.providerFieldModel),
-                        role: InkTextRole.captionMeta,
-                      ),
+                      _groupHeading(l10n.t(L10nKey.providerFieldModel)),
                       const SizedBox(height: 6),
                       ModelPickerField(
                         controller: ctrl,
@@ -309,9 +306,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 16),
 
                       // System prompt override
-                      InkText(
+                      _groupHeading(
                         l10n.t(L10nKey.chatInspectorOverridePrompt),
-                        role: InkTextRole.captionMeta,
                       ),
                       const SizedBox(height: 6),
                       QuillInput(
@@ -443,11 +439,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       Row(
                         children: [
                           Expanded(
-                            child: InkText(
+                            child: _groupHeading(
                               l10n.t(
                                 L10nKey.settingsDefaultModelsGlobalHeading,
                               ),
-                              role: InkTextRole.captionMeta,
                             ),
                           ),
                           WaxSealBadge(
@@ -556,10 +551,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 16),
 
                       // Export section
-                      InkText(
-                        l10n.t(L10nKey.chatInspectorExportSection),
-                        role: InkTextRole.captionMeta,
-                      ),
+                      _groupHeading(l10n.t(L10nKey.chatInspectorExportSection)),
                       const SizedBox(height: 10),
                       _exportBtn(
                         l10n,

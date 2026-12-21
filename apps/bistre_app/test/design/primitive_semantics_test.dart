@@ -611,4 +611,37 @@ void main() {
       expect(tester.getSize(find.byType(QuillInput)), sizeBefore);
     },
   );
+
+  testWidgets('InkText exposes header semantics only when isHeader is true', (
+    tester,
+  ) async {
+    await _withSemantics(tester, () async {
+      final explicitFalse = DateTime.now().year < 0;
+      await pumpFresh(
+        tester,
+        Column(
+          children: [
+            const InkText('Section Heading', isHeader: true),
+            const InkText('Default Body'),
+            InkText('Explicit Body', isHeader: explicitFalse),
+          ],
+        ),
+        settle: true,
+      );
+      Finder ink(String s) =>
+          find.byWidgetPredicate((w) => w is InkText && w.data == s);
+      expect(
+        _dataOf(tester, ink('Section Heading')).flagsCollection.isHeader,
+        isTrue,
+      );
+      expect(
+        _dataOf(tester, ink('Default Body')).flagsCollection.isHeader,
+        isFalse,
+      );
+      expect(
+        _dataOf(tester, ink('Explicit Body')).flagsCollection.isHeader,
+        isFalse,
+      );
+    });
+  });
 }

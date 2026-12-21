@@ -513,8 +513,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: InkText(
-                              l10n.t(L10nKey.settingsAgentMcpTitle),
+                            child: SettingsPageHeader(
+                              title: l10n.t(L10nKey.settingsAgentMcpTitle),
                               role: InkTextRole.titleMedium,
                             ),
                           ),
