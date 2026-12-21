@@ -148,10 +148,11 @@ abstract final class PopoverPlacement {
     if (!anchor.mounted) {
       return (openBelow: preferBelow, maxHeight: preferredMaxHeight);
     }
-    final mq = MediaQuery.of(anchor);
-    final screenH = mq.size.height;
-    final usableBottom = screenH - mq.viewInsets.bottom - mq.padding.bottom;
-    final usableTop = mq.padding.top + margin;
+    final screenH = MediaQuery.sizeOf(anchor).height;
+    final padding = MediaQuery.paddingOf(anchor);
+    final usableBottom =
+        screenH - MediaQuery.viewInsetsOf(anchor).bottom - padding.bottom;
+    final usableTop = padding.top + margin;
     final box = anchor.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) {
       return (
@@ -189,20 +190,20 @@ abstract final class PopoverPlacement {
     required double preferredMaxHeight,
     required double gap,
   }) {
-    final mq = MediaQuery.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
     final rtl = dir == TextDirection.rtl;
-    final minX = math.max(margin, mq.padding.left + margin);
+    final minX = math.max(margin, padding.left + margin);
     final maxX = math.max(
       minX,
-      mq.size.width - math.max(margin, mq.padding.right + margin),
+      size.width - math.max(margin, padding.right + margin),
     );
     final fullW = math.max(0.0, maxX - minX);
-    final minY = mq.padding.top + margin;
+    final minY = padding.top + margin;
     final maxY = math.max(
       minY,
-      mq.size.height -
-          math.max(mq.padding.bottom, mq.viewInsets.bottom) -
-          margin,
+      size.height - math.max(padding.bottom, viewInsets.bottom) - margin,
     );
     final maxH = math.min(preferredMaxHeight, math.max(0.0, maxY - minY));
     final baseDx = rtl ? gap : -gap;
