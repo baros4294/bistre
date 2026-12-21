@@ -225,7 +225,7 @@ void main() {
           s.t(L10nKey.settingsProviderRemoveModel),
         ]) {
           final btn = iconButtonByLabel(label);
-          await scrollSettingsTo(t, btn.first);
+          await scrollSettingsTo(t, btn);
           expect(btn, findsWidgets);
         }
 
@@ -239,7 +239,7 @@ void main() {
           L10nKey.automationsDelete,
         ]) {
           final btn = iconButtonByLabel(s.t(k));
-          await scrollSettingsTo(t, btn.first);
+          await scrollSettingsTo(t, btn);
           expect(btn, findsWidgets);
         }
 

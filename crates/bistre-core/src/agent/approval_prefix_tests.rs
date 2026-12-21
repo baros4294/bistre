@@ -226,3 +226,35 @@ async fn piped_shell_command_omits_allowlist_prefix_and_requires_approval() -> T
     drop(server.finish().await);
     Ok(())
 }
+
+#[test]
+fn is_policy_meta_key_matches_known_keys_and_assistant_tool_prefixes() {
+    for key in [
+        "agent.workspace_root",
+        "agent.workspace_folders",
+        "agent.web_search",
+        "agent.tool_permissions",
+        "agent.shell_prefix_allowlist",
+        "agent.mcp_servers",
+        "settings.ui_prefs",
+        "assistant.tools:default",
+        "assistant.tools:custom-profile",
+    ] {
+        assert!(
+            crate::agent_approvals::is_policy_meta_key(key),
+            "expected policy meta key: {key}"
+        );
+    }
+    for key in [
+        "",
+        "agent.other_setting",
+        "assistant.tools",
+        "settings.theme",
+        "unrelated.key",
+    ] {
+        assert!(
+            !crate::agent_approvals::is_policy_meta_key(key),
+            "expected non-policy meta key: {key}"
+        );
+    }
+}

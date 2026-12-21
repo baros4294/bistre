@@ -217,7 +217,8 @@ Future<void> scrollSettingsTo(
       );
     }
   }
-  await tester.ensureVisible(finder);
+  final target = finder.evaluate().length > 1 ? finder.first : finder;
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
