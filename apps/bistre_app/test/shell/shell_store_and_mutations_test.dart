@@ -266,11 +266,15 @@ void main() {
         },
       ]),
     );
+    await _drainMicrotasks();
+    expect(wsPending.containsKey('mcp.tools_cache:mcp-1'), isTrue);
+    wsPending['mcp.tools_cache:mcp-1']!.complete('[{"name":"search_docs"}]');
     await wsFuture;
     expect(
       (c.appWorkspaceRootPath, c.webSearchEndpoint, c.mcpServers.single.id),
       ('/tmp/ws', 'https://search.example.invalid', 'mcp-1'),
     );
+    expect(c.catalog.mcpCachedTools['mcp-1'], <String>['search_docs']);
 
     wsPending.clear();
     gw.calls.clear();
