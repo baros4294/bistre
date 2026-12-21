@@ -7,8 +7,8 @@ use bistre_protocol::{
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use tempfile::tempdir;
 
-use super::tz::days_from_civil;
 use super::*;
+use crate::platform::civil_date::days_from_civil;
 use crate::test_support::{MockServer, Scripted};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
