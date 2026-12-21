@@ -12,6 +12,53 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
 
+/// Single source of truth for thread export formats, icons, and l10n keys.
+enum ChatExportFormat {
+  markdown(
+    BistreUiIcon.exportIcon,
+    L10nKey.chatInspectorExportMd,
+    L10nKey.paletteExportMarkdown,
+    L10nKey.settingsStorageExportCurrentMd,
+  ),
+  html(
+    BistreUiIcon.document,
+    L10nKey.chatInspectorExportHtml,
+    L10nKey.paletteExportHtml,
+    L10nKey.settingsStorageExportCurrentHtml,
+  ),
+  json(
+    BistreUiIcon.code,
+    L10nKey.chatInspectorExportJson,
+    L10nKey.paletteExportJson,
+    L10nKey.settingsStorageExportCurrentJson,
+  );
+
+  const ChatExportFormat(
+    this.icon,
+    this.inspectorKey,
+    this.paletteKey,
+    this.settingsKey,
+  );
+
+  final BistreUiIcon icon;
+  final L10nKey inspectorKey, paletteKey, settingsKey;
+
+  String get ext => exportFileExtension(name);
+  L10nKey get filterKey => exportFileFilterKey(name);
+
+  void run(
+    BistreLocalizationController l10n,
+    FolioController ctrl, {
+    bool palette = false,
+  }) => unawaited(
+    ctrl.exportActiveThreadToFileOrClipboard(
+      name,
+      saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
+      filterLabel: l10n.t(filterKey),
+    ),
+  );
+}
+
 /// Formats a localized label with an optional keyboard shortcut hint.
 String formatHeaderTooltip(
   BistreLocalizationController l10n,
@@ -44,26 +91,51 @@ class ChatHeaderActions extends StatelessWidget {
     BistreLocalizationController l10n,
     BistreUiIcon icon,
     L10nKey key,
-    VoidCallback onPressed, {
+    VoidCallback onPressed, [
     bool? active,
-    String? shortcutId,
-  }) {
+    String? sc,
+  ]) {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
       active: active ?? false,
       toggled: active,
       semanticsLabel: label,
-      tooltip: shortcutId == null
+      tooltip: sc == null
           ? null
-          : formatHeaderTooltip(
-              l10n,
-              label,
-              controller.shortcutFor(shortcutId),
-            ),
+          : formatHeaderTooltip(l10n, label, controller.shortcutFor(sc)),
       onPressed: onPressed,
     );
   }
+
+  static const Widget _menuDivider = Padding(
+    padding: EdgeInsetsDirectional.symmetric(vertical: 4),
+    child: FolioDivider(),
+  );
+
+  List<Widget> _buildExportMenuRows(
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    void Function({bool immediate}) close,
+  ) => [
+    _menuDivider,
+    Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 10, 4),
+      child: InkText(
+        l10n.t(L10nKey.chatInspectorExportSection),
+        role: InkTextRole.captionMeta,
+      ),
+    ),
+    for (final fmt in ChatExportFormat.values)
+      ContextMenuRow(
+        icon: fmt.icon,
+        label: l10n.t(fmt.inspectorKey),
+        onSelected: () {
+          close();
+          fmt.run(l10n, ctrl);
+        },
+      ),
+  ];
 
   Widget _buildMenuList(
     BuildContext context,
@@ -83,15 +155,13 @@ class ChatHeaderActions extends StatelessWidget {
       BistreUiIcon icon,
       L10nKey key,
       VoidCallback? action, {
-      String? shortcutId,
+      String? sc,
       bool active = false,
       bool autofocus = false,
     }) => ContextMenuRow(
       icon: icon,
       label: l10n.t(key),
-      shortcut: showKeys && shortcutId != null
-          ? ctrl.shortcutFor(shortcutId)
-          : '',
+      shortcut: showKeys && sc != null ? ctrl.shortcutFor(sc) : '',
       active: active,
       autofocus: autofocus,
       onSelected: action == null
@@ -110,7 +180,7 @@ class ChatHeaderActions extends StatelessWidget {
             BistreUiIcon.search,
             L10nKey.shellHeaderSearchMessages,
             onToggleSearch,
-            shortcutId: 'search',
+            sc: 'search',
             active: ctrl.searchPanelOpen,
             autofocus: true,
           ),
@@ -124,13 +194,10 @@ class ChatHeaderActions extends StatelessWidget {
             BistreUiIcon.keyboard,
             L10nKey.shortcutPalette,
             ctrl.toggleCommandPalette,
-            shortcutId: 'palette',
+            sc: 'palette',
           ),
           if (thread != null && (thread.isPinned || hasMsg)) ...[
-            const Padding(
-              padding: EdgeInsetsDirectional.symmetric(vertical: 4),
-              child: FolioDivider(),
-            ),
+            _menuDivider,
             row(
               thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
               thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
@@ -138,7 +205,7 @@ class ChatHeaderActions extends StatelessWidget {
               active: thread.isPinned,
             ),
           ],
-          if (thread != null && hasMsg)
+          if (thread != null && hasMsg) ...[
             row(
               BistreUiIcon.refresh,
               L10nKey.threadRegenerateTitle,
@@ -146,6 +213,8 @@ class ChatHeaderActions extends StatelessWidget {
                   ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
                   : null,
             ),
+            ..._buildExportMenuRows(l10n, ctrl, close),
+          ],
         ],
       ),
     );
@@ -194,7 +263,8 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.newChat,
           L10nKey.sidebarNewFolio,
           () => unawaited(ctrl.createNewFolio()),
-          shortcutId: 'new_chat',
+          null,
+          'new_chat',
         ),
       if (isWide) ...[
         _btn(
@@ -202,15 +272,15 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.search,
           L10nKey.shellHeaderSearchMessages,
           onToggleSearch,
-          active: ctrl.searchPanelOpen,
-          shortcutId: 'search',
+          ctrl.searchPanelOpen,
+          'search',
         ),
         _btn(
           l10n,
           BistreUiIcon.sliders,
           L10nKey.chatInspectorTitle,
           ctrl.toggleInspector,
-          active: ctrl.inspectorOpen,
+          ctrl.inspectorOpen,
         ),
         if (canDockInspector)
           _btn(
@@ -218,14 +288,14 @@ class ChatHeaderActions extends StatelessWidget {
             BistreUiIcon.bookOpen,
             L10nKey.paletteSplitView,
             ctrl.toggleSplitView,
-            active: ctrl.splitViewOpen,
+            ctrl.splitViewOpen,
           ),
         _btn(
           l10n,
           BistreUiIcon.server,
           L10nKey.studioTitle,
           ctrl.toggleStudioPane,
-          active: ctrl.studioPaneOpen,
+          ctrl.studioPaneOpen,
         ),
       ],
       _buildOverflowTrigger(l10n),
@@ -235,7 +305,8 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.settings,
           L10nKey.sidebarSettings,
           ctrl.openSettings,
-          shortcutId: 'settings',
+          null,
+          'settings',
         ),
     ];
     return stacked

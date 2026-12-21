@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +64,65 @@ void registerDraftCostTests() {
       await pumpFrames(tester);
       expect(ctrl.contextBreakdown.value.totalSent, 900);
       expect(ctrl.contextBreakdown.value.estimatedRequestCostMicros, 9000);
+    },
+  );
+
+  testWidgets(
+    'ContextGaugeRing and ContextBreakdownPanel render pre-send cost when priced',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 2000, count: 2),
+            ],
+            totalSent: 2000,
+            limitTokens: 100000,
+            estimatedRequestCostMicros: 4200,
+          ),
+        ),
+      );
+      expect(find.textContaining(r'$0.0042'), findsOneWidget);
+
+      await pumpFresh(
+        tester,
+        const ContextGaugeRing(
+          usage: EngineContextBreakdown(totalSent: 2000, limitTokens: 100000),
+        ),
+      );
+      expect(find.textContaining(r'$'), findsNothing);
+
+      final l10n = await pumpFresh(
+        tester,
+        ContextBreakdownPanel(
+          breakdown: const EngineContextBreakdown(
+            categories: <EngineContextCategory>[
+              EngineContextCategory(kind: 'messages', tokens: 1200, count: 2),
+              EngineContextCategory(kind: 'draft', tokens: 300),
+            ],
+            totalSent: 1500,
+            limitTokens: 128000,
+            estimatedRequestCostMicros: 3500,
+          ),
+          limitTokens: 128000,
+          sessionSpendMicros: 25000,
+          uploadedFilesCount: 0,
+          onClose: () {},
+        ),
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextEstRequestCost, {'cost': r'$0.0035'}),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          l10n.t(L10nKey.chatContextSessionCost, {'cost': r'$0.02'}),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

@@ -107,11 +107,10 @@ fn load_manual_continue_source(
             "not_an_assistant_node",
         ));
     }
-    let has_children: bool = crate::query_one(
+    let has_children = crate::durability::query_exists(
         tx,
         "SELECT EXISTS(SELECT 1 FROM nodes WHERE parent_id = ?1 LIMIT 1)",
-        [source_node_id],
-        |row| row.get(0),
+        source_node_id,
     )?;
     Ok((source_row.0, source_row.2, has_children))
 }
@@ -181,18 +180,8 @@ impl StorageHandle {
             let (source_parent, source_created_ms, has_children) =
                 load_manual_continue_source(tx, &source_node_id, &thread_id)?;
 
-            let committed = if has_children {
-                let sibling = NodeRecord {
-                    id: sibling_id.clone(),
-                    thread_id: thread_id.clone(),
-                    parent_id: Some(parent_id.clone()),
-                    role: NodeRole::Assistant,
-                    content: content.clone(),
-                    provider_meta_json: provider_meta_json.clone(),
-                    created_at_ms,
-                };
-                insert_node_and_advance_head(tx, &sibling)?;
-                sibling
+            let (id, rec_parent, rec_created) = if has_children {
+                (sibling_id.clone(), Some(parent_id.clone()), created_at_ms)
             } else {
                 update_assistant_node_in_place(
                     tx,
@@ -202,16 +191,20 @@ impl StorageHandle {
                     provider_meta_json.as_deref(),
                     created_at_ms,
                 )?;
-                NodeRecord {
-                    id: source_node_id.clone(),
-                    thread_id: thread_id.clone(),
-                    parent_id: source_parent,
-                    role: NodeRole::Assistant,
-                    content: content.clone(),
-                    provider_meta_json: provider_meta_json.clone(),
-                    created_at_ms: source_created_ms,
-                }
+                (source_node_id.clone(), source_parent, source_created_ms)
             };
+            let committed = NodeRecord {
+                id,
+                thread_id: thread_id.clone(),
+                parent_id: rec_parent,
+                role: NodeRole::Assistant,
+                content: content.clone(),
+                provider_meta_json: provider_meta_json.clone(),
+                created_at_ms: rec_created,
+            };
+            if has_children {
+                insert_node_and_advance_head(tx, &committed)?;
+            }
 
             clear_run_stream_chunks(tx, &run_id)?;
             Ok(committed)

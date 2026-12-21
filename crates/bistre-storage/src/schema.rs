@@ -5,7 +5,7 @@ use super::{
     BistreError, BistreResult, CURRENT_SCHEMA_VERSION, CheckpointStats, Connection,
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, DiagnosticKey,
     KV_OPENROUTER_SEEDED_KEY, KV_PROVIDERS_SEEDED_KEY, Path, ProviderDialect, durability, harness,
-    map_sqlite_err, now_unix_ms, params, query_all, query_one, query_opt,
+    map_sqlite_err, now_unix_ms, params, query_all, query_one,
 };
 
 fn map_migration_err(err: BistreError, code: &'static str) -> BistreError {
@@ -92,7 +92,7 @@ fn apply_migration_step(tx: &rusqlite::Transaction<'_>, from_version: u32) -> Bi
         8 => batch("v8_to_v9", SCHEMA_V9_PERF_INDEXES_SQL),
         9 => batch("v9_to_v10", SCHEMA_V10_PRIVACY_AND_PARENT_SQL),
         10 => batch("v10_to_v11", SCHEMA_V11_TRIGRAM_SQL),
-        11 => step("v11_to_v12", apply_v12_project_tx(tx)),
+        11 => step("v11_to_v12", add_columns(tx, &[WORKSPACE_INSTRUCTIONS_COL])),
         12 => step("v12_to_v13", apply_v13_wallet_repair_tx(tx)),
         13 => batch("v13_to_v14", crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL),
         14 => batch(
@@ -116,10 +116,7 @@ fn apply_v2_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
     ] {
         add_column_if_missing(tx, "threads", col, def)?;
     }
-    tx.execute_batch(SCHEMA_V2_EXPAND_SQL).map_err(|err| {
-        tracing::error!(error = %err, "sqlite migration v1_to_v2 failed");
-        map_sqlite_err(err)
-    })
+    apply_batch_tx(tx, "v1_to_v2", SCHEMA_V2_EXPAND_SQL)
 }
 
 /// FK-safe, PK-collision-safe v3->v4 assistant consolidation (`D3-03`): ensures
@@ -149,13 +146,11 @@ fn apply_v4_cleanup_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
          WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
         [DEFAULT_ASSISTANT_ID],
     )?;
-    let has_cron_jobs: bool = query_one(
+    if durability::query_exists(
         tx,
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cron_jobs')",
-        [],
-        |r| r.get(0),
-    )?;
-    if has_cron_jobs {
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        "cron_jobs",
+    )? {
         exec_cached(
             tx,
             "UPDATE cron_jobs SET assistant_id = ?1
@@ -188,6 +183,13 @@ fn apply_v8_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
         [],
     )?;
     add_column_if_missing(tx, "run_steps", "result_overflow", "BLOB")
+}
+
+fn add_columns(conn: &Connection, cols: &[(&str, &str, &str)]) -> BistreResult<()> {
+    for &(table, column, def) in cols {
+        add_column_if_missing(conn, table, column, def)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn add_column_if_missing(
@@ -233,9 +235,8 @@ fn apply_v5_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
         ("threads", "max_output_tokens", "INTEGER"),
         ("threads", "top_p_milli", "INTEGER"),
     ];
-    for (table, column, def) in alters.into_iter().chain(WALLET_V5_COLUMNS) {
-        add_column_if_missing(tx, table, column, def)?;
-    }
+    add_columns(tx, &alters)?;
+    add_columns(tx, &WALLET_V5_COLUMNS)?;
     tx.execute_batch(
         "UPDATE providers SET icon_slug = 'openai' WHERE dialect = 'openai' AND icon_slug = '';
          UPDATE providers SET icon_slug = 'gemini' WHERE dialect = 'google_gemini' AND icon_slug = '';
@@ -244,24 +245,12 @@ fn apply_v5_expand_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
     .map_err(map_sqlite_err)
 }
 
-/// v11 -> v12 (additive, N-1 readable): a project's instructions live on its `workspaces`
-/// row; an older app ignores the column.
-fn apply_v12_project_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    let (table, column, def) = WORKSPACE_INSTRUCTIONS_COL;
-    add_column_if_missing(tx, table, column, def)
-}
-
 /// v12 -> v13 (additive, N-1 readable): repairs databases upgraded past v5 before
 /// `wallet_ledger.purpose` was introduced in `apply_v5_expand_tx`, ensuring every
 /// additive wallet and project column exists.
 fn apply_v13_wallet_repair_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    for (table, column, def) in WALLET_V5_COLUMNS
-        .into_iter()
-        .chain([WORKSPACE_INSTRUCTIONS_COL])
-    {
-        add_column_if_missing(tx, table, column, def)?;
-    }
-    Ok(())
+    add_columns(tx, &WALLET_V5_COLUMNS)?;
+    add_columns(tx, &[WORKSPACE_INSTRUCTIONS_COL])
 }
 
 pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> BistreResult<bool> {
@@ -329,14 +318,7 @@ pub(crate) fn seed_builtin_providers_once(conn: &Connection) -> BistreResult<()>
         "openrouter",
     )];
     seed_group_once(conn, KV_PROVIDERS_SEEDED_KEY, 1, &BIG_THREE)?;
-    seed_group_once(
-        conn,
-        KV_OPENROUTER_SEEDED_KEY,
-        i64::try_from(BIG_THREE.len())
-            .unwrap_or(i64::MAX)
-            .saturating_add(1),
-        &OPENROUTER,
-    )
+    seed_group_once(conn, KV_OPENROUTER_SEEDED_KEY, 4, &OPENROUTER)
 }
 
 /// Inserts `group` unless `seeded_key` says it was seeded before; `first_ts` orders the rows.
@@ -346,31 +328,29 @@ fn seed_group_once(
     first_ts: i64,
     group: &[StarterProvider],
 ) -> BistreResult<()> {
-    let already_seeded: Option<String> = query_opt(
+    if durability::query_exists(
         conn,
-        "SELECT value FROM kv_meta WHERE key = ?1",
-        [seeded_key],
-        |r| r.get(0),
-    )?;
-    if already_seeded.is_some() {
+        "SELECT EXISTS(SELECT 1 FROM kv_meta WHERE key = ?1)",
+        seeded_key,
+    )? {
         return Ok(());
     }
     for (ts, (id, name, dialect, base_url, icon)) in (first_ts..).zip(group) {
-        conn.execute(
+        exec_cached(
+            conn,
             "INSERT OR IGNORE INTO providers (id, name, dialect, base_url, default_model, key_hint,
                                               is_enabled, is_builtin, use_server_state_cache,
                                               icon_slug, custom_icon_path, created_at_ms, updated_at_ms)
              VALUES (?1, ?2, ?3, ?4, '', '', 1, 1, 0, ?5, '', ?6, ?6)",
             params![id, name, dialect.as_str(), base_url, icon, ts],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
-    conn.execute(
+    exec_cached(
+        conn,
         "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, '1')",
         [seeded_key],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 /// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` (`A-121`) so stats writes

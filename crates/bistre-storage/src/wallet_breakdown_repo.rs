@@ -14,6 +14,8 @@ const WALLET_BREAKDOWN_COLS: &str = "COUNT(*), COALESCE(SUM(input_tokens), 0), \
     COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)";
 const WALLET_SETTLED_FILTER: &str =
     "FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'";
+const WALLET_DAY_UTC_EXPR: &str =
+    "COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), '')";
 
 #[derive(Debug, Serialize)]
 struct ExportedLedgerRow {
@@ -35,8 +37,7 @@ impl StorageHandle {
     /// [`SpendPurpose::ALL`] order. Open reservations are left out; a row whose purpose this
     /// build does not know fails the read rather than being counted as something else.
     pub fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> BistreResult<Vec<PurposeUsage>> {
-        let conn = self.open_reader()?;
-        wallet_usage_by_purpose_on(&conn, since_unix_ms)
+        wallet_usage_by_purpose_on(&*self.open_reader()?, since_unix_ms)
     }
 
     /// Unified settled spend breakdown since `since_unix_ms` grouped by model, provider,
@@ -78,8 +79,7 @@ impl StorageHandle {
     /// Exports settled `wallet_ledger` rows since `since_unix_ms` as CSV or JSON, excluding
     /// open `reserved` entries.
     pub fn export_wallet_ledger(&self, since_unix_ms: i64, format: &str) -> BistreResult<String> {
-        let norm = format.trim().to_ascii_lowercase();
-        let is_json = match norm.as_str() {
+        let is_json = match format.trim().to_ascii_lowercase().as_str() {
             "csv" => false,
             "json" => true,
             _ => {
@@ -89,14 +89,14 @@ impl StorageHandle {
                 ));
             }
         };
-        let conn = self.open_reader()?;
-        let rows = query_settled_ledger_rows(&conn, since_unix_ms)?;
+        let rows = query_settled_ledger_rows(&*self.open_reader()?, since_unix_ms)?;
         if is_json {
-            return serde_json::to_string_pretty(&rows).map_err(|_| {
+            serde_json::to_string_pretty(&rows).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json")
-            });
+            })
+        } else {
+            format_ledger_csv(&rows)
         }
-        format_ledger_csv(&rows)
     }
 }
 
@@ -105,8 +105,8 @@ fn query_daily_spend_rows(
     since: i64,
 ) -> BistreResult<Vec<DailySpendRow>> {
     let sql = format!(
-        "SELECT COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
-         {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} GROUP BY 1 ORDER BY 1 ASC"
+        "SELECT {WALLET_DAY_UTC_EXPR}, {WALLET_BREAKDOWN_COLS} {WALLET_SETTLED_FILTER} \
+         GROUP BY 1 ORDER BY 1 ASC"
     );
     query_all(conn, &sql, [since], |row| {
         let r = map_breakdown_row(row)?;
@@ -125,9 +125,9 @@ fn query_settled_ledger_rows(
     since: i64,
 ) -> BistreResult<Vec<ExportedLedgerRow>> {
     let sql = format!(
-        "SELECT id, created_at_ms, COALESCE(strftime('%Y-%m-%d', created_at_ms / 1000, 'unixepoch'), ''), \
-         thread_id, provider_id, model_id, purpose, status, input_tokens, output_tokens, cost_micros \
-         {WALLET_SETTLED_FILTER} ORDER BY created_at_ms ASC, id ASC"
+        "SELECT id, created_at_ms, {WALLET_DAY_UTC_EXPR}, thread_id, provider_id, model_id, \
+         purpose, status, input_tokens, output_tokens, cost_micros {WALLET_SETTLED_FILTER} \
+         ORDER BY created_at_ms ASC, id ASC"
     );
     query_all(conn, &sql, [since], |r| {
         Ok(ExportedLedgerRow {
@@ -159,16 +159,16 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
         "id,created_at_ms,day_utc,thread_id,provider_id,model_id,purpose,status,input_tokens,output_tokens,cost_micros\n",
     );
     for r in rows {
-        let cols = [
-            &r.id,
-            &r.day_utc,
+        let [id, day, tid, prov, model, purpose, status] = [
+            r.id.as_str(),
+            r.day_utc.as_str(),
             r.thread_id.as_deref().unwrap_or(""),
-            &r.provider_id,
-            &r.model_id,
-            &r.purpose,
-            &r.status,
-        ];
-        let [id, day, tid, prov, model, purpose, status] = cols.map(escape_csv_field);
+            r.provider_id.as_str(),
+            r.model_id.as_str(),
+            r.purpose.as_str(),
+            r.status.as_str(),
+        ]
+        .map(escape_csv_field);
         writeln!(
             &mut out,
             "{id},{},{day},{tid},{prov},{model},{purpose},{status},{},{},{}",
