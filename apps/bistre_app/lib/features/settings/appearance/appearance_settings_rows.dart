@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_controls.dart'
+    show BistreSettingRow, BistreSlider;
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -418,7 +420,51 @@ Widget _themePreviewCard(
   );
 }
 
-/// Localized label for a built-in accent swatch id.
+/// A slider setting row showing its formatted value and optional Reset button.
+Widget appearanceSliderSettingRow({
+  required BistreThemeData theme,
+  required BistreLocalizationController l10n,
+  required String label,
+  required String valueText,
+  required double value,
+  required double min,
+  required double max,
+  required double step,
+  required VoidCallback? onReset,
+  required ValueChanged<double> onChanged,
+  String? anchorKey,
+}) => BistreSettingRow(
+  anchorKey: anchorKey,
+  label: label,
+  trailing: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      InkText(
+        valueText,
+        role: InkTextRole.captionMeta,
+        color: theme.inkSecondary,
+      ),
+      if (onReset != null) ...[
+        const SizedBox(width: 8),
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAppearanceFontReset),
+          compact: true,
+          onPressed: onReset,
+        ),
+      ],
+    ],
+  ),
+  bottom: BistreSlider(
+    value: value,
+    min: min,
+    max: max,
+    step: step,
+    semanticsLabel: label,
+    onChanged: onChanged,
+  ),
+);
+
+/// Localized label for a built-in accent preset identifier.
 String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
     switch (id) {
       'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),

@@ -28,7 +28,7 @@ class UiDisplayPrefs {
     this.codeSyntaxThemeLight = '',
     this.codeSyntaxThemeDark = '',
     this.desktopNotifyOnComplete = true,
-    this.desktopNotifySound = false,
+    this.desktopNotifySound = true,
     this.runOnStartup = false,
     this.systemTrayEnabled = false,
     this.quickEntryShortcut = kDefaultQuickEntryShortcut,
@@ -193,7 +193,7 @@ class UiDisplayPrefs {
       codeSyntaxThemeLight: legacy ? '' : light,
       codeSyntaxThemeDark: legacy ? '' : dark,
       desktopNotifyOnComplete: b('desktopNotifyOnComplete', true),
-      desktopNotifySound: b('desktopNotifySound', false),
+      desktopNotifySound: b('desktopNotifySound', true),
       runOnStartup: b('runOnStartup', false),
       systemTrayEnabled: b('systemTrayEnabled', false),
       quickEntryShortcut:

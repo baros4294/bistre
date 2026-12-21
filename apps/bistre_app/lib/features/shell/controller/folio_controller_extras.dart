@@ -137,12 +137,6 @@ mixin FolioExtrasMixin on FolioControllerBase {
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
 
-  Map<String, Object?>? _decodeKvMap(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return null;
-    final decoded = jsonDecode(raw);
-    return decoded is Map<String, Object?> ? decoded : null;
-  }
-
   Future<void> loadExtendedKvPrefs() async {
     try {
       // `settings.ui_prefs` is already loaded at boot, before the first chat opens.
@@ -153,7 +147,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = _decodeKvMap(rawDm);
+      final dmMap = decodeKvJsonMap(rawDm);
       if (dmMap != null) {
         catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
       }
@@ -170,21 +164,15 @@ mixin FolioExtrasMixin on FolioControllerBase {
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = _decodeKvMap(rawMedia);
+      final mediaMap = decodeKvJsonMap(rawMedia);
       if (mediaMap != null) {
         prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
-      if (rawFolders != null && rawFolders.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawFolders);
-        if (decoded is List<Object?>) {
-          threadStore.workspaceFolders = decoded
-              .whereType<String>()
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList();
-        }
+      final decodedFolders = decodeKvStringList(rawFolders);
+      if (decodedFolders != null) {
+        threadStore.workspaceFolders = decodedFolders;
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
@@ -244,7 +232,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) async {
     try {
-      final decoded = _decodeKvMap(
+      final decoded = decodeKvJsonMap(
         await gateway.getKvMeta('provider.adv:$providerId'),
       );
       if (decoded != null) return ProviderAdvancedConfig.fromJson(decoded);

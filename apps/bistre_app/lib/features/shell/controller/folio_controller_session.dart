@@ -473,6 +473,9 @@ mixin FolioSessionMixin on FolioControllerBase {
   Future<void> selectThread(String threadId) async {
     final target = threadStore.findThread(threadId);
     if (target == null) return;
+    if (threadStore.activeThread?.id != target.id) {
+      session.chatState.dictationSeq++;
+    }
     await guardVoid(() async {
       await activateThread(target);
       notify(StoreMask.threadSwitch);
