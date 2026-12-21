@@ -115,9 +115,6 @@ impl StorageHandle {
             if !words.is_empty() {
                 return Ok(words);
             }
-            if trimmed.chars().count() < 3 {
-                return search_nodes_by_scan(&conn, &terms, thread_id, filter, capped_limit);
-            }
         }
         search_nodes_trigram_or_hybrid(&conn, &terms, thread_id, filter, capped_limit, &needle)
     }

@@ -354,7 +354,9 @@ mixin FolioRunsMixin on FolioControllerBase {
       if (threadStore.activeThread?.id != threadId) return;
     }
     if (!threadStore.nodes.any((n) => n.id == nodeId)) return;
-    focusBranchNode(nodeId);
+    if (!visibleBranchNodes.any((n) => n.id == nodeId)) {
+      focusBranchNode(nodeId);
+    }
     revealRequest
       ..value = null
       ..value = nodeId;
